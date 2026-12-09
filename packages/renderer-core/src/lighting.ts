@@ -1,0 +1,248 @@
+import { type ColorLike, Matrix4, type Vec3Like, Vector3 } from '@ure/math';
+import type { DebugViewMode, PostProcessConfig } from './handles';
+
+/**
+ * Forward lighting, directional shadow configuration, and post-processing descriptors (URE-TD-001 §9.6–§9.8).
+ */
+
+export const MAX_FORWARD_POINT_LIGHTS = 4;
+
+export interface DirectionalLightData {
+  /** Direction FROM surface TOWARD light source (automatically normalized when shading). */
+  readonly direction: Vec3Like;
+  readonly color: ColorLike;
+  intensity: number;
+  castShadow?: boolean | undefined;
+}
+
+export interface PointLightData {
+  readonly id?: string | undefined;
+  readonly position: Vector3;
+  readonly color: { r: number; g: number; b: number; a: number };
+  intensity: number;
+  range: number;
+  enabled?: boolean | undefined;
+}
+
+export interface AmbientLightData {
+  readonly skyColor: ColorLike;
+  readonly groundColor: ColorLike;
+  intensity: number;
+  /** Multiplier for analytic environment IBL specular reflections on metallic/smooth surfaces. */
+  iblIntensity: number;
+}
+
+export type ShadowTechnique = 'single-map' | 'csm';
+
+export interface ShadowCascadeSlice {
+  readonly near: number;
+  readonly far: number;
+  readonly splitDepth: number;
+}
+
+export interface ShadowConfig {
+  enabled: boolean;
+  /** Shadow projection strategy (`'single-map'` active in M2–M5; `'csm'` reserved for multi-cascade). */
+  technique?: ShadowTechnique | undefined;
+  /** Number of cascades when using `'csm'` (1..4). */
+  cascadeCount?: number | undefined;
+  /** PSSM log-linear split factor in `[0, 1]`. */
+  cascadeLambda?: number | undefined;
+  /** Shadow map square texture resolution (auto-linked to `QualityProfile.shadowMapSize`). */
+  resolution: number;
+  /** Orthographic half-extent in world units around `target`. */
+  orthoExtent: number;
+  near: number;
+  far: number;
+  bias: number;
+  normalBias: number;
+  pcfEnabled: boolean;
+  readonly target: Vector3;
+}
+
+/** Extensible shadow strategy contract enabling drop-in CSM / Contact Shadow upgrades. */
+export interface IShadowProjectionStrategy {
+  readonly technique: ShadowTechnique;
+  computeCascadeSplits(
+    near: number,
+    far: number,
+    count: number,
+    lambda?: number,
+  ): ShadowCascadeSlice[];
+  computeDirectionalMatrix(sunDirection: Vec3Like, shadows: ShadowConfig, out: Matrix4): Matrix4;
+}
+
+export interface SkyConfig {
+  enabled: boolean;
+  readonly zenithColor: ColorLike;
+  readonly horizonColor: ColorLike;
+  readonly groundColor: ColorLike;
+  intensity: number;
+  /** Angular radius in radians of the procedural solar disc. */
+  sunDiscSize: number;
+  sunHaloIntensity: number;
+}
+
+export interface RenderEnvironment {
+  readonly clearColor: ColorLike;
+  readonly ambient: AmbientLightData;
+  readonly sun: DirectionalLightData;
+  readonly pointLights: PointLightData[];
+  readonly shadows: ShadowConfig;
+  readonly sky: SkyConfig;
+  readonly postProcess: PostProcessConfig;
+  /** Optional fragment debug visualization mode (`'none' | 'normals' | 'depth'`). */
+  debugViewMode?: DebugViewMode | undefined;
+}
+
+export function createPointLight(
+  position: Vec3Like,
+  color: ColorLike,
+  intensity: number = 6,
+  range: number = 12,
+  id?: string,
+): PointLightData {
+  return {
+    id,
+    position: new Vector3().copy(position),
+    color: { r: color.r, g: color.g, b: color.b, a: color.a },
+    intensity,
+    range: Math.max(0.1, range),
+    enabled: true,
+  };
+}
+
+export function createDefaultPostProcessConfig(): PostProcessConfig {
+  return {
+    enabled: true,
+    toneMapping: 'aces',
+    exposure: 1.05,
+    gamma: 2.2,
+    contrast: 1.04,
+    saturation: 1.06,
+    vignette: 0.16,
+    bloomEnabled: true,
+    bloomThreshold: 1.05,
+    bloomIntensity: 0.48,
+    bloomRadius: 1.35,
+    fxaaEnabled: true,
+  };
+}
+
+export function createDefaultSkyConfig(): SkyConfig {
+  return {
+    enabled: false,
+    zenithColor: { r: 0.12, g: 0.34, b: 0.78, a: 1 },
+    horizonColor: { r: 0.62, g: 0.78, b: 0.94, a: 1 },
+    groundColor: { r: 0.14, g: 0.16, b: 0.19, a: 1 },
+    intensity: 1.0,
+    sunDiscSize: 0.036,
+    sunHaloIntensity: 0.85,
+  };
+}
+
+export function createDefaultEnvironment(): RenderEnvironment {
+  return {
+    clearColor: { r: 0.06, g: 0.08, b: 0.12, a: 1 },
+    ambient: {
+      skyColor: { r: 0.62, g: 0.78, b: 0.98, a: 1 },
+      groundColor: { r: 0.22, g: 0.19, b: 0.17, a: 1 },
+      intensity: 0.45,
+      iblIntensity: 0.85,
+    },
+    sun: {
+      direction: { x: 0.55, y: 0.82, z: 0.35 },
+      color: { r: 1.0, g: 0.96, b: 0.9, a: 1 },
+      intensity: 2.4,
+      castShadow: true,
+    },
+    pointLights: [],
+    shadows: {
+      enabled: true,
+      resolution: 1024,
+      orthoExtent: 8.5,
+      near: 0.5,
+      far: 32,
+      bias: 0.0012,
+      normalBias: 0.025,
+      pcfEnabled: true,
+      target: new Vector3(0, 0.5, 0),
+    },
+    sky: createDefaultSkyConfig(),
+    postProcess: createDefaultPostProcessConfig(),
+    debugViewMode: 'none',
+  };
+}
+
+const sLightDir = new Vector3();
+const sLightEye = new Vector3();
+const sLightUp = new Vector3();
+const sLightView = new Matrix4();
+const sLightProj = new Matrix4();
+
+/**
+ * Compute texel-snapped orthographic directional light ViewProjection matrix (WebGL2 `[-1, 1]`).
+ */
+export function computeDirectionalShadowMatrix(
+  sunDirection: Vec3Like,
+  shadows: ShadowConfig,
+  outLightVP: Matrix4,
+): Matrix4 {
+  sLightDir.copy(sunDirection).normalize();
+  const dist = (shadows.far - shadows.near) * 0.5 + shadows.near;
+  sLightEye.set(
+    shadows.target.x + sLightDir.x * dist,
+    shadows.target.y + sLightDir.y * dist,
+    shadows.target.z + sLightDir.z * dist,
+  );
+  if (Math.abs(sLightDir.y) > 0.98) {
+    sLightUp.set(0, 0, 1);
+  } else {
+    sLightUp.set(0, 1, 0);
+  }
+
+  sLightView.lookAt(sLightEye, shadows.target, sLightUp);
+  const ext = shadows.orthoExtent;
+  sLightProj.orthographic(-ext, ext, -ext, ext, shadows.near, shadows.far, 'minus-one-to-one');
+  outLightVP.multiplyMatrices(sLightProj, sLightView);
+
+  // Snap shadow origin to shadow-map texel grid to prevent shimmering during movement
+  if (shadows.resolution > 0) {
+    const halfRes = shadows.resolution * 0.5;
+    const e = outLightVP.elements;
+    const sx = (e[12] ?? 0) * halfRes;
+    const sy = (e[13] ?? 0) * halfRes;
+    e[12] = (e[12] ?? 0) + (Math.round(sx) - sx) / halfRes;
+    e[13] = (e[13] ?? 0) + (Math.round(sy) - sy) / halfRes;
+  }
+
+  return outLightVP;
+}
+
+/**
+ * Practical Split Scheme (PSSM) combining logarithmic and linear depth partitions for Cascaded Shadow Maps.
+ */
+export function computeShadowCascadeSplits(
+  near: number,
+  far: number,
+  cascadeCount: number = 3,
+  lambda: number = 0.65,
+): ShadowCascadeSlice[] {
+  const count = Math.max(1, Math.min(4, Math.floor(cascadeCount)));
+  const n = Math.max(1e-3, near);
+  const f = Math.max(n + 1e-2, far);
+  const ratio = f / n;
+  const range = f - n;
+  const slices: ShadowCascadeSlice[] = [];
+  let prev = n;
+
+  for (let i = 1; i <= count; i++) {
+    const p = i / count;
+    const logSplit = n * Math.pow(ratio, p);
+    const uniformSplit = n + range * p;
+    const split = i === count ? f : lambda * logSplit + (1 - lambda) * uniformSplit;
+    slices.push({ near: prev, far: split, splitDepth: split });
+    prev = split;
+  }
+  return slices;
+}

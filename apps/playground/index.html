@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>URE Playground — M7 Full Engine · Stress · Context Recovery · WebGPU Probe</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="ure-canvas" aria-label="Universal Realtime Engine WebGL2 Viewport"></canvas>
+
+      <aside id="hud" class="hud" aria-label="Engine Inspector">
+        <div class="hud-header">
+          <div>
+            <div class="hud-title">URE Playground</div>
+            <div class="hud-subtitle">M7 · Full Engine · Stress · Context Recovery · WebGPU</div>
+          </div>
+          <button id="btn-toggle-hud" type="button" class="btn-icon" title="折叠/展开面板">
+            ▾
+          </button>
+        </div>
+
+        <div id="hud-body" class="hud-body">
+          <section class="stats-grid" aria-label="Telemetry">
+            <div class="stat"><span>FPS</span><strong id="stat-fps">--</strong></div>
+            <div class="stat"><span>Draws</span><strong id="stat-draws">0</strong></div>
+            <div class="stat"><span>Tris</span><strong id="stat-tris">0</strong></div>
+            <div class="stat"><span>Shadow / Post</span><strong id="stat-shadow">--</strong></div>
+            <div class="stat"><span>Buffer</span><strong id="stat-buffer">--</strong></div>
+            <div class="stat"><span>DPR / Mode</span><strong id="stat-dpr">--</strong></div>
+            <div class="stat"><span>Physics</span><strong id="stat-physics">--</strong></div>
+            <div class="stat"><span>Terrain LOD</span><strong id="stat-terrain">--</strong></div>
+            <div class="stat"><span>Particles</span><strong id="stat-particles">--</strong></div>
+            <div class="stat"><span>GPU Mem</span><strong id="stat-gpumem">--</strong></div>
+            <div class="stat"><span>Assets</span><strong id="stat-assets">--</strong></div>
+            <div class="stat"><span>Backend</span><strong id="stat-backend">WebGL2</strong></div>
+            <div class="stat"><span>ECS / Trig</span><strong id="stat-ecs">--</strong></div>
+            <div class="stat"><span>Picked</span><strong id="stat-picked">None</strong></div>
+          </section>
+
+          <section class="sparkline-card" aria-label="Frame Profiler Sparkline">
+            <div class="sparkline-header">
+              <span>Profiler (120F)</span>
+              <span id="sparkline-meta">Avg -- · P95 --ms</span>
+            </div>
+            <canvas id="profiler-sparkline" width="256" height="44"></canvas>
+          </section>
+
+          <section class="control-group">
+            <label for="select-camera">相机模式 (Camera)</label>
+            <select id="select-camera">
+              <option value="perspective" selected>Perspective (3D 透视)</option>
+              <option value="orthographic">Orthographic (2.5D / 2D 正交)</option>
+            </select>
+          </section>
+
+          <section class="control-group">
+            <label for="select-quality">画质档位 (Quality Tier)</label>
+            <select id="select-quality">
+              <option value="performance">Performance (512px · 无后处理)</option>
+              <option value="balanced" selected>Balanced (1024px PCF · ACES)</option>
+              <option value="quality">Quality (2048px PCF · 高清)</option>
+            </select>
+          </section>
+
+          <section class="control-group">
+            <label for="select-tonemap">色调映射 (Tone Mapping)</label>
+            <select id="select-tonemap">
+              <option value="aces" selected>ACES Filmic</option>
+              <option value="reinhard">Reinhard</option>
+              <option value="none">Linear (None)</option>
+            </select>
+          </section>
+
+          <section class="control-row">
+            <label class="checkbox-label">
+              <input id="chk-terrain" type="checkbox" checked />
+              <span>山地地形</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="chk-sky" type="checkbox" checked />
+              <span>大气天空</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="chk-shadows" type="checkbox" checked />
+              <span>实时阴影</span>
+            </label>
+          </section>
+
+          <section class="control-row">
+            <label class="checkbox-label">
+              <input id="chk-post" type="checkbox" checked />
+              <span>后处理</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="chk-bloom" type="checkbox" checked />
+              <span>Bloom 泛光</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="chk-fxaa" type="checkbox" checked />
+              <span>FXAA</span>
+            </label>
+          </section>
+
+          <section class="control-row">
+            <label class="checkbox-label">
+              <input id="chk-particles" type="checkbox" checked />
+              <span>GPU 粒子</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="chk-spin" type="checkbox" checked />
+              <span>动画旋转</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="chk-vortex" type="checkbox" />
+              <span>漩涡力场</span>
+            </label>
+          </section>
+
+          <section class="control-group">
+            <div class="slider-header">
+              <label for="range-sun">太阳高度角 (Sun Elevation)</label>
+              <span id="val-sun">36°</span>
+            </div>
+            <input id="range-sun" type="range" min="6" max="80" step="1" value="36" />
+          </section>
+
+          <section class="control-group">
+            <label for="select-anim">角色骨骼动画 (Pixel Character · CrossFade)</label>
+            <select id="select-anim">
+              <option value="Wave" selected>Wave (挥手致意)</option>
+              <option value="Idle">Idle (待机呼吸)</option>
+              <option value="Walk">Walk (循环行走)</option>
+            </select>
+          </section>
+
+          <section class="control-row">
+            <label class="checkbox-label">
+              <input id="chk-wave-layer" type="checkbox" />
+              <span>叠加挥手层</span>
+            </label>
+          </section>
+
+          <section class="control-group">
+            <label for="select-debug-view">调试视图模式 (Debug View)</label>
+            <select id="select-debug-view">
+              <option value="none" selected>Lit PBR (正常渲染)</option>
+              <option value="normals">World Normals (世界法线)</option>
+              <option value="depth">Linear Depth (线性深度)</option>
+            </select>
+          </section>
+
+          <section class="control-row">
+            <label class="checkbox-label">
+              <input id="chk-debug-colliders" type="checkbox" />
+              <span>碰撞体线框</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="chk-debug-aabbs" type="checkbox" />
+              <span>包围盒 AABB</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="chk-debug-axes" type="checkbox" />
+              <span>坐标轴</span>
+            </label>
+          </section>
+
+          <section class="control-row">
+            <label class="checkbox-label">
+              <input id="chk-audio" type="checkbox" checked />
+              <span>3D 空间音效</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="chk-dynres" type="checkbox" />
+              <span>动态分辨率</span>
+            </label>
+          </section>
+
+          <section class="control-group">
+            <div class="slider-header">
+              <label for="range-metallic">主模型金属度 (Metallic)</label>
+              <span id="val-metallic">0.65</span>
+            </div>
+            <input id="range-metallic" type="range" min="0" max="1" step="0.01" value="0.65" />
+          </section>
+
+          <section class="control-group">
+            <div class="slider-header">
+              <label for="range-roughness">主模型粗糙度 (Roughness)</label>
+              <span id="val-roughness">0.28</span>
+            </div>
+            <input id="range-roughness" type="range" min="0.04" max="1" step="0.01" value="0.28" />
+          </section>
+
+          <section class="control-actions">
+            <button id="btn-spawn-box" type="button" class="btn-secondary">+ 丢方块</button>
+            <button id="btn-spawn-sphere" type="button" class="btn-secondary">+ 丢弹球</button>
+          </section>
+
+          <section class="control-actions">
+            <button id="btn-hill-roll" type="button" class="btn-secondary">⛰ 山坡滚球</button>
+            <button id="btn-burst-particles" type="button" class="btn-secondary">✦ 粒子爆发</button>
+          </section>
+
+          <section class="control-actions">
+            <button id="btn-reset-phys" type="button" class="btn-secondary">重置物理栈</button>
+            <button id="btn-run-audit" type="button" class="btn-secondary">✓ 资产与场景体检</button>
+          </section>
+
+          <section class="control-actions">
+            <button id="btn-stress-test" type="button" class="btn-secondary">⚡ 压力测试</button>
+            <button id="btn-context-lost" type="button" class="btn-secondary">
+              ↻ Context 恢复
+            </button>
+          </section>
+
+          <section class="control-actions">
+            <button id="btn-worker-test" type="button" class="btn-secondary">⚙ Worker 地形</button>
+            <button id="btn-reset-cam" type="button" class="btn-secondary">重置视角</button>
+          </section>
+
+          <section class="control-group">
+            <label for="input-color">主模型色调 (GLB Tint)</label>
+            <input id="input-color" type="color" value="#4094ff" />
+          </section>
+
+          <section class="control-group">
+            <label class="btn-secondary file-btn">
+              加载本地 .glb 模型
+              <input id="input-glb" type="file" accept=".glb" hidden />
+            </label>
+          </section>
+
+          <div id="hud-status" class="hud-status">
+            拖拽旋转 · 滚轮/双指缩放 · 点击物理体施加冲量
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,190 @@
+/**
+ * Modular GLSL ES 3.00 shader chunks for M2 PBR, Normal Mapping, Directional Shadow PCF,
+ * and Filmic Output Encoding (URE-TD-001 §9.5–§9.8, ADR-0006).
+ */
+
+export const NORMAL_PERTURB_CHUNK = `
+vec3 perturbNormal(vec3 N, vec3 worldPos, vec2 uv, vec3 mapN, float scale) {
+  vec3 dp1 = dFdx(worldPos);
+  vec3 dp2 = dFdy(worldPos);
+  vec2 duv1 = dFdx(uv);
+  vec2 duv2 = dFdy(uv);
+
+  vec3 dp2perp = cross(dp2, N);
+  vec3 dp1perp = cross(N, dp1);
+  vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+  vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+
+  float maxLen = max(dot(T, T), dot(B, B));
+  if (maxLen < 1e-10) {
+    return N;
+  }
+  float invmax = inversesqrt(maxLen);
+  mat3 TBN = mat3(T * invmax, B * invmax, N);
+  vec3 n = mapN * 2.0 - 1.0;
+  n.xy *= scale;
+  return normalize(TBN * n);
+}
+`;
+
+export const SHADOW_SAMPLING_CHUNK = `
+float sampleDirectionalShadow(
+  sampler2D shadowMap,
+  vec4 shadowCoord,
+  float bias,
+  float ndotl,
+  int pcfEnabled
+) {
+  vec3 proj = shadowCoord.xyz / max(shadowCoord.w, 0.0001);
+  proj = proj * 0.5 + 0.5;
+  if (
+    proj.x <= 0.001 || proj.x >= 0.999 ||
+    proj.y <= 0.001 || proj.y >= 0.999 ||
+    proj.z <= 0.0 || proj.z >= 1.0
+  ) {
+    return 1.0;
+  }
+
+  float slopeBias = max(bias * (1.0 - ndotl), bias * 0.35);
+  float currentDepth = proj.z - slopeBias;
+
+  if (pcfEnabled == 0) {
+    float closest = texture(shadowMap, proj.xy).r;
+    return currentDepth > closest ? 0.0 : 1.0;
+  }
+
+  vec2 texelSize = 1.0 / vec2(textureSize(shadowMap, 0));
+  float lit = 0.0;
+  for (int x = -1; x <= 1; x++) {
+    for (int y = -1; y <= 1; y++) {
+      float pcfDepth = texture(shadowMap, proj.xy + vec2(float(x), float(y)) * texelSize).r;
+      lit += currentDepth > pcfDepth ? 0.0 : 1.0;
+    }
+  }
+  return lit / 9.0;
+}
+`;
+
+export const OUTPUT_ENCODING_CHUNK = `
+vec3 toneMapAces(vec3 x) {
+  const float a = 2.51;
+  const float b = 0.03;
+  const float c = 2.43;
+  const float d = 0.59;
+  const float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+vec3 applyToneMappingAndGamma(vec3 linearColor, int mode, float exposure, float gamma) {
+  vec3 exposed = max(linearColor * exposure, vec3(0.0));
+  vec3 mapped = exposed;
+  if (mode == 1) {
+    mapped = exposed / (exposed + vec3(1.0));
+  } else if (mode == 2) {
+    mapped = toneMapAces(exposed);
+  }
+  return pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / max(gamma, 0.1)));
+}
+`;
+
+export const PBR_BRDF_CHUNK = `
+const float PI = 3.14159265359;
+
+float distributionGGX(float NdotH, float roughness) {
+  float a = roughness * roughness;
+  float a2 = max(a * a, 0.0001);
+  float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+  return a2 / max(PI * denom * denom, 0.0001);
+}
+
+float geometrySchlickGGX(float NdotX, float roughness) {
+  float r = roughness + 1.0;
+  float k = (r * r) / 8.0;
+  return NdotX / max(NdotX * (1.0 - k) + k, 0.0001);
+}
+
+float geometrySmith(float NdotV, float NdotL, float roughness) {
+  return geometrySchlickGGX(NdotV, roughness) * geometrySchlickGGX(NdotL, roughness);
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+  float t = clamp(1.0 - cosTheta, 0.0, 1.0);
+  float t2 = t * t;
+  return F0 + (1.0 - F0) * (t2 * t2 * t);
+}
+
+vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness) {
+  float t = clamp(1.0 - cosTheta, 0.0, 1.0);
+  float t2 = t * t;
+  return F0 + (max(vec3(1.0 - roughness), F0) - F0) * (t2 * t2 * t);
+}
+
+vec3 evaluateDirectPbr(
+  vec3 N,
+  vec3 V,
+  vec3 L,
+  vec3 radiance,
+  vec3 albedo,
+  float metallic,
+  float roughness,
+  vec3 F0
+) {
+  float NdotL = max(dot(N, L), 0.0);
+  if (NdotL <= 0.0) {
+    return vec3(0.0);
+  }
+  float NdotV = max(dot(N, V), 0.001);
+  vec3 H = normalize(V + L);
+  float NdotH = max(dot(N, H), 0.0);
+  float HdotV = max(dot(H, V), 0.0);
+
+  float D = distributionGGX(NdotH, roughness);
+  float G = geometrySmith(NdotV, NdotL, roughness);
+  vec3 F = fresnelSchlick(HdotV, F0);
+
+  vec3 specular = (D * G * F) / max(4.0 * NdotV * NdotL, 0.001);
+  vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+  vec3 diffuse = (kD * albedo) / PI;
+  return (diffuse + specular) * radiance * NdotL;
+}
+
+vec3 evaluateAnalyticIbl(
+  vec3 N,
+  vec3 V,
+  vec3 sunDir,
+  vec3 sunColor,
+  vec3 skyColor,
+  vec3 groundColor,
+  float ambientIntensity,
+  float iblIntensity,
+  vec3 albedo,
+  float metallic,
+  float roughness,
+  vec3 F0,
+  float ao
+) {
+  float NdotV = max(dot(N, V), 0.001);
+  vec3 F = fresnelSchlickRoughness(NdotV, F0, roughness);
+  vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+
+  float hemi = N.y * 0.5 + 0.5;
+  vec3 irradiance = mix(groundColor, skyColor, hemi) * ambientIntensity;
+  vec3 diffuseIbl = kD * albedo * irradiance;
+
+  vec3 R = reflect(-V, N);
+  float reflHemi = smoothstep(-0.35 - roughness * 0.45, 0.45 + roughness * 0.45, R.y);
+  vec3 horizonGlow = mix(groundColor, skyColor, 0.65) * 1.15;
+  vec3 envRefl = mix(groundColor * 0.75, skyColor * 1.2, reflHemi);
+  float horizonBand = exp(-abs(R.y) * (5.5 - roughness * 3.5));
+  envRefl = mix(envRefl, horizonGlow, horizonBand * (1.0 - roughness * 0.65) * 0.45);
+
+  float sunSpecExp = mix(96.0, 4.0, roughness * roughness);
+  float sunGlint = pow(max(dot(R, sunDir), 0.0), sunSpecExp) * (1.0 - roughness * 0.85) * 0.65;
+  envRefl += sunColor * sunGlint;
+
+  float envAtten = mix(1.0, 0.32, roughness * roughness);
+  vec3 specularIbl = F * envRefl * (iblIntensity * envAtten);
+
+  return (diffuseIbl + specularIbl) * ao;
+}
+`;

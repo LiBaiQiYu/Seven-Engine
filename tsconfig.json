@@ -1,0 +1,22 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/math" },
+    { "path": "./packages/core" },
+    { "path": "./packages/ecs" },
+    { "path": "./packages/geometry" },
+    { "path": "./packages/scene" },
+    { "path": "./packages/camera" },
+    { "path": "./packages/input" },
+    { "path": "./packages/physics" },
+    { "path": "./packages/animation" },
+    { "path": "./packages/terrain" },
+    { "path": "./packages/particles" },
+    { "path": "./packages/audio" },
+    { "path": "./packages/debug" },
+    { "path": "./packages/assets" },
+    { "path": "./packages/renderer-core" },
+    { "path": "./packages/renderer-webgl2" },
+    { "path": "./packages/renderer-webgpu" }
+  ]
+}

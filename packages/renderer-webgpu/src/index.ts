@@ -1,0 +1,19 @@
+export {
+  GPU_BUFFER_USAGE,
+  GPU_TEXTURE_USAGE,
+  type GpuBufferLike,
+  type GpuCanvasContextLike,
+  type GpuCommandBufferLike,
+  type GpuCommandEncoderLike,
+  type GpuDeviceLike,
+  type GpuQueueLike,
+  type GpuRenderPassEncoderLike,
+  type GpuShaderModuleLike,
+  type GpuTextureLike,
+  type GpuTextureViewLike,
+  type WebGPUSupportReport,
+  probeWebGPUSupport,
+} from './gpu-types';
+export { WGSL_DEBUG_LINE_SHADER, WGSL_PBR_SHADER, WGSL_SHADOW_DEPTH_SHADER } from './wgsl-shaders';
+export { WebGPUBackend, type WebGPUBackendOptions } from './webgpu-backend';
+export { WebGPUBackendModule } from './webgpu-module';

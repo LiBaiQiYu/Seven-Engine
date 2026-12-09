@@ -1,0 +1,277 @@
+import {
+  type DebugViewMode,
+  type DrawPrimitiveCommand,
+  MAX_FORWARD_POINT_LIGHTS,
+  MAX_GPU_SKIN_JOINTS,
+  type PostProcessConfig,
+  type ToneMappingMode,
+} from '@ure/renderer-core';
+import type { GlTextureRecord } from './gl-resources';
+import type { GlShadowMapRecord } from './gl-targets';
+import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
+
+/**
+ * Per-backend scratch typed arrays to upload point-light uniform arrays with zero GC allocations.
+ */
+export class UniformUploadScratch {
+  public readonly identityMat4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  public readonly invViewProjection = new Float32Array(16);
+  public readonly pointPos = new Float32Array(MAX_FORWARD_POINT_LIGHTS * 3);
+  public readonly pointColor = new Float32Array(MAX_FORWARD_POINT_LIGHTS * 3);
+  public readonly pointIntensity = new Float32Array(MAX_FORWARD_POINT_LIGHTS);
+  public readonly pointRange = new Float32Array(MAX_FORWARD_POINT_LIGHTS);
+}
+
+export function debugViewModeToInt(mode: DebugViewMode | undefined): number {
+  if (mode === 'normals') return 1;
+  if (mode === 'depth') return 2;
+  return 0;
+}
+
+export function toneMappingToInt(mode: ToneMappingMode): number {
+  switch (mode) {
+    case 'none':
+      return 0;
+    case 'reinhard':
+      return 1;
+    case 'aces':
+    default:
+      return 2;
+  }
+}
+
+function bindTextureSlot(
+  gl: WebGL2RenderingContext,
+  prog: CompiledGlProgram,
+  unit: number,
+  samplerName: string,
+  flagName: string,
+  record: GlTextureRecord | null,
+  fallback: GlTextureRecord | null,
+): void {
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  const tex = record?.texture ?? fallback?.texture ?? null;
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, samplerName), unit);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, flagName), record ? 1 : 0);
+}
+
+export function uploadSkinningUniforms(
+  gl: WebGL2RenderingContext,
+  prog: CompiledGlProgram,
+  hasSkinning: boolean,
+  jointMatrices: Float32Array | null | undefined,
+): void {
+  const active = Boolean(hasSkinning && jointMatrices && jointMatrices.length >= 16);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_skinningEnabled'), active ? 1 : 0);
+  if (active && jointMatrices) {
+    const maxFloats = MAX_GPU_SKIN_JOINTS * 16;
+    const clampedLen = Math.min(jointMatrices.length - (jointMatrices.length % 16), maxFloats);
+    const slice =
+      clampedLen === jointMatrices.length ? jointMatrices : jointMatrices.subarray(0, clampedLen);
+    gl.uniformMatrix4fv(getCachedUniformLocation(gl, prog, 'u_jointMatrices'), false, slice);
+  }
+}
+
+/**
+ * Upload per-draw transform, material, PBR textures, directional + point lights, shadow map,
+ * GPU skinning matrices, and output-encoding uniforms for WebGL2 (ADR-0001, ADR-0006, ADR-0007).
+ */
+export function uploadDrawUniforms(
+  gl: WebGL2RenderingContext,
+  prog: CompiledGlProgram,
+  cmd: DrawPrimitiveCommand,
+  primHasSkinning: boolean,
+  textures: ReadonlyMap<string, GlTextureRecord>,
+  shadowRecord: GlShadowMapRecord | null,
+  fallbackWhite: GlTextureRecord | null,
+  scratch: UniformUploadScratch,
+): void {
+  const mat = cmd.material;
+  const env = cmd.environment;
+  const shadowActive = Boolean(
+    shadowRecord && cmd.lightViewProjection && mat.receiveShadow && env.shadows.enabled,
+  );
+
+  uploadSkinningUniforms(gl, prog, primHasSkinning, cmd.jointMatrices);
+
+  gl.uniformMatrix4fv(
+    getCachedUniformLocation(gl, prog, 'u_model'),
+    false,
+    cmd.modelMatrix.elements,
+  );
+  gl.uniformMatrix4fv(
+    getCachedUniformLocation(gl, prog, 'u_viewProjection'),
+    false,
+    cmd.camera.viewProjectionMatrix.elements,
+  );
+  gl.uniformMatrix3fv(
+    getCachedUniformLocation(gl, prog, 'u_normalMatrix'),
+    false,
+    cmd.normalMatrix.elements,
+  );
+  gl.uniformMatrix4fv(
+    getCachedUniformLocation(gl, prog, 'u_lightViewProjection'),
+    false,
+    cmd.lightViewProjection ? cmd.lightViewProjection.elements : scratch.identityMat4,
+  );
+  gl.uniform1f(
+    getCachedUniformLocation(gl, prog, 'u_shadowNormalBias'),
+    shadowActive ? env.shadows.normalBias : 0,
+  );
+  gl.uniform2f(getCachedUniformLocation(gl, prog, 'u_uvScale'), mat.uvScale[0], mat.uvScale[1]);
+  gl.uniform2f(getCachedUniformLocation(gl, prog, 'u_uvOffset'), mat.uvOffset[0], mat.uvOffset[1]);
+
+  const c = mat.baseColor;
+  gl.uniform4f(getCachedUniformLocation(gl, prog, 'u_baseColor'), c.r, c.g, c.b, c.a);
+  const e = mat.emissiveColor;
+  gl.uniform3f(getCachedUniformLocation(gl, prog, 'u_emissive'), e.r, e.g, e.b);
+  gl.uniform1f(
+    getCachedUniformLocation(gl, prog, 'u_alphaCutoff'),
+    mat.alphaMode === 'mask' ? mat.alphaCutoff : 0,
+  );
+
+  const baseTex = mat.baseColorTexture ? (textures.get(mat.baseColorTexture.id) ?? null) : null;
+  bindTextureSlot(gl, prog, 0, 'u_baseColorMap', 'u_hasBaseColorMap', baseTex, fallbackWhite);
+
+  const emissiveTex = mat.emissiveTexture ? (textures.get(mat.emissiveTexture.id) ?? null) : null;
+  bindTextureSlot(gl, prog, 4, 'u_emissiveMap', 'u_hasEmissiveMap', emissiveTex, fallbackWhite);
+
+  gl.uniform1i(
+    getCachedUniformLocation(gl, prog, 'u_applyOutputEncoding'),
+    cmd.applyOutputEncoding ? 1 : 0,
+  );
+  gl.uniform1i(
+    getCachedUniformLocation(gl, prog, 'u_toneMappingMode'),
+    toneMappingToInt(env.postProcess.toneMapping),
+  );
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_exposure'), env.postProcess.exposure);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_gamma'), env.postProcess.gamma);
+
+  if (mat.shadingModel === 'unlit') return;
+
+  const camPos = cmd.camera.worldPosition;
+  gl.uniform3f(getCachedUniformLocation(gl, prog, 'u_cameraPos'), camPos.x, camPos.y, camPos.z);
+  gl.uniform3f(
+    getCachedUniformLocation(gl, prog, 'u_ambientSky'),
+    env.ambient.skyColor.r,
+    env.ambient.skyColor.g,
+    env.ambient.skyColor.b,
+  );
+  gl.uniform3f(
+    getCachedUniformLocation(gl, prog, 'u_ambientGround'),
+    env.ambient.groundColor.r,
+    env.ambient.groundColor.g,
+    env.ambient.groundColor.b,
+  );
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_ambientIntensity'), env.ambient.intensity);
+  gl.uniform3f(
+    getCachedUniformLocation(gl, prog, 'u_sunDir'),
+    env.sun.direction.x,
+    env.sun.direction.y,
+    env.sun.direction.z,
+  );
+  gl.uniform3f(
+    getCachedUniformLocation(gl, prog, 'u_sunColor'),
+    env.sun.color.r,
+    env.sun.color.g,
+    env.sun.color.b,
+  );
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_sunIntensity'), env.sun.intensity);
+
+  // Directional shadow map on texture unit 5
+  gl.activeTexture(gl.TEXTURE5);
+  gl.bindTexture(
+    gl.TEXTURE_2D,
+    shadowActive && shadowRecord ? shadowRecord.depthTexture : (fallbackWhite?.texture ?? null),
+  );
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_shadowMap'), 5);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_shadowEnabled'), shadowActive ? 1 : 0);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_shadowBias'), env.shadows.bias);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_shadowPcf'), env.shadows.pcfEnabled ? 1 : 0);
+
+  if (mat.shadingModel === 'lit-basic') {
+    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_specularStrength'), mat.specularStrength);
+    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_shininess'), mat.shininess);
+    return;
+  }
+
+  // Metallic-Roughness PBR + Normal Map + Occlusion + Point Lights + Debug View
+  gl.uniform1i(
+    getCachedUniformLocation(gl, prog, 'u_debugViewMode'),
+    debugViewModeToInt(env.debugViewMode),
+  );
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_cameraFar'), cmd.camera.far);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_metallic'), mat.metallic);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_roughness'), mat.roughness);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_normalScale'), mat.normalScale);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_occlusionStrength'), mat.occlusionStrength);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_iblIntensity'), env.ambient.iblIntensity);
+
+  const normalTex = mat.normalTexture ? (textures.get(mat.normalTexture.id) ?? null) : null;
+  bindTextureSlot(gl, prog, 1, 'u_normalMap', 'u_hasNormalMap', normalTex, fallbackWhite);
+
+  const mrTex = mat.metallicRoughnessTexture
+    ? (textures.get(mat.metallicRoughnessTexture.id) ?? null)
+    : null;
+  bindTextureSlot(
+    gl,
+    prog,
+    2,
+    'u_metallicRoughnessMap',
+    'u_hasMetallicRoughnessMap',
+    mrTex,
+    fallbackWhite,
+  );
+
+  const aoTex = mat.occlusionTexture ? (textures.get(mat.occlusionTexture.id) ?? null) : null;
+  bindTextureSlot(gl, prog, 3, 'u_occlusionMap', 'u_hasOcclusionMap', aoTex, fallbackWhite);
+
+  let activePoints = 0;
+  for (let i = 0; i < env.pointLights.length && activePoints < MAX_FORWARD_POINT_LIGHTS; i++) {
+    const light = env.pointLights[i];
+    if (!light || light.enabled === false || light.intensity <= 0) continue;
+    const base = activePoints * 3;
+    scratch.pointPos[base] = light.position.x;
+    scratch.pointPos[base + 1] = light.position.y;
+    scratch.pointPos[base + 2] = light.position.z;
+    scratch.pointColor[base] = light.color.r;
+    scratch.pointColor[base + 1] = light.color.g;
+    scratch.pointColor[base + 2] = light.color.b;
+    scratch.pointIntensity[activePoints] = light.intensity;
+    scratch.pointRange[activePoints] = light.range;
+    activePoints++;
+  }
+
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_pointLightCount'), activePoints);
+  if (activePoints > 0) {
+    gl.uniform3fv(getCachedUniformLocation(gl, prog, 'u_pointLightPos'), scratch.pointPos);
+    gl.uniform3fv(getCachedUniformLocation(gl, prog, 'u_pointLightColor'), scratch.pointColor);
+    gl.uniform1fv(
+      getCachedUniformLocation(gl, prog, 'u_pointLightIntensity'),
+      scratch.pointIntensity,
+    );
+    gl.uniform1fv(getCachedUniformLocation(gl, prog, 'u_pointLightRange'), scratch.pointRange);
+  }
+}
+
+export function uploadPostProcessUniforms(
+  gl: WebGL2RenderingContext,
+  prog: CompiledGlProgram,
+  config: PostProcessConfig,
+  bloomActive: boolean = false,
+): void {
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_sceneColor'), 0);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_bloomMap'), 1);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_bloomEnabled'), bloomActive ? 1 : 0);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_bloomIntensity'), config.bloomIntensity);
+  gl.uniform1i(
+    getCachedUniformLocation(gl, prog, 'u_toneMappingMode'),
+    toneMappingToInt(config.toneMapping),
+  );
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_exposure'), config.exposure);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_gamma'), config.gamma);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_contrast'), config.contrast);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_saturation'), config.saturation);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_vignette'), config.vignette);
+}

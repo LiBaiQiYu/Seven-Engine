@@ -1,0 +1,169 @@
+import { OUTPUT_ENCODING_CHUNK } from './shader-chunks';
+
+/**
+ * Depth-only directional shadow shaders and fullscreen post-processing shaders (GLSL ES 3.00).
+ */
+
+export const SHADOW_DEPTH_VERTEX_SHADER = `#version 300 es
+precision highp float;
+
+#define MAX_SKIN_JOINTS 48
+
+layout(location = 0) in vec3 a_position;
+layout(location = 5) in vec4 a_joints;
+layout(location = 6) in vec4 a_weights;
+
+uniform mat4 u_model;
+uniform mat4 u_lightViewProjection;
+uniform int u_skinningEnabled;
+uniform mat4 u_jointMatrices[MAX_SKIN_JOINTS];
+
+void main() {
+  vec4 localPos = vec4(a_position, 1.0);
+  if (u_skinningEnabled == 1) {
+    ivec4 j = clamp(ivec4(a_joints + 0.5), ivec4(0), ivec4(MAX_SKIN_JOINTS - 1));
+    mat4 skinMat =
+      a_weights.x * u_jointMatrices[j.x] +
+      a_weights.y * u_jointMatrices[j.y] +
+      a_weights.z * u_jointMatrices[j.z] +
+      a_weights.w * u_jointMatrices[j.w];
+    localPos = skinMat * localPos;
+  }
+  gl_Position = u_lightViewProjection * u_model * localPos;
+}
+`;
+
+export const SHADOW_DEPTH_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+
+void main() {
+  // Depth-only pass: hardware writes gl_FragCoord.z to DEPTH_ATTACHMENT.
+}
+`;
+
+export const POSTPROCESS_VERTEX_SHADER = `#version 300 es
+precision highp float;
+
+out vec2 v_uv;
+
+void main() {
+  vec2 pos = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  v_uv = pos;
+  gl_Position = vec4(pos * 2.0 - 1.0, 0.0, 1.0);
+}
+`;
+
+export const POSTPROCESS_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+
+uniform sampler2D u_sceneColor;
+uniform sampler2D u_bloomMap;
+uniform int u_bloomEnabled;
+uniform float u_bloomIntensity;
+uniform int u_toneMappingMode;
+uniform float u_exposure;
+uniform float u_gamma;
+uniform float u_contrast;
+uniform float u_saturation;
+uniform float u_vignette;
+
+out vec4 outColor;
+${OUTPUT_ENCODING_CHUNK}
+void main() {
+  vec3 hdr = texture(u_sceneColor, v_uv).rgb;
+  if (u_bloomEnabled == 1) {
+    hdr += texture(u_bloomMap, v_uv).rgb * u_bloomIntensity;
+  }
+  vec3 exposed = max(hdr * u_exposure, vec3(0.0));
+
+  vec3 mapped = exposed;
+  if (u_toneMappingMode == 1) {
+    mapped = exposed / (exposed + vec3(1.0));
+  } else if (u_toneMappingMode == 2) {
+    mapped = toneMapAces(exposed);
+  }
+
+  // Color grading: contrast & saturation in post-tonemap linear space
+  mapped = max((mapped - 0.5) * u_contrast + 0.5, vec3(0.0));
+  float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+  mapped = mix(vec3(luma), mapped, u_saturation);
+
+  // Subtle radial vignette
+  vec2 centered = v_uv * 2.0 - 1.0;
+  float vig = 1.0 - dot(centered, centered) * u_vignette * 0.45;
+  mapped *= clamp(vig, 0.25, 1.0);
+
+  vec3 finalSrgb = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / max(u_gamma, 0.1)));
+  outColor = vec4(finalSrgb, 1.0);
+}
+`;
+
+export const SKY_VERTEX_SHADER = `#version 300 es
+precision highp float;
+
+out vec2 v_ndc;
+
+void main() {
+  vec2 uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  vec2 ndc = uv * 2.0 - 1.0;
+  v_ndc = ndc;
+  // Pin fullscreen triangle to far depth plane (z = 1.0 in NDC) for zero overdraw behind opaque geometry
+  gl_Position = vec4(ndc, 1.0, 1.0);
+}
+`;
+
+export const SKY_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+
+in vec2 v_ndc;
+
+uniform mat4 u_invViewProjection;
+uniform vec3 u_sunDir;
+uniform vec3 u_sunColor;
+uniform vec3 u_skyZenith;
+uniform vec3 u_skyHorizon;
+uniform vec3 u_skyGround;
+uniform float u_skyIntensity;
+uniform float u_sunDiscSize;
+uniform float u_sunHaloIntensity;
+uniform int u_applyOutputEncoding;
+uniform int u_toneMappingMode;
+uniform float u_exposure;
+uniform float u_gamma;
+
+out vec4 outColor;
+${OUTPUT_ENCODING_CHUNK}
+void main() {
+  vec4 nearP = u_invViewProjection * vec4(v_ndc, -1.0, 1.0);
+  vec4 farP = u_invViewProjection * vec4(v_ndc, 1.0, 1.0);
+  vec3 nearW = nearP.xyz / max(abs(nearP.w), 1e-5) * sign(nearP.w == 0.0 ? 1.0 : nearP.w);
+  vec3 farW = farP.xyz / max(abs(farP.w), 1e-5) * sign(farP.w == 0.0 ? 1.0 : farP.w);
+  vec3 dir = normalize(farW - nearW);
+
+  float up = dir.y;
+  vec3 skyGrad = up >= 0.0
+    ? mix(u_skyHorizon, u_skyZenith, pow(clamp(up, 0.0, 1.0), 0.55))
+    : mix(u_skyHorizon * 0.72, u_skyGround, smoothstep(0.0, -0.35, up));
+
+  // Subtle atmospheric scattering glow near the horizon band
+  float horizonBand = exp(-abs(up) * 8.5);
+  vec3 color = (skyGrad + u_skyHorizon * (horizonBand * 0.22)) * u_skyIntensity;
+
+  // Solar Mie halo + crisp HDR solar disc aligned with directional sun
+  vec3 sunL = normalize(u_sunDir);
+  float sunCos = max(dot(dir, sunL), 0.0);
+  float aboveHorizon = smoothstep(-0.08, 0.06, up);
+  float halo = (pow(sunCos, 10.0) * 0.35 + pow(sunCos, 72.0) * 0.9) * u_sunHaloIntensity;
+  float discOuter = cos(max(u_sunDiscSize, 0.005));
+  float discInner = cos(max(u_sunDiscSize * 0.62, 0.003));
+  float disc = smoothstep(discOuter, discInner, sunCos) * 4.5;
+  color += u_sunColor * ((halo + disc) * aboveHorizon);
+
+  if (u_applyOutputEncoding == 1) {
+    color = applyToneMappingAndGamma(color, u_toneMappingMode, u_exposure, u_gamma);
+  }
+  outColor = vec4(color, 1.0);
+}
+`;

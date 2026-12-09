@@ -1,0 +1,167 @@
+import {
+  type IndexArray,
+  type Mesh,
+  type PrimitiveTopology,
+  type VertexComponentType,
+  packSkinningBuffer,
+} from '@ure/geometry';
+
+/** Maximum joint matrices uploaded per skinned GPU draw (safe under WebGL2 256-vec4 vertex uniform minimum). */
+export const MAX_GPU_SKIN_JOINTS = 48;
+
+/**
+ * Backend-agnostic opaque GPU handles and upload descriptors (URE-TD-001 §9.1, §20.1).
+ * Concrete WebGL2/WebGPU objects never leak across this boundary.
+ */
+
+declare const MESH_HANDLE_BRAND: unique symbol;
+declare const TEXTURE_HANDLE_BRAND: unique symbol;
+declare const FRAMEBUFFER_HANDLE_BRAND: unique symbol;
+declare const SHADOW_MAP_HANDLE_BRAND: unique symbol;
+
+export interface MeshHandle {
+  readonly id: string;
+  readonly primitiveCount: number;
+  readonly triangleCount: number;
+  readonly vertexCount: number;
+  readonly [MESH_HANDLE_BRAND]?: true;
+}
+
+export interface TextureHandle {
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
+  readonly [TEXTURE_HANDLE_BRAND]?: true;
+}
+
+export interface FramebufferHandle {
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
+  readonly [FRAMEBUFFER_HANDLE_BRAND]?: true;
+}
+
+export interface ShadowMapHandle {
+  readonly id: string;
+  readonly resolution: number;
+  readonly [SHADOW_MAP_HANDLE_BRAND]?: true;
+}
+
+export type ToneMappingMode = 'none' | 'reinhard' | 'aces';
+
+export interface PostProcessConfig {
+  enabled: boolean;
+  toneMapping: ToneMappingMode;
+  exposure: number;
+  gamma: number;
+  contrast: number;
+  saturation: number;
+  vignette: number;
+  bloomEnabled: boolean;
+  bloomThreshold: number;
+  bloomIntensity: number;
+  bloomRadius: number;
+  fxaaEnabled: boolean;
+}
+
+/** Packed stride per GPU billboard instance (`[px, py, pz, size, r, g, b, a, rot, frame, sx, sy]`). */
+export const BILLBOARD_INSTANCE_FLOATS = 12;
+
+/** Packed stride per 3D debug wireframe vertex (`[x, y, z, r, g, b, a]`). */
+export const DEBUG_LINE_FLOATS = 7;
+
+export type DebugViewMode = 'none' | 'normals' | 'depth';
+
+export interface DebugLinesBatch {
+  readonly vertices: Float32Array;
+  readonly vertexCount: number;
+  readonly depthTest?: boolean | undefined;
+}
+
+export interface InstancedBillboardBatch {
+  readonly id: string;
+  readonly instanceData: Float32Array;
+  readonly instanceCount: number;
+  readonly texture?: TextureHandle | null | undefined;
+  readonly tilesX?: number | undefined;
+  readonly tilesY?: number | undefined;
+  readonly blendMode?: 'additive' | 'alpha' | undefined;
+}
+
+export type TextureFormat = 'rgba8' | 'rgb8' | 'depth24';
+export type TextureFilter = 'nearest' | 'linear' | 'linear-mipmap-linear';
+export type TextureWrap = 'clamp-to-edge' | 'repeat' | 'mirrored-repeat';
+
+export interface TextureDesc {
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
+  readonly format?: TextureFormat | undefined;
+  readonly minFilter?: TextureFilter | undefined;
+  readonly magFilter?: 'nearest' | 'linear' | undefined;
+  readonly wrapS?: TextureWrap | undefined;
+  readonly wrapT?: TextureWrap | undefined;
+  readonly generateMipmaps?: boolean | undefined;
+  /** Tightly packed pixel buffer (e.g. RGBA8 `width * height * 4`), or `null` for empty render target. */
+  readonly data: Uint8Array | null;
+}
+
+export interface FramebufferDesc {
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
+  readonly colorAttachments?: number | undefined;
+  readonly depthAttachment?: boolean | undefined;
+}
+
+export interface GpuVertexAttribute {
+  readonly location: number;
+  readonly components: 1 | 2 | 3 | 4;
+  readonly type: VertexComponentType;
+  readonly normalized: boolean;
+  readonly strideBytes: number;
+  readonly offsetBytes: number;
+}
+
+export interface GpuPrimitiveDesc {
+  readonly topology: PrimitiveTopology;
+  readonly vertexData: Float32Array;
+  readonly vertexCount: number;
+  readonly triangleCount: number;
+  readonly strideBytes: number;
+  readonly attributes: readonly GpuVertexAttribute[];
+  readonly indices?: IndexArray | undefined;
+  /** Optional packed `[j0, j1, j2, j3, w0, w1, w2, w3]` per vertex for GPU skinning. */
+  readonly skinVertexData?: Float32Array | undefined;
+}
+
+export interface GpuMeshDesc {
+  readonly id: string;
+  readonly primitives: readonly GpuPrimitiveDesc[];
+}
+
+/** Convert a `@ure/geometry` `Mesh` into a backend upload descriptor (`GpuMeshDesc`). */
+export function meshToGpuMeshDesc(mesh: Mesh): GpuMeshDesc {
+  return {
+    id: mesh.id,
+    primitives: mesh.primitives.map((prim) => ({
+      topology: prim.topology,
+      vertexData: prim.vertices.data,
+      vertexCount: prim.vertexCount,
+      triangleCount: prim.triangleCount,
+      strideBytes: prim.vertices.strideBytes,
+      attributes: prim.vertices.attributes.map((attr) => ({
+        location: attr.location,
+        components: attr.components,
+        type: attr.type,
+        normalized: attr.normalized ?? false,
+        strideBytes: attr.strideBytes,
+        offsetBytes: attr.offsetBytes,
+      })),
+      indices: prim.indices,
+      skinVertexData: prim.skinning
+        ? packSkinningBuffer(prim.skinning, prim.vertexCount)
+        : undefined,
+    })),
+  };
+}

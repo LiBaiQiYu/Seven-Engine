@@ -6,6 +6,8 @@ import {
   type MeshHandle,
   type RenderSubmissionItem,
   type TextureDesc,
+  createParallaxParams,
+  createSubsurfaceParams,
 } from '@ure/renderer-core';
 import type { Scene } from '@ure/scene';
 import { Heightmap, Terrain } from '@ure/terrain';
@@ -16,6 +18,12 @@ import {
   WaterSurface,
   createWaterGridMesh,
 } from '@ure/water';
+import {
+  ARENA_POM_UV_SCALE,
+  DEFAULT_ARENA_POM_SCALE,
+  buildArenaParallaxHeightTexture,
+  sampleArenaGroundRelief,
+} from './arena-parallax';
 import { DOTA2_MOBA_PRESET } from './moba-water-preset';
 
 export interface ArenaObstacle {
@@ -105,33 +113,52 @@ function evaluateTerracedHeight(x: number, z: number): number {
 }
 
 function buildTerracedSplatTexture(heightmap: Heightmap): TextureDesc {
-  const size = 256;
+  const size = 1024;
   const data = new Uint8Array(size * size * 4);
   const normal = new Vector3();
 
   for (let py = 0; py < size; py++) {
-    const wz = heightmap.originZ + ((py + 0.5) / size) * heightmap.worldDepth;
+    const vNorm = (py + 0.5) / size;
+    const wz = heightmap.originZ + vNorm * heightmap.worldDepth;
     for (let px = 0; px < size; px++) {
-      const wx = heightmap.originX + ((px + 0.5) / size) * heightmap.worldWidth;
+      const uNorm = (px + 0.5) / size;
+      const wx = heightmap.originX + uNorm * heightmap.worldWidth;
       const h = heightmap.getHeightAt(wx, wz);
       heightmap.getNormalAt(wx, wz, normal);
       const { s, u } = riverCoords(wx, wz);
       const ramp = rampFactorAt(s, u);
+      const relief = sampleArenaGroundRelief(
+        uNorm * ARENA_POM_UV_SCALE,
+        vNorm * ARENA_POM_UV_SCALE,
+      );
 
       const grain = Math.sin(wx * 2.9 + wz * 1.7) * 0.5 + Math.cos(wx * 5.3 - wz * 4.1) * 0.5;
       const pebbleGrain =
         Math.sin(wx * 7.1 - wz * 5.8) * 0.5 + Math.cos(wx * 11.4 + wz * 8.9) * 0.5;
 
-      // Muted olive-slate riverbed silt & pebbles (low saturation so shallow river reads clear & organic)
-      let r = 44 + pebbleGrain * 6 + grain * 4;
-      let g = 62 + pebbleGrain * 7 + grain * 4;
-      let b = 60 + pebbleGrain * 5 + grain * 3;
+      // Muted olive-slate riverbed silt & cobble pebbles aligned with POM height relief
+      let r = 44 + pebbleGrain * 6 + grain * 4 + relief.slabTone * 5 - relief.mortar * 12;
+      let g = 62 + pebbleGrain * 7 + grain * 4 + relief.slabTone * 6 - relief.mortar * 14;
+      let b = 60 + pebbleGrain * 5 + grain * 3 + relief.slabTone * 5 - relief.mortar * 12;
 
       const grassT = smoothstep(0.28, 0.72, h);
       const direTint = smoothstep(-2.0, 2.5, s);
-      const meadowR = 72 + (1 - direTint) * 20 - direTint * 8 + grain * 5;
-      const meadowG = 128 + (1 - direTint) * 20 - direTint * 18 + grain * 6;
-      const meadowB = 76 + direTint * 24 + grain * 4;
+      // Moss-laced stone seams on low-ground lanes blend seamlessly with POM relief depth
+      const meadowR =
+        72 +
+        (1 - direTint) * 20 -
+        direTint * 8 +
+        grain * 5 +
+        relief.slabTone * 7 -
+        relief.mortar * 16;
+      const meadowG =
+        128 +
+        (1 - direTint) * 20 -
+        direTint * 18 +
+        grain * 6 +
+        relief.slabTone * 6 -
+        relief.mortar * 10;
+      const meadowB = 76 + direTint * 24 + grain * 4 + relief.slabTone * 5 - relief.mortar * 14;
 
       r = r + (meadowR - r) * grassT;
       g = g + (meadowG - g) * grassT;
@@ -145,31 +172,29 @@ function buildTerracedSplatTexture(heightmap: Heightmap): TextureDesc {
       b *= dampFactor * (1 - dampShore * 0.02);
 
       const highT = smoothstep(2.05, 2.52, h);
-      const tileGrid =
-        Math.abs(((((wx * 0.75) % 1) + 1) % 1) - 0.5) > 0.45 ||
-        Math.abs(((((wz * 0.75) % 1) + 1) % 1) - 0.5) > 0.45
-          ? -12
-          : 0;
-      const highR = 176 - direTint * 48 + tileGrid + grain * 4;
-      const highG = 164 - direTint * 34 + tileGrid + grain * 4;
-      const highB = 132 + direTint * 16 + tileGrid + grain * 4;
+      const stoneVar = relief.slabTone * 11;
+      const mortarDark = relief.mortar * 44;
+      const highR = 178 - direTint * 48 + stoneVar - mortarDark + grain * 4;
+      const highG = 166 - direTint * 34 + stoneVar - mortarDark * 0.92 + grain * 4;
+      const highB = 134 + direTint * 18 + stoneVar * 0.8 - mortarDark * 0.85 + grain * 4;
       r = r + (highR - r) * highT;
       g = g + (highG - g) * highT;
       b = b + (highB - b) * highT;
 
       const onRamp = ramp * smoothstep(0.75, 1.05, h) * (1 - smoothstep(2.42, 2.66, h));
       if (onRamp > 0.05) {
-        const stairStripe = Math.sin(Math.abs(s) * 8.5) > 0 ? 18 : -10;
-        r = r + (188 + stairStripe - r) * onRamp * 0.85;
-        g = g + (178 + stairStripe - g) * onRamp * 0.85;
-        b = b + (152 + stairStripe - b) * onRamp * 0.85;
+        const stairStripe = Math.sin(Math.abs(s) * 8.5) > 0 ? 16 : -10;
+        const rampMortar = relief.mortar * 36;
+        r = r + (188 + stairStripe + stoneVar * 0.7 - rampMortar - r) * onRamp * 0.85;
+        g = g + (178 + stairStripe + stoneVar * 0.7 - rampMortar * 0.94 - g) * onRamp * 0.85;
+        b = b + (152 + stairStripe + stoneVar * 0.6 - rampMortar * 0.88 - b) * onRamp * 0.85;
       }
 
       const cliffT = smoothstep(0.86, 0.7, normal.y) * (1 - onRamp * 0.85);
       if (cliffT > 0.01) {
-        r = r + (72 + grain * 8 - r) * cliffT;
-        g = g + (70 + grain * 8 - g) * cliffT;
-        b = b + (78 + grain * 8 - b) * cliffT;
+        r = r + (72 + grain * 8 - relief.mortar * 22 - r) * cliffT;
+        g = g + (70 + grain * 8 - relief.mortar * 20 - g) * cliffT;
+        b = b + (78 + grain * 8 - relief.mortar * 18 - b) * cliffT;
       }
 
       const idx = (py * size + px) * 4;
@@ -186,7 +211,7 @@ function buildTerracedSplatTexture(heightmap: Heightmap): TextureDesc {
     height: size,
     format: 'rgba8',
     data,
-    minFilter: 'linear',
+    minFilter: 'linear-mipmap-linear',
     magFilter: 'linear',
     wrapS: 'clamp-to-edge',
     wrapT: 'clamp-to-edge',
@@ -249,6 +274,7 @@ export function buildElevationArenaMap(
   });
 
   const splatTex = renderer.uploadTexture(buildTerracedSplatTexture(heightmap));
+  const pomHeightTex = renderer.uploadTexture(buildArenaParallaxHeightTexture());
   const terrainMat = new Material({
     id: 'mat:arena-terrain',
     shadingModel: 'pbr',
@@ -259,6 +285,16 @@ export function buildElevationArenaMap(
     wetness: DOTA2_MOBA_PRESET.terrain.wetness,
     wetPuddleScale: DOTA2_MOBA_PRESET.terrain.wetPuddleScale,
     ssrIntensity: DOTA2_MOBA_PRESET.terrain.ssrIntensity,
+    parallax: createParallaxParams({
+      heightTexture: pomHeightTex,
+      uvScale: ARENA_POM_UV_SCALE,
+      scale: DEFAULT_ARENA_POM_SCALE,
+      steps: 20,
+      selfShadowStrength: 0.72,
+      cavityStrength: 0.44,
+      normalStrength: 2.5,
+      displaceBaseUv: true,
+    }),
     castShadow: true,
     receiveShadow: true,
   });
@@ -520,6 +556,12 @@ export function buildElevationArenaMap(
     baseColor: { r: 0.17, g: 0.52, b: 0.26, a: 1 },
     metallic: 0.02,
     roughness: 0.78,
+    subsurface: createSubsurfaceParams({
+      strength: 0.95,
+      color: { r: 0.42, g: 0.96, b: 0.28, a: 1 },
+      power: 3.1,
+      distortion: 0.45,
+    }),
     castShadow: true,
     receiveShadow: true,
   });
@@ -539,7 +581,7 @@ export function buildElevationArenaMap(
     id: 'mat:arena-optical-lens',
     shadingModel: 'pbr',
     baseColor: { r: 0.82, g: 0.96, b: 1.0, a: 1 },
-    roughness: 0.08,
+    roughness: 0.06,
     metallic: 0.05,
     transmission: 0.94,
     ior: 1.42,
@@ -552,7 +594,26 @@ export function buildElevationArenaMap(
     castShadow: false,
     receiveShadow: false,
   });
+  // Frosted rough optical glass sphere showcasing SceneColorPyramid mip-blurred refraction (ADR-0019)
+  const frostedLensMat = new Material({
+    id: 'mat:arena-frosted-lens',
+    shadingModel: 'pbr',
+    baseColor: { r: 0.84, g: 0.94, b: 1.0, a: 1 },
+    roughness: 0.34,
+    metallic: 0.04,
+    transmission: 0.9,
+    ior: 1.38,
+    refractionThickness: 1.25,
+    chromaticDispersion: 0.28,
+    fresnelRimColor: { r: 0.62, g: 0.9, b: 1.0, a: 1 },
+    fresnelRimIntensity: 0.95,
+    fresnelPower: 3.1,
+    refractionTint: { r: 0.92, g: 0.96, b: 1.0, a: 1 },
+    castShadow: false,
+    receiveShadow: false,
+  });
   materials.set(lensMat.id, lensMat);
+  materials.set(frostedLensMat.id, frostedLensMat);
   const lensPositions: readonly [number, number][] = [
     [6.4, -7.2],
     [-2.8, 0.2],
@@ -564,7 +625,7 @@ export function buildElevationArenaMap(
       name: `OpticalLensOrb-${i}`,
       renderable: {
         meshId: lensMesh.id,
-        materialId: lensMat.id,
+        materialId: i === 1 ? frostedLensMat.id : lensMat.id,
         localBounds: lensMesh.bounds,
         castShadow: false,
         receiveShadow: false,

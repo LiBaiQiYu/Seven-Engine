@@ -71,6 +71,8 @@ export class PlaygroundHud {
   private readonly assetsEl: HTMLElement;
   private readonly backendEl: HTMLElement;
   private readonly ecsEl: HTMLElement;
+  private readonly gpuPassEl: HTMLElement;
+  private readonly passProfileEl: HTMLElement;
   private readonly animSelect: HTMLSelectElement;
   private readonly sparklineMetaEl: HTMLElement;
   public readonly sparklineCanvas: HTMLCanvasElement;
@@ -99,6 +101,8 @@ export class PlaygroundHud {
     this.assetsEl = requireEl<HTMLElement>('stat-assets');
     this.backendEl = requireEl<HTMLElement>('stat-backend');
     this.ecsEl = requireEl<HTMLElement>('stat-ecs');
+    this.gpuPassEl = requireEl<HTMLElement>('stat-gpu-pass');
+    this.passProfileEl = requireEl<HTMLElement>('pass-profile-line');
     this.sparklineMetaEl = requireEl<HTMLElement>('sparkline-meta');
     this.sparklineCanvas = requireEl<HTMLCanvasElement>('profiler-sparkline');
     this.pickedEl = requireEl<HTMLElement>('stat-picked');
@@ -334,6 +338,20 @@ export class PlaygroundHud {
     }
     if (profileSummary) {
       this.sparklineMetaEl.textContent = `Avg ${profileSummary.avgFrameMs.toFixed(1)} · P95 ${profileSummary.p95FrameMs.toFixed(1)}ms`;
+      const gpuLabel =
+        profileSummary.avgGpuFrameMs !== null
+          ? `${profileSummary.avgGpuFrameMs.toFixed(2)}ms`
+          : `${stats.renderSubmitTimeMs.toFixed(2)}ms CPU`;
+      this.gpuPassEl.textContent = `${gpuLabel} · ${stats.renderTargetSwitches}RT/${stats.framebufferCopies}CP`;
+      const activePasses = profileSummary.passSummaries
+        .filter((p) => p.lastDrawCalls > 0 || p.avgCpuMs > 0.01)
+        .slice(0, 5)
+        .map(
+          (p) =>
+            `${p.name}:${p.avgGpuMs !== null ? `${p.avgGpuMs.toFixed(1)}g` : `${p.avgCpuMs.toFixed(1)}c`}(${p.lastDrawCalls})`,
+        );
+      this.passProfileEl.textContent =
+        activePasses.length > 0 ? `Passes: ${activePasses.join(' · ')}` : 'Passes: --';
     }
     return true;
   }

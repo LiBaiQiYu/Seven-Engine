@@ -22,6 +22,8 @@ export interface QueuedRenderItem {
   renderOrder: number;
   distanceSq: number;
   shadingSortKey: number;
+  blendSortKey: number;
+  refractionLayerKey: number;
   castShadow: boolean;
   jointMatrices: Float32Array | null;
 }
@@ -36,8 +38,24 @@ function compareOpaque(a: QueuedRenderItem, b: QueuedRenderItem): number {
 
 function compareTransparent(a: QueuedRenderItem, b: QueuedRenderItem): number {
   if (a.renderOrder !== b.renderOrder) return a.renderOrder - b.renderOrder;
-  // Back-to-front for correct alpha blending
-  return b.distanceSq - a.distanceSq;
+  // Back-to-front for correct alpha / premultiplied blending; tie-break by blend layer then mesh ID
+  const distDiff = b.distanceSq - a.distanceSq;
+  if (Math.abs(distDiff) > 1e-4) return distDiff;
+  if (a.blendSortKey !== b.blendSortKey) return a.blendSortKey - b.blendSortKey;
+  if (a.mesh.id !== b.mesh.id) return a.mesh.id < b.mesh.id ? -1 : 1;
+  return 0;
+}
+
+function compareRefraction(a: QueuedRenderItem, b: QueuedRenderItem): number {
+  if (a.renderOrder !== b.renderOrder) return a.renderOrder - b.renderOrder;
+  // Render planar water refraction before curved volumetric lenses/shields at equal renderOrder
+  if (a.refractionLayerKey !== b.refractionLayerKey) {
+    return a.refractionLayerKey - b.refractionLayerKey;
+  }
+  const distDiff = b.distanceSq - a.distanceSq;
+  if (Math.abs(distDiff) > 1e-4) return distDiff;
+  if (a.mesh.id !== b.mesh.id) return a.mesh.id < b.mesh.id ? -1 : 1;
+  return 0;
 }
 
 /**
@@ -127,6 +145,14 @@ export class RenderQueue {
         : item.material.shadingModel === 'lit-basic'
           ? 1
           : 2;
+    const blendSortKey =
+      item.material.blendMode === 'alpha' ? 0 : item.material.blendMode === 'premultiplied' ? 1 : 2;
+    const refractionLayerKey =
+      item.material.refractionStyle === 'water'
+        ? 0
+        : item.material.refractionStyle === 'lens'
+          ? 1
+          : 2;
     const castShadow = item.castShadow ?? item.material.castShadow;
     const jointMatrices = item.jointMatrices ?? null;
 
@@ -159,6 +185,8 @@ export class RenderQueue {
         renderOrder,
         distanceSq,
         shadingSortKey,
+        blendSortKey,
+        refractionLayerKey,
         castShadow,
         jointMatrices,
       };
@@ -170,6 +198,8 @@ export class RenderQueue {
       slot.renderOrder = renderOrder;
       slot.distanceSq = distanceSq;
       slot.shadingSortKey = shadingSortKey;
+      slot.blendSortKey = blendSortKey;
+      slot.refractionLayerKey = refractionLayerKey;
       slot.castShadow = castShadow;
       slot.jointMatrices = jointMatrices;
     }
@@ -182,7 +212,7 @@ export class RenderQueue {
   public sort(): void {
     this._opaqueItems.sort(compareOpaque);
     this._waterItems.sort(compareTransparent);
-    this._refractionItems.sort(compareTransparent);
+    this._refractionItems.sort(compareRefraction);
     this._distortionItems.sort(compareTransparent);
     this._transparentItems.sort(compareTransparent);
   }

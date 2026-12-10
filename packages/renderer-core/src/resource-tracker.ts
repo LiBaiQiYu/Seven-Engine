@@ -10,6 +10,12 @@ import {
   meshToGpuMeshDesc,
 } from './handles';
 import type { FrameRenderStats, IRenderBackend } from './render-backend';
+import {
+  type TransientPoolStats,
+  TransientRenderTargetPool,
+  type TransientTargetSpec,
+  computeTrackerMemoryBytes,
+} from './transient-target-pool';
 
 const SCENE_TARGET_ID = '__ure_scene_target__';
 const SCENE_COPY_TARGET_ID = '__ure_scene_copy__';
@@ -34,23 +40,61 @@ export class RendererResourceTracker {
   private sceneTargetColorAttachments = 1;
   private sceneCopyTargetHandle: FramebufferHandle | null = null;
   private sceneCopyHasDepthTexture = false;
+  private sceneCopyHasColorMipmaps = false;
   private distortionTargetHandle: FramebufferHandle | null = null;
+  private readonly transientPool: TransientRenderTargetPool;
 
   public constructor(
     private readonly backend: IRenderBackend,
     private readonly stats: FrameRenderStats,
-  ) {}
+  ) {
+    this.transientPool = new TransientRenderTargetPool(backend, 60);
+  }
 
-  public uploadMesh(mesh: Mesh): MeshHandle {
+  public beginFramePool(): void {
+    this.transientPool.beginFrame();
+  }
+
+  public acquireTransientTarget(spec: TransientTargetSpec): FramebufferHandle {
+    const handle = this.transientPool.acquire(spec);
+    this.recomputeMemoryStats();
+    return handle;
+  }
+
+  public releaseTransientTarget(handle: FramebufferHandle): void {
+    this.transientPool.release(handle);
+  }
+
+  public endFramePool(): TransientPoolStats {
+    this.transientPool.endFrame();
+    const poolStats = this.transientPool.getStats();
+    this.stats.transientPoolHits = poolStats.poolHits;
+    this.stats.transientPoolMisses = poolStats.poolMisses;
+    this.recomputeMemoryStats();
+    return poolStats;
+  }
+
+  public getTransientPoolStats(): TransientPoolStats {
+    return this.transientPool.getStats();
+  }
+
+  public uploadMesh(mesh: Mesh, dynamic: boolean = false): MeshHandle {
     const existing = this.meshHandles.get(mesh.id);
     if (existing) return existing;
-    const desc = meshToGpuMeshDesc(mesh);
+    const desc = meshToGpuMeshDesc(mesh, dynamic);
     const handle = this.backend.createMesh(desc);
     this.meshDescriptors.set(mesh.id, desc);
     this.meshHandles.set(mesh.id, handle);
     this.stats.gpuMeshes = this.meshHandles.size;
     this.recomputeMemoryStats();
     return handle;
+  }
+
+  public updateMeshVertices(id: string, primitiveIndex: number, vertexData: Float32Array): boolean {
+    const handle = this.meshHandles.get(id);
+    if (!handle || !this.backend.updateMeshVertices) return false;
+    this.backend.updateMeshVertices(handle, primitiveIndex, vertexData);
+    return true;
   }
 
   public getMeshHandle(id: string): MeshHandle | undefined {
@@ -171,6 +215,7 @@ export class RendererResourceTracker {
     width: number,
     height: number,
     withDepthTexture: boolean,
+    withColorMipmaps: boolean = false,
   ): FramebufferHandle {
     const w = Math.max(1, Math.round(width));
     const h = Math.max(1, Math.round(height));
@@ -178,7 +223,8 @@ export class RendererResourceTracker {
       this.sceneCopyTargetHandle &&
       this.sceneCopyTargetHandle.width === w &&
       this.sceneCopyTargetHandle.height === h &&
-      this.sceneCopyHasDepthTexture === withDepthTexture
+      this.sceneCopyHasDepthTexture === withDepthTexture &&
+      this.sceneCopyHasColorMipmaps === withColorMipmaps
     ) {
       return this.sceneCopyTargetHandle;
     }
@@ -192,8 +238,10 @@ export class RendererResourceTracker {
       colorAttachments: 1,
       depthAttachment: withDepthTexture,
       depthTexture: withDepthTexture,
+      generateColorMipmaps: withColorMipmaps,
     });
     this.sceneCopyHasDepthTexture = withDepthTexture;
+    this.sceneCopyHasColorMipmaps = withColorMipmaps;
     this.recomputeMemoryStats();
     return this.sceneCopyTargetHandle;
   }
@@ -228,7 +276,9 @@ export class RendererResourceTracker {
     this.sceneTargetColorAttachments = 1;
     this.sceneCopyTargetHandle = null;
     this.sceneCopyHasDepthTexture = false;
+    this.sceneCopyHasColorMipmaps = false;
     this.distortionTargetHandle = null;
+    this.transientPool.handleContextLost();
     this.recomputeMemoryStats();
   }
 
@@ -257,11 +307,13 @@ export class RendererResourceTracker {
       this.backend.destroyFramebuffer(this.sceneCopyTargetHandle);
       this.sceneCopyTargetHandle = null;
       this.sceneCopyHasDepthTexture = false;
+      this.sceneCopyHasColorMipmaps = false;
     }
     if (this.distortionTargetHandle) {
       this.backend.destroyFramebuffer(this.distortionTargetHandle);
       this.distortionTargetHandle = null;
     }
+    this.transientPool.disposeAll();
     for (const handle of this.meshHandles.values()) this.backend.destroyMesh(handle);
     for (const handle of this.textureHandles.values()) this.backend.destroyTexture(handle);
     for (const handle of this.framebufferHandles.values()) this.backend.destroyFramebuffer(handle);
@@ -280,43 +332,28 @@ export class RendererResourceTracker {
   }
 
   private recomputeMemoryStats(): void {
-    let geomBytes = 0;
-    for (const desc of this.meshDescriptors.values()) {
-      for (const p of desc.primitives) {
-        geomBytes += p.vertexData.byteLength;
-        if (p.indices) geomBytes += p.indices.byteLength;
-        if (p.skinVertexData) geomBytes += p.skinVertexData.byteLength;
-      }
-    }
-
-    let texBytes = 0;
-    for (const desc of this.textureDescriptors.values()) {
-      const bpp = desc.format === 'rgb8' ? 3 : 4;
-      const mipFactor = desc.generateMipmaps ? 1.33 : 1;
-      texBytes += Math.round(desc.width * desc.height * bpp * mipFactor);
-    }
-    for (const desc of this.framebufferDescriptors.values()) {
-      const colorCount = desc.colorAttachments ?? 1;
-      const depthBytes = desc.depthAttachment ? 4 : 0;
-      texBytes += desc.width * desc.height * (colorCount * 4 + depthBytes);
-    }
-    if (this.shadowMapHandle) {
-      texBytes += this.shadowMapHandle.resolution * this.shadowMapHandle.resolution * 4;
-    }
-    if (this.sceneTargetHandle) {
-      // Estimated RGBA16F color attachment(s) (8 Bpp each) + DEPTH_COMPONENT24 (4 Bpp)
-      const bpp = this.sceneTargetColorAttachments * 8 + 4;
-      texBytes += this.sceneTargetHandle.width * this.sceneTargetHandle.height * bpp;
-    }
-    if (this.sceneCopyTargetHandle) {
-      const bpp = this.sceneCopyHasDepthTexture ? 12 : 8;
-      texBytes += this.sceneCopyTargetHandle.width * this.sceneCopyTargetHandle.height * bpp;
-    }
-    if (this.distortionTargetHandle) {
-      texBytes += this.distortionTargetHandle.width * this.distortionTargetHandle.height * 16;
-    }
-
-    this.stats.geometryMemoryBytes = geomBytes;
-    this.stats.textureMemoryBytes = texBytes;
+    const poolStats = this.transientPool.getStats();
+    const mem = computeTrackerMemoryBytes(
+      this.meshDescriptors.values(),
+      this.textureDescriptors.values(),
+      this.framebufferDescriptors.values(),
+      this.shadowMapHandle,
+      this.sceneTargetHandle,
+      this.sceneTargetColorAttachments,
+      this.sceneCopyTargetHandle,
+      this.sceneCopyHasDepthTexture,
+      this.sceneCopyHasColorMipmaps,
+      this.distortionTargetHandle,
+      poolStats.estimatedMemoryBytes,
+    );
+    const managedTargets =
+      (this.shadowMapHandle ? 1 : 0) +
+      (this.sceneTargetHandle ? 1 : 0) +
+      (this.sceneCopyTargetHandle ? 1 : 0) +
+      (this.distortionTargetHandle ? 1 : 0);
+    this.stats.activeRenderTargets =
+      managedTargets + this.framebufferHandles.size + poolStats.totalTargets;
+    this.stats.geometryMemoryBytes = mem.geometryBytes;
+    this.stats.textureMemoryBytes = mem.textureBytes;
   }
 }

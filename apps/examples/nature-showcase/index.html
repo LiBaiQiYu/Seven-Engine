@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>URE · Phase 5 Wind &amp; Meadow Sanctuary（GPU 交互草地 · PBD 布料 · 动态树木）</title>
+  </head>
+  <body>
+    <canvas id="viewport"></canvas>
+
+    <aside id="hud-top" aria-label="Wind & Meadow Controls">
+      <div class="hud-header">
+        <div>
+          <h1>URE Wind &amp; Meadow</h1>
+          <p class="subtitle">@ure/dynamics GPU 交互草地 · PBD 物理布料 · 三层级风动树木</p>
+        </div>
+        <button id="btn-toggle-hud" type="button" title="折叠面板">−</button>
+      </div>
+
+      <div id="hud-body">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <span class="stat-label">FPS / 帧耗</span>
+            <strong id="stat-fps">--</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">GPU 实例化草叶</span>
+            <strong id="stat-grass">20,000 根 · 1 DC</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">PBD 布料 / 动态树</span>
+            <strong id="stat-cloth">3 块布料 · 4 棵树</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">GPU / RT 切换</span>
+            <strong id="stat-gpu">--</strong>
+          </div>
+        </div>
+
+        <div class="toggle-row">
+          <button id="btn-storm" type="button"><kbd>B</kbd> 暴风模式 关</button>
+          <button id="btn-patrol" type="button" class="active-emerald">
+            <kbd>P</kbd> 自动踏草 开
+          </button>
+          <button id="btn-clouds" type="button" class="active-cyan"><kbd>C</kbd> 体积云 开</button>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>风速强度 (Wind Speed)</span>
+            <span id="val-wind-speed">5.2 m/s</span>
+          </div>
+          <input id="range-wind-speed" type="range" min="0" max="18" step="0.2" value="5.2" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>风向方位 (Wind Direction)</span>
+            <span id="val-wind-dir">32°</span>
+          </div>
+          <input id="range-wind-dir" type="range" min="-180" max="180" step="2" value="32" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>布料刚度 (Cloth Stiffness)</span>
+            <span id="val-stiff">0.90</span>
+          </div>
+          <input id="range-stiff" type="range" min="0.25" max="1.0" step="0.02" value="0.9" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>太阳仰角 (Sun Elevation)</span>
+            <span id="val-sun">28°</span>
+          </div>
+          <input id="range-sun" type="range" min="12" max="68" step="1" value="28" />
+        </div>
+
+        <div id="status-line" class="status-line">
+          金铜交互球正自动巡游草地并撞击丝绸旗帜（WASD 或单击草地可接管操控；Space 释放风爆冲击）。
+        </div>
+      </div>
+    </aside>
+
+    <div id="hint-pill">
+      左键拖拽旋转 · 单击草地/WASD 操控铜球踏草撞布 · Space 风爆冲击 · B 暴风 · Q 切换视角
+    </div>
+
+    <div id="action-bar" aria-label="Wind Impulse & Camera Presets">
+      <button id="btn-gust" type="button" class="active-amber"><kbd>Space</kbd> 风爆冲击</button>
+      <button id="btn-cam-0" type="button" class="active-cyan"><kbd>1</kbd> 风场全景</button>
+      <button id="btn-cam-1" type="button"><kbd>2</kbd> 踏草交互</button>
+      <button id="btn-cam-2" type="button"><kbd>3</kbd> 布料撞击</button>
+      <button id="btn-cam-3" type="button"><kbd>4</kbd> 动态树木</button>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -122,6 +122,11 @@ export function executeSkyPass(
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_skyIntensity'), sky.intensity);
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_sunDiscSize'), sky.sunDiscSize);
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_sunHaloIntensity'), sky.sunHaloIntensity);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_cloudsEnabled'), sky.cloudsEnabled ? 1 : 0);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_cloudCoverage'), sky.cloudCoverage ?? 0.48);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_cloudDensity'), sky.cloudDensity ?? 0.95);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_cloudSpeed'), sky.cloudSpeed ?? 0.45);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_cloudTime'), sky.cloudTime ?? 0);
   gl.uniform1i(
     getCachedUniformLocation(gl, prog, 'u_applyOutputEncoding'),
     command.applyOutputEncoding ? 1 : 0,

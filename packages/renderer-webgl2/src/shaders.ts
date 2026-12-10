@@ -1,3 +1,4 @@
+import { FOLIAGE_WIND_VERTEX_CHUNK } from './foliage-wind-chunk';
 import {
   OCT_NORMAL_CHUNK,
   OUTPUT_ENCODING_CHUNK,
@@ -39,7 +40,7 @@ out vec3 v_worldPos;
 out vec3 v_worldNormal;
 out vec2 v_uv;
 out vec4 v_shadowCoord;
-
+${FOLIAGE_WIND_VERTEX_CHUNK}
 void main() {
   vec4 localPos = vec4(a_position, 1.0);
   vec3 localNorm = a_normal;
@@ -55,6 +56,9 @@ void main() {
   }
 
   vec4 worldPos = u_model * localPos;
+  if (u_foliageWindEnabled == 1) {
+    worldPos.xyz += computeFoliageWindOffset(localPos.xyz, worldPos.xyz, u_model[3].xyz);
+  }
   v_worldPos = worldPos.xyz;
   vec3 wn = normalize(u_normalMatrix * localNorm);
   v_worldNormal = wn;

@@ -5,7 +5,7 @@ import type { ColorLike } from '@ure/math';
  */
 
 export type AlphaMode = 'opaque' | 'mask' | 'blend';
-export type BlendMode = 'alpha' | 'additive';
+export type BlendMode = 'alpha' | 'premultiplied' | 'additive';
 export type CullMode = 'none' | 'back' | 'front';
 export type DepthCompare = 'less' | 'lequal' | 'always' | 'never';
 

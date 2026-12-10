@@ -1,4 +1,5 @@
 import { SeededRandom, Vector3, clamp } from '@ure/math';
+import { sampleCurlNoise3D } from './curl-noise';
 import { evaluateColorCurve, evaluateScalarCurve } from './curves';
 import {
   type ColorStop,
@@ -9,6 +10,7 @@ import {
   type ParticleCollisionFn,
   type ParticleEmitterConfig,
   type ParticleExternalForceFn,
+  type ParticleShadingMode,
   type ScalarStop,
 } from './types';
 
@@ -36,6 +38,8 @@ export class ParticleEmitter {
   public readonly velocityDirection: Vector3;
   public readonly acceleration: Vector3;
   public readonly instanceBuffer: Float32Array;
+  /** Contiguous per-particle 3D world velocity `[vx, vy, vz]` for GPU velocity-stretched billboards. */
+  public readonly velocityBuffer: Float32Array;
 
   public shape: EmitterShape;
   public emissionRate: number;
@@ -56,6 +60,11 @@ export class ParticleEmitter {
   public textureAnimCycles: number;
   public blendMode: ParticleBlendMode;
   public billboardMode: ParticleBillboardMode;
+  public shadingMode: ParticleShadingMode;
+  public stretchFactor: number;
+  public curlNoiseStrength: number;
+  public curlNoiseFrequency: number;
+  public curlNoiseSpeed: number;
   public collisionPlaneY: number | null;
   public collisionFn: ParticleCollisionFn | null;
   public externalForceFn: ParticleExternalForceFn | null;
@@ -77,8 +86,10 @@ export class ParticleEmitter {
 
   private readonly rng: SeededRandom;
   private readonly scratchExtAcc = new Vector3();
+  private readonly scratchCurl = new Vector3();
   private _activeCount = 0;
   private emissionAccumulator = 0;
+  private simClock = 0;
 
   public constructor(config: ParticleEmitterConfig) {
     this.id = config.id;
@@ -105,6 +116,11 @@ export class ParticleEmitter {
     this.textureAnimCycles = Math.max(0.01, config.textureAnimCycles ?? 1);
     this.blendMode = config.blendMode ?? 'additive';
     this.billboardMode = config.billboardMode ?? 'camera';
+    this.shadingMode = config.shadingMode ?? 'standard';
+    this.stretchFactor = clamp(config.stretchFactor ?? 0.18, 0, 2);
+    this.curlNoiseStrength = Math.max(0, config.curlNoiseStrength ?? 0);
+    this.curlNoiseFrequency = Math.max(0.05, config.curlNoiseFrequency ?? 1.2);
+    this.curlNoiseSpeed = Math.max(0, config.curlNoiseSpeed ?? 1.0);
     this.collisionPlaneY = config.collisionPlaneY === undefined ? null : config.collisionPlaneY;
     this.collisionFn = config.collisionFn ?? null;
     this.externalForceFn = config.externalForceFn ?? null;
@@ -126,6 +142,7 @@ export class ParticleEmitter {
     this.rotation = new Float32Array(cap);
     this.angularVel = new Float32Array(cap);
     this.instanceBuffer = new Float32Array(cap * PARTICLE_INSTANCE_FLOATS);
+    this.velocityBuffer = new Float32Array(cap * 3);
   }
 
   public get activeCount(): number {
@@ -135,6 +152,11 @@ export class ParticleEmitter {
   /** Zero-copy view into the currently active packed GPU instance floats. */
   public getActiveInstanceSlice(): Float32Array {
     return this.instanceBuffer.subarray(0, this._activeCount * PARTICLE_INSTANCE_FLOATS);
+  }
+
+  /** Zero-copy view into the currently active 3D velocity buffer (`3 floats / particle`). */
+  public getActiveVelocitySlice(): Float32Array {
+    return this.velocityBuffer.subarray(0, this._activeCount * 3);
   }
 
   public clear(): void {
@@ -157,6 +179,7 @@ export class ParticleEmitter {
   /** Advance particle simulation by `deltaTime` seconds and update packed GPU `instanceBuffer`. */
   public update(deltaTime: number, maxAllowed: number = this.capacity): void {
     const dt = Math.max(0, Math.min(deltaTime, 0.1));
+    this.simClock += dt;
     const budget = Math.min(this.capacity, Math.max(0, Math.floor(maxAllowed)));
 
     // 1. Spawn new particles continuously if enabled
@@ -202,6 +225,19 @@ export class ParticleEmitter {
       let totalAx = ax;
       let totalAy = ay;
       let totalAz = az;
+      if (this.curlNoiseStrength > 0.001) {
+        sampleCurlNoise3D(
+          curPx,
+          curPy,
+          curPz,
+          this.curlNoiseFrequency,
+          this.simClock * this.curlNoiseSpeed,
+          this.scratchCurl,
+        );
+        totalAx += this.scratchCurl.x * this.curlNoiseStrength;
+        totalAy += this.scratchCurl.y * this.curlNoiseStrength;
+        totalAz += this.scratchCurl.z * this.curlNoiseStrength;
+      }
       if (this.externalForceFn) {
         this.scratchExtAcc.set(0, 0, 0);
         this.externalForceFn(curPx, curPy, curPz, curVx, curVy, curVz, this.scratchExtAcc);
@@ -246,12 +282,17 @@ export class ParticleEmitter {
   private packInstances(): void {
     const totalFrames = this.textureTilesX * this.textureTilesY;
     const stretched = this.billboardMode === 'stretched';
+    const encodeLifeInFrame = totalFrames <= 1 && this.shadingMode !== 'standard';
     const out = this.instanceBuffer;
+    const velOut = this.velocityBuffer;
 
     for (let i = 0; i < this._activeCount; i++) {
       const life = Math.max(1e-5, this.lifetime[i] ?? 1);
       const t = clamp((this.age[i] ?? 0) / life, 0, 1);
       const dst = i * PARTICLE_INSTANCE_FLOATS;
+      const vx = this.velX[i] ?? 0;
+      const vy = this.velY[i] ?? 0;
+      const vz = this.velZ[i] ?? 0;
 
       out[dst] = this.posX[i] ?? 0;
       out[dst + 1] = this.posY[i] ?? 0;
@@ -261,17 +302,25 @@ export class ParticleEmitter {
       evaluateColorCurve(this.colorOverLifetime, t, out, dst + 4);
 
       out[dst + 8] = this.rotation[i] ?? 0;
-      out[dst + 9] =
-        totalFrames > 1 ? Math.floor(t * this.textureAnimCycles * totalFrames) % totalFrames : 0;
+      out[dst + 9] = encodeLifeInFrame
+        ? t
+        : totalFrames > 1
+          ? Math.floor(t * this.textureAnimCycles * totalFrames) % totalFrames
+          : 0;
 
       if (stretched) {
-        const spd = Math.hypot(this.velX[i] ?? 0, this.velY[i] ?? 0, this.velZ[i] ?? 0);
-        out[dst + 10] = 0.45;
-        out[dst + 11] = clamp(1 + spd * 0.45, 1, 3.5);
+        const spd = Math.hypot(vx, vy, vz);
+        out[dst + 10] = 0.36;
+        out[dst + 11] = clamp(1 + spd * (0.35 + this.stretchFactor * 1.4), 1, 5.2);
       } else {
         out[dst + 10] = 1;
         out[dst + 11] = 1;
       }
+
+      const vDst = i * 3;
+      velOut[vDst] = vx;
+      velOut[vDst + 1] = vy;
+      velOut[vDst + 2] = vz;
     }
   }
 

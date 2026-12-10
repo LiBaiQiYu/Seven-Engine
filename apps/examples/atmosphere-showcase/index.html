@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>URE · Phase 2 Sunlit Sanctuary（CSM 级联阴影 · 体积光柱 · 接触阴影 · 深度贴花）</title>
+  </head>
+  <body>
+    <canvas id="viewport"></canvas>
+
+    <aside id="hud-top" aria-label="Atmosphere & Shadow Controls">
+      <div class="hud-header">
+        <div>
+          <h1>URE Sunlit Sanctuary</h1>
+          <p class="subtitle">CSM 3-Cascade · Volumetric God Rays · Contact Shadows · Decals</p>
+        </div>
+        <button id="btn-toggle-hud" type="button" title="折叠面板">−</button>
+      </div>
+
+      <div id="hud-body">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <span class="stat-label">FPS / 帧耗</span>
+            <strong id="stat-fps">--</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">阴影管线</span>
+            <strong id="stat-shadow">CSM 3× · 接触阴影</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">体积步进 / 贴花</span>
+            <strong id="stat-vol">24 步 · 6 贴花</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">GPU / RT 切换</span>
+            <strong id="stat-gpu">--</strong>
+          </div>
+        </div>
+
+        <div class="toggle-row">
+          <button id="btn-csm-toggle" type="button" class="active-amber">
+            <kbd>C</kbd> CSM 3级
+          </button>
+          <button id="btn-contact-toggle" type="button" class="active-amber">
+            <kbd>X</kbd> 接触阴影
+          </button>
+          <button id="btn-vol-toggle" type="button" class="active-cyan">
+            <kbd>V</kbd> 体积光柱
+          </button>
+        </div>
+
+        <div class="toggle-row">
+          <button id="btn-vol-debug" type="button"><kbd>B</kbd> 仅体积光</button>
+          <button id="btn-ssr-toggle" type="button" class="active-cyan">
+            <kbd>R</kbd> 积水 SSR
+          </button>
+          <button id="btn-quality" type="button" class="active-violet">Quality</button>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>太阳方位角 (Sun Azimuth)</span>
+            <span id="val-azimuth">58°</span>
+          </div>
+          <input id="range-azimuth" type="range" min="-30" max="150" step="1" value="58" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>太阳仰角 (Sun Elevation)</span>
+            <span id="val-elevation">27°</span>
+          </div>
+          <input id="range-elevation" type="range" min="12" max="62" step="1" value="27" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>全局雾浓度 (Fog Density)</span>
+            <span id="val-density">0.006</span>
+          </div>
+          <input
+            id="range-density"
+            type="range"
+            min="0.001"
+            max="0.020"
+            step="0.0005"
+            value="0.0055"
+          />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>光柱散射强度 (Sun Scattering)</span>
+            <span id="val-scatter">0.72</span>
+          </div>
+          <input id="range-scatter" type="range" min="0.15" max="2.0" step="0.05" value="0.72" />
+        </div>
+
+        <div id="status-line" class="status-line">
+          点击圣殿地面或台阶可实时投射动态深度贴花（符文法阵 / 焦痕 / 裂纹 / 雨水洼）。
+        </div>
+      </div>
+    </aside>
+
+    <div id="hint-pill">
+      左键拖拽旋转 · 单击地面投射贴花 · 滚轮缩放 · 1–4 选贴花画笔 · C/X/V/B 切换阴影与体积光 · Q
+      切换视角
+    </div>
+
+    <div id="action-bar" aria-label="Decal Brush & Camera Presets">
+      <button id="btn-brush-rune" type="button" class="active-cyan"><kbd>1</kbd> 符文法阵</button>
+      <button id="btn-brush-scorch" type="button"><kbd>2</kbd> 灼烧焦痕</button>
+      <button id="btn-brush-crack" type="button"><kbd>3</kbd> 石裂纹</button>
+      <button id="btn-brush-puddle" type="button"><kbd>4</kbd> 反光水洼</button>
+      <button id="btn-cam-cycle" type="button"><kbd>Q</kbd> 切换视角</button>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

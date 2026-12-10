@@ -5,14 +5,15 @@ import {
   OUTPUT_ENCODING_CHUNK,
   WORLD_OVERLAY_CHUNK,
 } from './shader-chunks';
+import { SKY_VOLUMETRIC_CLOUDS_CHUNK } from './sky-clouds-chunk';
 import { WATER_NOISE_AND_CAUSTICS_CHUNK } from './water-chunks';
 
 /**
- * GLSL ES 3.00 GPU Fluid & Ocean Fragment Shader (ADR-0017):
- * 3-scale Whiteout normal blending, screen-space refraction + RGB chromatic split,
- * 3D depth-reconstructed chromatic seabed caustics, RGB Beer-Lambert depth absorption,
- * Schlick Fresnel reflection + GGX sun glitter, underwater Snell's Window + TIR,
- * and dual-source crest/shoreline/interactive seafoam.
+ * GLSL ES 3.00 Physical Liquid & Ocean Fragment Shader (ADR-0017 / ADR-0019 / ADR-0022):
+ * 3-octave asymmetric capillary normal blending with distance AA, depth-scaled Snell refraction
+ * with SceneColorPyramid turbidity blur, physically lit Beer-Lambert volume scattering,
+ * GGX micro-facet sun glitter, volumetric sky-cloud reflection, underwater Snell's Window,
+ * soft optical shoreline feathering, and porous lacy seafoam.
  */
 
 export const WATER_FRAGMENT_SHADER = `#version 300 es
@@ -78,6 +79,7 @@ uniform vec4 u_interactionBounds;
 
 uniform int u_hasSceneColorCopy;
 uniform sampler2D u_sceneColorCopy;
+uniform float u_sceneColorPyramidMaxMip;
 uniform int u_hasSceneDepthCopy;
 uniform sampler2D u_sceneDepthCopy;
 uniform vec2 u_viewportSize;
@@ -93,36 +95,32 @@ layout(location = 1) out vec4 outSurface;
 ${NORMAL_PERTURB_CHUNK}
 ${OCT_NORMAL_CHUNK}
 ${LINEAR_DEPTH_CHUNK}
+${SKY_VOLUMETRIC_CLOUDS_CHUNK}
 ${WATER_NOISE_AND_CAUSTICS_CHUNK}
 ${WORLD_OVERLAY_CHUNK}
 ${OUTPUT_ENCODING_CHUNK}
 
 vec3 sampleSkyReflection(vec3 dir, vec3 sunDir) {
-  float h = clamp(dir.y, -1.0, 1.0);
-  vec3 skyCol = h >= 0.0
-    ? mix(u_skyHorizon, u_skyZenith, pow(h, 0.58))
-    : mix(u_skyHorizon * 0.72, u_skyGround, clamp(-h * 2.5, 0.0, 1.0));
-  float sunCos = max(dot(normalize(dir), sunDir), 0.0);
-  skyCol += u_sunColor * (pow(sunCos, 64.0) * 0.55 + pow(sunCos, 512.0) * 2.4) * u_sunIntensity * 0.35;
+  vec3 rDir = normalize(vec3(dir.x, max(dir.y, 0.02), dir.z));
+  float h = clamp(rDir.y, 0.0, 1.0);
+  vec3 skyCol = mix(u_skyHorizon, u_skyZenith, pow(h, 0.58));
+  float sunCos = max(dot(rDir, sunDir), 0.0);
+  skyCol += u_sunColor * (pow(sunCos, 96.0) * 0.42 + pow(sunCos, 720.0) * 2.2) * u_sunIntensity * 0.3;
+  vec4 clouds = evaluateVolumetricSkyClouds(rDir, sunDir, u_sunColor, u_skyZenith, u_skyHorizon);
+  skyCol = skyCol * (1.0 - clouds.a) + clouds.rgb;
   return skyCol;
 }
 
 void main() {
   vec3 L = normalize(u_sunDir);
-  vec3 V = normalize(u_cameraPos - v_worldPos);
+  vec3 toCam = u_cameraPos - v_worldPos;
+  float camDist = length(toCam);
+  vec3 V = toCam / max(camDist, 1e-4);
 
-  // 1. Multi-Scale Normal Blending: Gerstner macro + dual-scroll detail + optional normalMap + live ripple field
-  vec3 N = normalize(v_worldNormal);
-  vec3 detailN = evaluateDetailWaveNormal(
-    v_worldPos.xz,
-    u_waterTime,
-    u_normalDetailScaleA,
-    u_normalDetailScaleB,
-    u_normalScrollA,
-    u_normalScrollB,
-    u_normalDetailStrength
-  );
-  N = blendNormalsWhiteout(N, detailN);
+  // 1. Multi-Scale Liquid Normals: Gerstner macro + 3-octave asymmetric capillary ripples + live wake field
+  vec3 macroN = normalize(v_worldNormal);
+  vec3 detailN = evaluateDetailWaveNormal(v_worldPos.xz, u_waterTime, u_normalDetailScaleA, u_normalDetailScaleB, u_normalScrollA, u_normalScrollB, u_normalDetailStrength, camDist);
+  vec3 N = blendNormalsWhiteout(macroN, detailN);
 
   if (u_hasNormalMap == 1) {
     vec2 uvA = v_worldPos.xz * (u_normalDetailScaleA * 0.35) + u_normalScrollA * u_waterTime * 0.25;
@@ -131,12 +129,13 @@ void main() {
   }
 
   float splashFoam = 0.0;
+  vec2 rippleSlope = vec2(0.0);
   if (u_hasInteractionMap == 1) {
     vec2 iUv = (v_worldPos.xz - u_interactionBounds.xy) * u_interactionBounds.zw;
     if (iUv.x > 0.005 && iUv.x < 0.995 && iUv.y > 0.005 && iUv.y < 0.995) {
       vec4 inter = texture(u_interactionMap, iUv);
-      vec2 rSlope = (inter.rg * 2.0 - 1.0) * 0.85;
-      vec3 rippleN = normalize(vec3(rSlope.x, 1.0, rSlope.y));
+      rippleSlope = (inter.rg * 2.0 - 1.0) * 1.1;
+      vec3 rippleN = normalize(vec3(rippleSlope.x, 1.0, rippleSlope.y));
       N = blendNormalsWhiteout(N, rippleN);
       splashFoam = inter.b;
     }
@@ -146,7 +145,6 @@ void main() {
   if (!gl_FrontFacing) {
     vec3 Nu = -N;
     float cosTheta = clamp(dot(Nu, V), 0.0, 1.0);
-    // Critical angle for water (1.333) -> air (1.0): cos(48.6 deg) ~ 0.661
     float snellMask = smoothstep(0.54, 0.74, cosTheta);
     vec3 refractedAirDir = normalize(refract(-V, Nu, 1.333));
     if (length(refractedAirDir) < 0.01) refractedAirDir = normalize(vec3(V.x * 0.3, 1.0, V.z * 0.3));
@@ -155,10 +153,9 @@ void main() {
 
     vec3 Runder = reflect(-V, Nu);
     float tirRipple = 0.65 + 0.35 * clamp(dot(Nu, vec3(0.0, -1.0, 0.0)), 0.0, 1.0);
-    vec3 tirColor = mix(u_deepColor * 0.85, u_shallowColor * 0.55, tirRipple * clamp(1.0 - abs(Runder.y), 0.0, 1.0));
+    vec3 tirColor = mix(u_deepColor * 0.85, u_shallowColor * 0.5, tirRipple * clamp(1.0 - abs(Runder.y), 0.0, 1.0));
     vec3 underCol = mix(tirColor, windowSky, snellMask);
-    // Subtle shimmering rim around Snell's window ring
-    float ringEdge = exp(-pow((cosTheta - 0.64) * 14.0, 2.0)) * 0.45;
+    float ringEdge = exp(-pow((cosTheta - 0.64) * 14.0, 2.0)) * 0.38;
     underCol += u_shallowColor * ringEdge;
 
     if (u_applyOutputEncoding == 1) {
@@ -169,74 +166,74 @@ void main() {
     return;
   }
 
-  // 3. Above-Water Shading
+  // 3. Above-Water Physical Liquid Shading
   float NdotV = clamp(dot(N, V), 0.0, 1.0);
   float NdotL = max(dot(N, L), 0.0);
-  float fresnel = clamp(
-    u_fresnelF0 + (1.0 - u_fresnelF0) * pow(1.0 - NdotV, max(u_fresnelPower, 1.0)),
-    0.0,
-    1.0
-  );
+  float fresnel = clamp(u_fresnelF0 + (1.0 - u_fresnelF0) * pow(1.0 - NdotV, max(u_fresnelPower, 1.0)), 0.0, 1.0);
 
-  // Sky reflection + GGX sun glitter sparkle (feeds HDR Bloom)
-  vec3 R = reflect(-V, N);
-  vec3 reflectCol = sampleSkyReflection(R, L);
-  vec3 H = normalize(V + L);
-  float NdotH = max(dot(N, H), 0.0);
-  float specTight = pow(NdotH, 320.0) * 3.4;
-  float specBroad = pow(NdotH, 42.0) * 0.32;
-  vec3 sunGlitter = u_sunColor * ((specTight + specBroad) * u_sunIntensity * (0.28 + 0.72 * fresnel));
+  // Sky + volumetric cloud reflection & crisp GGX micro-facet diamond sun glitter
+  vec3 reflectCol = sampleSkyReflection(reflect(-V, N), L);
+  float specRough = clamp(0.022 + smoothstep(6.0, 48.0, camDist) * 0.055 + (1.0 - NdotV) * 0.012, 0.022, 0.13);
+  float ggxTight = evaluateWaterSpecularGGX(N, V, L, specRough);
+  float ggxGlint = evaluateWaterSpecularGGX(N, V, L, clamp(specRough * 2.6, 0.055, 0.22)) * 0.18;
+  vec3 sunGlitter = u_sunColor * ((ggxTight + ggxGlint) * u_sunIntensity * (0.28 + 0.72 * fresnel));
 
-  // Subsurface emerald wave-crest backlit scattering
-  float backScatter = pow(clamp(dot(V, normalize(-L + N * 0.55)), 0.0, 1.0), 3.0);
-  vec3 sssGlow = u_shallowColor * (backScatter * (0.25 + 0.95 * v_crest) * u_sunIntensity * 0.34);
+  // Subsurface emerald light strictly through thin backlit wave crests (zero flat-water jelly glow)
+  float thinCrest = pow(clamp(v_crest, 0.0, 1.0), 1.5) * smoothstep(0.12, 0.68, v_shoreFactor);
+  float backScatter = pow(clamp(dot(V, normalize(-L + N * 0.38)), 0.0, 1.0), 3.6);
+  vec3 sssGlow = u_shallowColor * u_sunColor * (backScatter * thinCrest * u_sunIntensity * 0.56);
+
+  // Physically lit water volume irradiance (eliminates unlit glowing-jelly look)
+  vec3 waterIrradiance = u_ambientSky * (u_ambientIntensity * 0.78) + u_sunColor * ((0.24 + 0.76 * max(L.y, 0.0)) * u_sunIntensity * 0.35);
 
   vec3 underwaterCol;
+  vec3 rawBg = vec3(0.0);
   float opticalDepth = 2.8;
   float shoreDepth = 2.8;
   if (u_hasSceneColorCopy == 1) {
     vec2 screenUV = gl_FragCoord.xy / max(u_viewportSize, vec2(1.0));
+    rawBg = texture(u_sceneColorCopy, screenUV).rgb;
     float rawDepth = u_hasSceneDepthCopy == 1 ? texture(u_sceneDepthCopy, screenUV).r : 1.0;
     float bgLinear = u_hasSceneDepthCopy == 1
       ? linearizeSceneDepth(rawDepth, u_cameraNearFar, u_isOrtho)
       : 10.0;
     float fragLinear = linearizeSceneDepth(gl_FragCoord.z, u_cameraNearFar, u_isOrtho);
     float rawDeltaDepth = max(bgLinear - fragLinear, 0.0);
+    float rawVertDepth = rawDeltaDepth;
+    if (u_hasSceneDepthCopy == 1 && rawDepth < 0.9994) {
+      vec3 rawSeabed = reconstructWorldPosFromDepth(screenUV, rawDepth, u_invViewProjection);
+      rawVertDepth = max(v_worldPos.y - rawSeabed.y, 0.0);
+    }
 
-    float shoreDamp = smoothstep(0.02, 0.55, rawDeltaDepth);
-    vec3 deltaN = N - vec3(0.0, 1.0, 0.0);
-    vec3 deltaView = (u_viewMatrix * vec4(deltaN, 0.0)).xyz;
-    vec2 refractOffset = -deltaView.xy * (0.095 * u_refractionStrength) * shoreDamp;
+    // Depth- & distance-scaled Snell refraction driven by fine liquid ripples (zero pillar jelly bend!)
+    float depthScale = smoothstep(0.025, 0.32, rawVertDepth) * clamp(rawVertDepth / 1.35, 0.0, 1.0);
+    float distAtten = clamp(8.5 / max(fragLinear, 3.0), 0.22, 1.0);
+    vec3 refractDeltaN =
+      (macroN - vec3(0.0, 1.0, 0.0)) * 0.32 +
+      (detailN - vec3(0.0, 1.0, 0.0)) * 0.88 +
+      vec3(rippleSlope.x, 0.0, rippleSlope.y) * 0.42;
+    vec3 deltaView = (u_viewMatrix * vec4(refractDeltaN, 0.0)).xyz;
+    vec2 refractOffset = -deltaView.xy * (0.044 * u_refractionStrength) * depthScale * distAtten;
     vec2 uvG = clamp(screenUV + refractOffset, vec2(0.002), vec2(0.998));
 
+    // Smooth 2-step foreground depth guard eliminates hard jelly halos around pillars & rocks
     float sampleDepth = rawDepth;
     if (u_hasSceneDepthCopy == 1) {
       float refrDepth = texture(u_sceneDepthCopy, uvG).r;
-      if (refrDepth < gl_FragCoord.z - 0.0005) {
-        uvG = screenUV;
-        refractOffset = vec2(0.0);
-        sampleDepth = rawDepth;
+      if (refrDepth < gl_FragCoord.z - 0.0004) {
+        refractOffset *= 0.35;
+        uvG = clamp(screenUV + refractOffset, vec2(0.002), vec2(0.998));
+        refrDepth = texture(u_sceneDepthCopy, uvG).r;
+        if (refrDepth < gl_FragCoord.z - 0.0004) {
+          uvG = screenUV;
+          refractOffset = vec2(0.0);
+          sampleDepth = rawDepth;
+        } else {
+          sampleDepth = refrDepth;
+        }
       } else {
         sampleDepth = refrDepth;
       }
-    }
-
-    vec3 refractedScene;
-    if (u_chromaticDispersion > 0.001) {
-      vec2 disp = refractOffset * (u_chromaticDispersion * 0.45);
-      vec2 uvR = clamp(uvG + disp, vec2(0.002), vec2(0.998));
-      vec2 uvB = clamp(uvG - disp, vec2(0.002), vec2(0.998));
-      if (u_hasSceneDepthCopy == 1) {
-        if (texture(u_sceneDepthCopy, uvR).r < gl_FragCoord.z - 0.0005) uvR = uvG;
-        if (texture(u_sceneDepthCopy, uvB).r < gl_FragCoord.z - 0.0005) uvB = uvG;
-      }
-      refractedScene = vec3(
-        texture(u_sceneColorCopy, uvR).r,
-        texture(u_sceneColorCopy, uvG).g,
-        texture(u_sceneColorCopy, uvB).b
-      );
-    } else {
-      refractedScene = texture(u_sceneColorCopy, uvG).rgb;
     }
 
     float refrLinear = u_hasSceneDepthCopy == 1
@@ -244,64 +241,85 @@ void main() {
       : bgLinear;
     float viewDelta = max(refrLinear - fragLinear, 0.0);
     opticalDepth = viewDelta;
-    shoreDepth = rawDeltaDepth;
+    shoreDepth = min(rawDeltaDepth, rawVertDepth);
 
-    // 3D World-Space Seabed Caustics reconstructed from sceneDepthCopy + invViewProjection
-    if (u_hasSceneDepthCopy == 1 && sampleDepth < 0.9994) {
-      vec3 seabedPos = reconstructWorldPosFromDepth(uvG, sampleDepth, u_invViewProjection);
-      float vertDepth = max(v_worldPos.y - seabedPos.y, 0.0);
+    vec3 seabedPos = v_worldPos;
+    float vertDepth = rawVertDepth;
+    bool hasSeabed = u_hasSceneDepthCopy == 1 && sampleDepth < 0.9994;
+    if (hasSeabed) {
+      seabedPos = reconstructWorldPosFromDepth(uvG, sampleDepth, u_invViewProjection);
+      vertDepth = max(v_worldPos.y - seabedPos.y, 0.0);
       opticalDepth = max(viewDelta * 0.72, vertDepth);
-      shoreDepth = min(rawDeltaDepth, vertDepth);
-      if (u_causticsIntensity > 0.001) {
-        vec2 causticXZ = seabedPos.xz - (L.xz / max(L.y, 0.25)) * vertDepth * 0.65;
-        vec3 caustics = evaluateChromaticCaustics(causticXZ, u_waterTime * u_causticsSpeed, u_causticsScale);
-        float shallowIn = smoothstep(0.03, 0.3, vertDepth);
-        float deepOut = exp(-vertDepth * u_causticsDepthFade);
-        float sunFade = smoothstep(0.05, 0.32, L.y);
-        refractedScene += caustics * u_sunColor * (u_causticsIntensity * shallowIn * deepOut * sunFade * 0.72);
-      }
+      shoreDepth = min(shoreDepth, vertDepth);
     }
 
-    // Wavelength-dependent RGB Beer-Lambert water depth attenuation
+    // SceneColorPyramid depth-dependent turbidity blur (ADR-0019): crystal clear shallows, soft depths
+    float turbidityLod = u_sceneColorPyramidMaxMip > 0.01
+      ? clamp(smoothstep(0.65, 5.2, opticalDepth) * min(u_sceneColorPyramidMaxMip, 1.85), 0.0, 1.85)
+      : 0.0;
+
+    vec3 refractedScene;
+    if (u_chromaticDispersion > 0.001) {
+      vec2 disp = refractOffset * (u_chromaticDispersion * 0.14);
+      vec2 uvR = clamp(uvG + disp, vec2(0.002), vec2(0.998));
+      vec2 uvB = clamp(uvG - disp, vec2(0.002), vec2(0.998));
+      if (u_hasSceneDepthCopy == 1) {
+        if (texture(u_sceneDepthCopy, uvR).r < gl_FragCoord.z - 0.0004) uvR = uvG;
+        if (texture(u_sceneDepthCopy, uvB).r < gl_FragCoord.z - 0.0004) uvB = uvG;
+      }
+      refractedScene = vec3(
+        textureLod(u_sceneColorCopy, uvR, turbidityLod).r,
+        textureLod(u_sceneColorCopy, uvG, turbidityLod).g,
+        textureLod(u_sceneColorCopy, uvB, turbidityLod).b
+      );
+    } else {
+      refractedScene = textureLod(u_sceneColorCopy, uvG, turbidityLod).rgb;
+    }
+
+    // 3D World-Space Seabed Caustics projected strictly along sunlit refracted rays
+    if (hasSeabed && u_causticsIntensity > 0.001) {
+      vec2 causticXZ = seabedPos.xz - (L.xz / max(L.y, 0.25)) * vertDepth * 0.62;
+      vec3 caustics = evaluateChromaticCaustics(causticXZ, u_waterTime * u_causticsSpeed, u_causticsScale);
+      float shallowIn = smoothstep(0.03, 0.28, vertDepth);
+      float deepOut = exp(-vertDepth * u_causticsDepthFade);
+      float sunFade = smoothstep(0.06, 0.30, L.y);
+      refractedScene += caustics * u_sunColor * (u_causticsIntensity * shallowIn * deepOut * sunFade * 0.98);
+    }
+
+    // Wavelength-dependent RGB Beer-Lambert absorption + physically lit water scatter
     vec3 transmittance = exp(-opticalDepth * u_absorptionRgb);
-    vec3 volumeColor = mix(u_deepColor, u_shallowColor, exp(-opticalDepth * 0.42));
+    vec3 volumeColor = mix(u_deepColor, u_shallowColor, exp(-opticalDepth * 0.46)) * waterIrradiance;
     underwaterCol = refractedScene * transmittance + volumeColor * (1.0 - transmittance);
   } else {
-    underwaterCol = mix(u_deepColor, u_shallowColor, 0.45);
+    underwaterCol = mix(u_deepColor, u_shallowColor, 0.45) * waterIrradiance;
   }
 
   vec3 waterRgb = mix(underwaterCol + sssGlow, reflectCol, fresnel) + sunGlitter;
 
-  // 4. Dual-Source Lacy Seafoam: Crest Whitecaps + Shoreline Surf Wash + Interactive Splash Foam
+  // 4. Porous Lacy Seafoam: Crest Whitecaps + Breaking Surf Lace + Interactive Ripples
   float foamNoise = evaluateSeafoamNoise(v_worldPos.xz, u_foamNoiseScale, u_waterTime);
-  float crestFoam = smoothstep(
-    u_foamCrestThreshold,
-    u_foamCrestThreshold + 0.34,
-    v_crest * (0.62 + 0.58 * foamNoise)
-  ) * u_foamCrestIntensity;
-
+  float crestFoam = smoothstep(u_foamCrestThreshold, u_foamCrestThreshold + 0.30, v_crest * (0.58 + 0.62 * foamNoise)) * u_foamCrestIntensity;
   float shoreProx = clamp(1.0 - shoreDepth / max(u_foamShoreWidth, 0.05), 0.0, 1.0);
-  float surfWave = sin(shoreDepth * 14.0 - u_waterTime * 3.0) * 0.5 + 0.5;
-  float shoreLip = smoothstep(0.085, 0.0, shoreDepth) * (0.24 + 0.56 * foamNoise);
-  float shoreSurf = smoothstep(0.5, 0.92, shoreProx * (0.55 + 0.45 * surfWave) * (0.45 + 0.78 * foamNoise));
+  float surfWave = sin(shoreDepth * 13.0 - u_waterTime * 2.6 + foamNoise * 2.2) * 0.5 + 0.5;
+  float shoreLip = smoothstep(0.006, 0.032, shoreDepth) * smoothstep(0.11, 0.025, shoreDepth) * smoothstep(0.24, 0.72, foamNoise) * 0.58;
+  float shoreSurf = smoothstep(0.015, 0.06, shoreDepth) * smoothstep(0.56, 0.94, shoreProx * (0.48 + 0.52 * surfWave) * (0.38 + 0.85 * foamNoise)) * 0.72;
   float shoreFoam = max(shoreLip, shoreSurf) * u_foamShoreIntensity;
+  float interactFoam = clamp(splashFoam * smoothstep(0.18, 0.76, foamNoise) * 0.55, 0.0, 0.68);
+  float totalFoam = clamp(crestFoam + shoreFoam + interactFoam, 0.0, 0.92);
 
-  float interactFoam = clamp(splashFoam * (0.4 + 0.65 * foamNoise) * 0.62, 0.0, 0.72);
-  float totalFoam = clamp(crestFoam + shoreFoam + interactFoam, 0.0, 1.0);
-
-  vec3 foamLit = u_foamColor * (u_ambientSky * u_ambientIntensity + u_sunColor * (0.35 + 0.65 * NdotL) * u_sunIntensity * 0.52);
+  vec3 foamLit = u_foamColor * (u_ambientSky * u_ambientIntensity + u_sunColor * (0.35 + 0.65 * NdotL) * u_sunIntensity * 0.48);
   vec3 finalRgb = mix(waterRgb, foamLit, totalFoam);
+  if (u_hasSceneColorCopy == 1) {
+    finalRgb = mix(rawBg, finalRgb, smoothstep(0.0, 0.11, shoreDepth));
+  }
   finalRgb = applyWorldOverlay(finalRgb, v_worldPos);
-
   if (u_applyOutputEncoding == 1) {
     finalRgb = applyToneMappingAndGamma(finalRgb, u_toneMappingMode, u_exposure, u_gamma);
   }
   float outAlpha = u_hasSceneColorCopy == 1 ? 1.0 : clamp(0.68 + fresnel * 0.3 + totalFoam * 0.3, 0.0, 1.0);
   outColor = vec4(finalRgb, outAlpha);
-  float waterRough = clamp(0.085 + u_normalDetailStrength * 0.55 + totalFoam * 0.24, 0.085, 0.36);
-  float waterReflMask = u_ssrIntensity <= 0.001
-    ? 0.0
-    : clamp(0.28 * min(u_ssrIntensity, 1.5) * (1.0 - totalFoam * 0.9), 0.0, 0.85);
+  float waterRough = clamp(0.062 + u_normalDetailStrength * 0.13 + totalFoam * 0.34, 0.062, 0.38);
+  float waterReflMask = u_ssrIntensity <= 0.001 ? 0.0 : clamp(0.24 * min(u_ssrIntensity, 1.5) * (1.0 - totalFoam * 0.92) * smoothstep(0.02, 0.24, shoreDepth), 0.0, 0.82);
   outSurface = vec4(encodeOctNormal(N), waterRough, waterReflMask);
 }
 `;

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>
+      URE · Phase 4 VFX Foundry（@ure/vfx 组合特效 · 次表面散射 SSS · 溶解 · 全息 · 传送门 ·
+      体积云）
+    </title>
+  </head>
+  <body>
+    <canvas id="viewport"></canvas>
+
+    <aside id="hud-top" aria-label="VFX Foundry Controls">
+      <div class="hud-header">
+        <div>
+          <h1>URE VFX Foundry</h1>
+          <p class="subtitle">
+            @ure/vfx Portal &amp; Beams · SSS Jade · Dissolve · Hologram · Clouds
+          </p>
+        </div>
+        <button id="btn-toggle-hud" type="button" title="折叠面板">−</button>
+      </div>
+
+      <div id="hud-body">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <span class="stat-label">FPS / 帧耗</span>
+            <strong id="stat-fps">--</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">@ure/vfx 实例 / 粒子</span>
+            <strong id="stat-vfx">3 效果 · 80 粒子</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">云层 / 光影</span>
+            <strong id="stat-clouds">体积云 · TAA 16×</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">GPU / RT 切换</span>
+            <strong id="stat-gpu">--</strong>
+          </div>
+        </div>
+
+        <div class="toggle-row">
+          <button id="btn-clouds-toggle" type="button" class="active-cyan">
+            <kbd>C</kbd> 体积云 开
+          </button>
+          <button id="btn-beam-toggle" type="button" class="active-violet">
+            <kbd>B</kbd> 电弧束 开
+          </button>
+          <button id="btn-auto-dissolve" type="button" class="active-amber">
+            <kbd>F</kbd> 自动溶解
+          </button>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>表面溶解进度 (Dissolve)</span>
+            <span id="val-dissolve">0.35</span>
+          </div>
+          <input id="range-dissolve" type="range" min="0" max="0.95" step="0.01" value="0.35" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>次表面散射强度 (SSS Jade/Amber)</span>
+            <span id="val-sss">1.85</span>
+          </div>
+          <input id="range-sss" type="range" min="0" max="3.0" step="0.05" value="1.85" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>全息投影强度 (Hologram)</span>
+            <span id="val-holo">0.94</span>
+          </div>
+          <input id="range-holo" type="range" min="0" max="1.0" step="0.02" value="0.94" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>体积云覆盖率 (Cloud Coverage)</span>
+            <span id="val-clouds">0.56</span>
+          </div>
+          <input id="range-clouds" type="range" min="0.15" max="0.88" step="0.02" value="0.56" />
+        </div>
+
+        <div id="status-line" class="status-line">
+          单击广场地面释放选中的 @ure/vfx 组合特效（冲击波新星 / 溶解余烬 / 迷你传送门）。
+        </div>
+      </div>
+    </aside>
+
+    <div id="hint-pill">
+      左键拖拽旋转 · 单击地面释放 冰/火/雷/新星 组合特效 · 滚轮缩放 · 1–4 选配方 · C/B/F
+      切换体积云/电弧/溶解 · Q 切换视角
+    </div>
+
+    <div id="action-bar" aria-label="VFX Spell Cast & Camera">
+      <button id="btn-cast-nova" type="button" class="active-amber">
+        <kbd>1</kbd> 🔥 烈焰爆发
+      </button>
+      <button id="btn-cast-burst" type="button"><kbd>2</kbd> ❄️ 极寒冰爆</button>
+      <button id="btn-cast-portal" type="button"><kbd>3</kbd> ⚡ 天雷轰击</button>
+      <button id="btn-cast-now" type="button" class="active-violet">
+        <kbd>Space</kbd> 立即释放
+      </button>
+      <button id="btn-cam-cycle" type="button"><kbd>Q</kbd> 切换视角</button>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

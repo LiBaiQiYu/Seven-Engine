@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>
+      URE · Phase 3 Cornell GI &amp; TAA Gallery（球谐光照探针 · TAA 时域抗锯齿 · 景深与电影调色）
+    </title>
+  </head>
+  <body>
+    <canvas id="viewport"></canvas>
+
+    <aside id="hud-top" aria-label="GI & TAA Controls">
+      <div class="hud-header">
+        <div>
+          <h1>URE GI &amp; TAA Gallery</h1>
+          <p class="subtitle">L2 SH Light Probes · 16× Halton TAA + CAS · Bokeh DOF · Grading</p>
+        </div>
+        <button id="btn-toggle-hud" type="button" title="折叠面板">−</button>
+      </div>
+
+      <div id="hud-body">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <span class="stat-label">FPS / 帧耗</span>
+            <strong id="stat-fps">--</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">GI 探针体积</span>
+            <strong id="stat-gi">6×3×6 SH · 108 探针</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">抗锯齿 / 景深</span>
+            <strong id="stat-taa">TAA 16× · CAS</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">GPU / RT 切换</span>
+            <strong id="stat-gpu">--</strong>
+          </div>
+        </div>
+
+        <div class="toggle-row">
+          <button id="btn-gi-toggle" type="button" class="active-emerald">
+            <kbd>G</kbd> 球谐 GI 开
+          </button>
+          <button id="btn-probes-toggle" type="button"><kbd>P</kbd> 探针球</button>
+          <button id="btn-taa-toggle" type="button" class="active-cyan"><kbd>T</kbd> TAA 开</button>
+        </div>
+
+        <div class="toggle-row">
+          <button id="btn-motion-debug" type="button"><kbd>M</kbd> 运动向量</button>
+          <button id="btn-dof-toggle" type="button"><kbd>D</kbd> 光学景深</button>
+          <button id="btn-orbit-toggle" type="button"><kbd>O</kbd> 自动环绕</button>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>GI 间接反弹强度 (GI Intensity)</span>
+            <span id="val-gi">1.25</span>
+          </div>
+          <input id="range-gi" type="range" min="0" max="2.4" step="0.05" value="1.25" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>TAA 锐化 (CAS Sharpen)</span>
+            <span id="val-sharpen">0.34</span>
+          </div>
+          <input id="range-sharpen" type="range" min="0" max="0.85" step="0.02" value="0.34" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>景深对焦距离 (DOF Focus)</span>
+            <span id="val-focus">9.6 m</span>
+          </div>
+          <input id="range-focus" type="range" min="3.0" max="20.0" step="0.2" value="9.6" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>电影色温 / 色差 (Temp · CA)</span>
+            <span id="val-temp">0.08 · 0.14</span>
+          </div>
+          <div class="dual-slider">
+            <input id="range-temp" type="range" min="-0.8" max="0.8" step="0.04" value="0.08" />
+            <input id="range-ca" type="range" min="0" max="0.8" step="0.02" value="0.14" />
+          </div>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>天窗太阳方位（实时重烘焙 GI）</span>
+            <span id="val-azimuth">32°</span>
+          </div>
+          <input id="range-azimuth" type="range" min="-80" max="80" step="2" value="32" />
+        </div>
+
+        <div id="status-line" class="status-line">
+          左红墙与右翠绿墙向中央纯白雕塑产生真实 SH 间接色溢；按 G 实时对比开关 GI，按 M
+          观察运动向量。
+        </div>
+      </div>
+    </aside>
+
+    <div id="hint-pill">
+      左键拖拽旋转 · 滚轮缩放 · G 切换 SH GI · P 探针可视化 · T 切换 TAA · M 运动向量 · D 光学景深 ·
+      Q 切换视角
+    </div>
+
+    <div id="action-bar" aria-label="Camera Presets">
+      <button id="btn-cam-0" type="button" class="active-cyan"><kbd>1</kbd> 康奈尔大厅</button>
+      <button id="btn-cam-1" type="button"><kbd>2</kbd> 红绿溢色特写</button>
+      <button id="btn-cam-2" type="button"><kbd>3</kbd> TAA 细栅格</button>
+      <button id="btn-cam-3" type="button"><kbd>4</kbd> 景深微距</button>
+      <button id="btn-cam-cycle" type="button"><kbd>Q</kbd> 切换视角</button>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

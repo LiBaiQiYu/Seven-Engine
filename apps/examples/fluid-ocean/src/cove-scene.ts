@@ -76,7 +76,7 @@ function evaluateCoveHeight(x: number, z: number): number {
 }
 
 function buildCoveTerrainTexture(heightmap: Heightmap): TextureDesc {
-  const size = 256;
+  const size = 512;
   const data = new Uint8Array(size * size * 4);
   const normal = new Vector3();
 
@@ -87,36 +87,39 @@ function buildCoveTerrainTexture(heightmap: Heightmap): TextureDesc {
       const h = heightmap.getHeightAt(wx, wz);
       heightmap.getNormalAt(wx, wz, normal);
 
-      const grain = Math.sin(wx * 3.1 + wz * 2.3) * 0.5 + Math.cos(wx * 5.7 - wz * 4.4) * 0.5;
+      const grain =
+        Math.sin(wx * 3.1 + wz * 2.3) * 0.45 +
+        Math.cos(wx * 5.7 - wz * 4.4) * 0.35 +
+        Math.sin(wx * 11.3 + wz * 9.7) * 0.2;
 
-      // Bright sunlit sandy seabed & golden beach transitioning to wet dark sand near 0m -> lush coastal cliff grass
-      let r = 214 + grain * 10;
-      let g = 192 + grain * 9;
-      let b = 142 + grain * 7;
+      // Sunlit golden beach sand & natural limestone seabed
+      let r = 210 + grain * 12;
+      let g = 188 + grain * 10;
+      let b = 138 + grain * 8;
 
       // Deeper seabed sand gets richer coral-limestone warmth
-      const deepSandT = smoothstep(-0.6, -4.8, h);
-      r = r + (148 - r) * deepSandT;
-      g = g + (142 - g) * deepSandT;
-      b = b + (116 - b) * deepSandT;
+      const deepSandT = smoothstep(-0.5, -4.6, h);
+      r = r + (142 - r) * deepSandT;
+      g = g + (136 - g) * deepSandT;
+      b = b + (112 - b) * deepSandT;
 
-      // Wet shoreline darkening right around waterline (-0.15m .. +0.42m)
-      const wetBand = (1 - smoothstep(0.05, 0.52, Math.abs(h - 0.08))) * 0.34;
+      // Wet shoreline darkening right around waterline (-0.18m .. +0.46m)
+      const wetBand = (1 - smoothstep(0.06, 0.54, Math.abs(h - 0.06))) * 0.36;
       r *= 1 - wetBand;
       g *= 1 - wetBand * 0.92;
       b *= 1 - wetBand * 0.82;
 
-      // Grassy headland above +1.35m
-      const grassT = smoothstep(1.1, 2.2, h);
-      r = r + (74 + grain * 6 - r) * grassT;
-      g = g + (132 + grain * 8 - g) * grassT;
-      b = b + (68 + grain * 5 - b) * grassT;
+      // Grassy headland above +1.25m
+      const grassT = smoothstep(1.15, 2.25, h);
+      r = r + (72 + grain * 8 - r) * grassT;
+      g = g + (126 + grain * 9 - g) * grassT;
+      b = b + (64 + grain * 6 - b) * grassT;
 
       // Steep coastal basalt rock faces
       const rockT = smoothstep(0.84, 0.62, normal.y);
-      r = r + (86 + grain * 10 - r) * rockT;
-      g = g + (88 + grain * 9 - g) * rockT;
-      b = b + (94 + grain * 9 - b) * rockT;
+      r = r + (82 + grain * 11 - r) * rockT;
+      g = g + (85 + grain * 10 - g) * rockT;
+      b = b + (92 + grain * 10 - b) * rockT;
 
       const idx = (py * size + px) * 4;
       data[idx] = clamp(Math.round(r), 0, 255);
@@ -146,7 +149,7 @@ export function buildCoastalCoveScene(
   materials: Map<string, Material>,
 ): CoveSceneData {
   const worldSize = 64;
-  const cells = 80;
+  const cells = 128;
   const samples = cells + 1;
   const heights = new Float32Array(samples * samples);
   const origin = -worldSize * 0.5;
@@ -187,6 +190,9 @@ export function buildCoastalCoveScene(
     baseColorTexture: splatTex,
     metallic: 0.03,
     roughness: 0.88,
+    wetness: 0.14,
+    wetPuddleScale: 0.35,
+    ssrIntensity: 0.35,
     castShadow: true,
     receiveShadow: true,
   });
@@ -261,18 +267,26 @@ export function buildCoastalCoveScene(
   const coralOrangeMat = new Material({
     id: 'mat:coral-orange',
     shadingModel: 'pbr',
-    baseColor: { r: 0.92, g: 0.42, b: 0.28, a: 1 },
+    baseColor: { r: 0.86, g: 0.38, b: 0.24, a: 1 },
     metallic: 0.02,
-    roughness: 0.72,
+    roughness: 0.76,
+    subsurface: {
+      strength: 0.42,
+      color: { r: 1.0, g: 0.52, b: 0.32, a: 1 },
+    },
     castShadow: true,
     receiveShadow: true,
   });
   const coralTealMat = new Material({
     id: 'mat:coral-teal',
     shadingModel: 'pbr',
-    baseColor: { r: 0.24, g: 0.78, b: 0.62, a: 1 },
+    baseColor: { r: 0.18, g: 0.68, b: 0.56, a: 1 },
     metallic: 0.02,
-    roughness: 0.74,
+    roughness: 0.78,
+    subsurface: {
+      strength: 0.38,
+      color: { r: 0.32, g: 0.92, b: 0.76, a: 1 },
+    },
     castShadow: true,
     receiveShadow: true,
   });
@@ -533,9 +547,9 @@ export function buildCoastalCoveScene(
         prop.radius,
         time,
         sAcc,
-        21,
-        3.2,
-        0.45,
+        18.5,
+        4.0,
+        0.35,
       );
       // Gravity + gentle mooring tether back toward anchor so props never drift off-map
       const tetherX = (prop.anchorX - prop.position.x) * 1.4;
@@ -547,34 +561,39 @@ export function buildCoastalCoveScene(
       prop.position.y += prop.velocity.y * safeDt;
       prop.position.z += prop.velocity.z * safeDt;
 
-      // Tilt smoothly to match live Gerstner wave normal!
+      // Tilt smoothly to match live Gerstner wave normal
       water.sampleSurfaceAt(prop.position.x, prop.position.z, time, sSample);
       sTiltAxis.crossVectors(sUp, sSample.normal);
       const sinA = sTiltAxis.length();
       const cosA = clamp(sUp.dot(sSample.normal), -1, 1);
       if (sinA > 1e-4) {
         sTiltAxis.scale(1 / sinA);
-        sTiltQuat.fromAxisAngle(sTiltAxis, Math.atan2(sinA, cosA) * 0.85);
+        sTiltQuat.fromAxisAngle(sTiltAxis, Math.atan2(sinA, cosA) * 0.78);
       } else {
         sTiltQuat.identity();
       }
-      sYawQuat.fromAxisAngle(sUp, prop.baseYaw + Math.sin(time * 0.6 + i) * 0.14);
+      sYawQuat.fromAxisAngle(sUp, prop.baseYaw + Math.sin(time * 0.6 + i) * 0.12);
       prop.node.transform.setPosition(prop.position.x, prop.position.y, prop.position.z);
       prop.node.transform.rotation.multiplyQuaternions(sTiltQuat, sYawQuat);
       prop.node.transform.markDirty();
 
-      // Emit periodic gentle buoyant ripples into WaterRippleField
+      // Emit physically scaled wakes from actual body motion (zero periodic circular jelly dents)
       prop.rippleTimer += safeDt;
-      if (prop.rippleTimer >= 0.42 && water.rippleField) {
+      if (prop.rippleTimer >= 0.16 && water.rippleField) {
         prop.rippleTimer = 0;
         const speed = Math.hypot(prop.velocity.x, prop.velocity.y, prop.velocity.z);
-        water.rippleField.addImpulse(
-          prop.position.x,
-          prop.position.z,
-          prop.radius * 1.7,
-          clamp(0.18 + speed * 0.14, 0.15, 0.45),
-          0.32,
-        );
+        if (speed > 0.18) {
+          water.rippleField.applyBodyInteraction({
+            x: prop.position.x,
+            z: prop.position.z,
+            radius: prop.radius * 0.95,
+            submergedVolume: prop.radius * prop.radius * 0.55,
+            vx: prop.velocity.x,
+            vy: prop.velocity.y,
+            vz: prop.velocity.z,
+            deltaTime: 0.16,
+          });
+        }
       }
     }
   };

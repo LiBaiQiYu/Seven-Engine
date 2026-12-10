@@ -1,7 +1,11 @@
 import { type ColorLike, Matrix4, type Vec3Like, Vector3 } from '@ure/math';
 import type { DebugViewMode, PostProcessConfig, RefractionConfig, TextureHandle } from './handles';
+import { type LightProbeGiConfig, createDefaultLightProbeGiConfig } from './light-probes';
 import { type SsrConfig, createDefaultSsrConfig } from './ssr-config';
+import { type TaaConfig, createDefaultTaaConfig } from './taa-config';
+import { type VolumetricFogConfig, createDefaultVolumetricFogConfig } from './volumetric-config';
 import { type UnderwaterConfig, createDefaultUnderwaterConfig } from './water-params';
+import { type WindConfig, createDefaultWindConfig } from './wind-grass';
 
 /**
  * Forward lighting, directional shadow configuration, and post-processing descriptors (URE-TD-001 §9.6–§9.8).
@@ -44,12 +48,22 @@ export interface ShadowCascadeSlice {
 
 export interface ShadowConfig {
   enabled: boolean;
-  /** Shadow projection strategy (`'single-map'` active in M2–M5; `'csm'` reserved for multi-cascade). */
+  /** Shadow projection strategy (`'single-map'` default; `'csm'` enables 2x2 multi-cascade atlas, ADR-0020). */
   technique?: ShadowTechnique | undefined;
-  /** Number of cascades when using `'csm'` (1..4). */
+  /** Number of cascades when using `'csm'` (1..4, default `3`). */
   cascadeCount?: number | undefined;
-  /** PSSM log-linear split factor in `[0, 1]`. */
+  /** PSSM log-linear split factor in `[0, 1]` (default `0.65`). */
   cascadeLambda?: number | undefined;
+  /** Maximum CSM view distance in world meters (default `65`). */
+  csmMaxDistance?: number | undefined;
+  /** Smooth cross-fade fraction `[0, 0.35]` across cascade boundaries (default `0.14`). */
+  csmBlendFraction?: number | undefined;
+  /** Enable screen-space Contact Shadows for fine close-range crevice grounding (ADR-0020). */
+  contactShadowsEnabled?: boolean | undefined;
+  /** Screen-space contact shadow ray length in world meters (default `0.42`). */
+  contactShadowLength?: number | undefined;
+  /** Contact shadow darkening strength `[0, 1]` (default `0.55`). */
+  contactShadowIntensity?: number | undefined;
   /** Shadow map square texture resolution (auto-linked to `QualityProfile.shadowMapSize`). */
   resolution: number;
   /** Orthographic half-extent in world units around `target`. */
@@ -83,6 +97,18 @@ export interface SkyConfig {
   /** Angular radius in radians of the procedural solar disc. */
   sunDiscSize: number;
   sunHaloIntensity: number;
+  /** Enable ray-marched procedural volumetric clouds in `SKY_FRAGMENT_SHADER` (ADR-0022). */
+  cloudsEnabled?: boolean | undefined;
+  /** Cloud cover density threshold `[0, 1]` (default `0.48`). */
+  cloudCoverage?: number | undefined;
+  /** Cloud optical extinction & contrast `[0.1, 2.5]` (default `0.95`). */
+  cloudDensity?: number | undefined;
+  /** Wind drift multiplier `[0, 3]` (default `0.45`). */
+  cloudSpeed?: number | undefined;
+  /** Elapsed cloud animation time in seconds. */
+  cloudTime?: number | undefined;
+  /** World-space drifting cloud shadow attenuation on directional sunlight `[0, 1]` (default `0`). */
+  cloudShadowStrength?: number | undefined;
 }
 
 /**
@@ -113,8 +139,13 @@ export interface RenderEnvironment {
   readonly postProcess: PostProcessConfig;
   readonly refraction: RefractionConfig;
   readonly ssr: SsrConfig;
+  readonly volumetricFog: VolumetricFogConfig;
+  readonly taa: TaaConfig;
+  readonly gi: LightProbeGiConfig;
   readonly underwater: UnderwaterConfig;
   readonly worldOverlay: WorldOverlayConfig;
+  /** Global wind field & localized radial gust impulses for grass and dynamic trees (ADR-0023). */
+  readonly wind: WindConfig;
   /** Optional fragment debug visualization mode (`'none' | 'normals' | 'depth'`). */
   debugViewMode?: DebugViewMode | undefined;
 }
@@ -150,6 +181,15 @@ export function createDefaultPostProcessConfig(): PostProcessConfig {
     bloomIntensity: 0.48,
     bloomRadius: 1.35,
     fxaaEnabled: true,
+    chromaticAberration: 0,
+    filmGrain: 0,
+    grainTime: 0,
+    temperature: 0,
+    tint: 0,
+    dofEnabled: false,
+    dofFocusDistance: 10,
+    dofFocusRange: 4.5,
+    dofMaxBlur: 6,
   };
 }
 
@@ -162,6 +202,12 @@ export function createDefaultSkyConfig(): SkyConfig {
     intensity: 1.0,
     sunDiscSize: 0.036,
     sunHaloIntensity: 0.85,
+    cloudsEnabled: false,
+    cloudCoverage: 0.48,
+    cloudDensity: 0.95,
+    cloudSpeed: 0.45,
+    cloudTime: 0,
+    cloudShadowStrength: 0,
   };
 }
 
@@ -206,14 +252,26 @@ export function createDefaultEnvironment(): RenderEnvironment {
       bias: 0.0012,
       normalBias: 0.025,
       pcfEnabled: true,
+      technique: 'single-map',
+      cascadeCount: 3,
+      cascadeLambda: 0.65,
+      csmMaxDistance: 65,
+      csmBlendFraction: 0.14,
+      contactShadowsEnabled: false,
+      contactShadowLength: 0.42,
+      contactShadowIntensity: 0.55,
       target: new Vector3(0, 0.5, 0),
     },
     sky: createDefaultSkyConfig(),
     postProcess: createDefaultPostProcessConfig(),
-    refraction: { enabled: true, quality: 'full' },
+    refraction: { enabled: true, quality: 'full', sceneColorPyramidEnabled: true },
     ssr: createDefaultSsrConfig(),
+    volumetricFog: createDefaultVolumetricFogConfig(),
+    taa: createDefaultTaaConfig(),
+    gi: createDefaultLightProbeGiConfig(),
     underwater: createDefaultUnderwaterConfig(),
     worldOverlay: createDefaultWorldOverlayConfig(),
+    wind: createDefaultWindConfig(),
     debugViewMode: 'none',
   };
 }

@@ -32,6 +32,9 @@ importers:
       '@ure/debug':
         specifier: workspace:*
         version: link:packages/debug
+      '@ure/dynamics':
+        specifier: workspace:*
+        version: link:packages/dynamics
       '@ure/ecs':
         specifier: workspace:*
         version: link:packages/ecs
@@ -65,6 +68,9 @@ importers:
       '@ure/terrain':
         specifier: workspace:*
         version: link:packages/terrain
+      '@ure/vfx':
+        specifier: workspace:*
+        version: link:packages/vfx
       '@ure/water':
         specifier: workspace:*
         version: link:packages/water
@@ -92,6 +98,37 @@ importers:
       vitest:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@22.20.7)(supports-color@7.2.0)(tsx@4.23.15)
+
+  apps/examples/atmosphere-showcase:
+    dependencies:
+      '@ure/camera':
+        specifier: workspace:*
+        version: link:../../../packages/camera
+      '@ure/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ure/debug':
+        specifier: workspace:*
+        version: link:../../../packages/debug
+      '@ure/geometry':
+        specifier: workspace:*
+        version: link:../../../packages/geometry
+      '@ure/math':
+        specifier: workspace:*
+        version: link:../../../packages/math
+      '@ure/renderer-core':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-core
+      '@ure/renderer-webgl2':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgl2
+      '@ure/scene':
+        specifier: workspace:*
+        version: link:../../../packages/scene
+    devDependencies:
+      vite:
+        specifier: ^6.3.5
+        version: 6.4.6(@types/node@22.20.7)(tsx@4.23.15)
 
   apps/examples/elevation-arena:
     dependencies:
@@ -143,6 +180,9 @@ importers:
       '@ure/terrain':
         specifier: workspace:*
         version: link:../../../packages/terrain
+      '@ure/vfx':
+        specifier: workspace:*
+        version: link:../../../packages/vfx
       '@ure/water':
         specifier: workspace:*
         version: link:../../../packages/water
@@ -191,6 +231,80 @@ importers:
         specifier: ^6.3.5
         version: 6.4.6(@types/node@22.20.7)(tsx@4.23.15)
 
+  apps/examples/gi-taa-showcase:
+    dependencies:
+      '@ure/camera':
+        specifier: workspace:*
+        version: link:../../../packages/camera
+      '@ure/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ure/debug':
+        specifier: workspace:*
+        version: link:../../../packages/debug
+      '@ure/geometry':
+        specifier: workspace:*
+        version: link:../../../packages/geometry
+      '@ure/math':
+        specifier: workspace:*
+        version: link:../../../packages/math
+      '@ure/renderer-core':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-core
+      '@ure/renderer-webgl2':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgl2
+      '@ure/scene':
+        specifier: workspace:*
+        version: link:../../../packages/scene
+    devDependencies:
+      vite:
+        specifier: ^6.3.5
+        version: 6.4.6(@types/node@22.20.7)(tsx@4.23.15)
+
+  apps/examples/nature-showcase:
+    dependencies:
+      '@ure/camera':
+        specifier: workspace:*
+        version: link:../../../packages/camera
+      '@ure/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ure/debug':
+        specifier: workspace:*
+        version: link:../../../packages/debug
+      '@ure/dynamics':
+        specifier: workspace:*
+        version: link:../../../packages/dynamics
+      '@ure/geometry':
+        specifier: workspace:*
+        version: link:../../../packages/geometry
+      '@ure/input':
+        specifier: workspace:*
+        version: link:../../../packages/input
+      '@ure/math':
+        specifier: workspace:*
+        version: link:../../../packages/math
+      '@ure/renderer-core':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-core
+      '@ure/renderer-webgl2':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgl2
+      '@ure/scene':
+        specifier: workspace:*
+        version: link:../../../packages/scene
+      '@ure/terrain':
+        specifier: workspace:*
+        version: link:../../../packages/terrain
+      '@ure/vfx':
+        specifier: workspace:*
+        version: link:../../../packages/vfx
+    devDependencies:
+      vite:
+        specifier: ^6.3.5
+        version: 6.4.6(@types/node@22.20.7)(tsx@4.23.15)
+
   apps/examples/ssr-showcase:
     dependencies:
       '@ure/camera':
@@ -217,6 +331,40 @@ importers:
       '@ure/water':
         specifier: workspace:*
         version: link:../../../packages/water
+    devDependencies:
+      vite:
+        specifier: ^6.3.5
+        version: 6.4.6(@types/node@22.20.7)(tsx@4.23.15)
+
+  apps/examples/vfx-showcase:
+    dependencies:
+      '@ure/camera':
+        specifier: workspace:*
+        version: link:../../../packages/camera
+      '@ure/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ure/debug':
+        specifier: workspace:*
+        version: link:../../../packages/debug
+      '@ure/geometry':
+        specifier: workspace:*
+        version: link:../../../packages/geometry
+      '@ure/math':
+        specifier: workspace:*
+        version: link:../../../packages/math
+      '@ure/renderer-core':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-core
+      '@ure/renderer-webgl2':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgl2
+      '@ure/scene':
+        specifier: workspace:*
+        version: link:../../../packages/scene
+      '@ure/vfx':
+        specifier: workspace:*
+        version: link:../../../packages/vfx
     devDependencies:
       vite:
         specifier: ^6.3.5
@@ -330,6 +478,18 @@ importers:
         specifier: workspace:*
         version: link:../math
 
+  packages/dynamics:
+    dependencies:
+      '@ure/core':
+        specifier: workspace:*
+        version: link:../core
+      '@ure/geometry':
+        specifier: workspace:*
+        version: link:../geometry
+      '@ure/math':
+        specifier: workspace:*
+        version: link:../math
+
   packages/ecs:
     dependencies:
       '@ure/core':
@@ -424,6 +584,21 @@ importers:
       '@ure/math':
         specifier: workspace:*
         version: link:../math
+
+  packages/vfx:
+    dependencies:
+      '@ure/core':
+        specifier: workspace:*
+        version: link:../core
+      '@ure/geometry':
+        specifier: workspace:*
+        version: link:../geometry
+      '@ure/math':
+        specifier: workspace:*
+        version: link:../math
+      '@ure/renderer-core':
+        specifier: workspace:*
+        version: link:../renderer-core
 
   packages/water:
     dependencies:

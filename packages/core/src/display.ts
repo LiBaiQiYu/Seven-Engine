@@ -23,7 +23,8 @@ export const ZERO_SAFE_AREA: Readonly<SafeAreaInsets> = Object.freeze({
 });
 
 export type ScreenOrientation = 'portrait' | 'landscape' | 'square';
-export type QualityTier = 'performance' | 'balanced' | 'quality';
+export type QualityTier = 'performance' | 'balanced' | 'quality' | 'ultra';
+export type QualityRefractionMode = 'fallback' | 'half' | 'full';
 
 export interface QualityProfile {
   readonly tier: QualityTier;
@@ -37,6 +38,19 @@ export interface QualityProfile {
   readonly shadowMapSize: number;
   readonly maxParticles: number;
   readonly postProcessEnabled: boolean;
+  /** Screen-space feature budget flags for mobile-first render graph adaptation (ADR-0019). */
+  readonly ssrEnabled: boolean;
+  readonly ssrHalfResolution: boolean;
+  readonly ssrMaxSteps: number;
+  readonly refractionQuality: QualityRefractionMode;
+  readonly sceneColorPyramidEnabled: boolean;
+  readonly maxRenderTargets: number;
+  /** Half-res volumetric fog/sun-shaft raymarch steps (`0` = disabled on low-end mobile, ADR-0020). */
+  readonly volumetricSteps: number;
+  /** Temporal Anti-Aliasing eligibility (`false` on `performance` tier, ADR-0021). */
+  readonly taaEnabled: boolean;
+  /** Light Probe Spherical Harmonics GI eligibility (ADR-0021). */
+  readonly giEnabled: boolean;
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityTier, Readonly<QualityProfile>>> =
@@ -51,6 +65,15 @@ export const QUALITY_PRESETS: Readonly<Record<QualityTier, Readonly<QualityProfi
       shadowMapSize: 512,
       maxParticles: 256,
       postProcessEnabled: false,
+      ssrEnabled: false,
+      ssrHalfResolution: true,
+      ssrMaxSteps: 16,
+      refractionQuality: 'fallback',
+      sceneColorPyramidEnabled: false,
+      maxRenderTargets: 2,
+      volumetricSteps: 0,
+      taaEnabled: false,
+      giEnabled: true,
     }),
     balanced: Object.freeze({
       tier: 'balanced',
@@ -62,6 +85,15 @@ export const QUALITY_PRESETS: Readonly<Record<QualityTier, Readonly<QualityProfi
       shadowMapSize: 1024,
       maxParticles: 1024,
       postProcessEnabled: true,
+      ssrEnabled: true,
+      ssrHalfResolution: true,
+      ssrMaxSteps: 32,
+      refractionQuality: 'half',
+      sceneColorPyramidEnabled: true,
+      maxRenderTargets: 6,
+      volumetricSteps: 16,
+      taaEnabled: true,
+      giEnabled: true,
     }),
     quality: Object.freeze({
       tier: 'quality',
@@ -73,6 +105,35 @@ export const QUALITY_PRESETS: Readonly<Record<QualityTier, Readonly<QualityProfi
       shadowMapSize: 2048,
       maxParticles: 4096,
       postProcessEnabled: true,
+      ssrEnabled: true,
+      ssrHalfResolution: false,
+      ssrMaxSteps: 48,
+      refractionQuality: 'full',
+      sceneColorPyramidEnabled: true,
+      maxRenderTargets: 10,
+      volumetricSteps: 24,
+      taaEnabled: true,
+      giEnabled: true,
+    }),
+    ultra: Object.freeze({
+      tier: 'ultra',
+      maxDpr: 3.0,
+      minRenderScale: 0.9,
+      maxRenderScale: 1.0,
+      defaultRenderScale: 1.0,
+      targetFrameTimeMs: 16.67,
+      shadowMapSize: 4096,
+      maxParticles: 8192,
+      postProcessEnabled: true,
+      ssrEnabled: true,
+      ssrHalfResolution: false,
+      ssrMaxSteps: 64,
+      refractionQuality: 'full',
+      sceneColorPyramidEnabled: true,
+      maxRenderTargets: 14,
+      volumetricSteps: 36,
+      taaEnabled: true,
+      giEnabled: true,
     }),
   });
 

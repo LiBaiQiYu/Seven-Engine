@@ -44,28 +44,28 @@ export type WaterPresetName = 'calmLake' | 'coastal' | 'stormyOcean' | 'stylized
 
 export const WATER_WAVE_PRESETS: Readonly<Record<WaterPresetName, readonly GerstnerWaveDesc[]>> = {
   calmLake: [
-    { dirX: 0.85, dirZ: 0.52, steepness: 0.08, wavelength: 9.5, speedScale: 0.72 },
-    { dirX: -0.45, dirZ: 0.89, steepness: 0.06, wavelength: 6.2, speedScale: 0.78 },
-    { dirX: 0.25, dirZ: -0.96, steepness: 0.045, wavelength: 3.8, speedScale: 0.85 },
-    { dirX: -0.92, dirZ: -0.39, steepness: 0.035, wavelength: 2.3, speedScale: 0.9 },
+    { dirX: 0.85, dirZ: 0.52, steepness: 0.045, wavelength: 10.5, speedScale: 0.72 },
+    { dirX: -0.45, dirZ: 0.89, steepness: 0.032, wavelength: 6.4, speedScale: 0.78 },
+    { dirX: 0.25, dirZ: -0.96, steepness: 0.022, wavelength: 3.8, speedScale: 0.85 },
+    { dirX: -0.92, dirZ: -0.39, steepness: 0.015, wavelength: 2.2, speedScale: 0.9 },
   ],
   coastal: [
-    { dirX: 0.82, dirZ: 0.57, steepness: 0.22, wavelength: 14.5, speedScale: 0.92 },
-    { dirX: 0.42, dirZ: 0.91, steepness: 0.16, wavelength: 8.8, speedScale: 0.96 },
-    { dirX: -0.52, dirZ: 0.85, steepness: 0.12, wavelength: 5.1, speedScale: 1.05 },
-    { dirX: 0.94, dirZ: -0.34, steepness: 0.09, wavelength: 2.9, speedScale: 1.12 },
+    { dirX: 0.82, dirZ: 0.57, steepness: 0.135, wavelength: 13.5, speedScale: 0.85 },
+    { dirX: 0.42, dirZ: 0.91, steepness: 0.095, wavelength: 7.6, speedScale: 0.92 },
+    { dirX: -0.52, dirZ: 0.85, steepness: 0.068, wavelength: 4.3, speedScale: 1.0 },
+    { dirX: 0.94, dirZ: -0.34, steepness: 0.048, wavelength: 2.3, speedScale: 1.08 },
   ],
   stormyOcean: [
-    { dirX: 0.86, dirZ: 0.51, steepness: 0.34, wavelength: 18.0, speedScale: 1.15 },
-    { dirX: 0.52, dirZ: 0.85, steepness: 0.24, wavelength: 11.2, speedScale: 1.2 },
-    { dirX: -0.35, dirZ: 0.93, steepness: 0.17, wavelength: 6.4, speedScale: 1.25 },
-    { dirX: 0.96, dirZ: -0.28, steepness: 0.12, wavelength: 3.4, speedScale: 1.3 },
+    { dirX: 0.86, dirZ: 0.51, steepness: 0.24, wavelength: 16.5, speedScale: 1.08 },
+    { dirX: 0.52, dirZ: 0.85, steepness: 0.17, wavelength: 9.8, speedScale: 1.15 },
+    { dirX: -0.35, dirZ: 0.93, steepness: 0.12, wavelength: 5.4, speedScale: 1.22 },
+    { dirX: 0.96, dirZ: -0.28, steepness: 0.085, wavelength: 2.8, speedScale: 1.28 },
   ],
   stylizedRiver: [
-    { dirX: 0.707, dirZ: 0.707, steepness: 0.14, wavelength: 7.4, speedScale: 1.15 },
-    { dirX: 0.55, dirZ: 0.83, steepness: 0.1, wavelength: 4.5, speedScale: 1.25 },
-    { dirX: 0.88, dirZ: 0.47, steepness: 0.075, wavelength: 2.6, speedScale: 1.35 },
-    { dirX: 0.3, dirZ: 0.95, steepness: 0.055, wavelength: 1.7, speedScale: 1.45 },
+    { dirX: 0.707, dirZ: 0.707, steepness: 0.09, wavelength: 7.4, speedScale: 1.12 },
+    { dirX: 0.55, dirZ: 0.83, steepness: 0.065, wavelength: 4.5, speedScale: 1.2 },
+    { dirX: 0.88, dirZ: 0.47, steepness: 0.048, wavelength: 2.6, speedScale: 1.28 },
+    { dirX: 0.3, dirZ: 0.95, steepness: 0.035, wavelength: 1.7, speedScale: 1.36 },
   ],
 };
 
@@ -165,7 +165,7 @@ export function evaluateGerstnerSurface(
   } else {
     out.normal.set(0, 1, 0);
   }
-  out.crest = clamp(crestAcc * 1.45, 0, 1);
+  out.crest = clamp(crestAcc * 1.85, 0, 1);
   out.velocityX = vxAcc;
   out.velocityZ = vzAcc;
   return out;

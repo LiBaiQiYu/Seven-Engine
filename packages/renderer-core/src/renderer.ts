@@ -1,20 +1,17 @@
 import { type QualityProfile, type ViewportMetrics, createModuleToken } from '@ure/core';
 import type { Mesh } from '@ure/geometry';
-import { Matrix3, Matrix4 } from '@ure/math';
+import { Matrix3 } from '@ure/math';
 import type {
   DebugLinesBatch,
   FramebufferDesc,
   FramebufferHandle,
   InstancedBillboardBatch,
   MeshHandle,
+  RibbonBatch,
   TextureDesc,
   TextureHandle,
 } from './handles';
-import {
-  type RenderEnvironment,
-  computeDirectionalShadowMatrix,
-  createDefaultEnvironment,
-} from './lighting';
+import { type RenderEnvironment, createDefaultEnvironment } from './lighting';
 import type { ClearOptions } from './pipeline-state';
 import { createBevelNormalMapDesc, createCheckerTextureDesc } from './procedural-textures';
 import {
@@ -34,10 +31,22 @@ import {
   SkyRenderPass,
   TransparentRenderPass,
 } from './render-pass';
+import type { DecalDesc } from './decal';
+import type { GrassBatch } from './wind-grass';
+import { DecalRenderPass } from './decal-pass';
 import { DistortionRenderPass } from './distortion-pass';
+import { FrameCameraShadowPrep } from './frame-camera-prep';
 import { RefractionRenderPass } from './refraction-pass';
+import { RenderGraph, type RenderGraphValidationResult } from './render-graph';
 import { RenderQueue, type RenderSubmissionItem } from './render-queue';
 import { RendererResourceTracker } from './resource-tracker';
+import {
+  ScreenSpaceDataPipeline,
+  applyQualityProfileToEnvironment,
+  computeColorPyramidMaxMip,
+  planFrameScreenSpaceTargets,
+} from './screen-space-data';
+import type { TransientPoolStats, TransientTargetSpec } from './transient-target-pool';
 import { WaterRenderPass } from './water-pass';
 
 function nowMs(): number {
@@ -54,9 +63,10 @@ export class ForwardRenderer {
   public environment: RenderEnvironment;
 
   private readonly queue = new RenderQueue();
-  private readonly passes: RenderPass[] = [];
+  private readonly renderGraph = new RenderGraph();
+  private readonly screenSpace = new ScreenSpaceDataPipeline();
   private readonly scratchNormalMatrix = new Matrix3();
-  private readonly scratchLightVP = new Matrix4();
+  private readonly framePrep = new FrameCameraShadowPrep();
   private readonly _stats: FrameRenderStats = createEmptyFrameStats();
   private readonly resources: RendererResourceTracker;
 
@@ -68,18 +78,20 @@ export class ForwardRenderer {
     this.backend = backend;
     this.environment = environment ?? createDefaultEnvironment();
     this.resources = new RendererResourceTracker(backend, this._stats);
-    this.passes.push(
-      new ShadowRenderPass(),
-      new OpaqueRenderPass(),
-      new SkyRenderPass(),
-      new WaterRenderPass(),
-      new RefractionRenderPass(),
-      new TransparentRenderPass(),
-      new ParticleRenderPass(),
-      new DistortionRenderPass(),
-      new DebugRenderPass(),
-      new PostProcessRenderPass(),
-    );
+    this.renderGraph
+      .registerPass(new ShadowRenderPass())
+      .registerPass(new OpaqueRenderPass())
+      .registerPass(new DecalRenderPass())
+      .registerPass(new SkyRenderPass())
+      .registerPass(new WaterRenderPass())
+      .registerPass(new RefractionRenderPass())
+      .registerPass(new TransparentRenderPass())
+      .registerPass(new ParticleRenderPass())
+      .registerPass(new DistortionRenderPass())
+      .registerPass(new DebugRenderPass())
+      .registerPass(new PostProcessRenderPass());
+    this.renderGraph.validate();
+    this._stats.passTimings = this.renderGraph.getProfileEntries();
 
     this.unsubLost = this.backend.onContextLost(() => {
       this.resources.handleContextLost();
@@ -97,38 +109,47 @@ export class ForwardRenderer {
     return this.disposed;
   }
 
-  /** Adapt shadow resolution, PCF quality, and post-processing (Bloom/FXAA) to active `QualityProfile`. */
+  /** Adapt shadows, post-process, refraction pyramid, SSR, and volumetric steps to `QualityProfile`. */
   public applyQualityProfile(profile: QualityProfile): void {
-    this.environment.shadows.resolution = profile.shadowMapSize;
-    this.environment.shadows.pcfEnabled = profile.tier !== 'performance';
-    this.environment.postProcess.enabled = profile.postProcessEnabled;
-    this.environment.postProcess.bloomEnabled = profile.postProcessEnabled;
-    this.environment.postProcess.fxaaEnabled = profile.postProcessEnabled;
-    this.environment.refraction.quality =
-      profile.tier === 'quality' ? 'full' : profile.tier === 'balanced' ? 'half' : 'fallback';
-    if (profile.tier === 'performance') {
-      this.environment.ssr.enabled = false;
-    } else {
-      this.environment.ssr.halfResolution = profile.tier === 'balanced';
-      this.environment.ssr.maxSteps = profile.tier === 'quality' ? 48 : 32;
-    }
+    applyQualityProfileToEnvironment(this.environment, profile);
   }
 
   public addPass(pass: RenderPass): this {
-    this.passes.push(pass);
+    this.renderGraph.registerPass(pass);
+    this._stats.passTimings = this.renderGraph.getProfileEntries();
     return this;
   }
 
   public getPass(name: string): RenderPass | undefined {
-    return this.passes.find((p) => p.name === name);
+    return this.renderGraph.getPass(name);
   }
 
   public getPasses(): readonly RenderPass[] {
-    return this.passes;
+    return this.renderGraph.getPasses();
   }
 
-  public uploadMesh(mesh: Mesh): MeshHandle {
-    return this.resources.uploadMesh(mesh);
+  public getRenderGraphValidation(): RenderGraphValidationResult {
+    return this.renderGraph.getValidation();
+  }
+
+  public acquireTransientTarget(spec: TransientTargetSpec): FramebufferHandle {
+    return this.resources.acquireTransientTarget(spec);
+  }
+
+  public releaseTransientTarget(handle: FramebufferHandle): void {
+    this.resources.releaseTransientTarget(handle);
+  }
+
+  public getTransientPoolStats(): TransientPoolStats {
+    return this.resources.getTransientPoolStats();
+  }
+
+  public uploadMesh(mesh: Mesh, dynamic: boolean = false): MeshHandle {
+    return this.resources.uploadMesh(mesh, dynamic);
+  }
+
+  public updateMeshVertices(id: string, primitiveIndex: number, vertexData: Float32Array): boolean {
+    return this.resources.updateMeshVertices(id, primitiveIndex, vertexData);
   }
 
   public getMeshHandle(id: string): MeshHandle | undefined {
@@ -192,6 +213,9 @@ export class ForwardRenderer {
     layerMask: number = 0xffffffff,
     billboardBatches: readonly InstancedBillboardBatch[] = [],
     debugLines: DebugLinesBatch | null = null,
+    decals: readonly DecalDesc[] = [],
+    grassBatches: readonly GrassBatch[] = [],
+    ribbonBatches: readonly RibbonBatch[] = [],
   ): Readonly<FrameRenderStats> {
     const startMs = nowMs();
     resetPerFrameStats(this._stats);
@@ -201,6 +225,7 @@ export class ForwardRenderer {
       return this._stats;
     }
 
+    this.resources.beginFramePool();
     this.queue.clear();
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
@@ -218,68 +243,87 @@ export class ForwardRenderer {
     const activeShadowMap = shadowsEnabled
       ? this.resources.ensureShadowMap(this.environment.shadows.resolution)
       : null;
-    const activeLightVP = activeShadowMap
-      ? computeDirectionalShadowMatrix(
-          this.environment.sun.direction,
-          this.environment.shadows,
-          this.scratchLightVP,
-        )
-      : null;
+    const { csm: activeCsm, lightViewProjection: activeLightVP } = this.framePrep.resolveShadows(
+      camera,
+      this.environment,
+      activeShadowMap !== null,
+    );
 
     const postPass = this.getPass('postprocess');
     const postEnabled = this.environment.postProcess.enabled && (postPass?.enabled ?? false);
+    const needSurfaceMrt =
+      this.environment.ssr.enabled ||
+      Boolean(this.environment.shadows.contactShadowsEnabled) ||
+      decals.length > 0;
+    const sceneColorAttachments = needSurfaceMrt ? 2 : 1;
     const activeSceneTarget = postEnabled
       ? this.resources.ensureSceneTarget(
           viewport.physicalWidth,
           viewport.physicalHeight,
-          this.environment.ssr.enabled ? 2 : 1,
+          sceneColorAttachments,
         )
       : null;
 
-    const notFallback =
-      this.environment.refraction.quality !== 'fallback' && activeSceneTarget !== null;
-    const needWaterCopy =
-      notFallback && this.queue.waterItems.length > 0 && (this.getPass('water')?.enabled ?? false);
-    const needRefractionCopy =
-      notFallback &&
-      this.queue.refractionItems.length > 0 &&
-      this.environment.refraction.enabled &&
-      (this.getPass('refraction')?.enabled ?? false);
-    let needSoftDepth = false;
-    if (notFallback && (this.getPass('particles')?.enabled ?? false)) {
-      for (let i = 0; i < billboardBatches.length; i++) {
-        const b = billboardBatches[i];
-        if (b && b.instanceCount > 0 && (b.softFadeDistance ?? 0) > 0.001) {
-          needSoftDepth = true;
-          break;
-        }
-      }
-    }
-    const copyFullRes =
-      this.environment.refraction.quality === 'full' || needWaterCopy || needSoftDepth;
-    const copyW = copyFullRes ? viewport.physicalWidth : Math.max(1, viewport.physicalWidth >> 1);
-    const copyH = copyFullRes ? viewport.physicalHeight : Math.max(1, viewport.physicalHeight >> 1);
-    const activeSceneCopy =
-      needWaterCopy || needRefractionCopy || needSoftDepth
-        ? this.resources.ensureSceneCopyTarget(copyW, copyH, copyFullRes)
-        : null;
+    const req = planFrameScreenSpaceTargets(
+      viewport.physicalWidth,
+      viewport.physicalHeight,
+      this.environment,
+      this.queue,
+      billboardBatches,
+      activeSceneTarget !== null,
+      this.getPass('water')?.enabled ?? false,
+      this.getPass('refraction')?.enabled ?? false,
+      this.getPass('particles')?.enabled ?? false,
+      this.getPass('distortion')?.enabled ?? false,
+      decals.length > 0,
+      this.getPass('decals')?.enabled ?? false,
+    );
+    const activeSceneCopy = req.needSceneCopy
+      ? this.resources.ensureSceneCopyTarget(
+          req.copyWidth,
+          req.copyHeight,
+          req.copyFullRes,
+          req.needPyramid,
+        )
+      : null;
+    const activeDistortionTarget = req.needDistortion
+      ? this.resources.ensureDistortionTarget(req.distortionWidth, req.distortionHeight)
+      : null;
 
-    const distortionPass = this.getPass('distortion');
-    const fullDistRes = this.environment.refraction.quality === 'full';
-    const activeDistortionTarget =
-      notFallback &&
-      this.queue.distortionItems.length > 0 &&
-      this.environment.refraction.enabled &&
-      (distortionPass?.enabled ?? false)
-        ? this.resources.ensureDistortionTarget(
-            fullDistRes ? viewport.physicalWidth : Math.max(2, viewport.physicalWidth >> 1),
-            fullDistRes ? viewport.physicalHeight : Math.max(2, viewport.physicalHeight >> 1),
-          )
-        : null;
+    const pyramidMaxMip =
+      activeSceneCopy && req.needPyramid
+        ? computeColorPyramidMaxMip(req.copyWidth, req.copyHeight)
+        : 0;
+    this.screenSpace.beginFrame(this.backend, this._stats, {
+      sceneTarget: activeSceneTarget,
+      sceneCopyTarget: activeSceneCopy,
+      distortionTarget: activeDistortionTarget,
+      hasSceneSurfaceAttachment: activeSceneTarget !== null && sceneColorAttachments >= 2,
+      hasSceneDepthCopy: Boolean(activeSceneCopy && req.copyFullRes),
+      sceneColorPyramidEnabled: req.needPyramid,
+      sceneColorPyramidMips: pyramidMaxMip,
+    });
+
+    const gpuTimings = this.backend.getGpuPassTimings?.() ?? null;
+    this.renderGraph.resetFrameTimings(gpuTimings);
+    this._stats.gpuTimingSupported = gpuTimings !== null;
+    this._stats.gpuFrameTimeMs = this.backend.getLastGpuFrameTimeMs?.() ?? null;
+    this._stats.giActive = this.environment.gi.enabled && this.environment.gi.volume !== null;
+
+    const resolvedCam = this.framePrep.resolveMainCamera(
+      camera,
+      viewport,
+      this.environment,
+      activeSceneTarget !== null,
+    );
 
     const passCtx = {
       backend: this.backend,
-      camera,
+      camera: resolvedCam.mainCamera,
+      unjitteredCamera: camera,
+      jitterNdcX: resolvedCam.jitterNdcX,
+      jitterNdcY: resolvedCam.jitterNdcY,
+      taaFrameIndex: resolvedCam.frameIndex,
       viewport,
       environment: this.environment,
       queue: this.queue,
@@ -287,20 +331,29 @@ export class ForwardRenderer {
       scratchNormalMatrix: this.scratchNormalMatrix,
       shadowMap: activeShadowMap,
       lightViewProjection: activeLightVP,
+      csm: activeCsm,
       sceneTarget: activeSceneTarget,
       sceneCopyTarget: activeSceneCopy,
-      hasSceneDepthCopy: Boolean(activeSceneCopy && copyFullRes),
+      hasSceneDepthCopy: Boolean(activeSceneCopy && req.copyFullRes),
       sceneDepthCopyValid: false,
       waterRendered: false,
       distortionTarget: activeDistortionTarget,
       activeDistortion: null,
+      screenSpace: this.screenSpace,
       applyOutputEncodingInMainPass: activeSceneTarget === null,
+      decals,
       billboardBatches,
+      ribbonBatches,
+      grassBatches,
       debugLines,
     };
 
-    if (shadowPass && shadowPass.enabled && activeShadowMap) {
-      shadowPass.execute(passCtx);
+    const registeredPasses = this.renderGraph.getPasses();
+    for (let i = 0; i < registeredPasses.length; i++) {
+      const p = registeredPasses[i];
+      if (p && p.name === 'shadow') {
+        this.renderGraph.executePassAt(i, passCtx, activeShadowMap !== null);
+      }
     }
 
     const clear: ClearOptions = clearOverride ?? {
@@ -313,17 +366,28 @@ export class ForwardRenderer {
     this.backend.bindFramebuffer(activeSceneTarget);
     this.backend.beginFrame(viewport, clear);
 
-    for (let i = 0; i < this.passes.length; i++) {
-      const pass = this.passes[i];
-      if (!pass || !pass.enabled || pass.name === 'shadow' || pass.name === 'postprocess') continue;
-      pass.execute(passCtx);
+    const resolvedGpuTimings = this.backend.getGpuPassTimings?.() ?? null;
+    this.renderGraph.applyGpuTimings(resolvedGpuTimings);
+    this._stats.gpuTimingSupported = resolvedGpuTimings !== null;
+    this._stats.gpuFrameTimeMs = this.backend.getLastGpuFrameTimeMs?.() ?? null;
+
+    for (let i = 0; i < registeredPasses.length; i++) {
+      const pass = registeredPasses[i];
+      if (!pass || pass.name === 'shadow' || pass.name === 'postprocess') continue;
+      this.renderGraph.executePassAt(i, passCtx, true);
     }
 
-    if (postPass && postPass.enabled && activeSceneTarget) {
-      postPass.execute(passCtx);
+    for (let i = 0; i < registeredPasses.length; i++) {
+      const p = registeredPasses[i];
+      if (p && p.name === 'postprocess') {
+        this.renderGraph.executePassAt(i, passCtx, activeSceneTarget !== null);
+      }
     }
 
+    this._stats.renderTargetSwitches = this.backend.getRenderTargetSwitchCount?.() ?? 0;
     this.backend.endFrame();
+    this._stats.passTimings = this.renderGraph.getProfileEntries();
+    this.resources.endFramePool();
     this._stats.renderSubmitTimeMs = nowMs() - startMs;
     return this._stats;
   }

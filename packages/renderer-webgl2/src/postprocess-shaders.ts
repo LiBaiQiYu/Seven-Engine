@@ -1,4 +1,7 @@
+import { FOLIAGE_WIND_VERTEX_CHUNK } from './foliage-wind-chunk';
 import { OUTPUT_ENCODING_CHUNK } from './shader-chunks';
+import { SKY_VOLUMETRIC_CLOUDS_CHUNK } from './sky-clouds-chunk';
+import { DISSOLVE_NOISE_CHUNK } from './surface-fx-chunk';
 
 /**
  * Depth-only directional shadow shaders and fullscreen post-processing shaders (GLSL ES 3.00).
@@ -17,7 +20,8 @@ uniform mat4 u_model;
 uniform mat4 u_lightViewProjection;
 uniform int u_skinningEnabled;
 uniform mat4 u_jointMatrices[MAX_SKIN_JOINTS];
-
+out vec3 v_worldPos;
+${FOLIAGE_WIND_VERTEX_CHUNK}
 void main() {
   vec4 localPos = vec4(a_position, 1.0);
   if (u_skinningEnabled == 1) {
@@ -29,14 +33,27 @@ void main() {
       a_weights.w * u_jointMatrices[j.w];
     localPos = skinMat * localPos;
   }
-  gl_Position = u_lightViewProjection * u_model * localPos;
+  vec4 worldPos = u_model * localPos;
+  if (u_foliageWindEnabled == 1) {
+    worldPos.xyz += computeFoliageWindOffset(localPos.xyz, worldPos.xyz, u_model[3].xyz);
+  }
+  v_worldPos = worldPos.xyz;
+  gl_Position = u_lightViewProjection * worldPos;
 }
 `;
 
 export const SHADOW_DEPTH_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 
+in vec3 v_worldPos;
+
+uniform float u_dissolveProgress;
+uniform float u_dissolveNoiseScale;
+${DISSOLVE_NOISE_CHUNK}
 void main() {
+  if (u_dissolveProgress > 0.001) {
+    if (sfxFbm3(v_worldPos * u_dissolveNoiseScale) < u_dissolveProgress) discard;
+  }
   // Depth-only pass: hardware writes gl_FragCoord.z to DEPTH_ATTACHMENT.
 }
 `;
@@ -68,14 +85,62 @@ uniform float u_gamma;
 uniform float u_contrast;
 uniform float u_saturation;
 uniform float u_vignette;
+uniform vec2 u_texelSize;
+uniform float u_sharpenStrength;
+uniform float u_chromaticAberration;
+uniform float u_filmGrain;
+uniform float u_grainTime;
+uniform float u_temperature;
+uniform float u_tint;
 
 out vec4 outColor;
 ${OUTPUT_ENCODING_CHUNK}
+float filmGrainHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
 void main() {
+  vec2 centered = v_uv * 2.0 - 1.0;
   vec3 hdr = texture(u_sceneColor, v_uv).rgb;
+
+  // Contrast-Adaptive Sharpening (CAS) after TAA to preserve crisp stone & rune micro-detail
+  if (u_sharpenStrength > 0.001) {
+    vec3 n = texture(u_sceneColor, clamp(v_uv + vec2(0.0, u_texelSize.y), vec2(0.001), vec2(0.999))).rgb;
+    vec3 s = texture(u_sceneColor, clamp(v_uv - vec2(0.0, u_texelSize.y), vec2(0.001), vec2(0.999))).rgb;
+    vec3 e = texture(u_sceneColor, clamp(v_uv + vec2(u_texelSize.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
+    vec3 w = texture(u_sceneColor, clamp(v_uv - vec2(u_texelSize.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
+    vec3 minC = min(hdr, min(min(n, s), min(e, w)));
+    vec3 maxC = max(hdr, max(max(n, s), max(e, w)));
+    vec3 amp = clamp(min(minC, max(vec3(2.0) - maxC, vec3(0.0))) / max(maxC, vec3(1e-4)), vec3(0.0), vec3(1.0));
+    float sharpenW = -mix(0.0, 0.19, clamp(u_sharpenStrength, 0.0, 1.0));
+    vec3 wRgb = sqrt(amp) * sharpenW;
+    hdr = max((hdr + (n + s + e + w) * wRgb) / max(vec3(1.0) + 4.0 * wRgb, vec3(0.1)), vec3(0.0));
+  }
+
+  // Optional radial lens Chromatic Aberration (stronger toward screen edges)
+  if (u_chromaticAberration > 0.001) {
+    vec2 caOffset = centered * (dot(centered, centered) * u_chromaticAberration * 0.009);
+    float rCh = texture(u_sceneColor, clamp(v_uv + caOffset, vec2(0.001), vec2(0.999))).r;
+    float bCh = texture(u_sceneColor, clamp(v_uv - caOffset, vec2(0.001), vec2(0.999))).b;
+    hdr = vec3(mix(hdr.r, rCh, 0.85), hdr.g, mix(hdr.b, bCh, 0.85));
+  }
+
   if (u_bloomEnabled == 1) {
     hdr += texture(u_bloomMap, v_uv).rgb * u_bloomIntensity;
   }
+
+  // White-balance temperature & tint shift in linear HDR space
+  if (abs(u_temperature) > 0.001 || abs(u_tint) > 0.001) {
+    vec3 wb = vec3(
+      1.0 + u_temperature * 0.16 + u_tint * 0.06,
+      1.0 - u_tint * 0.1,
+      1.0 - u_temperature * 0.16 + u_tint * 0.06
+    );
+    hdr *= max(wb, vec3(0.4));
+  }
+
   vec3 exposed = max(hdr * u_exposure, vec3(0.0));
 
   vec3 mapped = exposed;
@@ -91,11 +156,17 @@ void main() {
   mapped = mix(vec3(luma), mapped, u_saturation);
 
   // Subtle radial vignette
-  vec2 centered = v_uv * 2.0 - 1.0;
   float vig = 1.0 - dot(centered, centered) * u_vignette * 0.45;
   mapped *= clamp(vig, 0.25, 1.0);
 
   vec3 finalSrgb = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / max(u_gamma, 0.1)));
+
+  // Optional animated photographic film grain
+  if (u_filmGrain > 0.001) {
+    float g = filmGrainHash(gl_FragCoord.xy + vec2(fract(u_grainTime * 17.3) * 251.0, fract(u_grainTime * 31.7) * 197.0)) - 0.5;
+    finalSrgb = clamp(finalSrgb + vec3(g * u_filmGrain), 0.0, 1.0);
+  }
+
   outColor = vec4(finalSrgb, 1.0);
 }
 `;
@@ -136,6 +207,7 @@ uniform float u_gamma;
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outSurface;
 ${OUTPUT_ENCODING_CHUNK}
+${SKY_VOLUMETRIC_CLOUDS_CHUNK}
 void main() {
   vec4 nearP = u_invViewProjection * vec4(v_ndc, -1.0, 1.0);
   vec4 farP = u_invViewProjection * vec4(v_ndc, 1.0, 1.0);
@@ -161,6 +233,9 @@ void main() {
   float discInner = cos(max(u_sunDiscSize * 0.62, 0.003));
   float disc = smoothstep(discOuter, discInner, sunCos) * 4.5;
   color += u_sunColor * ((halo + disc) * aboveHorizon);
+
+  vec4 clouds = evaluateVolumetricSkyClouds(dir, sunL, u_sunColor, u_skyZenith, u_skyHorizon);
+  color = mix(color, clouds.rgb, clamp(clouds.a, 0.0, 1.0));
 
   if (u_applyOutputEncoding == 1) {
     color = applyToneMappingAndGamma(color, u_toneMappingMode, u_exposure, u_gamma);

@@ -2,7 +2,7 @@ import type { IAudioSource, IAudioSystem } from '@ure/audio';
 import { DebugDrawBuffer } from '@ure/debug';
 import { type EcsWorld, type EntityId, defineComponent } from '@ure/ecs';
 import { createBoxGeometry, createCylinderGeometry, createSphereGeometry } from '@ure/geometry';
-import { Vector3 } from '@ure/math';
+import { type Vec3Like, Vector3, clamp } from '@ure/math';
 import type { ParticleSystem } from '@ure/particles';
 import {
   type IPhysicsWorld,
@@ -14,11 +14,13 @@ import {
   type ForwardRenderer,
   Material,
   type PointLightData,
+  createHologramParams,
   createPointLight,
 } from '@ure/renderer-core';
 import type { Scene, SceneNode } from '@ure/scene';
 import { checkHeightmapLineOfSight } from '@ure/terrain';
 import type { ArenaMapData } from './arena-map';
+import type { BlackHolePullSample } from './black-hole-ability';
 import type { ArenaVisionSystem, MinimapUnitMarker, WardVisionEntry } from './vision-system';
 
 interface EnemyPatrolData {
@@ -76,6 +78,7 @@ export class ArenaEntityCoordinator {
   private readonly materials: Map<string, Material>;
 
   private readonly runeNode: SceneNode;
+  private readonly runeMat: Material;
   private readonly heroSensorBody: RigidBody;
   private readonly sfxChime: IAudioSource;
   private readonly sfxImpact: IAudioSource;
@@ -84,10 +87,12 @@ export class ArenaEntityCoordinator {
   private simTime = 0;
 
   private readonly enemyMarkers: MinimapUnitMarker[] = [];
+  private readonly visibleEnemyPositions: Vec3Like[] = [];
   private readonly wardEntries: WardVisionEntry[] = [];
   private orbCounter = 0;
   private wardCounter = 0;
   private onBannerMessage: ((msg: string) => void) | null = null;
+  private onOrbImpact: ((x: number, z: number) => void) | null = null;
 
   public constructor(
     world: EcsWorld,
@@ -99,6 +104,7 @@ export class ArenaEntityCoordinator {
     map: ArenaMapData,
     materials: Map<string, Material>,
     onBannerMessage?: (msg: string) => void,
+    onOrbImpact?: (x: number, z: number) => void,
   ) {
     this.world = world;
     this.scene = scene;
@@ -108,6 +114,7 @@ export class ArenaEntityCoordinator {
     this.map = map;
     this.materials = materials;
     this.onBannerMessage = onBannerMessage ?? null;
+    this.onOrbImpact = onOrbImpact ?? null;
 
     // 1. Exact Terrain HeightfieldCollider in @ure/physics (zero coupling to @ure/terrain)
     const hm = map.heightmap;
@@ -143,7 +150,14 @@ export class ArenaEntityCoordinator {
       emissiveColor: { r: 0.25, g: 0.85, b: 1.2, a: 1 },
       metallic: 0.25,
       roughness: 0.2,
+      hologram: createHologramParams({
+        strength: 0.82,
+        color: { r: 0.24, g: 0.94, b: 1.0, a: 1 },
+        scanlineDensity: 28,
+        phase: 0,
+      }),
     });
+    this.runeMat = runeMat;
     materials.set(runeMat.id, runeMat);
 
     this.runeNode = scene.createNode({
@@ -225,6 +239,7 @@ export class ArenaEntityCoordinator {
           if (a.id.startsWith('orb:') || b.id.startsWith('orb:')) {
             const orb = a.id.startsWith('orb:') ? a : b;
             this.spawnBurst(orb.position.x, orb.position.y, orb.position.z, 18);
+            this.onOrbImpact?.(orb.position.x, orb.position.z);
             this.sfxImpact.stop();
             this.sfxImpact.play();
           }
@@ -498,6 +513,7 @@ export class ArenaEntityCoordinator {
     heroPos: Vector3,
     vision: ArenaVisionSystem,
     debugEnabled: boolean,
+    sampleGravityPull?: (x: number, z: number) => BlackHolePullSample | null,
   ): {
     readonly visibleEnemies: number;
     readonly totalEnemies: number;
@@ -520,27 +536,50 @@ export class ArenaEntityCoordinator {
     } else {
       const baseY = this.map.heightmap.getHeightAt(0, 0) + 0.58;
       this.runeNode.transform.setPosition(0, baseY + Math.sin(this.simTime * 3.2) * 0.14, 0);
+      if (this.runeMat.hologram) {
+        this.runeMat.hologram.phase = this.simTime;
+      }
     }
 
     this.enemyMarkers.length = 0;
+    this.visibleEnemyPositions.length = 0;
     let visibleEnemies = 0;
     let totalEnemies = 0;
+    const arenaLimit = this.map.worldSize * 0.5 - 1.4;
     this.world.forEach1(EnemyComp, (_entity, enemy) => {
       totalEnemies++;
-      enemy.phase += dt * enemy.speed;
-      const t = 0.5 - 0.5 * Math.cos(enemy.phase);
-      enemy.x = enemy.ax + (enemy.bx - enemy.ax) * t;
-      enemy.z = enemy.az + (enemy.bz - enemy.az) * t;
+      const pull = sampleGravityPull?.(enemy.x, enemy.z) ?? null;
+      if (!pull?.immobilized) {
+        // Steer naturally toward patrol waypoint so gravitational pull genuinely displaces enemies
+        enemy.phase += dt * enemy.speed;
+        const t = 0.5 - 0.5 * Math.cos(enemy.phase);
+        const targetX = enemy.ax + (enemy.bx - enemy.ax) * t;
+        const targetZ = enemy.az + (enemy.bz - enemy.az) * t;
+        const dx = targetX - enemy.x;
+        const dz = targetZ - enemy.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.02) {
+          const step = Math.min(dist, 3.6 * dt);
+          enemy.x += (dx / dist) * step;
+          enemy.z += (dz / dist) * step;
+        }
+      }
+      if (pull) {
+        enemy.x = clamp(enemy.x + pull.pullX * dt, -arenaLimit, arenaLimit);
+        enemy.z = clamp(enemy.z + pull.pullZ * dt, -arenaLimit, arenaLimit);
+      }
       enemy.y = this.map.heightmap.getHeightAt(enemy.x, enemy.z);
 
       enemy.visible = vision.isPointVisible(enemy.x, enemy.z, 0.28);
       enemy.node.setVisible(enemy.visible);
-      enemy.node.transform.setPosition(
-        enemy.x,
-        enemy.y + Math.abs(Math.sin(this.simTime * 5)) * 0.08,
-        enemy.z,
-      );
-      if (enemy.visible) visibleEnemies++;
+      const liftY = pull?.immobilized
+        ? 0.34 + Math.sin(this.simTime * 11 + enemy.x) * 0.08
+        : Math.abs(Math.sin(this.simTime * 5)) * 0.08;
+      enemy.node.transform.setPosition(enemy.x, enemy.y + liftY, enemy.z);
+      if (enemy.visible) {
+        visibleEnemies++;
+        this.visibleEnemyPositions.push({ x: enemy.x, y: enemy.y, z: enemy.z });
+      }
       this.enemyMarkers.push({ x: enemy.x, z: enemy.z, visible: enemy.visible });
     });
 
@@ -603,6 +642,14 @@ export class ArenaEntityCoordinator {
     }
 
     return { visibleEnemies, totalEnemies, wardCount: this.wardEntries.length };
+  }
+
+  public get isRuneActive(): boolean {
+    return this.runeActive;
+  }
+
+  public getVisibleEnemyPositions(): readonly Vec3Like[] {
+    return this.visibleEnemyPositions;
   }
 
   public getWardEntries(): readonly WardVisionEntry[] {

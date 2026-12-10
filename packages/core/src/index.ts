@@ -63,6 +63,7 @@ export {
   type DynamicResolutionOptions,
   QUALITY_PRESETS,
   type QualityProfile,
+  type QualityRefractionMode,
   type QualityTier,
   type SafeAreaInsets,
   type ScreenOrientation,

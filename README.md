@@ -4,27 +4,34 @@
 
 # Seven-Engine (URE)
 
-**Universal Realtime Engine — 自研零运行时依赖的通用实时 3D / 2.5D / 2D 游戏引擎**
+**Universal Realtime Engine — A Zero-Runtime-Dependency 3D / 2.5D / 2D Realtime Game Engine Built from Scratch**
 
-基于 TypeScript Strict Mode 与 WebGL2（内置 WebGPU 后端原型），采用**模块化、面向数据、极低耦合、后端无关**的分层架构，面向桌面与移动端浏览器打造高性能实时图形与模拟基础设施。
+Built with TypeScript Strict Mode and WebGL2 (with an integrated WebGPU prototype backend), Seven-Engine adopts a **modular, data-oriented, loosely coupled, and backend-agnostic** layered architecture to deliver high-performance realtime graphics and simulation infrastructure for desktop and mobile browsers.
 
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](./LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x%20Strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](./tsconfig.base.json)
 [![Graphics](https://img.shields.io/badge/Graphics-WebGL2%20%7C%20WebGPU-0EA5E9?style=flat-square&logo=webgl&logoColor=white)](./packages/renderer-webgl2)
-[![Packages](https://img.shields.io/badge/Monorepo-18%20%40ure%2F*%20Packages-6366F1?style=flat-square)](./packages)
+[![Packages](https://img.shields.io/badge/Monorepo-20%20%40ure%2F*%20Packages-6366F1?style=flat-square)](./packages)
 [![Runtime Deps](https://img.shields.io/badge/Runtime%20Deps-Zero%20External-10B981?style=flat-square)](./package.json)
-[![Tests](https://img.shields.io/badge/Vitest-48%20Suites%20%7C%20146%20Tests-22C55E?style=flat-square&logo=vitest&logoColor=white)](./vitest.config.ts)
+[![Tests](https://img.shields.io/badge/Vitest-58%20Suites%20%7C%20174%20Tests-22C55E?style=flat-square&logo=vitest&logoColor=white)](./vitest.config.ts)
 [![Architecture Gate](https://img.shields.io/badge/Arch%20Gate-0%20Warnings-F59E0B?style=flat-square)](./tools/check-architecture.mjs)
 [![Node](https://img.shields.io/badge/Node-%3E%3D22.0.0-339933?style=flat-square&logo=node.js&logoColor=white)](./package.json)
 [![pnpm](https://img.shields.io/badge/pnpm-%3E%3D10.0.0-F69220?style=flat-square&logo=pnpm&logoColor=white)](./pnpm-workspace.yaml)
 
 <p>
-  <a href="#实机效果展廊">实机效果展廊</a> ·
-  <a href="#核心特性">核心特性</a> ·
-  <a href="#快速上手">快速上手</a> ·
-  <a href="#系统架构与依赖拓扑">系统架构</a> ·
-  <a href="#monorepo-包地图">包地图</a> ·
-  <a href="#文档与-adr-索引">文档索引</a> ·
-  <a href="#开发规范与贡献指南">贡献指南</a>
+  <strong>English</strong> ·
+  <a href="./README.zh-CN.md">简体中文</a>
+</p>
+
+<p>
+  <a href="#showcase-gallery">Showcase Gallery</a> ·
+  <a href="#key-features">Key Features</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#system-architecture-and-dependency-topology">Architecture</a> ·
+  <a href="#monorepo-package-map">Package Map</a> ·
+  <a href="#documentation-and-adr-index">Docs</a> ·
+  <a href="#development-guidelines-and-contributing">Contributing</a> ·
+  <a href="#license">License</a>
 </p>
 
 <br />
@@ -35,26 +42,26 @@
 
 ---
 
-## 实机效果展廊
+## Showcase Gallery
 
-> 以下所有截图均为 Seven-Engine 在 Chromium WebGL2 环境下实时渲染的未修饰原生画面。
+> All screenshots below are unretouched native frames rendered in real time by Seven-Engine under Chromium WebGL2.
 
-### 光学渲染、MOBA 战局与屏幕空间反射
+### Optical Rendering, MOBA Arena & Screen-Space Reflections
 
 <table>
   <tr>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/elevation-arena-blackhole.png" alt="Gargantua Relativistic Black Hole & Elevation Arena" width="100%" />
       <br />
-      <strong>广义相对论黑洞引力透镜 × MOBA 高地战局</strong><br />
-      <sub>史瓦西测地线光线弯曲 · 黑洞阴影 · 光子环 · 相对论多普勒吸积盘 · 物理奇点力场</sub><br />
+      <strong>Relativistic Black Hole Gravitational Lensing × MOBA High-Ground Arena</strong><br />
+      <sub>Schwarzschild Geodesic Ray Bending · Event Horizon Shadow · Photon Ring · Relativistic Doppler Accretion Disk · Singularity Field</sub><br />
       <code>pnpm demo:arena</code>
     </td>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/elevation-arena-river.png" alt="Dota 2 Inspired River Preset & High-Ground Fog of War" width="100%" />
       <br />
-      <strong>Dota 2 河道预设 × 高地视野迷雾 × 柔焦水面倒影</strong><br />
-      <sub>高地视线遮蔽（Viewshed）· 5 档物理涉水尾迹 · 河岸湿润融合 · 像素骨骼动画状态机</sub><br />
+      <strong>Dota 2-Inspired River Preset × High-Ground Fog of War × Soft Water Reflections</strong><br />
+      <sub>High-Ground Line-of-Sight Occlusion (Viewshed) · 5-Tier Physical Wading Wakes · Wet Shoreline Blending · Pixel Skeletal Animation FSM</sub><br />
       <code>pnpm demo:arena</code>
     </td>
   </tr>
@@ -62,43 +69,43 @@
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/ssr-showcase.png" alt="Hi-Z Temporal Screen-Space Reflections Courtyard" width="100%" />
       <br />
-      <strong>Hi-Z 时域屏幕空间反射（SSR）四大展区</strong><br />
-      <sub>黑曜石镜面 · 粗糙度梯度金属条 · Gerstner 倒影池 · 雨后湿石砖积水 · 历史帧 AABB 稳态</sub><br />
+      <strong>Hi-Z Temporal Screen-Space Reflections (SSR) Four-Zone Courtyard</strong><br />
+      <sub>Obsidian Mirror · Roughness Gradient Metallic Strips · Gerstner Reflection Pool · Rain-Slicked Cobblestone Puddles · History AABB Stabilization</sub><br />
       <code>pnpm demo:ssr</code>
     </td>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/ssr-hiz-pyramid.png" alt="Hi-Z Conservative Min-Depth Pyramid 4-Mip Diagnostic" width="100%" />
       <br />
-      <strong>Hi-Z 保守最小深度金字塔实时诊断视图</strong><br />
-      <sub>全分辨率 4-Mip 深度金字塔加速步进 · 支持最终合成 / 仅 SSR / Hi-Z / 法线粗糙度一键切换</sub><br />
-      <code>pnpm demo:ssr</code>（快捷键 <kbd>3</kbd>）
+      <strong>Hi-Z Conservative Min-Depth Pyramid Realtime Diagnostic View</strong><br />
+      <sub>Full-Resolution 4-Mip Depth Pyramid Accelerated Marching · One-Key Switching Across Final Composite / SSR Only / Hi-Z / Normal-Roughness</sub><br />
+      <code>pnpm demo:ssr</code> (Hotkey <kbd>3</kbd>)
     </td>
   </tr>
 </table>
 
-### 流体水体、水下光学与全系统 Playground
+### Fluid Water, Underwater Optics & Full-System Playground
 
 <table>
   <tr>
     <td width="33.3%" align="center">
       <img src="./docs/assets/screenshots/fluid-ocean-coastal.png" alt="Fluid Ocean Coastal Gerstner Waves and Caustics" width="100%" />
       <br />
-      <strong>Gerstner 海洋波浪与浅滩焦散</strong><br />
-      <sub>4 波叠加 · Beer-Lambert 深度吸收 · 拍岸浪花</sub><br />
+      <strong>Gerstner Ocean Waves & Shallow Caustics</strong><br />
+      <sub>4-Wave Superposition · Beer-Lambert Depth Absorption · Breaking Shore Foam</sub><br />
       <code>pnpm demo:fluid</code>
     </td>
     <td width="33.3%" align="center">
       <img src="./docs/assets/screenshots/fluid-ocean-underwater.png" alt="Underwater Snell Window and Volumetric Caustics" width="100%" />
       <br />
-      <strong>水下视角与 Snell 光学窗口</strong><br />
-      <sub>全内反射 · 3D 深度重建海底焦散 · 水下光束</sub><br />
-      <code>pnpm demo:fluid</code>（快捷键 <kbd>U</kbd>）
+      <strong>Underwater Camera & Snell's Window</strong><br />
+      <sub>Total Internal Reflection · 3D Depth-Reconstructed Seabed Caustics · Underwater Light Shafts</sub><br />
+      <code>pnpm demo:fluid</code> (Hotkey <kbd>U</kbd>)
     </td>
     <td width="33.3%" align="center">
       <img src="./docs/assets/screenshots/playground-overview.png" alt="URE Full-System Responsive WebGL2 Playground" width="100%" />
       <br />
-      <strong>全功能响应式 WebGL2 Playground</strong><br />
-      <sub>PBR · 骨骼蒙皮混合 · 物理刚体 · 地形 · GPU 粒子</sub><br />
+      <strong>Full-System Responsive WebGL2 Playground</strong><br />
+      <sub>PBR · Skeletal Skinning & Blending · Rigid-Body Physics · Terrain · GPU Particles</sub><br />
       <code>pnpm playground</code>
     </td>
   </tr>
@@ -106,70 +113,74 @@
 
 ---
 
-## 核心特性
+## Key Features
 
-### 1. 现代实时渲染与高级光学管线（`@ure/renderer-core` / `@ure/renderer-webgl2` / `@ure/renderer-webgpu`）
+### 1. Modern Realtime Rendering & Advanced Optical Pipeline (`@ure/renderer-core` / `@ure/renderer-webgl2` / `@ure/renderer-webgpu`)
 
-- **后端无关 Forward 渲染管线**：统一 `IRenderBackend` 抽象，WebGL2 生产后端与 WebGPU 原型后端彻底隔离于上层系统之外。
-- **PBR 与动态光影**：Metallic-Roughness PBR、方向光 + 多点光源、解析 IBL、方向光 PCF 软阴影、程序化大气天空、ACES 色调映射、HDR Bloom 与 FXAA。
-- **Hi-Z 时域屏幕空间反射（SSR）**：保守最小深度金字塔加速步进、面向 45°+ 俯视角优化的前后穿越校验、粗糙度双边柔焦滤波（置信度归一化无黑边）、Schlick Fresnel 权重与 3×3 AABB 历史帧稳定（[ADR-0018](./docs/adr/0018-hiz-temporal-screen-space-reflections.md)）。
-- **场景抓帧、折射与广义相对论空间扭曲**：支持屏幕空间背景抓帧与深度重建、透镜/隐身光学折射（含骨骼 Depth Pre-Pass 防重影）、护盾气泡、热浪/冲击波双 MRT 扰动，以及 56 步史瓦西光线弯曲黑洞（黑洞阴影、光子环、多普勒吸积盘、双层引力透镜拱）（[ADR-0014](./docs/adr/0014-scene-snapshot-and-optical-refraction-pipeline.md) / [ADR-0015](./docs/adr/0015-singularity-field-and-screen-space-distortion-pipeline.md) / [ADR-0016](./docs/adr/0016-planar-refraction-shields-heatwaves-and-soft-particles.md)）。
+- **Backend-Agnostic Forward Pipeline**: Unified `IRenderBackend` contract cleanly isolates the production WebGL2 backend and prototype WebGPU backend from all higher-level engine systems.
+- **PBR & Dynamic Lighting**: Metallic-Roughness PBR, directional light + multi-point lights, analytical IBL, directional PCF soft shadows, procedural atmospheric sky, ACES tone mapping, HDR Bloom, and FXAA.
+- **Hi-Z Temporal Screen-Space Reflections (SSR)**: Conservative min-depth pyramid accelerated ray marching, front/back-crossing validation tuned for 45°+ top-down cameras, roughness-aware bilateral soft blur (confidence-normalized with zero dark halos), Schlick Fresnel weighting, and 3×3 AABB temporal history clamping ([ADR-0018](./docs/adr/0018-hiz-temporal-screen-space-reflections.md)).
+- **Scene Snapshot, Refraction & Relativistic Space Distortion**: Screen-space background snapshots with depth reconstruction, lens/cloaking optical refraction (with skeletal Depth Pre-Pass to eliminate ghosting), energy shield bubbles, dual-MRT heatwave/shockwave distortion, and a 56-step Schwarzschild geodesic black hole featuring event horizon shadow, photon ring, Doppler-shifted accretion disk, and dual gravitational lensing arches ([ADR-0014](./docs/adr/0014-scene-snapshot-and-optical-refraction-pipeline.md) / [ADR-0015](./docs/adr/0015-singularity-field-and-screen-space-distortion-pipeline.md) / [ADR-0016](./docs/adr/0016-planar-refraction-shields-heatwaves-and-soft-particles.md)).
 
-### 2. 通用流体与水体系统（`@ure/water`）
+### 2. Universal Fluid & Water System (`@ure/water`)
 
-- **CPU/GPU 一致性 4 波 Gerstner 波形**：同一波谱方程驱动顶点位移、解析法线与零 GC 阿基米德浮力采样（[ADR-0017](./docs/adr/0017-fluid-and-water-rendering-system.md)）。
-- **物理体积×动能 5 档涉水涟漪场**：`WaterRippleField` 实时模拟 2D 浅水波方程，结合物体浸没体积与速度自动分级触发微涟漪、Kelvin V 形尾迹、破浪水花与泡沫衰减。
-- **完整光学水体表现**：三尺度法线融合、屏幕空间折射、3D 深度重建水底焦散、RGB Beer-Lambert 衰减、岸线拍打泡沫与水下 Snell 窗口视角。
+- **CPU/GPU-Consistent 4-Wave Gerstner Spectrum**: A single shared wave spectrum drives GPU vertex displacement, analytical normals, and zero-GC Archimedes buoyancy sampling on the CPU ([ADR-0017](./docs/adr/0017-fluid-and-water-rendering-system.md)).
+- **5-Tier Volume × Kinetic Energy Wading Ripple Field**: `WaterRippleField` solves a realtime 2D shallow-water wave equation, automatically scaling subtle ripples, Kelvin V-shaped wakes, splash crests, and foam decay from submerged volume and velocity.
+- **Complete Optical Water Shading**: Tri-scale normal blending, screen-space refraction, 3D depth-reconstructed underwater caustics, RGB Beer-Lambert absorption, shoreline foam, and an underwater Snell's window view.
 
-### 3. 自研物理、骨骼动画、地形与 ECS
+### 3. Custom Physics, Skeletal Animation, Terrain & ECS
 
-- **可插拔自研物理引擎（`@ure/physics`）**：固定步长模拟、Spatial Hash / SAP 宽相、球/盒/胶囊/平面/地形高度场（`HeightfieldCollider`）窄相、脉冲求解器、触发器生命周期事件与通用力场（含奇点引力场 `SingularityField`）（[ADR-0005](./docs/adr/0005-physics-architecture-and-pluggable-pipeline.md) / [ADR-0012](./docs/adr/0012-ecs-architecture-heightfield-collider-and-collision-events.md)）。
-- **零分配骨骼动画系统（`@ure/animation`）**：支持 glTF 2.0 骨骼/关键帧导入、CPU/GPU 双路蒙皮、CrossFade 混合、分层叠加与声明式动画状态机（FSM）（[ADR-0007](./docs/adr/0007-animation-architecture-and-skinning-pipeline.md) / [ADR-0013](./docs/adr/0013-animation-fsm-terrain-los-and-world-overlay-mask.md)）。
-- **分块 LOD 地形与通视场（`@ure/terrain`）**：Heightmap 精确高度/法线/射线检测、分块 LOD 滞后切换、高地遮挡通视场（Viewshed）与世界空间投影迷雾遮罩（`WorldOverlay`）。
-- **轻量稀疏集 ECS、粒子、资产与空间音频**：`@ure/ecs` 连续内存稀疏集、`@ure/particles` 零 GC SoA 粒子与深度柔边软粒子、`@ure/assets` 引用计数资源缓存 + glTF/KTX2 管线、`@ure/audio` 空间音频与 `@ure/debug` 调试剖析工具。
+- **Pluggable Custom Physics Engine (`@ure/physics`)**: Fixed-timestep simulation, Spatial Hash / SAP broad-phase, sphere/box/capsule/plane/terrain heightfield (`HeightfieldCollider`) narrow-phase, impulse solver, collision/trigger lifecycle events, and general force fields including `SingularityField` ([ADR-0005](./docs/adr/0005-physics-architecture-and-pluggable-pipeline.md) / [ADR-0012](./docs/adr/0012-ecs-architecture-heightfield-collider-and-collision-events.md)).
+- **Zero-Allocation Skeletal Animation (`@ure/animation`)**: glTF 2.0 skeleton & keyframe import, dual CPU/GPU skinning paths, CrossFade blending, layered additive poses, and a declarative Animation State Machine (FSM) ([ADR-0007](./docs/adr/0007-animation-architecture-and-skinning-pipeline.md) / [ADR-0013](./docs/adr/0013-animation-fsm-terrain-los-and-world-overlay-mask.md)).
+- **Chunked LOD Terrain & Viewshed (`@ure/terrain`)**: Exact heightmap elevation/normal/raycast queries, hysteresis chunked LOD switching, elevation-aware Viewshed occlusion, and world-space projected fog-of-war overlays (`WorldOverlay`).
+- **Sparse-Set ECS, Particles, Assets & Spatial Audio**: Contiguous sparse-set `@ure/ecs`, zero-GC SoA `@ure/particles` with depth-aware soft particles, reference-counted `@ure/assets` cache with glTF/KTX2 pipeline, spatial `@ure/audio`, and `@ure/debug` visualization & profiling tools.
 
-### 4. Mobile-First 与 AI-Native 工程底座
+### 4. Mobile-First & AI-Native Engineering Foundation
 
-- **全尺寸设备自适应**：全管线基于 `ViewportMetrics`（逻辑尺寸、受控 DPR、安全区、横竖屏）与三档 `QualityProfile` + 动态分辨率策略，严禁假设固定分辨率或直接耦合 `window`。
-- **零全局可变单例 & 无头确定性**：支持同进程多隔离 `Engine` 实例；通过可注入 `Clock`、`SeededRandom`、`ManualFrameDriver`，全部非 GPU 核心逻辑可在 Node/Vitest 下 100% 确定性验证。
-- **自动化架构守卫**：`tools/check-architecture.mjs` 强制校验单向依赖 DAG、禁止跨包深路径导入、控制文件内聚规模，搭配 `pnpm verify` 一键门禁。
+- **All-Screen Responsive Design**: All layout, camera, rendering, and input paths are driven by `ViewportMetrics` (logical size, clamped DPR, safe area, orientation) alongside tiered `QualityProfile` presets and dynamic resolution scaling—never assuming fixed resolutions or coupling directly to `window`.
+- **Zero Global Mutable Singletons & Headless Determinism**: Multiple isolated `Engine` instances can run concurrently in the same process; injectable `Clock`, `SeededRandom`, and `ManualFrameDriver` make all non-GPU core logic 100% deterministic under Node/Vitest.
+- **Automated Architecture Guardrails**: `tools/check-architecture.mjs` strictly enforces the unidirectional dependency DAG, blocks cross-package deep imports, and guards file cohesion limits as part of the one-command `pnpm verify` gate.
 
 ---
 
-## 快速上手
+## Quick Start
 
-### 环境要求
+### Prerequisites
 
 - **Node.js** `>= 22.0.0`
 - **pnpm** `>= 10.0.0`
-- 支持 **WebGL2** 的现代桌面或移动浏览器（Chrome / Edge / Safari / Firefox）
+- Any modern desktop or mobile browser with **WebGL2** support (Chrome / Edge / Safari / Firefox)
 
-### 安装与一键门禁验证
+### Installation & Full Verification Gate
 
 ```bash
-# 1. 克隆仓库
+# 1. Clone the repository
 git clone https://github.com/LiBaiQiYu/Seven-Engine.git
 cd Seven-Engine
 
-# 2. 安装依赖
+# 2. Install workspace dependencies
 pnpm install
 
-# 3. 运行全量工程门禁（架构边界 + TS Strict + ESLint + Prettier + 48 套测试）
+# 3. Run the full engineering gate (arch check + TS Strict + ESLint + Prettier + 50 test suites)
 pnpm verify
 ```
 
-### 启动交互式场景演示
+### Interactive Demos & Benchmarks
 
-| 命令              | 场景名称                               | 核心展示内容                                                                 |
-| :---------------- | :------------------------------------- | :--------------------------------------------------------------------------- |
-| `pnpm demo:arena` | **Elevation Arena**（MOBA 高地竞技场） | Dota 2 河道预设、高地视野迷雾、黑洞引力透镜、光学隐身、护盾气泡、烈焰热浪    |
-| `pnpm demo:ssr`   | **SSR Showcase**（Hi-Z 反射展厅）      | 黑曜石镜面、粗糙度金属梯度、Gerstner 倒影池、雨后湿石砖、4-Mip Hi-Z 诊断视图 |
-| `pnpm demo:fluid` | **Fluid Ocean**（流体海洋海湾）        | 4 波 Gerstner 海浪、礁石焦散、拍岸浪花、点击涟漪交互、水下 Snell 窗口        |
-| `pnpm playground` | **URE Playground**（全功能沙盒）       | PBR 材质、骨骼动画混合、刚体物理、山地地形、GPU 粒子、空间音频、Context 恢复 |
-| `pnpm demo:m0`    | **M0 Headless Demo**（无头引擎）       | Node 环境下无 GPU 初始化、固定步长运行与释放最小闭环                         |
-| `pnpm bench`      | **Performance Benchmarks**             | `@ure/math`、ECS、物理、地形、通视场、粒子与 M7 压力微基准                   |
+| Command                | Demo / Suite                 | Highlights                                                                                                         |
+| :--------------------- | :--------------------------- | :----------------------------------------------------------------------------------------------------------------- |
+| `pnpm demo:nature`     | **Wind & Meadow Sanctuary**  | `@ure/dynamics` 20k GPU-instanced interactive grass, PBD cloth flags/banners, 3-tier wind trees                    |
+| `pnpm demo:vfx`        | **VFX Foundry**              | `@ure/vfx` Arcane Portal, Tesla Beam, Shockwave Nova, SSS Jade/Amber, 3D Dissolve, Hologram, Volumetric Sky Clouds |
+| `pnpm demo:gi`         | **Cornell GI & TAA Gallery** | 108-probe L2 SH color-bleed GI, 16x Halton TAA + Motion Vectors + CAS, Bokeh DOF, grading                          |
+| `pnpm demo:atmosphere` | **Sunlit Sanctuary**         | 3-cascade CSM 2x2 atlas, Contact Shadows, Volumetric God Rays, Local Fog Volumes, Box Decals                       |
+| `pnpm demo:arena`      | **Elevation Arena**          | Dota 2-inspired river preset, high-ground fog of war, relativistic black hole, cloak, shields                      |
+| `pnpm demo:ssr`        | **SSR Showcase**             | Obsidian mirror, metallic roughness gradient, Gerstner pool, wet stone, 4-Mip Hi-Z diagnostics                     |
+| `pnpm demo:fluid`      | **Fluid Ocean**              | 4-wave Gerstner ocean, reef caustics, shore foam, interactive ripples, underwater Snell's window                   |
+| `pnpm playground`      | **URE Playground**           | PBR materials, skeletal animation blending, rigid bodies, terrain, GPU particles, spatial audio                    |
+| `pnpm demo:m0`         | **M0 Headless Demo**         | Minimal GPU-free Node lifecycle loop: initialization, fixed-step ticking, and clean disposal                       |
+| `pnpm bench`           | **Performance Benchmarks**   | Micro-benchmarks covering `@ure/math`, ECS, physics, terrain, viewshed, particles, and M7 stress                   |
 
-### 最小引擎启动示例
+### Minimal Engine Bootstrap Example
 
 ```ts
 import { Engine, LogLevel, ScheduledFrameDriver } from '@ure/core';
@@ -203,7 +214,7 @@ engine
       const scene = ctx.resolve(SCENE_TOKEN);
       const physics = ctx.resolve(PHYSICS_TOKEN);
       const renderer = ctx.resolve(RENDERER_TOKEN);
-      // 组装场景节点、刚体与渲染提交，模块间全程通过强类型 ModuleToken 解耦
+      // Wire scene nodes, rigid bodies, and render submissions strictly via typed ModuleTokens
       void [scene, physics, renderer, new PerspectiveCamera()];
     },
     dispose: () => {},
@@ -214,22 +225,23 @@ await engine.start();
 
 ---
 
-## 系统架构与依赖拓扑
+## System Architecture and Dependency Topology
 
-Seven-Engine 严格遵守**分层单向依赖 DAG**（禁止循环依赖与跨包深路径导入），由 [tools/check-architecture.mjs](./tools/check-architecture.mjs) 自动守卫：
+Seven-Engine enforces a **strict layered unidirectional dependency DAG** (zero circular dependencies and zero cross-package deep imports), continuously verified by [tools/check-architecture.mjs](./tools/check-architecture.mjs):
 
 ```mermaid
 flowchart TB
   subgraph L5["Layer 5 · Application & Visual Demos"]
-    APPS["apps/playground · elevation-arena · ssr-showcase · fluid-ocean"]
+    APPS["apps/playground · elevation-arena · ssr-showcase · fluid-ocean · atmosphere-showcase · gi-taa-showcase · vfx-showcase · nature-showcase"]
   end
 
   subgraph L4["Layer 4 · Engine Systems (Zero Cross-System Coupling)"]
     direction LR
     SIM["@ure/ecs · @ure/scene · @ure/camera · @ure/input"]
     PHYS["@ure/physics · @ure/animation · @ure/particles"]
-    WORLD["@ure/terrain · @ure/water · @ure/assets · @ure/audio · @ure/debug"]
+    WORLD["@ure/terrain · @ure/water · @ure/dynamics · @ure/assets · @ure/audio · @ure/debug"]
     RCORE["@ure/renderer-core"]
+    VFX["@ure/vfx"]
   end
 
   subgraph L2["Layer 2 · Pluggable Graphics Backends"]
@@ -245,171 +257,202 @@ flowchart TB
     MATH["@ure/math (RHS Y-Up · Column-Major Float32Array)"]
   end
 
-  APPS --> SIM & PHYS & WORLD & RCORE & GL2
+  APPS --> SIM & PHYS & WORLD & RCORE & VFX & GL2
   SIM & PHYS --> CORE & MATH
   WORLD --> CORE & MATH & GEO
   RCORE --> CORE & MATH & GEO
+  VFX --> CORE & MATH & GEO & RCORE
   GL2 & WGPU --> CORE & RCORE
   GEO --> MATH
 ```
 
 ---
 
-## Monorepo 包地图
+## Monorepo Package Map
 
-所有 18 个内部包均仅通过包根 `@ure/*` 导出公共契约，禁止跨包深路径访问：
+All 20 internal packages expose stable public contracts solely through their package root (`@ure/*`); cross-package deep imports are disallowed:
 
-| Package                | 路径                                                     | 允许依赖的内部包                          | 核心职责                                                                        |
-| :--------------------- | :------------------------------------------------------- | :---------------------------------------- | :------------------------------------------------------------------------------ |
-| `@ure/math`            | [`packages/math`](./packages/math)                       | `[]`                                      | 零依赖数学底座（右手 Y-Up、列主序矩阵、四元数、射线、视锥体、颜色）             |
-| `@ure/core`            | [`packages/core`](./packages/core)                       | `[]`                                      | Engine 生命周期、强类型 `ModuleToken`、时间系统、EventBus、对象池、Worker 池    |
-| `@ure/geometry`        | [`packages/geometry`](./packages/geometry)               | `@ure/math`                               | 后端无关网格/顶点属性/基础几何体与包围体生成                                    |
-| `@ure/ecs`             | [`packages/ecs`](./packages/ecs)                         | `@ure/math`, `@ure/core`                  | 轻量连续内存稀疏集 ECS（Entity / Component / Query / System）                   |
-| `@ure/scene`           | [`packages/scene`](./packages/scene)                     | `@ure/math`, `@ure/core`                  | 场景树、父子层级世界矩阵更新、可见性继承与局部包围体                            |
-| `@ure/camera`          | [`packages/camera`](./packages/camera)                   | `@ure/math`, `@ure/core`                  | 透视/正交相机、视锥体提取、屏幕拾取射线与 Orbit / TopDown 控制器                |
-| `@ure/input`           | [`packages/input`](./packages/input)                     | `@ure/math`, `@ure/core`                  | 键鼠/触控/指针统一抽象与帧级确定性输入快照                                      |
-| `@ure/physics`         | [`packages/physics`](./packages/physics)                 | `@ure/math`, `@ure/core`                  | 可插拔物理管线、刚体、高度场碰撞体、触发器事件与通用/奇点力场                   |
-| `@ure/animation`       | [`packages/animation`](./packages/animation)             | `@ure/math`, `@ure/core`                  | 骨骼、双路蒙皮、关键帧插值、CrossFade 混合与动画状态机（FSM）                   |
-| `@ure/terrain`         | [`packages/terrain`](./packages/terrain)                 | `@ure/math`, `@ure/core`, `@ure/geometry` | Heightmap 精确高度/法线/射线查询、分块 LOD 地形与通视场（Viewshed）             |
-| `@ure/water`           | [`packages/water`](./packages/water)                     | `@ure/math`, `@ure/core`, `@ure/geometry` | 4 波 Gerstner 波形、浮力采样、5 档体动交互涟漪场与岸线烘焙                      |
-| `@ure/particles`       | [`packages/particles`](./packages/particles)             | `@ure/math`, `@ure/core`                  | 零 GC SoA 粒子发射器、外力场驱动、广告牌批处理与软粒子数据                      |
-| `@ure/audio`           | [`packages/audio`](./packages/audio)                     | `@ure/math`, `@ure/core`                  | 可插拔空间音频抽象（WebAudio / 无头 Mock 后端）                                 |
-| `@ure/debug`           | [`packages/debug`](./packages/debug)                     | `@ure/math`, `@ure/core`                  | 线框/包围盒/碰撞体/射线调试绘制与实时帧耗时剖析器                               |
-| `@ure/assets`          | [`packages/assets`](./packages/assets)                   | `@ure/math`, `@ure/core`, `@ure/geometry` | 异步资源加载、引用计数缓存、glTF 2.0 / GLB 与 KTX2 解析                         |
-| `@ure/renderer-core`   | [`packages/renderer-core`](./packages/renderer-core)     | `@ure/math`, `@ure/core`, `@ure/geometry` | 后端无关渲染器、材质/光照/阴影/SSR/后处理配置与帧提交管线                       |
-| `@ure/renderer-webgl2` | [`packages/renderer-webgl2`](./packages/renderer-webgl2) | `@ure/core`, `@ure/renderer-core`         | WebGL2 生产后端（PBR、水体、Hi-Z SSR、折射/黑洞扭曲、Bloom/FXAA、Context 恢复） |
-| `@ure/renderer-webgpu` | [`packages/renderer-webgpu`](./packages/renderer-webgpu) | `@ure/core`, `@ure/renderer-core`         | WebGPU 跨平台后端原型与能力检测契约实现                                         |
+| Package                | Path                                                     | Allowed Internal Deps                                           | Core Responsibilities                                                                             |
+| :--------------------- | :------------------------------------------------------- | :-------------------------------------------------------------- | :------------------------------------------------------------------------------------------------ |
+| `@ure/math`            | [`packages/math`](./packages/math)                       | `[]`                                                            | Zero-dep math foundation (RHS Y-Up, column-major matrices, quaternions, rays, frustum, color)     |
+| `@ure/core`            | [`packages/core`](./packages/core)                       | `[]`                                                            | Engine lifecycle, typed `ModuleToken`, time system, EventBus, object pools, worker pools          |
+| `@ure/geometry`        | [`packages/geometry`](./packages/geometry)               | `@ure/math`                                                     | Backend-agnostic mesh data, vertex attributes, primitive builders, and bounding volumes           |
+| `@ure/ecs`             | [`packages/ecs`](./packages/ecs)                         | `@ure/math`, `@ure/core`                                        | Lightweight contiguous sparse-set ECS (Entity / Component / Query / System)                       |
+| `@ure/scene`           | [`packages/scene`](./packages/scene)                     | `@ure/math`, `@ure/core`                                        | Scene graph, hierarchical world matrix propagation, visibility inheritance, and local bounds      |
+| `@ure/camera`          | [`packages/camera`](./packages/camera)                   | `@ure/math`, `@ure/core`                                        | Perspective/orthographic cameras, frustum extraction, picking rays, Orbit/TopDown controllers     |
+| `@ure/input`           | [`packages/input`](./packages/input)                     | `@ure/math`, `@ure/core`                                        | Unified keyboard/mouse/touch/pointer abstraction and deterministic per-frame input snapshots      |
+| `@ure/physics`         | [`packages/physics`](./packages/physics)                 | `@ure/math`, `@ure/core`                                        | Pluggable physics pipeline, rigid bodies, heightfield colliders, triggers, singularity fields     |
+| `@ure/animation`       | [`packages/animation`](./packages/animation)             | `@ure/math`, `@ure/core`                                        | Skeletons, CPU/GPU dual skinning, keyframe sampling, CrossFade blending, and Animation FSM        |
+| `@ure/terrain`         | [`packages/terrain`](./packages/terrain)                 | `@ure/math`, `@ure/core`, `@ure/geometry`                       | Exact heightmap elevation/normal/raycast queries, chunked LOD terrain, and Viewshed occlusion     |
+| `@ure/water`           | [`packages/water`](./packages/water)                     | `@ure/math`, `@ure/core`, `@ure/geometry`                       | 4-wave Gerstner spectrum, buoyancy sampling, 5-tier interactive ripple field, shoreline bake      |
+| `@ure/dynamics`        | [`packages/dynamics`](./packages/dynamics)               | `@ure/math`, `@ure/core`, `@ure/geometry`                       | Unified wind field, zero-GC PBD cloth solver, 20k GPU grass scattering, procedural wind trees     |
+| `@ure/particles`       | [`packages/particles`](./packages/particles)             | `@ure/math`, `@ure/core`                                        | Zero-GC SoA particle emitters, external force fields, billboard batching, soft-particle data      |
+| `@ure/audio`           | [`packages/audio`](./packages/audio)                     | `@ure/math`, `@ure/core`                                        | Pluggable spatial audio abstraction (WebAudio / headless mock backend)                            |
+| `@ure/debug`           | [`packages/debug`](./packages/debug)                     | `@ure/math`, `@ure/core`                                        | Wireframe/bounds/collider/ray debug drawing and realtime frame-timing profiler                    |
+| `@ure/assets`          | [`packages/assets`](./packages/assets)                   | `@ure/math`, `@ure/core`, `@ure/geometry`                       | Async asset loading, reference-counted caching, glTF 2.0 / GLB and KTX2 parsers                   |
+| `@ure/renderer-core`   | [`packages/renderer-core`](./packages/renderer-core)     | `@ure/math`, `@ure/core`, `@ure/geometry`                       | Backend-agnostic renderer, material/lighting/shadow/SSR/postprocess contracts & frame graph       |
+| `@ure/renderer-webgl2` | [`packages/renderer-webgl2`](./packages/renderer-webgl2) | `@ure/core`, `@ure/renderer-core`                               | Production WebGL2 backend (PBR, water, Hi-Z SSR, refraction/black hole, Bloom/FXAA, recovery)     |
+| `@ure/renderer-webgpu` | [`packages/renderer-webgpu`](./packages/renderer-webgpu) | `@ure/core`, `@ure/renderer-core`                               | Cross-platform WebGPU backend prototype and capability-detection contract                         |
+| `@ure/vfx`             | [`packages/vfx`](./packages/vfx)                         | `@ure/math`, `@ure/core`, `@ure/geometry`, `@ure/renderer-core` | Composable multi-track VFX subsystem (portals, shockwaves, crackling beams, aura & burst recipes) |
 
 ---
 
-## 工程目录结构
+## Project Directory Structure
 
 ```text
 Seven-Engine/
 ├── apps/
-│   ├── playground/                 # 全系统响应式 WebGL2 Playground
+│   ├── playground/                 # Full-system responsive WebGL2 Playground
 │   └── examples/
-│       ├── elevation-arena/        # MOBA 高地差 · Dota 2 河道预设 · 黑洞/隐身/护盾/热浪
-│       ├── ssr-showcase/           # Hi-Z Temporal SSR 四大展区与实时诊断视图
-│       └── fluid-ocean/            # Gerstner 海洋 · 焦散 · 交互涟漪 · 水下 Snell 视角
-├── packages/                       # 18 个严格单向依赖的 @ure/* 核心引擎包
+│       ├── elevation-arena/        # MOBA high ground · Dota 2 river preset · black hole / cloak / shields / heatwave
+│       ├── ssr-showcase/           # Hi-Z Temporal SSR four-zone showcase & realtime diagnostics
+│       ├── fluid-ocean/            # Gerstner ocean · caustics · interactive ripples · underwater Snell's window
+│       ├── atmosphere-showcase/    # 3-cascade CSM · Contact Shadows · Volumetric God Rays · Local Fog · Box Decals
+│       ├── gi-taa-showcase/        # 108-probe L2 SH Light Probe GI · 16x Halton TAA · Motion Vectors · Bokeh DOF
+│       ├── vfx-showcase/           # @ure/vfx Foundry · Arcane Portal · Tesla Beam · SSS · Dissolve · Hologram · Clouds
+│       └── nature-showcase/        # @ure/dynamics Wind & Meadow · 20k GPU Grass · PBD Cloth · 3-Tier Dynamic Trees
+├── packages/                       # 20 @ure/* core engine packages under strict unidirectional DAG
 ├── docs/
-│   ├── architecture/               # 总体技术架构文档（URE-TD-001.md）
-│   ├── adr/                        # 18 份架构决策记录（ADR-0001 ~ ADR-0018）
-│   ├── api/                        # 18 份模块公共 API 参考文档
-│   ├── performance/                # 8 份热路径性能微基准基线报告
-│   └── assets/                     # 品牌 Logo、海报与实机验证截图
+│   ├── architecture/               # Master technical architecture specification (URE-TD-001.md)
+│   ├── adr/                        # 23 Architecture Decision Records (ADR-0001 ~ ADR-0023)
+│   ├── api/                        # 22 public module API reference guides
+│   ├── performance/                # 8 hot-path micro-benchmark baseline reports
+│   └── assets/                     # Branding logo, hero banner, and native runtime screenshots
 ├── tests/
-│   ├── integration/                # 跨系统端到端无头集成测试
-│   └── performance/                # Vitest Bench 性能回归基准套件
+│   ├── integration/                # Cross-system end-to-end headless integration tests
+│   └── performance/                # Vitest Bench performance regression suites
 ├── tools/
-│   └── check-architecture.mjs      # 自动化依赖 DAG 与代码边界门禁脚本
-├── AGENTS.md                       # AI-Native 工程协作指南与架构不变量宪法
-└── package.json                    # Monorepo 脚本与全量校验入口
+│   └── check-architecture.mjs      # Automated dependency DAG & module boundary guardrail script
+├── AGENTS.md                       # AI-Native engineering guide & architectural invariants
+├── LICENSE                         # Apache License 2.0
+├── README.md                       # English documentation (default)
+├── README.zh-CN.md                 # Simplified Chinese documentation
+└── package.json                    # Monorepo scripts and full verification entrypoints
 ```
 
 ---
 
-## 里程碑与演进路线
+## Milestones & Roadmap
 
-| 阶段      | 里程碑 / 专项                    |   状态    | 核心交付                                                                  |
-| :-------- | :------------------------------- | :-------: | :------------------------------------------------------------------------ |
-| **M0**    | Architecture Foundation          | ✅ 已完成 | Monorepo、TypeScript Strict、`@ure/math`、`@ure/core`、自动架构门禁       |
-| **M1**    | Rendering Foundation             | ✅ 已完成 | `@ure/renderer-core`、WebGL2 后端、Scene Graph、Camera、Input、Playground |
-| **M2**    | Materials & Lighting             | ✅ 已完成 | Metallic-Roughness PBR、点光源、PCF 方向光软阴影、后处理管线              |
-| **M3**    | Terrain & Environment            | ✅ 已完成 | `@ure/terrain` 分块 LOD 地形、Heightmap 射线查询、程序化大气天空          |
-| **M4**    | Physics & Animation              | ✅ 已完成 | 自研 `@ure/physics` 刚体/力场、`@ure/animation` 骨骼蒙皮与混合            |
-| **M5**    | Particles & Advanced Rendering   | ✅ 已完成 | `@ure/particles`、Instanced 渲染、ACES 色调映射、HDR Bloom、FXAA          |
-| **M6**    | Asset Pipeline & Tooling         | ✅ 已完成 | `@ure/assets`（glTF/KTX2）、`@ure/debug` 调试剖析、`@ure/audio` 空间音频  |
-| **M7**    | Optimization & Backend Expansion | ✅ 已完成 | WebGPU 后端原型、Worker 计算池、Context Lost 恢复、移动端自适应优化       |
-| **VFX-1** | MOBA 地形视野与状态机            | ✅ 已完成 | `@ure/ecs`、地形高度场碰撞体、Viewshed 高地通视场、动画 FSM、世界投影遮罩 |
-| **VFX-2** | 光学折射、黑洞扭曲与软粒子       | ✅ 已完成 | 场景抓帧/深度重建、光学隐身、史瓦西黑洞引力透镜、护盾气泡、热浪、软粒子   |
-| **VFX-3** | 通用流体水体与 Hi-Z SSR          | ✅ 已完成 | `@ure/water`（Gerstner / 焦散 / 5 档涉水涟漪 / 水下视角）、Hi-Z 时域 SSR  |
-
----
-
-## 文档与 ADR 索引
-
-- **AI 工程协作宪法与架构红线**：[AGENTS.md](./AGENTS.md)
-- **总体技术架构设计文档**：[docs/architecture/URE-TD-001.md](./docs/architecture/URE-TD-001.md)
-
-<details>
-<summary><strong>架构决策记录（ADR-0001 ~ ADR-0018，点击展开）</strong></summary>
-
-- [ADR 模板](./docs/adr/0000-template.md)
-- [ADR-0001：自研 Math 模块与空间/矩阵约定](./docs/adr/0001-math-conventions.md)
-- [ADR-0002：Monorepo 工程结构与包命名/依赖规范](./docs/adr/0002-monorepo-conventions.md)
-- [ADR-0003：高性能、多尺寸兼容、低耦合可扩展与 AI-Native 架构规范](./docs/adr/0003-ai-native-low-coupling-and-responsive-architecture.md)
-- [ADR-0004：M1 扁平依赖 DAG、渲染后端解耦边界与分阶段策略](./docs/adr/0004-m1-rendering-and-subsystem-boundaries.md)
-- [ADR-0005：自研低耦合物理引擎 `@ure/physics` 架构与可插拔管线契约](./docs/adr/0005-physics-architecture-and-pluggable-pipeline.md)
-- [ADR-0006：M2 PBR 材质、点光源、方向光 PCF 阴影与后处理管线架构](./docs/adr/0006-m2-pbr-shadows-and-postprocess-architecture.md)
-- [ADR-0007：自研低耦合骨骼动画系统 `@ure/animation` 与双路蒙皮架构](./docs/adr/0007-animation-architecture-and-skinning-pipeline.md)
-- [ADR-0008：通用分块地形系统 `@ure/terrain` 与程序化大气天空管线架构](./docs/adr/0008-terrain-and-sky-environment-architecture.md)
-- [ADR-0009：低耦合粒子系统 `@ure/particles`、GPU Instancing、Transform Feedback 与 Bloom/FXAA 后处理管线](./docs/adr/0009-particles-instancing-and-advanced-postprocess.md)
-- [ADR-0010：M6 资产管线 (KTX2/glTF 优化)、调试可视化、性能剖析与空间音频架构](./docs/adr/0010-asset-pipeline-ktx2-debug-profiling-and-audio.md)
-- [ADR-0011：M7 WebGPU 后端原型、Worker 后台计算管线与移动端自适应优化架构](./docs/adr/0011-m7-webgpu-backend-worker-compute-and-mobile-optimization.md)
-- [ADR-0012：轻量稀疏集 ECS `@ure/ecs`、地形高度场碰撞体与碰撞/触发器生命周期事件架构](./docs/adr/0012-ecs-architecture-heightfield-collider-and-collision-events.md)
-- [ADR-0013：动画状态机、地形通视场（Viewshed）、动态纹理增量更新与世界空间投影遮罩架构](./docs/adr/0013-animation-fsm-terrain-los-and-world-overlay-mask.md)
-- [ADR-0014：场景背景抓帧、可采样深度与通用透镜式光学折射管线](./docs/adr/0014-scene-snapshot-and-optical-refraction-pipeline.md)
-- [ADR-0015：物理奇点引力场、粒子力场采样与屏幕空间光学扭曲管线](./docs/adr/0015-singularity-field-and-screen-space-distortion-pipeline.md)
-- [ADR-0016：深度感知光学表面（面折射/护盾气泡）、多模式屏幕空间扭曲（热浪/冲击波）与软粒子管线](./docs/adr/0016-planar-refraction-shields-heatwaves-and-soft-particles.md)
-- [ADR-0017：通用流体与水体渲染系统（`@ure/water`、Gerstner 波形、焦散、泡沫、岸边交互与水下视角）](./docs/adr/0017-fluid-and-water-rendering-system.md)
-- [ADR-0018：基于 Hi-Z 深度金字塔与历史帧稳定的屏幕空间反射（SSR）管线](./docs/adr/0018-hiz-temporal-screen-space-reflections.md)
-
-</details>
-
-<details>
-<summary><strong>模块公共 API 参考文档（17 份，点击展开）</strong></summary>
-
-- [`@ure/math` API 参考](./docs/api/math.md)
-- [`@ure/core` API 参考](./docs/api/core.md)
-- [M1 渲染与子系统 API 概览](./docs/api/m1-systems.md)
-- [M2 PBR、光照、阴影与后处理 API 参考](./docs/api/m2-materials-lighting.md)
-- [M3 地形系统与大气天空 API 参考](./docs/api/terrain-sky.md)
-- [`@ure/physics` API 参考](./docs/api/physics.md)
-- [`@ure/animation` API 参考](./docs/api/animation.md)
-- [M5 粒子系统、Bloom 与 FXAA API 参考](./docs/api/particles-postprocess.md)
-- [M6 资产管线、调试剖析与空间音频 API 参考](./docs/api/m6-assets-debug-audio.md)
-- [M7 WebGPU 后端原型、Worker 计算池与自适应优化 API 参考](./docs/api/m7-optimization-webgpu-worker.md)
-- [`@ure/ecs` 与高度场/触发器 API 参考](./docs/api/ecs-heightfield-triggers.md)
-- [高地通视场、动画 FSM 与世界投影遮罩 API 参考](./docs/api/elevation-vision-fsm.md)
-- [场景抓帧与光学折射 API 参考](./docs/api/optical-refraction.md)
-- [引力奇点与屏幕空间扭曲 API 参考](./docs/api/gravitational-distortion.md)
-- [深度感知光学表面与软粒子 API 参考](./docs/api/optical-surfaces-and-soft-particles.md)
-- [`@ure/water` 流体与水体渲染系统 API 参考](./docs/api/fluid-water-system.md)
-- [Hi-Z Temporal SSR 屏幕空间反射 API 参考](./docs/api/screen-space-reflections.md)
-
-</details>
-
-<details>
-<summary><strong>性能微基准基线报告（8 份，点击展开）</strong></summary>
-
-- [M0 核心与数学性能基线](./docs/performance/m0-baseline.md)
-- [`@ure/physics` 物理性能基线](./docs/performance/physics-baseline.md)
-- [`@ure/animation` 动画性能基线](./docs/performance/animation-baseline.md)
-- [`@ure/terrain` 地形性能基线](./docs/performance/terrain-baseline.md)
-- [Viewshed 地形通视场性能基线](./docs/performance/viewshed-baseline.md)
-- [`@ure/particles` 粒子系统性能基线](./docs/performance/particles-baseline.md)
-- [`@ure/ecs` 与 `HeightfieldCollider` 性能基线](./docs/performance/ecs-heightfield-baseline.md)
-- [M7 压力测试与移动端优化性能基线](./docs/performance/m7-stress-baseline.md)
-
-</details>
+| Phase       | Milestone / Focus                               | Status  | Core Deliverables                                                                                                                        |
+| :---------- | :---------------------------------------------- | :-----: | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| **M0**      | Architecture Foundation                         | ✅ Done | Monorepo, TypeScript Strict, `@ure/math`, `@ure/core`, automated architecture gate                                                       |
+| **M1**      | Rendering Foundation                            | ✅ Done | `@ure/renderer-core`, WebGL2 backend, Scene Graph, Camera, Input, Playground                                                             |
+| **M2**      | Materials & Lighting                            | ✅ Done | Metallic-Roughness PBR, point lights, directional PCF soft shadows, post-processing pipeline                                             |
+| **M3**      | Terrain & Environment                           | ✅ Done | `@ure/terrain` chunked LOD terrain, heightmap raycasting, procedural atmospheric sky                                                     |
+| **M4**      | Physics & Animation                             | ✅ Done | Custom `@ure/physics` rigid bodies/forces, `@ure/animation` skeletal skinning & blending                                                 |
+| **M5**      | Particles & Advanced Rendering                  | ✅ Done | `@ure/particles`, instanced rendering, ACES tone mapping, HDR Bloom, FXAA                                                                |
+| **M6**      | Asset Pipeline & Tooling                        | ✅ Done | `@ure/assets` (glTF/KTX2), `@ure/debug` profiling & overlays, `@ure/audio` spatial audio                                                 |
+| **M7**      | Optimization & Backend Expansion                | ✅ Done | WebGPU backend prototype, worker compute pool, WebGL context-loss recovery, mobile adaptive scaling                                      |
+| **VFX-1**   | MOBA Elevation Vision & FSM                     | ✅ Done | `@ure/ecs`, terrain heightfield colliders, high-ground Viewshed, animation FSM, world-projected masks                                    |
+| **VFX-2**   | Optical Refraction, Black Hole & Soft Particles | ✅ Done | Scene snapshot & depth reconstruction, optical cloaking, Schwarzschild black hole, shield bubbles, heatwaves, soft particles             |
+| **VFX-3**   | Universal Fluid Water & Hi-Z SSR                | ✅ Done | `@ure/water` (Gerstner / caustics / 5-tier wading ripples / underwater view), Hi-Z temporal SSR                                          |
+| **Phase 1** | Unified Render Infrastructure & GPU Profiling   | ✅ Done | `ScreenSpaceDataPipeline`, `SceneColorPyramid`, `RenderGraph`, transient target pool, premultiplied sorting, 4 quality tiers, GPU timing |
+| **Phase 2** | CSM, Contact Shadows, Volumetric Fog & Decals   | ✅ Done | 2×2 Atlas CSM, screen-space Contact Shadows, shadow-coupled Volumetric God Rays, Local Fog Volumes, depth-projected Box Decals           |
+| **Phase 3** | TAA, L2 SH Light Probe GI & Cinematic PostFX    | ✅ Done | 16× Halton TAA + Motion Vectors + CAS, 3D L2 SH Light Probe GI with dynamic rebake, Vogel-disk HDR Bokeh DOF, Chromatic Aberration       |
+| **Phase 4** | Composable `@ure/vfx`, Surface FX & Sky Clouds  | ✅ Done | `@ure/vfx` multi-track VFX subsystem (portals, beams, shockwaves), SSS, 3D Dissolve, Hologram, ray-marched Volumetric Sky Clouds         |
+| **Phase 5** | Natural Dynamics: Grass, Cloth & Wind Trees     | ✅ Done | `@ure/dynamics` unified `WindField`, zero-GC PBD `ClothSimulator`, 20k GPU-instanced interactive grass, 3-tier dynamic trees & shadows   |
 
 ---
 
-## 开发规范与贡献指南
+## Documentation and ADR Index
 
-所有贡献者及 AI Coding Agent 在发起改动前，请先阅读 [AGENTS.md](./AGENTS.md) 与 [URE-TD-001.md](./docs/architecture/URE-TD-001.md)：
+- **AI-Native Engineering Constitution & Invariants**: [AGENTS.md](./AGENTS.md)
+- **Master Technical Architecture Specification**: [docs/architecture/URE-TD-001.md](./docs/architecture/URE-TD-001.md)
 
-1. **不可破坏的架构不变量**：右手坐标系（Y-Up）、列主序 `Float32Array` 矩阵、零全局可变单例、严格 TypeScript（禁止 `any` 与 `@ts-ignore`）、禁止跨包深路径导入。
-2. **契约先行 & ADR 治理**：重构或替换子系统内部实现时保持公共契约与 `*.contract.test.ts` 通过；涉及核心模块职责、公共 API、渲染/物理/后端边界变更时须同步新增 `docs/adr/NNNN-*.md`。
-3. **提交前全量门禁**：每次提交必须通过以下一键校验与构建：
+<details>
+<summary><strong>Architecture Decision Records (ADR-0001 ~ ADR-0023, click to expand)</strong></summary>
+
+- [ADR Template](./docs/adr/0000-template.md)
+- [ADR-0001: Custom Math Module & Spatial / Matrix Conventions](./docs/adr/0001-math-conventions.md)
+- [ADR-0002: Monorepo Layout, Package Naming & Dependency Rules](./docs/adr/0002-monorepo-conventions.md)
+- [ADR-0003: High-Performance, Responsive, Loosely Coupled & AI-Native Architecture](./docs/adr/0003-ai-native-low-coupling-and-responsive-architecture.md)
+- [ADR-0004: M1 Flat Dependency DAG, Render Backend Boundaries & Phased Strategy](./docs/adr/0004-m1-rendering-and-subsystem-boundaries.md)
+- [ADR-0005: Custom Loosely Coupled Physics Engine `@ure/physics` & Pluggable Pipeline](./docs/adr/0005-physics-architecture-and-pluggable-pipeline.md)
+- [ADR-0006: M2 PBR Materials, Point Lights, Directional PCF Shadows & Post-Processing](./docs/adr/0006-m2-pbr-shadows-and-postprocess-architecture.md)
+- [ADR-0007: Custom Skeletal Animation System `@ure/animation` & Dual Skinning Pipeline](./docs/adr/0007-animation-architecture-and-skinning-pipeline.md)
+- [ADR-0008: Universal Chunked Terrain `@ure/terrain` & Procedural Atmospheric Sky](./docs/adr/0008-terrain-and-sky-environment-architecture.md)
+- [ADR-0009: Loosely Coupled Particles `@ure/particles`, GPU Instancing, Transform Feedback & Bloom/FXAA](./docs/adr/0009-particles-instancing-and-advanced-postprocess.md)
+- [ADR-0010: M6 Asset Pipeline (KTX2/glTF), Debug Visualization, Profiling & Spatial Audio](./docs/adr/0010-asset-pipeline-ktx2-debug-profiling-and-audio.md)
+- [ADR-0011: M7 WebGPU Backend Prototype, Worker Compute Pipeline & Mobile Adaptive Optimization](./docs/adr/0011-m7-webgpu-backend-worker-compute-and-mobile-optimization.md)
+- [ADR-0012: Sparse-Set ECS `@ure/ecs`, Terrain Heightfield Colliders & Collision/Trigger Events](./docs/adr/0012-ecs-architecture-heightfield-collider-and-collision-events.md)
+- [ADR-0013: Animation FSM, Terrain Viewshed, Incremental Dynamic Textures & World Overlay Masks](./docs/adr/0013-animation-fsm-terrain-los-and-world-overlay-mask.md)
+- [ADR-0014: Scene Background Snapshots, Sampleable Depth & Universal Lens Optical Refraction](./docs/adr/0014-scene-snapshot-and-optical-refraction-pipeline.md)
+- [ADR-0015: Singularity Gravitational Field, Particle Force Sampling & Screen-Space Optical Distortion](./docs/adr/0015-singularity-field-and-screen-space-distortion-pipeline.md)
+- [ADR-0016: Depth-Aware Optical Surfaces (Planar Refraction / Shield Bubbles), Multi-Mode Distortion & Soft Particles](./docs/adr/0016-planar-refraction-shields-heatwaves-and-soft-particles.md)
+- [ADR-0017: Universal Fluid & Water Rendering System (`@ure/water`, Gerstner Waves, Caustics, Foam, Shore Interaction & Underwater View)](./docs/adr/0017-fluid-and-water-rendering-system.md)
+- [ADR-0018: Hi-Z Min-Depth Pyramid & Temporally Stabilized Screen-Space Reflections (SSR)](./docs/adr/0018-hiz-temporal-screen-space-reflections.md)
+- [ADR-0019: Unified Screen-Space Data Pipeline, Lightweight RenderGraph, Transparent Sorting & Hardware GPU Pass Profiling (Phase 1)](./docs/adr/0019-screen-space-data-pipeline-render-graph-and-gpu-profiling.md)
+- [ADR-0020: Cascaded Shadow Maps (2×2 Atlas CSM), Contact Shadows, Volumetric Fog & Depth-Projected Box Decals (Phase 2)](./docs/adr/0020-csm-contact-shadows-volumetric-fog-and-decals.md)
+- [ADR-0021: Temporal Anti-Aliasing (TAA / Motion Vectors / CAS), L2 SH Light Probe GI & Cinematic HDR PostFX (Phase 3)](./docs/adr/0021-taa-motion-vectors-light-probes-sh-and-cinematic-postfx.md)
+- [ADR-0022: Composable VFX Subsystem (`@ure/vfx`), Surface FX (SSS / Dissolve / Hologram), Portals & Volumetric Sky Clouds (Phase 4)](./docs/adr/0022-composable-vfx-subsystem-sss-dissolve-hologram-portals-and-clouds.md)
+- [ADR-0023: Natural World Dynamics (`@ure/dynamics`), PBD Cloth, GPU-Instanced Interactive Grass & Wind Trees (Phase 5)](./docs/adr/0023-natural-world-dynamics-grass-cloth-and-wind-trees.md)
+
+</details>
+
+<details>
+<summary><strong>Public Module API References (22 guides, click to expand)</strong></summary>
+
+- [`@ure/math` API Reference](./docs/api/math.md)
+- [`@ure/core` API Reference](./docs/api/core.md)
+- [M1 Rendering & Subsystems API Overview](./docs/api/m1-systems.md)
+- [M2 PBR, Lighting, Shadows & Post-Processing API](./docs/api/m2-materials-lighting.md)
+- [M3 Terrain & Atmospheric Sky API](./docs/api/terrain-sky.md)
+- [`@ure/physics` API Reference](./docs/api/physics.md)
+- [`@ure/animation` API Reference](./docs/api/animation.md)
+- [M5 Particles, Bloom & FXAA API](./docs/api/particles-postprocess.md)
+- [M6 Asset Pipeline, Debug Profiling & Spatial Audio API](./docs/api/m6-assets-debug-audio.md)
+- [M7 WebGPU Prototype, Worker Pool & Adaptive Optimization API](./docs/api/m7-optimization-webgpu-worker.md)
+- [`@ure/ecs`, Heightfield & Trigger Events API](./docs/api/ecs-heightfield-triggers.md)
+- [Elevation Viewshed, Animation FSM & World Overlay API](./docs/api/elevation-vision-fsm.md)
+- [Scene Snapshot & Optical Refraction API](./docs/api/optical-refraction.md)
+- [Gravitational Singularity & Screen-Space Distortion API](./docs/api/gravitational-distortion.md)
+- [Depth-Aware Optical Surfaces & Soft Particles API](./docs/api/optical-surfaces-and-soft-particles.md)
+- [`@ure/water` Fluid & Water Rendering System API](./docs/api/fluid-water-system.md)
+- [Hi-Z Temporal Screen-Space Reflections (SSR) API](./docs/api/screen-space-reflections.md)
+- [Unified Render Infrastructure & GPU Profiling API (Phase 1)](./docs/api/render-infrastructure-and-gpu-profiling.md)
+- [CSM, Contact Shadows, Volumetric Fog & Box Decals API (Phase 2)](./docs/api/csm-volumetric-and-decals.md)
+- [L2 SH Light Probe GI, TAA & Cinematic PostFX API (Phase 3)](./docs/api/taa-gi-and-cinematic-postfx.md)
+- [Composable VFX (`@ure/vfx`), Surface FX, Portals & Volumetric Sky Clouds API (Phase 4)](./docs/api/vfx-and-advanced-materials.md)
+- [Natural World Dynamics (`@ure/dynamics`): Wind, PBD Cloth, GPU Grass & Wind Trees API (Phase 5)](./docs/api/natural-world-dynamics.md)
+
+</details>
+
+<details>
+<summary><strong>Performance Micro-Benchmark Baselines (8 reports, click to expand)</strong></summary>
+
+- [M0 Core & Math Performance Baseline](./docs/performance/m0-baseline.md)
+- [`@ure/physics` Performance Baseline](./docs/performance/physics-baseline.md)
+- [`@ure/animation` Performance Baseline](./docs/performance/animation-baseline.md)
+- [`@ure/terrain` Performance Baseline](./docs/performance/terrain-baseline.md)
+- [Viewshed Visibility Performance Baseline](./docs/performance/viewshed-baseline.md)
+- [`@ure/particles` Performance Baseline](./docs/performance/particles-baseline.md)
+- [`@ure/ecs` & `HeightfieldCollider` Performance Baseline](./docs/performance/ecs-heightfield-baseline.md)
+- [M7 Stress Test & Mobile Optimization Baseline](./docs/performance/m7-stress-baseline.md)
+
+</details>
+
+---
+
+## Development Guidelines and Contributing
+
+Before submitting changes, all contributors and AI Coding Agents must review [AGENTS.md](./AGENTS.md) and [URE-TD-001.md](./docs/architecture/URE-TD-001.md):
+
+1. **Non-Negotiable Architectural Invariants**: Right-handed Y-Up coordinate system, column-major `Float32Array` matrices, zero global mutable singletons, TypeScript Strict Mode (no `any` or `@ts-ignore`), and zero cross-package deep imports.
+2. **Contract-First & ADR Governance**: Preserve public contracts and passing `*.contract.test.ts` suites when refactoring or swapping subsystem internals; any change to core module boundaries, public APIs, or rendering/physics/backend contracts requires a corresponding `docs/adr/NNNN-*.md`.
+3. **Pre-Commit Verification Gate**: Every commit must pass the full automated check suite:
 
 ```bash
-pnpm format           # Prettier 统一格式化
+pnpm format           # Format codebase with Prettier
 pnpm verify           # check:arch (0 warnings) + typecheck + lint + format:check + vitest
-pnpm bench            # 热点路径改动时对比性能基线
+pnpm bench            # Compare hot-path changes against performance baselines
 ```
+
+---
+
+## License
+
+Licensed under the [Apache License, Version 2.0](./LICENSE).
 
 ---
 

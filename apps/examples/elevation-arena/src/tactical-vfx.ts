@@ -193,10 +193,13 @@ export class TacticalVfxController {
       velocitySpread: 0.45,
       acceleration: { x: 0, y: 2.2, z: 0 },
       drag: 0.45,
-      minSize: 0.65,
-      maxSize: 1.35,
+      minSize: 0.72,
+      maxSize: 1.55,
       shape: { kind: 'cone', radius: 1.35, angle: 0.35 },
-      blendMode: 'additive',
+      blendMode: 'premultiplied',
+      shadingMode: 'fire',
+      curlNoiseStrength: 2.8,
+      curlNoiseFrequency: 1.35,
       colorOverLifetime: [
         { time: 0, color: { r: 1.0, g: 0.92, b: 0.55, a: 0.95 } },
         { time: 0.38, color: { r: 1.0, g: 0.46, b: 0.1, a: 0.9 } },
@@ -225,6 +228,9 @@ export class TacticalVfxController {
       maxSize: 2.1,
       shape: { kind: 'sphere', radius: 1.2 },
       blendMode: 'alpha',
+      shadingMode: 'smoke',
+      curlNoiseStrength: 1.85,
+      curlNoiseFrequency: 0.95,
       colorOverLifetime: [
         { time: 0, color: { r: 0.45, g: 0.24, b: 0.14, a: 0 } },
         { time: 0.25, color: { r: 0.32, g: 0.22, b: 0.18, a: 0.34 } },
@@ -249,6 +255,9 @@ export class TacticalVfxController {
       maxSize: 3.1,
       shape: { kind: 'box', halfExtents: { x: 4.4, y: 0.22, z: 4.4 } },
       blendMode: 'alpha',
+      shadingMode: 'smoke',
+      curlNoiseStrength: 0.32,
+      curlNoiseFrequency: 0.55,
       colorOverLifetime: [
         { time: 0, color: { r: 0.68, g: 0.88, b: 0.96, a: 0 } },
         { time: 0.35, color: { r: 0.74, g: 0.92, b: 0.98, a: 0.22 } },
@@ -375,8 +384,8 @@ export class TacticalVfxController {
         instanceCount: this.riverMistEmitter.activeCount,
         texture: particleTex,
         blendMode: 'alpha',
-        tilesX: 1,
-        tilesY: 1,
+        shadingMode: 'smoke',
+        time: this.elapsed,
         softFadeDistance: 1.25,
       });
     }
@@ -387,8 +396,8 @@ export class TacticalVfxController {
         instanceCount: this.smokeEmitter.activeCount,
         texture: particleTex,
         blendMode: 'alpha',
-        tilesX: 1,
-        tilesY: 1,
+        shadingMode: 'smoke',
+        time: this.elapsed,
         softFadeDistance: 1.25,
       });
     }
@@ -398,9 +407,9 @@ export class TacticalVfxController {
         instanceData: this.fireEmitter.getActiveInstanceSlice(),
         instanceCount: this.fireEmitter.activeCount,
         texture: particleTex,
-        blendMode: 'additive',
-        tilesX: 1,
-        tilesY: 1,
+        blendMode: 'premultiplied',
+        shadingMode: 'fire',
+        time: this.elapsed,
         softFadeDistance: 1.05,
       });
     }

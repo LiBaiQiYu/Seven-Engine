@@ -3,6 +3,7 @@ import { ANIMATION_TOKEN, AnimationModule } from '@ure/animation';
 import { AUDIO_TOKEN, AudioModule, MockAudioBackend } from '@ure/audio';
 import { PerspectiveCamera, TopDownCameraController } from '@ure/camera';
 import { Engine, LogLevel, ScheduledFrameDriver, type ViewportInput } from '@ure/core';
+import { DEBUG_TOKEN, DebugModule } from '@ure/debug';
 import { ECS_TOKEN, EcsModule } from '@ure/ecs';
 import { INPUT_TOKEN, InputModule, bindDomInput } from '@ure/input';
 import { DEG_TO_RAD, Ray, Vector3, clamp } from '@ure/math';
@@ -23,8 +24,10 @@ import {
 } from '@ure/renderer-core';
 import { WebGL2BackendModule } from '@ure/renderer-webgl2';
 import { SCENE_TOKEN, SceneModule, type SceneNode } from '@ure/scene';
+import { VFX_TOKEN, VfxModule } from '@ure/vfx';
 import { ArenaEntityCoordinator } from './arena-entities';
 import { type ArenaMapData, buildElevationArenaMap } from './arena-map';
+import { ArenaNextGenFxController } from './arena-nextgen-fx';
 import { BlackHoleController } from './black-hole-ability';
 import { ArenaHeroController } from './hero-controller';
 import { DOTA2_MOBA_PRESET } from './moba-water-preset';
@@ -93,8 +96,12 @@ async function bootstrap(): Promise<void> {
   const chkDebug = getEl<HTMLInputElement>('chk-debug');
   const chkSsr = getEl<HTMLInputElement>('chk-ssr');
   const chkWet = getEl<HTMLInputElement>('chk-wet');
+  const chkTaa = getEl<HTMLInputElement>('chk-taa');
+  const chkGi = getEl<HTMLInputElement>('chk-gi');
   const rangeSun = getEl<HTMLInputElement>('range-sun');
   const valSun = getEl<HTMLElement>('val-sun');
+  const rangePom = getEl<HTMLInputElement>('range-pom');
+  const valPom = getEl<HTMLElement>('val-pom');
 
   const setBanner = (msg: string): void => {
     statusLine.textContent = msg;
@@ -149,6 +156,7 @@ async function bootstrap(): Promise<void> {
   let entities: ArenaEntityCoordinator | null = null;
   let blackHole: BlackHoleController | null = null;
   let tacticalVfx: TacticalVfxController | null = null;
+  let nextGenFx: ArenaNextGenFxController | null = null;
   let burstEmitter: ParticleEmitter | null = null;
   let waterSplashEmitter: ParticleEmitter | null = null;
   const materials = new Map<string, Material>();
@@ -171,6 +179,8 @@ async function bootstrap(): Promise<void> {
     .registerModule(new AudioModule(new MockAudioBackend()))
     .registerModule(new WebGL2BackendModule({ canvas }))
     .registerModule(new RendererModule())
+    .registerModule(new VfxModule())
+    .registerModule(new DebugModule())
     .registerModule({
       name: 'elevation-arena-loop',
       requires: [
@@ -182,6 +192,8 @@ async function bootstrap(): Promise<void> {
         PARTICLES_TOKEN,
         AUDIO_TOKEN,
         RENDERER_TOKEN,
+        VFX_TOKEN,
+        DEBUG_TOKEN,
       ],
       initialize: async (ctx) => {
         const scene = ctx.resolve(SCENE_TOKEN);
@@ -192,28 +204,59 @@ async function bootstrap(): Promise<void> {
         const particles = ctx.resolve(PARTICLES_TOKEN) as ParticleSystem;
         const audio = ctx.resolve(AUDIO_TOKEN);
         const renderer = ctx.resolve(RENDERER_TOKEN);
+        const vfx = ctx.resolve(VFX_TOKEN);
 
         bindDomInput(canvas, window, input);
 
         const env = renderer.environment;
         env.sky.enabled = true;
+        // Phase 4 Volumetric Sky Clouds + drifting ground cloud shadows
+        env.sky.cloudsEnabled = true;
+        env.sky.cloudCoverage = 0.48;
+        env.sky.cloudDensity = 0.85;
+        env.sky.cloudSpeed = 0.42;
+        env.sky.cloudShadowStrength = 0.22;
+
         env.ambient.intensity = DOTA2_MOBA_PRESET.lighting.ambientIntensity;
         env.ambient.iblIntensity = DOTA2_MOBA_PRESET.lighting.iblIntensity;
         env.sun.intensity = DOTA2_MOBA_PRESET.lighting.sunIntensity;
         env.sun.castShadow = true;
+
+        // Phase 2: 3-Cascade 2x2 Atlas CSM + Screen-Space Contact Shadows
         env.shadows.enabled = true;
+        env.shadows.technique = 'csm';
+        env.shadows.cascadeCount = isCompact ? 2 : 3;
         env.shadows.resolution = isCompact ? 1024 : 2048;
+        env.shadows.csmMaxDistance = 46;
         env.shadows.orthoExtent = 18.5;
         env.shadows.near = 1;
         env.shadows.far = 48;
-        env.shadows.bias = 0.0014;
-        env.shadows.normalBias = 0.035;
+        env.shadows.bias = 0.0012;
+        env.shadows.normalBias = 0.042;
+        env.shadows.contactShadowsEnabled = true;
+        env.shadows.contactShadowLength = 0.34;
+        env.shadows.contactShadowIntensity = 0.45;
+
+        // Phase 2: Subtle valley atmospheric scattering + local river mist fog volumes
+        env.volumetricFog.enabled = true;
+        env.volumetricFog.density = 0.0016;
+        env.volumetricFog.sunScattering = 0.26;
+        env.volumetricFog.steps = isCompact ? 10 : 14;
+
+        // Phase 3: 16x Halton TAA + CAS Sharpening & Restrained Cinematic Color Grading
+        env.taa.enabled = true;
+        env.taa.sharpenStrength = 0.32;
+
         env.postProcess.enabled = true;
         env.postProcess.toneMapping = 'aces';
         env.postProcess.exposure = DOTA2_MOBA_PRESET.lighting.exposure;
         env.postProcess.bloomEnabled = true;
         env.postProcess.bloomThreshold = DOTA2_MOBA_PRESET.lighting.bloomThreshold;
         env.postProcess.bloomIntensity = DOTA2_MOBA_PRESET.lighting.bloomIntensity;
+        env.postProcess.temperature = 0.04;
+        env.postProcess.saturation = 1.05;
+        env.postProcess.vignette = 0.14;
+        env.postProcess.chromaticAberration = 0.03;
         env.postProcess.fxaaEnabled = true;
 
         // Dota 2 MOBA readability SSR preset: restrained blurred river reflections & dry high-ground skip
@@ -239,6 +282,7 @@ async function bootstrap(): Promise<void> {
             z: Math.sin(az) * cosE,
           });
           valSun.textContent = `${Math.round(deg)}°`;
+          nextGenFx?.rebakeGiForCurrentSun();
         };
         updateSunAngle(Number(rangeSun.value));
         rangeSun.addEventListener('input', () => updateSunAngle(Number(rangeSun.value)));
@@ -292,6 +336,7 @@ async function bootstrap(): Promise<void> {
         });
         particles.addEmitter(waterSplashEmitter);
 
+        nextGenFx = new ArenaNextGenFxController(arenaMap, renderer, vfx);
         vision = new ArenaVisionSystem(arenaMap, renderer);
         hero = new ArenaHeroController(scene, renderer, animSystem, arenaMap, materials);
         entities = new ArenaEntityCoordinator(
@@ -304,6 +349,17 @@ async function bootstrap(): Promise<void> {
           arenaMap,
           materials,
           setBanner,
+          (ix, iz) => {
+            nextGenFx?.stampDecal(
+              ix,
+              iz,
+              'impact-ring',
+              1.65,
+              { r: 0.35, g: 0.88, b: 1.0, a: 1 },
+              2.4,
+              1.9,
+            );
+          },
         );
         blackHole = new BlackHoleController(
           scene,
@@ -318,8 +374,8 @@ async function bootstrap(): Promise<void> {
         const loadedGlb = await hero.loadCharacter('/models/pixel-character.glb');
         setBanner(
           loadedGlb
-            ? '像素英雄已就位！左/右键点击地形爬坡上高地，观察高地阴影与视野变化。'
-            : '已使用后备模型就位；点击地形爬坡体验高地视野遮蔽。',
+            ? '像素英雄已就位！已全面接入 CSM / 72探针 GI / TAA 16× / 双高地传送门 / @ure/vfx 技能。'
+            : '已使用后备模型就位；点击地形爬坡体验高地视野与 Phase 1–4 管线。',
         );
 
         camera.applyViewport(ctx.getViewport());
@@ -335,7 +391,8 @@ async function bootstrap(): Promise<void> {
         const audio = engine.resolve(AUDIO_TOKEN);
         const renderer = engine.resolve(RENDERER_TOKEN);
 
-        hero.update(dt);
+        const heroPull = blackHole?.sampleCharacterPull(hero.position.x, hero.position.z) ?? null;
+        hero.update(dt, heroPull);
 
         const moveX =
           (input.isKeyDown('KeyD') || input.isKeyDown('ArrowRight') ? 1 : 0) -
@@ -372,7 +429,9 @@ async function bootstrap(): Promise<void> {
           camController.target.z,
         );
 
-        const entityStats = entities.update(dt, hero.position, vision, debugEnabled);
+        const entityStats = entities.update(dt, hero.position, vision, debugEnabled, (x, z) =>
+          blackHole ? blackHole.sampleCharacterPull(x, z) : null,
+        );
         simTime += Math.min(0.05, Math.max(0, dt));
         const wakeRes = arenaMap.updateWater(dt, simTime, hero.position);
         if (wakeRes && wakeRes.sprayParticles > 0 && waterSplashEmitter) {
@@ -385,6 +444,8 @@ async function bootstrap(): Promise<void> {
         }
         blackHole?.update(dt);
         tacticalVfx?.update(dt, hero.position);
+        nextGenFx?.update(dt);
+        nextGenFx?.setRuneAuraVisible(entities.isRuneActive);
         vision.update(
           dt,
           hero.position.x,
@@ -415,7 +476,13 @@ async function bootstrap(): Promise<void> {
         hudAccum += dt;
         if (hudAccum >= 0.12) {
           hudAccum = 0;
-          statFps.textContent = `${Math.round(fpsSmooth)} (${frameMsSmooth.toFixed(1)}ms)`;
+          const debug = engine.resolve(DEBUG_TOKEN);
+          const prof = debug.profiler.getSummary();
+          const gpuTag =
+            prof.avgGpuFrameMs !== null
+              ? `GPU ${prof.avgGpuFrameMs.toFixed(1)}ms`
+              : `${frameMsSmooth.toFixed(1)}ms`;
+          statFps.textContent = `${Math.round(fpsSmooth)} FPS · ${gpuTag}`;
           statElev.textContent = arenaMap.classifyElevation(hero.position.y);
           statFsm.textContent = hero.currentFsmState;
           const boostTag =
@@ -425,6 +492,7 @@ async function bootstrap(): Promise<void> {
           statVision.textContent = `${entityStats.visibleEnemies}/${entityStats.totalEnemies} · ${entityStats.wardCount} 守卫${boostTag}`;
           btnBlackHole.classList.toggle('active-violet', Boolean(blackHole?.isActive));
           btnHeatwave.classList.toggle('active-amber', Boolean(tacticalVfx?.isHeatwaveActive));
+          btnLightning.classList.toggle('active-cyan', Boolean(nextGenFx?.hasActiveBeam));
         }
       },
       render: () => {
@@ -463,11 +531,12 @@ async function bootstrap(): Promise<void> {
             id: 'arena:burst-batch',
             instanceData: burstEmitter.getActiveInstanceSlice(),
             instanceCount: burstEmitter.activeCount,
-            texture: pTex,
+            velocityData: burstEmitter.getActiveVelocitySlice(),
             blendMode: 'additive',
-            tilesX: 1,
-            tilesY: 1,
-            softFadeDistance: 0.65,
+            shadingMode: 'spark',
+            stretchFactor: 0.22,
+            time: simTime,
+            softFadeDistance: 0.5,
           });
         }
         if (blackHole && blackHole.accretionEmitter.activeCount > 0) {
@@ -475,11 +544,12 @@ async function bootstrap(): Promise<void> {
             id: 'arena:blackhole-accretion-batch',
             instanceData: blackHole.accretionEmitter.getActiveInstanceSlice(),
             instanceCount: blackHole.accretionEmitter.activeCount,
-            texture: pTex,
+            velocityData: blackHole.accretionEmitter.getActiveVelocitySlice(),
             blendMode: 'additive',
-            tilesX: 1,
-            tilesY: 1,
-            softFadeDistance: 0.55,
+            shadingMode: 'spark',
+            stretchFactor: 0.24,
+            time: simTime,
+            softFadeDistance: 0.45,
           });
         }
         if (waterSplashEmitter && waterSplashEmitter.activeCount > 0) {
@@ -502,15 +572,37 @@ async function bootstrap(): Promise<void> {
               }
             : null;
 
-        renderer.renderFrame(
+        const ng = nextGenFx?.collectRenderFrameData(debugBatch) ?? null;
+        if (ng) {
+          for (const sub of ng.vfxOut.submissions) renderItems.push(sub);
+          for (const bb of ng.vfxOut.billboards) billboardBatches.push(bb);
+        }
+
+        const frameStats = renderer.renderFrame(
           camView,
           engine.getViewport(),
           renderItems,
           undefined,
           0xffffffff,
           billboardBatches,
-          debugBatch,
+          ng ? ng.lineBatch : debugBatch,
+          ng ? ng.decals : undefined,
+          undefined,
+          ng ? ng.vfxOut.ribbons : undefined,
         );
+        engine.resolve(DEBUG_TOKEN).profiler.record({
+          frameTimeMs: frameMsSmooth,
+          renderSubmitMs: frameStats.renderSubmitTimeMs,
+          gpuFrameTimeMs: frameStats.gpuFrameTimeMs,
+          drawCalls: frameStats.drawCalls,
+          triangles: frameStats.triangles,
+          renderTargetSwitches: frameStats.renderTargetSwitches,
+          framebufferCopies: frameStats.framebufferCopies,
+          activeRenderTargets: frameStats.activeRenderTargets,
+          geometryMemoryBytes: frameStats.geometryMemoryBytes,
+          textureMemoryBytes: frameStats.textureMemoryBytes,
+          passTimings: frameStats.passTimings,
+        });
       },
       dispose: () => {
         arenaMap?.terrain.dispose();
@@ -526,6 +618,7 @@ async function bootstrap(): Promise<void> {
   const getEntities = (): ArenaEntityCoordinator | null => entities;
   const getBlackHole = (): BlackHoleController | null => blackHole;
   const getTacticalVfx = (): TacticalVfxController | null => tacticalVfx;
+  const getNextGenFx = (): ArenaNextGenFxController | null => nextGenFx;
 
   window.addEventListener('resize', () => {
     engine.resizeViewport(measureViewport(canvas));
@@ -662,6 +755,45 @@ async function bootstrap(): Promise<void> {
         : '☀ 已切换为干燥地面（仅保留中央河道水体柔和反射与浅滩焦散）。',
     );
   });
+  chkTaa.addEventListener('change', () => {
+    const renderer = engine.resolve(RENDERER_TOKEN);
+    renderer.environment.taa.enabled = chkTaa.checked;
+    setBanner(
+      chkTaa.checked
+        ? '🎯 已开启 16× Halton TAA + CAS 锐化（消除台阶/水面边缘闪烁）。'
+        : '🚫 已关闭 TAA 时域抗锯齿（可对比动态细边抗锯齿差异）。',
+    );
+  });
+  chkGi.addEventListener('change', () => {
+    const renderer = engine.resolve(RENDERER_TOKEN);
+    const ng = getNextGenFx();
+    const on = chkGi.checked;
+    renderer.environment.gi.enabled = on;
+    renderer.environment.volumetricFog.enabled = on;
+    renderer.environment.sky.cloudsEnabled = on;
+    renderer.environment.sky.cloudShadowStrength = on ? 0.22 : 0;
+    if (ng) ng.atmosphereEnabled = on;
+    setBanner(
+      on
+        ? '🌤 已开启 72 探针 L2 球谐 GI、河谷轻雾与程序化云影。'
+        : '🚫 已关闭球谐 GI 与云雾（切换回基础直接光照以便 A/B 对比）。',
+    );
+  });
+
+  rangePom.addEventListener('input', () => {
+    const scale = Number(rangePom.value);
+    valPom.textContent = scale <= 0.001 ? '关' : scale.toFixed(3);
+    const map = getMap();
+    if (map?.terrainMaterial.parallax) {
+      map.terrainMaterial.parallax.scale = scale;
+      map.terrainMaterial.parallax.normalStrength = scale <= 0.001 ? 0 : 2.5;
+    }
+    setBanner(
+      scale <= 0.001
+        ? '⬜ 已关闭地面视差贴图 POM（平面高程着色，便于 A/B 对比）。'
+        : `🪨 地面视差 POM 深度：${scale.toFixed(3)}（陡峭视差步进 + 方向自阴影 + 凹缝环境光遮蔽）`,
+    );
+  });
 
   const actionClimbHighGround = (): void => {
     getHero()?.commandWaypoints([
@@ -688,6 +820,9 @@ async function bootstrap(): Promise<void> {
   const btnBlackHole = getEl<HTMLButtonElement>('btn-blackhole');
   const btnShield = getEl<HTMLButtonElement>('btn-shield');
   const btnHeatwave = getEl<HTMLButtonElement>('btn-heatwave');
+  const btnIce = getEl<HTMLButtonElement>('btn-ice');
+  const btnLightning = getEl<HTMLButtonElement>('btn-lightning');
+  const btnNova = getEl<HTMLButtonElement>('btn-nova');
   const toggleOpticalCloak = (): void => {
     const h = getHero();
     if (!h) return;
@@ -731,12 +866,52 @@ async function bootstrap(): Promise<void> {
     const h = getHero();
     const vfx = getTacticalVfx();
     if (!h || !vfx) return;
-    const tx = h.position.x + Math.sin(h.yaw) * 3.2;
-    const tz = h.position.z + Math.cos(h.yaw) * 3.2;
-    vfx.castHeatwaveAt(tx, tz, 7.5);
+    const tx = h.position.x + Math.sin(h.yaw) * 3.4;
+    const tz = h.position.z + Math.cos(h.yaw) * 3.4;
+    vfx.castHeatwaveAt(tx, tz, 5.2);
+    getNextGenFx()?.castInfernoFire(tx, tz);
     emitWaterEvent(tx, tz, 1.1, 1.4, -2.2, 2.0);
     btnHeatwave.classList.add('active-amber');
-    setBanner('🔥 烈焰热浪已爆发！（热空气对流扭曲 + 冲击波 + 深度柔边软火焰烟尘）');
+    setBanner(
+      '🔥 烈焰爆发已释放！（Dual-Blend 黑体火焰→受光浓烟 + Curl Noise 拉伸火星 + 热浪折射）',
+    );
+  };
+
+  const castGlacialIceAbility = (): void => {
+    const h = getHero();
+    const ng = getNextGenFx();
+    if (!h || !ng) return;
+    const tx = h.position.x + Math.sin(h.yaw) * 3.6;
+    const tz = h.position.z + Math.cos(h.yaw) * 3.6;
+    const hit = ng.castGlacialIce(tx, tz);
+    emitWaterEvent(hit.x, hit.z, 1.35, 2.2, -2.4, 2.1);
+    setBanner('❄️ 极寒冰爆已凝结！（14 根 3D 冰棱晶刺 + 径向霜冻镜面贴花 + 下沉寒雾 + 冰晶星尘）');
+  };
+
+  const castChainLightningAbility = (): void => {
+    const h = getHero();
+    const ng = getNextGenFx();
+    const ent = getEntities();
+    if (!h || !ng || !ent) return;
+    const res = ng.castChainLightning(h.position, h.yaw, ent.getVisibleEnemyPositions());
+    emitWaterEvent(res.targetX, res.targetZ, 0.9, 0.85, -1.8, 1.7);
+    btnLightning.classList.add('active-cyan');
+    setBanner(
+      res.lockedEnemy
+        ? '⚡ 天雷链电已锁定敌方！（21Hz 抽帧分形 HDR 电弧条带 + 3 股分叉雷击 + 高速拉伸电火花）'
+        : '⚡ 天雷链电已轰击前方！（21Hz 抽帧分形 HDR 电弧条带 + 3 股分叉雷击 + 高速拉伸电火花）',
+    );
+  };
+
+  const castArcaneNovaAbility = (): void => {
+    const h = getHero();
+    const ng = getNextGenFx();
+    if (!h || !ng) return;
+    const tx = h.position.x + Math.sin(h.yaw) * 3.4;
+    const tz = h.position.z + Math.cos(h.yaw) * 3.4;
+    const hit = ng.castArcaneNova(tx, tz);
+    emitWaterEvent(hit.x, hit.z, 1.5, 3.2, -2.8, 2.6);
+    setBanner('💥 @ure/vfx 秘法新星已释放！（冲击波折射 + 径向火花 + 灼痕贴花 + 瞬态雾球）');
   };
 
   getEl<HTMLButtonElement>('btn-orb').addEventListener('click', () => {
@@ -766,18 +941,23 @@ async function bootstrap(): Promise<void> {
     const h = getHero();
     const bh = getBlackHole();
     if (!h || !bh) return;
-    const tx = h.position.x + Math.sin(h.yaw) * 3.8;
-    const tz = h.position.z + Math.cos(h.yaw) * 3.8;
+    const tx = h.position.x + Math.sin(h.yaw) * 4.2;
+    const tz = h.position.z + Math.cos(h.yaw) * 4.2;
     bh.castAt(tx, tz, 8.0);
     emitWaterEvent(tx, tz, 1.85, 6.2, -3.4, 3.4);
     btnBlackHole.classList.add('active-violet');
-    setBanner('🌀 引力黑洞已展开！（SingularityField 物理吸入 + 240 吸积粒子 + 引力透镜光学扭曲）');
+    setBanner(
+      '🌀 引力黑洞已展开！（纯净引力透镜 · 距离越近牵引越强 · 核心控制圈内完全束缚无法移动）',
+    );
   };
 
   btnBlackHole.addEventListener('click', castBlackHoleAbility);
   btnCloak.addEventListener('click', toggleOpticalCloak);
   btnShield.addEventListener('click', toggleShieldBubble);
   btnHeatwave.addEventListener('click', castHeatwaveAbility);
+  btnIce.addEventListener('click', castGlacialIceAbility);
+  btnLightning.addEventListener('click', castChainLightningAbility);
+  btnNova.addEventListener('click', castArcaneNovaAbility);
   getEl<HTMLButtonElement>('btn-wave').addEventListener('click', () => {
     getHero()?.triggerWave();
   });
@@ -809,6 +989,9 @@ async function bootstrap(): Promise<void> {
     else if (e.code === 'KeyT') toggleOpticalCloak();
     else if (e.code === 'KeyG') toggleShieldBubble();
     else if (e.code === 'KeyH') castHeatwaveAbility();
+    else if (e.code === 'KeyC') castGlacialIceAbility();
+    else if (e.code === 'KeyV') castChainLightningAbility();
+    else if (e.code === 'KeyN') castArcaneNovaAbility();
     else if (e.code === 'KeyF') h?.triggerWave();
     else if (e.code === 'Space') {
       e.preventDefault();

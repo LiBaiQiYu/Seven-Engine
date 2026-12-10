@@ -21,23 +21,31 @@ export class RefractionRenderPass implements RenderPass {
       scratchNormalMatrix,
       shadowMap,
       lightViewProjection,
-      sceneTarget,
-      sceneCopyTarget,
-      hasSceneDepthCopy,
+      screenSpace,
       applyOutputEncodingInMainPass,
     } = ctx;
 
     const items = queue.refractionItems;
     if (items.length === 0 || !environment.refraction.enabled) return;
 
-    if (sceneCopyTarget) {
-      backend.copyFramebuffer(sceneTarget, sceneCopyTarget, {
-        color: true,
-        depth: hasSceneDepthCopy,
-      });
-      if (hasSceneDepthCopy) {
-        ctx.sceneDepthCopyValid = true;
+    let needPyramid = false;
+    if (environment.refraction.sceneColorPyramidEnabled !== false) {
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (it && it.material.roughness > 0.12) {
+          needPyramid = true;
+          break;
+        }
       }
+    }
+
+    const snap = screenSpace.acquireColorSnapshot({
+      needColor: true,
+      needDepth: true,
+      needColorPyramid: needPyramid,
+    });
+    if (snap.hasDepthCopy) {
+      ctx.sceneDepthCopyValid = true;
     }
 
     for (let i = 0; i < items.length; i++) {
@@ -82,7 +90,8 @@ export class RefractionRenderPass implements RenderPass {
         depthWrite: false,
         depthCompare: mat.refractionDepthPrePass ? 'lequal' : mat.depthCompare,
         cullMode: mat.cullMode,
-        blend: sceneCopyTarget === null,
+        blend: snap.target === null,
+        blendMode: mat.blendMode,
         colorWrite: true,
       });
 
@@ -99,8 +108,9 @@ export class RefractionRenderPass implements RenderPass {
           lightViewProjection: mat.receiveShadow ? lightViewProjection : null,
           applyOutputEncoding: applyOutputEncodingInMainPass,
           jointMatrices: item.jointMatrices,
-          sceneColorCopy: sceneCopyTarget,
-          hasSceneDepthCopy,
+          sceneColorCopy: snap.target,
+          hasSceneDepthCopy: snap.hasDepthCopy,
+          sceneColorPyramidMaxMip: snap.pyramidMaxMip,
           viewportPhysicalWidth: viewport.physicalWidth,
           viewportPhysicalHeight: viewport.physicalHeight,
         });
@@ -111,5 +121,7 @@ export class RefractionRenderPass implements RenderPass {
       stats.triangles += item.mesh.triangleCount;
       stats.vertices += item.mesh.vertexCount;
     }
+
+    screenSpace.markSceneColorDirty();
   }
 }

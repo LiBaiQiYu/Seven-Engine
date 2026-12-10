@@ -1,9 +1,12 @@
 import type { ViewportMetrics } from '@ure/core';
 import type { Matrix3, Matrix4 } from '@ure/math';
+import { type CsmFrameData, getCascadeAtlasViewport } from './csm';
+import type { DecalDesc } from './decal';
 import type {
   DebugLinesBatch,
   FramebufferHandle,
   InstancedBillboardBatch,
+  RibbonBatch,
   ShadowMapHandle,
 } from './handles';
 import type { RenderEnvironment } from './lighting';
@@ -14,6 +17,8 @@ import type {
   RenderCameraView,
 } from './render-backend';
 import type { QueuedRenderItem, RenderQueue } from './render-queue';
+import type { ScreenSpaceDataPipeline } from './screen-space-data';
+import type { GrassBatch } from './wind-grass';
 
 /**
  * Extensible Forward Render Pass pipeline:
@@ -26,6 +31,10 @@ import type { QueuedRenderItem, RenderQueue } from './render-queue';
 export interface RenderPassContext {
   readonly backend: IRenderBackend;
   readonly camera: RenderCameraView;
+  readonly unjitteredCamera: RenderCameraView;
+  readonly jitterNdcX: number;
+  readonly jitterNdcY: number;
+  readonly taaFrameIndex: number;
   readonly viewport: ViewportMetrics;
   readonly environment: RenderEnvironment;
   readonly queue: RenderQueue;
@@ -33,6 +42,7 @@ export interface RenderPassContext {
   readonly scratchNormalMatrix: Matrix3;
   readonly shadowMap: ShadowMapHandle | null;
   readonly lightViewProjection: Matrix4 | null;
+  readonly csm: CsmFrameData | null;
   readonly sceneTarget: FramebufferHandle | null;
   readonly sceneCopyTarget: FramebufferHandle | null;
   readonly hasSceneDepthCopy: boolean;
@@ -40,8 +50,13 @@ export interface RenderPassContext {
   waterRendered: boolean;
   readonly distortionTarget: FramebufferHandle | null;
   activeDistortion: PostProcessDistortionInput | null;
+  /** Unified screen-space data manager (lazy snapshots, color pyramid, depth invalidation, ADR-0019). */
+  readonly screenSpace: ScreenSpaceDataPipeline;
   readonly applyOutputEncodingInMainPass: boolean;
+  readonly decals: readonly DecalDesc[];
   readonly billboardBatches: readonly InstancedBillboardBatch[];
+  readonly ribbonBatches: readonly RibbonBatch[];
+  readonly grassBatches: readonly GrassBatch[];
   readonly debugLines: DebugLinesBatch | null;
 }
 
@@ -60,29 +75,41 @@ export class ShadowRenderPass implements RenderPass {
   public enabled = true;
 
   public execute(ctx: RenderPassContext): void {
-    const { backend, environment, queue, shadowMap, lightViewProjection, stats } = ctx;
+    const { backend, environment, queue, shadowMap, lightViewProjection, csm, stats } = ctx;
     if (!environment.shadows.enabled || !environment.sun.castShadow) return;
-    if (!shadowMap || !lightViewProjection) return;
+    if (!shadowMap || (!lightViewProjection && !csm)) return;
 
-    backend.beginShadowPass(shadowMap);
+    const cascadeCount = csm && csm.cascadeCount > 1 ? csm.cascadeCount : 1;
     const items = queue.opaqueItems;
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      if (!item || !item.castShadow) continue;
-      for (let p = 0; p < item.mesh.primitiveCount; p++) {
-        backend.drawShadowCaster({
-          mesh: item.mesh,
-          primitiveIndex: p,
-          modelMatrix: item.worldMatrix,
-          lightViewProjection,
-          jointMatrices: item.jointMatrices,
-        });
-        stats.shadowDrawCalls++;
-        stats.drawCalls++;
+    for (let c = 0; c < cascadeCount; c++) {
+      const vpMat = csm && cascadeCount > 1 ? csm.cascadeMatrices[c] : lightViewProjection;
+      if (!vpMat) continue;
+      const rect =
+        cascadeCount > 1
+          ? getCascadeAtlasViewport(c, shadowMap.resolution, cascadeCount)
+          : undefined;
+      backend.beginShadowPass(shadowMap, rect);
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (!item || !item.castShadow) continue;
+        for (let p = 0; p < item.mesh.primitiveCount; p++) {
+          backend.drawShadowCaster({
+            mesh: item.mesh,
+            primitiveIndex: p,
+            modelMatrix: item.worldMatrix,
+            lightViewProjection: vpMat,
+            jointMatrices: item.jointMatrices,
+            material: item.material,
+            environment,
+          });
+          stats.shadowDrawCalls++;
+          stats.drawCalls++;
+        }
       }
+      backend.endShadowPass();
     }
-    backend.endShadowPass();
     stats.shadowResolution = shadowMap.resolution;
+    stats.shadowCascades = cascadeCount;
   }
 }
 
@@ -99,6 +126,7 @@ function submitBucket(
     scratchNormalMatrix,
     shadowMap,
     lightViewProjection,
+    csm,
     applyOutputEncodingInMainPass,
   } = ctx;
 
@@ -122,6 +150,7 @@ function submitBucket(
         environment,
         shadowMap: item.material.receiveShadow ? shadowMap : null,
         lightViewProjection: item.material.receiveShadow ? lightViewProjection : null,
+        csm: item.material.receiveShadow ? csm : null,
         applyOutputEncoding: applyOutputEncodingInMainPass,
         jointMatrices: item.jointMatrices,
       });
@@ -147,6 +176,35 @@ export class OpaqueRenderPass implements RenderPass {
 
   public execute(ctx: RenderPassContext): void {
     submitBucket(ctx, ctx.queue.opaqueItems, false);
+    const {
+      backend,
+      camera,
+      environment,
+      shadowMap,
+      lightViewProjection,
+      csm,
+      applyOutputEncodingInMainPass,
+      grassBatches,
+      stats,
+    } = ctx;
+    if (!backend.drawInstancedGrass || grassBatches.length === 0) return;
+    for (let i = 0; i < grassBatches.length; i++) {
+      const batch = grassBatches[i];
+      if (!batch || batch.instanceCount <= 0) continue;
+      backend.drawInstancedGrass({
+        batch,
+        camera,
+        environment,
+        shadowMap,
+        lightViewProjection,
+        csm,
+        applyOutputEncoding: applyOutputEncodingInMainPass,
+      });
+      stats.grassCalls++;
+      stats.grassBlades += batch.instanceCount;
+      stats.drawCalls++;
+      stats.triangles += batch.bladeMesh.triangleCount * batch.instanceCount;
+    }
   }
 }
 
@@ -197,9 +255,8 @@ export class ParticleRenderPass implements RenderPass {
       environment,
       applyOutputEncodingInMainPass,
       billboardBatches,
-      sceneTarget,
-      sceneCopyTarget,
-      hasSceneDepthCopy,
+      ribbonBatches,
+      screenSpace,
       stats,
     } = ctx;
 
@@ -211,9 +268,20 @@ export class ParticleRenderPass implements RenderPass {
         break;
       }
     }
+    if (!anySoftBatch) {
+      for (let i = 0; i < ribbonBatches.length; i++) {
+        const r = ribbonBatches[i];
+        if (r && r.vertexCount >= 3 && (r.softFadeDistance ?? 0) > 0.001) {
+          anySoftBatch = true;
+          break;
+        }
+      }
+    }
 
-    if (anySoftBatch && sceneCopyTarget && hasSceneDepthCopy && !ctx.sceneDepthCopyValid) {
-      backend.copyFramebuffer(sceneTarget, sceneCopyTarget, { color: false, depth: true });
+    const depthSnap = anySoftBatch
+      ? screenSpace.acquireColorSnapshot({ needColor: false, needDepth: true })
+      : null;
+    if (depthSnap?.hasDepthCopy) {
       ctx.sceneDepthCopyValid = true;
     }
 
@@ -222,15 +290,15 @@ export class ParticleRenderPass implements RenderPass {
       if (!batch || batch.instanceCount <= 0) continue;
       const useSoftDepth =
         (batch.softFadeDistance ?? 0) > 0.001 &&
-        sceneCopyTarget !== null &&
-        hasSceneDepthCopy &&
-        ctx.sceneDepthCopyValid;
+        depthSnap !== null &&
+        depthSnap.target !== null &&
+        depthSnap.hasDepthCopy;
       backend.drawInstancedBillboards({
         batch,
         camera,
         environment,
         applyOutputEncoding: applyOutputEncodingInMainPass,
-        sceneDepthCopy: useSoftDepth ? sceneCopyTarget : null,
+        sceneDepthCopy: useSoftDepth ? depthSnap.target : null,
         viewportPhysicalWidth: viewport.physicalWidth,
         viewportPhysicalHeight: viewport.physicalHeight,
       });
@@ -239,6 +307,30 @@ export class ParticleRenderPass implements RenderPass {
       stats.instancedBillboards += batch.instanceCount;
       stats.triangles += batch.instanceCount * 2;
       stats.vertices += batch.instanceCount * 4;
+    }
+
+    if (backend.drawRibbons) {
+      for (let i = 0; i < ribbonBatches.length; i++) {
+        const batch = ribbonBatches[i];
+        if (!batch || batch.vertexCount < 3) continue;
+        const useSoftDepth =
+          (batch.softFadeDistance ?? 0) > 0.001 &&
+          depthSnap !== null &&
+          depthSnap.target !== null &&
+          depthSnap.hasDepthCopy;
+        backend.drawRibbons({
+          batch,
+          camera,
+          environment,
+          applyOutputEncoding: applyOutputEncodingInMainPass,
+          sceneDepthCopy: useSoftDepth ? depthSnap.target : null,
+          viewportPhysicalWidth: viewport.physicalWidth,
+          viewportPhysicalHeight: viewport.physicalHeight,
+        });
+        stats.drawCalls++;
+        stats.triangles += Math.floor(batch.vertexCount / 3);
+        stats.vertices += batch.vertexCount;
+      }
     }
   }
 }
@@ -272,13 +364,27 @@ export class PostProcessRenderPass implements RenderPass {
   public enabled = true;
 
   public execute(ctx: RenderPassContext): void {
-    const { backend, camera, sceneTarget, viewport, environment, activeDistortion, stats } = ctx;
+    const {
+      backend,
+      unjitteredCamera,
+      jitterNdcX,
+      jitterNdcY,
+      taaFrameIndex,
+      sceneTarget,
+      viewport,
+      environment,
+      activeDistortion,
+      shadowMap,
+      lightViewProjection,
+      csm,
+      stats,
+    } = ctx;
     if (!sceneTarget || !environment.postProcess.enabled) return;
     const underwater =
       environment.underwater.enabled && environment.underwater.submersion > 0.001
         ? {
             config: environment.underwater,
-            camera,
+            camera: unjitteredCamera,
             sun: environment.sun,
             sky: environment.sky,
           }
@@ -286,8 +392,33 @@ export class PostProcessRenderPass implements RenderPass {
     const ssr = environment.ssr.enabled
       ? {
           config: environment.ssr,
-          camera,
+          camera: unjitteredCamera,
           environment,
+        }
+      : null;
+    const contactEnabled = Boolean(environment.shadows.contactShadowsEnabled);
+    const volumetric =
+      environment.volumetricFog.enabled || contactEnabled
+        ? {
+            config: environment.volumetricFog,
+            camera: unjitteredCamera,
+            environment,
+            shadowMap,
+            lightViewProjection,
+            csm,
+            contactShadowsEnabled: contactEnabled,
+            contactShadowLength: environment.shadows.contactShadowLength ?? 0.42,
+            contactShadowIntensity: environment.shadows.contactShadowIntensity ?? 0.55,
+          }
+        : null;
+    const needTaaInput = environment.taa.enabled || Boolean(environment.postProcess.dofEnabled);
+    const taa = needTaaInput
+      ? {
+          config: environment.taa,
+          unjitteredCamera,
+          jitterNdcX,
+          jitterNdcY,
+          frameIndex: taaFrameIndex,
         }
       : null;
     backend.renderPostProcess(
@@ -297,8 +428,11 @@ export class PostProcessRenderPass implements RenderPass {
       activeDistortion,
       underwater,
       ssr,
+      volumetric,
+      taa,
     );
     stats.drawCalls++;
     stats.postProcessActive = true;
+    stats.taaActive = environment.taa.enabled;
   }
 }

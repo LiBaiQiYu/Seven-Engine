@@ -189,6 +189,31 @@ export function uploadDrawUniforms(
   gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_shadowEnabled'), shadowActive ? 1 : 0);
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_shadowBias'), env.shadows.bias);
   gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_shadowPcf'), env.shadows.pcfEnabled ? 1 : 0);
+  const csm = shadowActive && cmd.csm && cmd.csm.cascadeCount > 1 ? cmd.csm : null;
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_csmCascadeCount'), csm ? csm.cascadeCount : 1);
+  if (csm) {
+    gl.uniformMatrix4fv(
+      getCachedUniformLocation(gl, prog, 'u_csmMatrices[0]'),
+      false,
+      csm.matrices,
+    );
+    gl.uniform4f(
+      getCachedUniformLocation(gl, prog, 'u_csmSplits'),
+      csm.splitDepths[0] ?? 10,
+      csm.splitDepths[1] ?? 25,
+      csm.splitDepths[2] ?? 65,
+      csm.splitDepths[3] ?? 120,
+    );
+    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_csmBlendFraction'), csm.blendFraction);
+    const ve = cmd.camera.viewMatrix.elements;
+    gl.uniform4f(
+      getCachedUniformLocation(gl, prog, 'u_viewRow2'),
+      ve[2] ?? 0,
+      ve[6] ?? 0,
+      ve[10] ?? -1,
+      ve[14] ?? 0,
+    );
+  }
 
   // Generic world-space XZ lighting modulation & tactical highlight overlay on texture unit 6
   const ov = env.worldOverlay;
@@ -300,18 +325,26 @@ export function uploadPostProcessUniforms(
   prog: CompiledGlProgram,
   config: PostProcessConfig,
   bloomActive: boolean = false,
+  fullW: number = 1,
+  fullH: number = 1,
+  sharpenStrength: number = 0,
 ): void {
-  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_sceneColor'), 0);
-  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_bloomMap'), 1);
-  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_bloomEnabled'), bloomActive ? 1 : 0);
-  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_bloomIntensity'), config.bloomIntensity);
-  gl.uniform1i(
-    getCachedUniformLocation(gl, prog, 'u_toneMappingMode'),
-    toneMappingToInt(config.toneMapping),
-  );
-  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_exposure'), config.exposure);
-  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_gamma'), config.gamma);
-  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_contrast'), config.contrast);
-  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_saturation'), config.saturation);
-  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_vignette'), config.vignette);
+  const loc = (n: string) => getCachedUniformLocation(gl, prog, n);
+  gl.uniform1i(loc('u_sceneColor'), 0);
+  gl.uniform1i(loc('u_bloomMap'), 1);
+  gl.uniform1i(loc('u_bloomEnabled'), bloomActive ? 1 : 0);
+  gl.uniform1f(loc('u_bloomIntensity'), config.bloomIntensity);
+  gl.uniform1i(loc('u_toneMappingMode'), toneMappingToInt(config.toneMapping));
+  gl.uniform1f(loc('u_exposure'), config.exposure);
+  gl.uniform1f(loc('u_gamma'), config.gamma);
+  gl.uniform1f(loc('u_contrast'), config.contrast);
+  gl.uniform1f(loc('u_saturation'), config.saturation);
+  gl.uniform1f(loc('u_vignette'), config.vignette);
+  gl.uniform2f(loc('u_texelSize'), 1 / Math.max(1, fullW), 1 / Math.max(1, fullH));
+  gl.uniform1f(loc('u_sharpenStrength'), sharpenStrength);
+  gl.uniform1f(loc('u_chromaticAberration'), config.chromaticAberration ?? 0);
+  gl.uniform1f(loc('u_filmGrain'), config.filmGrain ?? 0);
+  gl.uniform1f(loc('u_grainTime'), config.grainTime ?? 0);
+  gl.uniform1f(loc('u_temperature'), config.temperature ?? 0);
+  gl.uniform1f(loc('u_tint'), config.tint ?? 0);
 }

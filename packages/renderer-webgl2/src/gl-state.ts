@@ -18,6 +18,7 @@ import {
   createGlTexture,
   destroyGlMesh,
   destroyGlTexture,
+  updateGlMeshVertices,
   updateGlTexture,
 } from './gl-resources';
 import {
@@ -48,12 +49,14 @@ export class GlStateAndResources {
   public activeProgramId: string | null = null;
   public boundFramebufferId: string | null = null;
   public colorWriteEnabled = true;
+  public renderTargetSwitches = 0;
 
   public resetCache(): void {
     this.activePipelineState = null;
     this.activeProgramId = null;
     this.boundFramebufferId = null;
     this.colorWriteEnabled = true;
+    this.renderTargetSwitches = 0;
   }
 
   public clearTables(): void {
@@ -82,6 +85,19 @@ export class GlStateAndResources {
       triangleCount: triangles,
       vertexCount: vertices,
     };
+  }
+
+  public updateMeshVertices(
+    gl: WebGL2RenderingContext | null,
+    contextLost: boolean,
+    handle: MeshHandle,
+    primitiveIndex: number,
+    vertexData: Float32Array,
+  ): void {
+    if (!gl || contextLost) return;
+    const record = this.meshes.get(handle.id);
+    if (!record) return;
+    updateGlMeshVertices(gl, record, primitiveIndex, vertexData);
   }
 
   public destroyMesh(
@@ -214,6 +230,12 @@ export class GlStateAndResources {
       gl.enable(gl.BLEND);
       if (state.blendMode === 'additive') {
         gl.blendFunc(gl.ONE, gl.ONE);
+      } else if (state.blendMode === 'premultiplied') {
+        if (typeof gl.blendFuncSeparate === 'function') {
+          gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        } else {
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        }
       } else {
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       }
@@ -234,6 +256,10 @@ export class GlStateAndResources {
     target: FramebufferHandle | null,
   ): void {
     if (!gl || contextLost) return;
+    const nextId = target?.id ?? null;
+    if (nextId !== this.boundFramebufferId) {
+      this.renderTargetSwitches++;
+    }
     if (!target) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       this.boundFramebufferId = null;

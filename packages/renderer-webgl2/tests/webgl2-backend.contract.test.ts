@@ -20,9 +20,18 @@ import {
   ForwardRenderer,
   Material,
   RENDERER_TOKEN,
+  RIBBON_VERTEX_FLOATS,
   type RenderCameraView,
   RendererModule,
+  bakeIrradianceVolume,
+  createDissolveParams,
+  createFoliageWindParams,
+  createHologramParams,
+  createIrradianceVolume,
+  createLocalFogVolume,
+  createParallaxParams,
   createPointLight,
+  createSubsurfaceParams,
 } from '@ure/renderer-core';
 import {
   TF_PARTICLE_STRIDE_FLOATS,
@@ -40,11 +49,17 @@ interface GlSpyMetrics {
   liveFramebuffers: Set<object>;
   liveRenderbuffers: Set<object>;
   liveTransformFeedbacks: Set<object>;
+  liveQueries: Set<object>;
   drawElementsCalls: number;
   drawElementsInstancedCalls: number;
   drawArraysCalls: number;
   texSubImage2DCalls: number;
+  bufferDataCalls: number;
+  bufferSubDataCalls: number;
   blitFramebufferCalls: number;
+  generateMipmapCalls: number;
+  blendFuncSeparateCalls: number;
+  scissorCalls: number;
   tfBeginCalls: number;
   enableCalls: number;
   colorMaskHistory: boolean[];
@@ -62,11 +77,17 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     liveFramebuffers: new Set(),
     liveRenderbuffers: new Set(),
     liveTransformFeedbacks: new Set(),
+    liveQueries: new Set(),
     drawElementsCalls: 0,
     drawElementsInstancedCalls: 0,
     drawArraysCalls: 0,
     texSubImage2DCalls: 0,
+    bufferDataCalls: 0,
+    bufferSubDataCalls: 0,
     blitFramebufferCalls: 0,
+    generateMipmapCalls: 0,
+    blendFuncSeparateCalls: 0,
+    scissorCalls: 0,
     tfBeginCalls: 0,
     enableCalls: 0,
     colorMaskHistory: [],
@@ -133,12 +154,14 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     RENDERBUFFER: 0x8d41,
     COLOR: 0x1800,
     COLOR_ATTACHMENT0: 0x8ce0,
+    COLOR_ATTACHMENT1: 0x8ce1,
     DEPTH_ATTACHMENT: 0x8d00,
     COLOR_BUFFER_BIT: 0x4000,
     DEPTH_BUFFER_BIT: 0x0100,
     DEPTH_TEST: 0x0b71,
     CULL_FACE: 0x0b44,
     BLEND: 0x0be2,
+    SCISSOR_TEST: 0x0c11,
     POLYGON_OFFSET_FILL: 0x8037,
     FRONT: 0x0404,
     BACK: 0x0405,
@@ -149,19 +172,37 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     NEVER: 0x0200,
     SRC_ALPHA: 0x0302,
     ONE_MINUS_SRC_ALPHA: 0x0303,
+    CONSTANT_ALPHA: 0x8003,
     ONE: 1,
     MAX_TEXTURE_SIZE: 0x0d33,
     MAX_VERTEX_ATTRIBS: 0x8869,
     MAX_COLOR_ATTACHMENTS: 0x8cdf,
     MAX_UNIFORM_BUFFER_BINDINGS: 0x8a2f,
+    QUERY_RESULT: 0x8866,
+    QUERY_RESULT_AVAILABLE: 0x8867,
 
-    getParameter: (pname: number): number => {
+    getParameter: (pname: number): number | boolean => {
+      if (pname === 0x8fbb) return false; // GPU_DISJOINT_EXT
       if (pname === 0x0d33) return 8192;
       if (pname === 0x8869) return 16;
       if (pname === 0x8cdf) return 8;
       return 24;
     },
-    getExtension: () => ({}),
+    getExtension: (name: string) =>
+      name === 'EXT_disjoint_timer_query_webgl2'
+        ? { TIME_ELAPSED_EXT: 0x88bf, GPU_DISJOINT_EXT: 0x8fbb }
+        : {},
+    createQuery: () => {
+      const q = {};
+      spy.liveQueries.add(q);
+      return q;
+    },
+    beginQuery: () => {},
+    endQuery: () => {},
+    getQueryParameter: (_q: object, pname: number) => (pname === 0x8867 ? true : 1_250_000), // 1.25ms in ns
+    deleteQuery: (q: object) => {
+      spy.liveQueries.delete(q);
+    },
     createShader: () => {
       const obj = {};
       spy.liveShaders.add(obj);
@@ -204,8 +245,12 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
       return obj;
     },
     bindBuffer: () => {},
-    bufferData: () => {},
-    bufferSubData: () => {},
+    bufferData: () => {
+      spy.bufferDataCalls++;
+    },
+    bufferSubData: () => {
+      spy.bufferSubDataCalls++;
+    },
     deleteBuffer: (b: object) => {
       spy.liveBuffers.delete(b);
     },
@@ -241,7 +286,9 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
       spy.texSubImage2DCalls++;
     },
     texParameteri: () => {},
-    generateMipmap: () => {},
+    generateMipmap: () => {
+      spy.generateMipmapCalls++;
+    },
     deleteTexture: (t: object) => {
       spy.liveTextures.delete(t);
     },
@@ -276,6 +323,9 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     },
 
     viewport: () => {},
+    scissor: () => {
+      spy.scissorCalls++;
+    },
     clearColor: () => {},
     clearDepth: () => {},
     clear: () => {},
@@ -289,6 +339,10 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     cullFace: () => {},
     frontFace: () => {},
     blendFunc: () => {},
+    blendColor: () => {},
+    blendFuncSeparate: () => {
+      spy.blendFuncSeparateCalls++;
+    },
     enable: () => {
       spy.enableCalls++;
     },
@@ -305,6 +359,7 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     uniform1fv: () => {},
     uniform2i: () => {},
     uniform2f: () => {},
+    uniform2fv: () => {},
     uniform3f: () => {},
     uniform3fv: () => {
       spy.uniform3fvCount++;
@@ -383,7 +438,7 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     expect(caps.hasBackend('webgl2')).toBe(true);
     expect(caps.getLimit('webgl2', 'maxTextureSize')).toBe(8192);
     expect(spy.liveShaders.size).toBe(0);
-    expect(spy.livePrograms.size).toBe(23); // 17 core/fluid/distortion/postprocess + 6 Hi-Z Temporal SSR programs
+    expect(spy.livePrograms.size).toBe(32); // 31 prior + Camera-Facing HDR Ribbon program
 
     const renderer = new ForwardRenderer(backend);
     const box = renderer.uploadMesh(createBoxGeometry());
@@ -530,8 +585,8 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     ]);
 
     const handle = renderer.uploadMesh(skinnedMesh);
-    // 3 mesh buffers (VBO + skinVBO + IBO) + 3 billboard buffers + 1 debug-line VBO
-    expect(spy.liveBuffers.size).toBe(7);
+    // 3 mesh buffers (VBO + skinVBO + IBO) + 4 billboard buffers + 1 debug-line VBO + 2 decal cube + 1 ribbon VBO
+    expect(spy.liveBuffers.size).toBe(11);
 
     const jointMats = new Float32Array(32);
     jointMats.set(new Matrix4().identity().elements, 0);
@@ -884,6 +939,560 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     expect(spy.liveFramebuffers.size).toBe(0);
     expect(spy.liveTextures.size).toBe(0);
     expect(spy.liveRenderbuffers.size).toBe(0);
+    expect(spy.livePrograms.size).toBe(0);
+    expect(spy.liveVaos.size).toBe(0);
+    expect(spy.liveBuffers.size).toBe(0);
+    expect(spy.liveQueries.size).toBe(0);
+  });
+
+  it('executes WebGL2 SceneColorPyramid mipmaps, premultiplied alpha blending, and non-blocking GPU timer queries with zero leaks (ADR-0019)', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const caps = new CapabilityRegistry();
+    const backend = new WebGL2Backend({ gl });
+    backend.initialize(caps);
+    expect(caps.hasFeature('webgl2', 'gpuTimerQuery')).toBe(true);
+
+    const renderer = new ForwardRenderer(backend);
+    const mesh = renderer.uploadMesh(createBoxGeometry({ id: 'gl-p1-box' }));
+    const frostedMat = new Material({
+      id: 'gl-frosted-glass',
+      shadingModel: 'pbr',
+      transmission: 0.9,
+      roughness: 0.36,
+      refractionThickness: 1.1,
+    });
+    const premulMat = new Material({
+      id: 'gl-premul-vfx',
+      shadingModel: 'unlit',
+      alphaMode: 'blend',
+      blendMode: 'premultiplied',
+    });
+
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.ultra,
+    );
+    renderer.applyQualityProfile(QUALITY_PRESETS.ultra);
+
+    // Frame 1: builds SceneColorPyramid mipmaps, binds premultiplied blend, submits GPU timer queries
+    const s1 = renderer.renderFrame(createCameraView(), vp, [
+      { mesh, material: frostedMat, worldMatrix: new Matrix4() },
+      { mesh, material: premulMat, worldMatrix: new Matrix4().makeTranslation(1.5, 0, 0) },
+    ]);
+    expect(s1.sceneColorPyramidMips).toBeGreaterThanOrEqual(4);
+    expect(s1.framebufferCopies).toBe(1);
+    expect(s1.renderTargetSwitches).toBeGreaterThanOrEqual(1);
+    expect(spy.generateMipmapCalls).toBeGreaterThanOrEqual(2); // allocate + blit mip regen
+    expect(spy.blendFuncSeparateCalls).toBeGreaterThanOrEqual(1);
+
+    // Frame 2: polls completed async timer queries from Frame 1 without blocking
+    const s2 = renderer.renderFrame(createCameraView(), vp, [
+      { mesh, material: frostedMat, worldMatrix: new Matrix4() },
+    ]);
+    expect(s2.gpuTimingSupported).toBe(true);
+    expect(s2.gpuFrameTimeMs).toBeGreaterThan(0);
+    const refPass = s2.passTimings.find((p) => p.name === 'refraction');
+    expect(refPass?.gpuTimeMs).toBeCloseTo(1.25, 4);
+
+    renderer.dispose();
+    backend.dispose();
+    expect(spy.liveFramebuffers.size).toBe(0);
+    expect(spy.liveTextures.size).toBe(0);
+    expect(spy.liveRenderbuffers.size).toBe(0);
+    expect(spy.livePrograms.size).toBe(0);
+    expect(spy.liveQueries.size).toBe(0);
+  });
+
+  it('executes WebGL2 3-cascade CSM atlas, Volumetric God Rays, Contact Shadows, and Depth-Projected Decals with zero leaks (ADR-0020)', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const backend = new WebGL2Backend({ gl });
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+    renderer.applyQualityProfile(QUALITY_PRESETS.quality);
+
+    renderer.environment.shadows.enabled = true;
+    renderer.environment.shadows.technique = 'csm';
+    renderer.environment.shadows.cascadeCount = 3;
+    renderer.environment.shadows.contactShadowsEnabled = true;
+    renderer.environment.volumetricFog.enabled = true;
+    renderer.environment.volumetricFog.steps = 24;
+    renderer.environment.volumetricFog.volumes.push(
+      createLocalFogVolume({ x: 0, y: 3, z: 0 }, { x: 8, y: 4, z: 10 }, { densityMultiplier: 4.5 }),
+    );
+
+    const mesh = renderer.uploadMesh(createBoxGeometry({ id: 'gl-p2-pillar' }));
+    const mat = new Material({ id: 'gl-p2-stone', shadingModel: 'pbr', roughness: 0.7 });
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+
+    const stats = renderer.renderFrame(
+      createCameraView(),
+      vp,
+      [{ mesh, material: mat, worldMatrix: new Matrix4(), castShadow: true }],
+      undefined,
+      0xffffffff,
+      [],
+      null,
+      [
+        {
+          id: 'rune-1',
+          position: { x: 0, y: 0.1, z: 0 },
+          size: { x: 3, y: 1.5, z: 3 },
+          pattern: 'rune-circle',
+          emissiveColor: { r: 1, g: 0.75, b: 0.2, a: 1 },
+          emissiveIntensity: 2.0,
+        },
+        {
+          id: 'puddle-1',
+          position: { x: 2, y: 0.05, z: 1 },
+          size: { x: 4, y: 1, z: 4 },
+          pattern: 'puddle',
+          roughnessOverride: 0.045,
+          wetnessBoost: 0.78,
+        },
+      ],
+    );
+
+    expect(stats.shadowCascades).toBe(3);
+    expect(stats.shadowDrawCalls).toBe(3);
+    expect(spy.scissorCalls).toBe(3);
+    expect(stats.decalCalls).toBe(2);
+    expect(stats.postProcessActive).toBe(true);
+    // Color pass (2 decals) + MRT puddle surface pass (1 wet decal) + 1 main mesh + 3 shadow draws
+    expect(spy.drawElementsCalls).toBeGreaterThanOrEqual(7);
+
+    renderer.dispose();
+    backend.dispose();
+    expect(spy.liveFramebuffers.size).toBe(0);
+    expect(spy.liveTextures.size).toBe(0);
+    expect(spy.liveRenderbuffers.size).toBe(0);
+    expect(spy.livePrograms.size).toBe(0);
+    expect(spy.liveVaos.size).toBe(0);
+    expect(spy.liveBuffers.size).toBe(0);
+    expect(spy.liveQueries.size).toBe(0);
+  });
+
+  it('executes WebGL2 TAA ping-pong history, lazy SH Light Probe Atlas + texSubImage2D rebake, and Bokeh DOF with zero leaks (ADR-0021)', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const backend = new WebGL2Backend({ gl });
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+    renderer.applyQualityProfile(QUALITY_PRESETS.quality);
+
+    const vol = createIrradianceVolume({
+      id: 'gl-gi-vol',
+      boundsMin: { x: -6, y: 0, z: -6 },
+      boundsMax: { x: 6, y: 5, z: 6 },
+      gridX: 4,
+      gridY: 2,
+      gridZ: 4,
+    });
+    const bakeInput = {
+      sunDirection: { x: 0.4, y: 0.8, z: 0.3 },
+      sunColor: { r: 1, g: 0.95, b: 0.85, a: 1 },
+      sunIntensity: 2.4,
+      skyColor: { r: 0.5, g: 0.65, b: 0.85, a: 1 },
+      groundColor: { r: 0.16, g: 0.15, b: 0.14, a: 1 },
+      ambientIntensity: 0.35,
+    };
+    bakeIrradianceVolume(vol, bakeInput);
+
+    renderer.environment.gi.enabled = true;
+    renderer.environment.gi.volume = vol;
+    renderer.environment.taa.enabled = true;
+    renderer.environment.taa.sharpenStrength = 0.32;
+    renderer.environment.postProcess.dofEnabled = true;
+    renderer.environment.postProcess.chromaticAberration = 0.16;
+    renderer.environment.postProcess.filmGrain = 0.025;
+    renderer.environment.postProcess.temperature = 0.12;
+
+    const mesh = renderer.uploadMesh(createBoxGeometry({ id: 'gl-p3-box' }));
+    const mat = new Material({ id: 'gl-p3-mat', shadingModel: 'pbr', roughness: 0.5 });
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+
+    // Frame 1 allocates TAA historyA/B, DOF target, and GI probe atlas texture
+    const s1 = renderer.renderFrame(createCameraView(), vp, [
+      { mesh, material: mat, worldMatrix: new Matrix4() },
+    ]);
+    expect(s1.taaActive).toBe(true);
+    expect(s1.giActive).toBe(true);
+    const texCountAfterF1 = spy.liveTextures.size;
+    const subUploadsBefore = spy.texSubImage2DCalls;
+
+    // Frame 2 with unchanged GI version performs zero texSubImage2D uploads
+    renderer.renderFrame(createCameraView(), vp, [
+      { mesh, material: mat, worldMatrix: new Matrix4() },
+    ]);
+    expect(spy.liveTextures.size).toBe(texCountAfterF1);
+    expect(spy.texSubImage2DCalls).toBe(subUploadsBefore);
+
+    // Dynamic sun rebake bumps volume.version -> updates probe atlas in-place via texSubImage2D!
+    bakeIrradianceVolume(vol, { ...bakeInput, sunDirection: { x: -0.5, y: 0.7, z: 0.2 } });
+    renderer.renderFrame(createCameraView(), vp, [
+      { mesh, material: mat, worldMatrix: new Matrix4() },
+    ]);
+    expect(spy.liveTextures.size).toBe(texCountAfterF1);
+    expect(spy.texSubImage2DCalls).toBe(subUploadsBefore + 1);
+
+    renderer.dispose();
+    backend.dispose();
+    expect(spy.liveFramebuffers.size).toBe(0);
+    expect(spy.liveTextures.size).toBe(0);
+    expect(spy.liveRenderbuffers.size).toBe(0);
+    expect(spy.livePrograms.size).toBe(0);
+    expect(spy.liveVaos.size).toBe(0);
+    expect(spy.liveBuffers.size).toBe(0);
+    expect(spy.liveQueries.size).toBe(0);
+  });
+
+  it('executes WebGL2 SSS, 3D Dissolve, Hologram, Portal refraction, and Volumetric Sky Clouds with zero leaks (ADR-0022)', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const backend = new WebGL2Backend({ gl });
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+    renderer.applyQualityProfile(QUALITY_PRESETS.quality);
+
+    renderer.environment.sky.enabled = true;
+    renderer.environment.sky.cloudsEnabled = true;
+    renderer.environment.sky.cloudCoverage = 0.54;
+    renderer.environment.sky.cloudDensity = 0.9;
+    renderer.environment.sky.cloudTime = 4.2;
+    renderer.environment.sky.cloudShadowStrength = 0.42;
+
+    const mesh = renderer.uploadMesh(createBoxGeometry({ id: 'gl-p4-mesh' }));
+    const sssMat = new Material({
+      id: 'gl-p4-sss',
+      shadingModel: 'pbr',
+      subsurface: createSubsurfaceParams({ strength: 0.92 }),
+    });
+    const dissolveMat = new Material({
+      id: 'gl-p4-dissolve',
+      shadingModel: 'pbr',
+      dissolve: createDissolveParams({ progress: 0.48 }),
+    });
+    const holoMat = new Material({
+      id: 'gl-p4-hologram',
+      shadingModel: 'pbr',
+      hologram: createHologramParams({ strength: 0.95, phase: 2.0 }),
+    });
+    const portalMat = new Material({
+      id: 'gl-p4-portal',
+      shadingModel: 'pbr',
+      transmission: 0.98,
+      refractionStyle: 'portal',
+      refractionPhase: 1.5,
+      refractionDepthPrePass: false,
+      doubleSided: true,
+    });
+
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+    const stats = renderer.renderFrame(createCameraView(), vp, [
+      { mesh, material: sssMat, worldMatrix: new Matrix4().makeTranslation(-3, 0, 0) },
+      { mesh, material: dissolveMat, worldMatrix: new Matrix4().makeTranslation(0, 0, 0) },
+      { mesh, material: holoMat, worldMatrix: new Matrix4().makeTranslation(3, 0, 0) },
+      { mesh, material: portalMat, worldMatrix: new Matrix4().makeTranslation(0, 2, -2) },
+    ]);
+
+    expect(stats.opaqueCalls).toBe(3);
+    expect(stats.refractionCalls).toBe(1);
+    expect(stats.skyRendered).toBe(true);
+    expect(spy.blitFramebufferCalls).toBe(2);
+
+    renderer.dispose();
+    backend.dispose();
+    expect(spy.liveFramebuffers.size).toBe(0);
+    expect(spy.liveTextures.size).toBe(0);
+    expect(spy.liveRenderbuffers.size).toBe(0);
+    expect(spy.livePrograms.size).toBe(0);
+    expect(spy.liveVaos.size).toBe(0);
+    expect(spy.liveBuffers.size).toBe(0);
+    expect(spy.liveQueries.size).toBe(0);
+  });
+
+  it('executes WebGL2 dynamic cloth bufferSubData, foliage wind shadow+main passes, and cached GPU-instanced grass with zero leaks (ADR-0023)', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const backend = new WebGL2Backend({ gl });
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+    renderer.applyQualityProfile(QUALITY_PRESETS.quality);
+
+    renderer.environment.wind.enabled = true;
+    renderer.environment.wind.speed = 7.5;
+    renderer.environment.wind.impulses.push({
+      x: 0,
+      y: 1,
+      z: 0,
+      radius: 8,
+      strength: 18,
+      progress: 0.3,
+    });
+
+    // Dynamic cloth mesh updated in-place via gl.bufferSubData with zero new buffer allocations
+    const clothGeo = createBoxGeometry({ id: 'gl-p5-cloth' });
+    const clothHandle = renderer.uploadMesh(clothGeo, true);
+    const liveBufsBefore = spy.liveBuffers.size;
+    const updatedVerts = clothGeo.primitives[0]?.vertices.data ?? new Float32Array(0);
+    expect(renderer.updateMeshVertices(clothHandle.id, 0, updatedVerts)).toBe(true);
+    expect(spy.bufferSubDataCalls).toBe(1);
+    expect(spy.liveBuffers.size).toBe(liveBufsBefore);
+
+    // Wind-animated dynamic tree material
+    const treeMat = new Material({
+      id: 'gl-p5-tree',
+      shadingModel: 'pbr',
+      foliageWind: createFoliageWindParams({
+        trunkStrength: 0.4,
+        branchStrength: 0.3,
+        treeHeight: 7,
+      }),
+    });
+
+    // Cached static GPU-instanced grass batch (256 blades in 1 instanced draw call)
+    const bladeHandle = renderer.uploadMesh(createBoxGeometry({ id: 'gl-p5-blade' }));
+    const grassData = new Float32Array(256 * 8);
+    const grassBatch = {
+      id: 'gl-p5-meadow',
+      bladeMesh: bladeHandle,
+      instanceData: grassData,
+      instanceCount: 256,
+      instanceVersion: 1,
+      baseColor: { r: 0.08, g: 0.24, b: 0.08, a: 1 },
+      tipColor: { r: 0.42, g: 0.78, b: 0.2, a: 1 },
+      interactors: [{ x: 0, y: 0.5, z: 0, radius: 1.5 }],
+    };
+
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+
+    const s1 = renderer.renderFrame(
+      createCameraView(),
+      vp,
+      [
+        {
+          mesh: clothHandle,
+          material: new Material({ id: 'gl-cloth-mat' }),
+          worldMatrix: new Matrix4(),
+        },
+        {
+          mesh: bladeHandle,
+          material: treeMat,
+          worldMatrix: new Matrix4().makeTranslation(3, 0, 0),
+        },
+      ],
+      undefined,
+      0xffffffff,
+      [],
+      null,
+      [],
+      [grassBatch],
+    );
+    expect(s1.grassCalls).toBe(1);
+    expect(s1.grassBlades).toBe(256);
+    expect(spy.drawElementsInstancedCalls).toBe(1);
+    const bufDataAfterF1 = spy.bufferDataCalls;
+
+    // Frame 2 with identical instanceVersion skips re-uploading the static grass VBO!
+    renderer.renderFrame(
+      createCameraView(),
+      vp,
+      [
+        {
+          mesh: clothHandle,
+          material: new Material({ id: 'gl-cloth-mat' }),
+          worldMatrix: new Matrix4(),
+        },
+      ],
+      undefined,
+      0xffffffff,
+      [],
+      null,
+      [],
+      [grassBatch],
+    );
+    expect(spy.bufferDataCalls).toBe(bufDataAfterF1);
+    expect(spy.drawElementsInstancedCalls).toBe(2);
+
+    renderer.dispose();
+    backend.dispose();
+    expect(spy.liveFramebuffers.size).toBe(0);
+    expect(spy.liveTextures.size).toBe(0);
+    expect(spy.liveRenderbuffers.size).toBe(0);
+    expect(spy.livePrograms.size).toBe(0);
+    expect(spy.liveVaos.size).toBe(0);
+    expect(spy.liveBuffers.size).toBe(0);
+    expect(spy.liveQueries.size).toBe(0);
+  });
+
+  it('supports Steep Parallax Occlusion Mapping (POM) on PBR materials and dissolve-aware shadow skipping', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const backend = new WebGL2Backend({ gl });
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+    renderer.environment.shadows.enabled = true;
+
+    const mesh = renderer.uploadMesh(createBoxGeometry({ id: 'gl-pom-box' }));
+    const heightTex = renderer.uploadTexture({
+      id: 'gl-pom-height',
+      width: 4,
+      height: 4,
+      format: 'rgba8',
+      data: new Uint8Array(4 * 4 * 4).fill(180),
+      minFilter: 'linear',
+      magFilter: 'linear',
+      wrapS: 'repeat',
+      wrapT: 'repeat',
+      generateMipmaps: false,
+    });
+
+    const pomMat = new Material({
+      id: 'gl-pom-mat',
+      shadingModel: 'pbr',
+      parallax: createParallaxParams({
+        heightTexture: heightTex,
+        uvScale: 12,
+        scale: 0.075,
+        steps: 20,
+        selfShadowStrength: 0.72,
+      }),
+    });
+    const fullyDissolvedMat = new Material({
+      id: 'gl-dissolved-caster',
+      shadingModel: 'pbr',
+      doubleSided: true,
+      dissolve: createDissolveParams({ progress: 1.0 }),
+    });
+
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+
+    const drawCountBefore = spy.drawElementsCalls;
+    const stats = renderer.renderFrame(createCameraView(), vp, [
+      { mesh, material: pomMat, worldMatrix: new Matrix4(), castShadow: false },
+      {
+        mesh,
+        material: fullyDissolvedMat,
+        worldMatrix: new Matrix4().makeTranslation(2, 0, 0),
+        castShadow: true,
+      },
+    ]);
+
+    expect(stats.opaqueCalls).toBe(2);
+    // Fully dissolved caster skips the GPU shadow draw call cleanly (zero orphan shadow)
+    const drawsAfterFirst = spy.drawElementsCalls - drawCountBefore;
+
+    if (fullyDissolvedMat.dissolve) {
+      fullyDissolvedMat.dissolve.progress = 0.45;
+    }
+    const drawCountMid = spy.drawElementsCalls;
+    renderer.renderFrame(createCameraView(), vp, [
+      { mesh, material: pomMat, worldMatrix: new Matrix4(), castShadow: false },
+      {
+        mesh,
+        material: fullyDissolvedMat,
+        worldMatrix: new Matrix4().makeTranslation(2, 0, 0),
+        castShadow: true,
+      },
+    ]);
+    const drawsWhenPartiallyVisible = spy.drawElementsCalls - drawCountMid;
+    expect(drawsWhenPartiallyVisible).toBeGreaterThan(drawsAfterFirst);
+
+    renderer.dispose();
+    backend.dispose();
+    expect(spy.liveTextures.size).toBe(0);
+    expect(spy.livePrograms.size).toBe(0);
+    expect(spy.liveBuffers.size).toBe(0);
+  });
+
+  it('executes Phase 6 Dual-Blend stylized particles, velocity-stretched sparks, HDR Ribbons, and Frost decals cleanly', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const backend = new WebGL2Backend({ gl });
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+
+    const mesh = renderer.uploadMesh(createBoxGeometry({ id: 'gl-p6-box' }));
+    const instData = new Float32Array(16 * BILLBOARD_INSTANCE_FLOATS);
+    const velData = new Float32Array(16 * 3).fill(2.5);
+    const ribbonVerts = new Float32Array(18 * RIBBON_VERTEX_FLOATS);
+
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+
+    const arraysBefore = spy.drawArraysCalls;
+    const stats = renderer.renderFrame(
+      createCameraView(),
+      vp,
+      [{ mesh, material: new Material({ id: 'gl-p6-floor' }), worldMatrix: new Matrix4() }],
+      undefined,
+      0xffffffff,
+      [
+        {
+          id: 'gl-p6-fire',
+          instanceData: instData,
+          instanceCount: 16,
+          blendMode: 'premultiplied',
+          shadingMode: 'fire',
+          time: 1.2,
+          softFadeDistance: 0.7,
+        },
+        {
+          id: 'gl-p6-sparks',
+          instanceData: instData,
+          instanceCount: 16,
+          velocityData: velData,
+          blendMode: 'additive',
+          shadingMode: 'spark',
+          stretchFactor: 0.25,
+          time: 1.2,
+        },
+      ],
+      null,
+      [
+        {
+          id: 'gl-p6-frost',
+          position: { x: 0, y: 0, z: 0 },
+          size: { x: 4, y: 1.5, z: 4 },
+          pattern: 'frost',
+          roughnessOverride: 0.07,
+        },
+      ],
+      [],
+      [
+        {
+          id: 'gl-p6-lightning-ribbon',
+          vertices: ribbonVerts,
+          vertexCount: 18,
+          blendMode: 'additive',
+          coreSharpness: 6.0,
+          coreIntensity: 4.2,
+          time: 1.2,
+          softFadeDistance: 0.4,
+        },
+      ],
+    );
+
+    expect(stats.instancedBillboardCalls).toBe(2);
+    expect(stats.decalCalls).toBe(1);
+    expect(spy.drawElementsInstancedCalls).toBe(2);
+    expect(spy.drawArraysCalls).toBeGreaterThan(arraysBefore);
+
+    renderer.dispose();
+    backend.dispose();
+    expect(spy.liveFramebuffers.size).toBe(0);
+    expect(spy.liveTextures.size).toBe(0);
     expect(spy.livePrograms.size).toBe(0);
     expect(spy.liveVaos.size).toBe(0);
     expect(spy.liveBuffers.size).toBe(0);

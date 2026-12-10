@@ -69,6 +69,7 @@ uniform float u_intersectionEdgeIntensity;
 
 uniform int u_hasSceneColorCopy;
 uniform sampler2D u_sceneColorCopy;
+uniform float u_sceneColorPyramidMaxMip;
 uniform int u_hasSceneDepthCopy;
 uniform sampler2D u_sceneDepthCopy;
 uniform vec2 u_viewportSize;
@@ -197,6 +198,15 @@ void main() {
     }
   }
 
+  // Thickness approximation + SceneColorPyramid roughness blur LOD (ADR-0019)
+  float thicknessProxy = clamp(
+    u_refractionThickness * (0.45 + 0.55 * (1.0 - NdotV)) * smoothstep(0.02, 0.9, deltaDepth),
+    0.0,
+    2.0
+  );
+  float roughBlur = clamp(u_roughness * u_roughness * 1.45 + u_roughness * 0.25 * thicknessProxy, 0.0, 1.0);
+  float sampleLod = u_sceneColorPyramidMaxMip > 0.01 ? roughBlur * u_sceneColorPyramidMaxMip : 0.0;
+
   vec3 refractedBg;
   if (u_refractionQuality >= 2 && u_chromaticDispersion > 0.001) {
     vec2 disp = refractOffset * (u_chromaticDispersion * 0.45);
@@ -207,12 +217,47 @@ void main() {
       if (texture(u_sceneDepthCopy, uvB).r < gl_FragCoord.z - 0.0005) uvB = uvG;
     }
     refractedBg = vec3(
-      texture(u_sceneColorCopy, uvR).r,
-      texture(u_sceneColorCopy, uvG).g,
-      texture(u_sceneColorCopy, uvB).b
+      textureLod(u_sceneColorCopy, uvR, sampleLod).r,
+      textureLod(u_sceneColorCopy, uvG, sampleLod).g,
+      textureLod(u_sceneColorCopy, uvB, sampleLod).b
     );
   } else {
-    refractedBg = texture(u_sceneColorCopy, uvG).rgb;
+    refractedBg = textureLod(u_sceneColorCopy, uvG, sampleLod).rgb;
+  }
+
+  if (u_refractionStyle == 3) {
+    // Dimensional Arcane Portal Vortex (ADR-0022): circular disc + spiral nebula + glowing plasma rim
+    vec2 pp = v_uv * 2.0 - 1.0;
+    float pr = length(pp);
+    if (pr > 1.0) discard;
+    float ang = atan(pp.y, pp.x);
+    float spiral = ang + (1.0 - pr) * 4.6 - u_refractionPhase * 1.9;
+    float swirl1 = 0.5 + 0.5 * sin(spiral * 3.0 + pr * 7.0);
+    float swirl2 = 0.5 + 0.5 * cos(spiral * 5.0 - pr * 11.0 - u_refractionPhase * 1.2);
+    float coreVoid = smoothstep(0.08, 0.78, pr);
+    vec2 vortexUv = clamp(
+      screenUV + vec2(cos(spiral), sin(spiral)) * ((1.0 - pr) * 0.055 * u_refractionThickness),
+      vec2(0.002),
+      vec2(0.998)
+    );
+    vec3 bgSwirl = texture(u_sceneColorCopy, vortexUv).rgb;
+    vec3 nebula = mix(u_refractionTint * 0.35, u_fresnelRimColor * 0.95, swirl1 * 0.65 + swirl2 * 0.35);
+    float rimRing = exp(-pow((pr - 0.87) * 14.0, 2.0)) + exp(-pow((pr - 0.76) * 18.0, 2.0)) * 0.45;
+    vec2 starGrid = (pp + vec2(cos(u_refractionPhase * 0.15), sin(u_refractionPhase * 0.12)) * 0.1) * 34.0;
+    vec2 starLocal = fract(starGrid) - 0.5;
+    float starSpark = pow(fract(sin(dot(floor(starGrid), vec2(12.9898, 78.233))) * 43758.5453), 14.0);
+    float stars = starSpark * exp(-dot(starLocal, starLocal) * 26.0) * (1.0 - pr);
+    vec3 portalCol = mix(nebula * (0.45 + 0.9 * swirl1) + vec3(stars * 3.5), bgSwirl * u_refractionTint * 1.15, smoothstep(0.62, 0.94, pr) * 0.55);
+    portalCol += u_fresnelRimColor * (rimRing * u_fresnelRimIntensity * (0.85 + 0.25 * swirl2)) + u_refractionTint * (coreVoid * 0.4);
+    float outerFade = 1.0 - smoothstep(0.86, 1.0, pr);
+    vec3 rawBg = texture(u_sceneColorCopy, screenUV).rgb;
+    portalCol = mix(rawBg, portalCol, outerFade);
+    if (u_applyOutputEncoding == 1) {
+      portalCol = applyToneMappingAndGamma(portalCol, u_toneMappingMode, u_exposure, u_gamma);
+    }
+    outColor = vec4(portalCol, 1.0);
+    outSurface = vec4(0.5, 0.5, 0.12, 0.0);
+    return;
   }
 
   vec3 extraGlow = vec3(0.0);

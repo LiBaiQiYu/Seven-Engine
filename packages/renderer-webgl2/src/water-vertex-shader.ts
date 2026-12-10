@@ -37,14 +37,11 @@ void main() {
   vec3 pos = baseWorld.xyz;
 
   float shoreFactor = 1.0;
-  float rippleY = 0.0;
   if (u_hasInteractionMap == 1) {
     vec2 iUv = (pos.xz - u_interactionBounds.xy) * u_interactionBounds.zw;
     if (iUv.x >= 0.0 && iUv.x <= 1.0 && iUv.y >= 0.0 && iUv.y <= 1.0) {
       vec4 inter = textureLod(u_interactionMap, iUv, 0.0);
       shoreFactor = inter.a;
-      // Only high-energy breaking splashes/surges lift vertices; calm ripples stay crisp via normals (zero jelly bulge!)
-      rippleY = max(0.0, inter.b - 0.32) * 0.16 * shoreFactor;
     }
   }
 
@@ -87,12 +84,11 @@ void main() {
   }
 
   pos += disp;
-  pos.y += rippleY;
 
   v_worldPos = pos;
   v_worldNormal = normalize(cross(B, T));
   v_uv = a_uv;
-  v_crest = clamp(crestAcc * 1.45, 0.0, 1.0);
+  v_crest = clamp(crestAcc * 1.85, 0.0, 1.0);
   v_shoreFactor = shoreFactor;
   gl_Position = u_viewProjection * vec4(pos, 1.0);
 }

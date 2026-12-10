@@ -94,6 +94,7 @@ export function probeWebGL2Capabilities(
   const maxUniformBufferBindings = Number(gl.getParameter(gl.MAX_UNIFORM_BUFFER_BINDINGS) ?? 24);
   const hasFloatColorBuffer = gl.getExtension('EXT_color_buffer_float') !== null;
   const hasAnisotropy = gl.getExtension('EXT_texture_filter_anisotropic') !== null;
+  const hasGpuTimerQuery = gl.getExtension('EXT_disjoint_timer_query_webgl2') !== null;
 
   return {
     shadingLanguage: 'GLSL ES 3.00',
@@ -101,6 +102,7 @@ export function probeWebGL2Capabilities(
     renderTargets: true,
     floatColorBuffer: hasFloatColorBuffer,
     anisotropicFiltering: hasAnisotropy,
+    gpuTimerQuery: hasGpuTimerQuery,
     maxTextureSize,
     maxVertexAttribs,
     maxColorAttachments,

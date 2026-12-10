@@ -24,23 +24,20 @@ export class WaterRenderPass implements RenderPass {
       scratchNormalMatrix,
       shadowMap,
       lightViewProjection,
-      sceneTarget,
-      sceneCopyTarget,
-      hasSceneDepthCopy,
+      screenSpace,
       applyOutputEncodingInMainPass,
     } = ctx;
 
     const items = queue.waterItems;
     if (items.length === 0) return;
 
-    if (sceneCopyTarget) {
-      backend.copyFramebuffer(sceneTarget, sceneCopyTarget, {
-        color: true,
-        depth: hasSceneDepthCopy,
-      });
-      if (hasSceneDepthCopy) {
-        ctx.sceneDepthCopyValid = true;
-      }
+    const snap = screenSpace.acquireColorSnapshot({
+      needColor: true,
+      needDepth: true,
+      needColorPyramid: true,
+    });
+    if (snap.hasDepthCopy) {
+      ctx.sceneDepthCopyValid = true;
     }
 
     for (let i = 0; i < items.length; i++) {
@@ -58,7 +55,7 @@ export class WaterRenderPass implements RenderPass {
         depthWrite: true,
         depthCompare: mat.depthCompare,
         cullMode: 'none',
-        blend: sceneCopyTarget === null,
+        blend: snap.target === null,
         blendMode: 'alpha',
         colorWrite: true,
       });
@@ -76,8 +73,9 @@ export class WaterRenderPass implements RenderPass {
           lightViewProjection: mat.receiveShadow ? lightViewProjection : null,
           applyOutputEncoding: applyOutputEncodingInMainPass,
           jointMatrices: null,
-          sceneColorCopy: sceneCopyTarget,
-          hasSceneDepthCopy,
+          sceneColorCopy: snap.target,
+          hasSceneDepthCopy: snap.hasDepthCopy,
+          sceneColorPyramidMaxMip: snap.pyramidMaxMip,
           viewportPhysicalWidth: viewport.physicalWidth,
           viewportPhysicalHeight: viewport.physicalHeight,
         });
@@ -89,6 +87,8 @@ export class WaterRenderPass implements RenderPass {
       stats.vertices += item.mesh.vertexCount;
     }
 
+    // Water modifies scene color; keep opaque seabed depth snapshot valid for soft spray particles
+    screenSpace.markSceneColorDirty();
     ctx.waterRendered = true;
   }
 }

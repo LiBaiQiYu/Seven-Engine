@@ -13,15 +13,20 @@ import type {
 import type { ClearOptions, RenderPipelineState } from './pipeline-state';
 import type {
   DrawDebugLinesCommand,
+  DrawDecalsCommand,
   DrawInstancedBillboardsCommand,
+  DrawInstancedGrassCommand,
   DrawPrimitiveCommand,
+  DrawRibbonsCommand,
   DrawShadowCasterCommand,
   DrawSkyCommand,
   FramebufferCopyOptions,
   IRenderBackend,
   PostProcessDistortionInput,
   PostProcessSsrInput,
+  PostProcessTaaInput,
   PostProcessUnderwaterInput,
+  PostProcessVolumetricInput,
 } from './render-backend';
 
 export interface RecordedDrawCall {
@@ -30,9 +35,11 @@ export interface RecordedDrawCall {
   readonly materialId: string;
   readonly shadingModel: string;
   readonly blend: boolean;
+  readonly blendMode: string;
   readonly hadShadowMap: boolean;
   readonly applyOutputEncoding: boolean;
   readonly hadSkinning: boolean;
+  readonly sceneColorPyramidMaxMip: number;
 }
 
 /**
@@ -58,13 +65,20 @@ export class MockRenderBackend implements IRenderBackend {
   public readonly liveShadowMaps = new Set<string>();
   public readonly recordedDraws: RecordedDrawCall[] = [];
   public recordedShadowDraws = 0;
+  public recordedShadowCascades = 0;
   public recordedSkinnedShadowDraws = 0;
   public recordedBillboardInstances = 0;
   public recordedDebugLineVertices = 0;
+  public recordedDecalCount = 0;
+  public recordedGrassBlades = 0;
+  public recordedRibbonVertices = 0;
+  public meshVertexUpdates = 0;
   public skyPassesExecuted = 0;
   public postProcessPassesExecuted = 0;
   public textureUpdates = 0;
   public framebufferCopies = 0;
+  public pyramidCopies = 0;
+  public renderTargetSwitches = 0;
   public recordedRefractionDraws = 0;
   public recordedWaterDraws = 0;
   public recordedDistortionDraws = 0;
@@ -73,8 +87,15 @@ export class MockRenderBackend implements IRenderBackend {
   public postProcessHadDistortion = false;
   public postProcessHadUnderwater = false;
   public postProcessHadSsr = false;
+  public postProcessHadVolumetric = false;
+  public postProcessHadContactShadows = false;
+  public postProcessHadTaa = false;
+  public postProcessHadDof = false;
   public lastSceneTargetColorAttachments = 1;
   public lastPostProcessDistortion: PostProcessDistortionInput | null = null;
+  public readonly simulatedGpuTimings = new Map<string, number>();
+  public simulateGpuTimingEnabled = false;
+  public readonly timedPassHistory: string[] = [];
 
   private readonly lostListeners = new Set<() => void>();
   private readonly restoredListeners = new Set<() => void>();
@@ -86,27 +107,21 @@ export class MockRenderBackend implements IRenderBackend {
   public get isContextLost(): boolean {
     return this._contextLost;
   }
-
   public get lastResize(): Readonly<{ width: number; height: number }> {
     return this._lastResize;
   }
-
   public get lastViewport(): ViewportMetrics | null {
     return this._lastViewport;
   }
-
   public get lastClear(): ClearOptions | null {
     return this._lastClear;
   }
-
   public get activeFramebuffer(): FramebufferHandle | null {
     return this._activeFramebuffer;
   }
-
   public get frameCount(): number {
     return this._frameCount;
   }
-
   public get isDisposed(): boolean {
     return this._disposed;
   }
@@ -140,6 +155,15 @@ export class MockRenderBackend implements IRenderBackend {
     };
   }
 
+  public updateMeshVertices(
+    handle: MeshHandle,
+    _primitiveIndex: number,
+    _vertexData: Float32Array,
+  ): void {
+    if (this._contextLost || !this.liveMeshes.has(handle.id)) return;
+    this.meshVertexUpdates++;
+  }
+
   public destroyMesh(handle: MeshHandle): void {
     this.liveMeshes.delete(handle.id);
   }
@@ -169,10 +193,13 @@ export class MockRenderBackend implements IRenderBackend {
   public copyFramebuffer(
     _source: FramebufferHandle | null,
     destination: FramebufferHandle,
-    _options?: FramebufferCopyOptions,
+    options?: FramebufferCopyOptions,
   ): void {
     if (this._contextLost || !this.liveFramebuffers.has(destination.id)) return;
     this.framebufferCopies++;
+    if (options?.generateMipmaps) {
+      this.pyramidCopies++;
+    }
   }
 
   public destroyFramebuffer(handle: FramebufferHandle): void {
@@ -188,9 +215,16 @@ export class MockRenderBackend implements IRenderBackend {
     this.liveShadowMaps.delete(handle.id);
   }
 
-  public beginShadowPass(_shadowMap: ShadowMapHandle): void {
-    this.recordedShadowDraws = 0;
-    this.recordedSkinnedShadowDraws = 0;
+  public beginShadowPass(
+    _shadowMap: ShadowMapHandle,
+    viewportRect?: { readonly clear: boolean },
+  ): void {
+    if (!viewportRect || viewportRect.clear) {
+      this.recordedShadowDraws = 0;
+      this.recordedShadowCascades = 0;
+      this.recordedSkinnedShadowDraws = 0;
+    }
+    this.recordedShadowCascades++;
   }
 
   public drawShadowCaster(command: DrawShadowCasterCommand): void {
@@ -211,6 +245,7 @@ export class MockRenderBackend implements IRenderBackend {
     this.recordedDraws.length = 0;
     this.recordedBillboardInstances = 0;
     this.recordedDebugLineVertices = 0;
+    this.recordedDecalCount = 0;
     this.recordedRefractionDraws = 0;
     this.recordedWaterDraws = 0;
     this.recordedDistortionDraws = 0;
@@ -219,13 +254,20 @@ export class MockRenderBackend implements IRenderBackend {
     this.postProcessHadDistortion = false;
     this.postProcessHadUnderwater = false;
     this.postProcessHadSsr = false;
+    this.postProcessHadVolumetric = false;
+    this.postProcessHadContactShadows = false;
     this.lastPostProcessDistortion = null;
     this.framebufferCopies = 0;
+    this.pyramidCopies = 0;
+    this.timedPassHistory.length = 0;
     this.skyPassesExecuted = 0;
     this.postProcessPassesExecuted = 0;
   }
 
   public bindFramebuffer(target: FramebufferHandle | null): void {
+    if ((this._activeFramebuffer?.id ?? null) !== (target?.id ?? null)) {
+      this.renderTargetSwitches++;
+    }
     this._activeFramebuffer = target;
   }
 
@@ -256,9 +298,11 @@ export class MockRenderBackend implements IRenderBackend {
       materialId: command.material.id,
       shadingModel: command.material.shadingModel,
       blend: this._activePipelineState?.blend ?? command.material.isTransparent,
+      blendMode: this._activePipelineState?.blendMode ?? command.material.blendMode,
       hadShadowMap: command.shadowMap !== null,
       applyOutputEncoding: command.applyOutputEncoding,
       hadSkinning: Boolean(command.jointMatrices && command.jointMatrices.length >= 16),
+      sceneColorPyramidMaxMip: command.sceneColorPyramidMaxMip ?? 0,
     });
   }
 
@@ -275,6 +319,21 @@ export class MockRenderBackend implements IRenderBackend {
     this.recordedDebugLineVertices += command.batch.vertexCount;
   }
 
+  public drawDecals(command: DrawDecalsCommand): void {
+    if (this._contextLost) return;
+    this.recordedDecalCount += command.decals.length;
+  }
+
+  public drawInstancedGrass(command: DrawInstancedGrassCommand): void {
+    if (this._contextLost) return;
+    this.recordedGrassBlades += command.batch.instanceCount;
+  }
+
+  public drawRibbons(command: DrawRibbonsCommand): void {
+    if (this._contextLost) return;
+    this.recordedRibbonVertices += command.batch.vertexCount;
+  }
+
   public renderSky(_command: DrawSkyCommand): void {
     if (this._contextLost) return;
     this.skyPassesExecuted++;
@@ -283,28 +342,50 @@ export class MockRenderBackend implements IRenderBackend {
   public renderPostProcess(
     _sourceTarget: FramebufferHandle,
     _viewport: ViewportMetrics,
-    _config: PostProcessConfig,
+    config: PostProcessConfig,
     distortion?: PostProcessDistortionInput | null,
     underwater?: PostProcessUnderwaterInput | null,
     ssr?: PostProcessSsrInput | null,
+    volumetric?: PostProcessVolumetricInput | null,
+    taa?: PostProcessTaaInput | null,
   ): void {
     if (this._contextLost) return;
     this.postProcessPassesExecuted++;
     this.postProcessHadDistortion = Boolean(distortion);
     this.postProcessHadUnderwater = Boolean(underwater);
     this.postProcessHadSsr = Boolean(ssr);
+    this.postProcessHadVolumetric = Boolean(volumetric && volumetric.config.enabled);
+    this.postProcessHadContactShadows = Boolean(volumetric && volumetric.contactShadowsEnabled);
+    this.postProcessHadTaa = Boolean(taa && taa.config.enabled);
+    this.postProcessHadDof = Boolean(config.dofEnabled);
     this.lastPostProcessDistortion = distortion ?? null;
   }
 
   public endFrame(): void {
     this._frameCount++;
+    this.renderTargetSwitches = 0;
+  }
+  public beginPassTimer(passName: string): void {
+    this.timedPassHistory.push(passName);
+  }
+  public endPassTimer(_passName: string): void {}
+  public getGpuPassTimings(): ReadonlyMap<string, number> | null {
+    return this.simulateGpuTimingEnabled ? this.simulatedGpuTimings : null;
+  }
+  public getLastGpuFrameTimeMs(): number | null {
+    if (!this.simulateGpuTimingEnabled) return null;
+    let total = 0;
+    for (const ms of this.simulatedGpuTimings.values()) total += ms;
+    return total;
+  }
+  public getRenderTargetSwitchCount(): number {
+    return this.renderTargetSwitches;
   }
 
   public onContextLost(listener: () => void): () => void {
     this.lostListeners.add(listener);
     return () => this.lostListeners.delete(listener);
   }
-
   public onContextRestored(listener: () => void): () => void {
     this.restoredListeners.add(listener);
     return () => this.restoredListeners.delete(listener);

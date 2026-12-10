@@ -31,11 +31,13 @@ const ALLOWED_INTERNAL_DEPS = {
   '@ure/animation': ['@ure/math', '@ure/core'],
   '@ure/terrain': ['@ure/math', '@ure/core', '@ure/geometry'],
   '@ure/water': ['@ure/math', '@ure/core', '@ure/geometry'],
+  '@ure/dynamics': ['@ure/math', '@ure/core', '@ure/geometry'],
   '@ure/particles': ['@ure/math', '@ure/core'],
   '@ure/audio': ['@ure/math', '@ure/core'],
   '@ure/debug': ['@ure/math', '@ure/core'],
   '@ure/assets': ['@ure/math', '@ure/core', '@ure/geometry'],
   '@ure/renderer-core': ['@ure/math', '@ure/core', '@ure/geometry'],
+  '@ure/vfx': ['@ure/math', '@ure/core', '@ure/geometry', '@ure/renderer-core'],
   '@ure/renderer-webgl2': ['@ure/core', '@ure/renderer-core'],
   '@ure/renderer-webgpu': ['@ure/core', '@ure/renderer-core'],
 };
@@ -53,11 +55,13 @@ const ZERO_EXTERNAL_RUNTIME_DEPS = new Set([
   '@ure/animation',
   '@ure/terrain',
   '@ure/water',
+  '@ure/dynamics',
   '@ure/particles',
   '@ure/audio',
   '@ure/debug',
   '@ure/assets',
   '@ure/renderer-core',
+  '@ure/vfx',
   '@ure/renderer-webgl2',
   '@ure/renderer-webgpu',
 ]);
@@ -75,11 +79,13 @@ const PLATFORM_AGNOSTIC_PACKAGES = new Set([
   '@ure/animation',
   '@ure/terrain',
   '@ure/water',
+  '@ure/dynamics',
   '@ure/particles',
   '@ure/audio',
   '@ure/debug',
   '@ure/assets',
   '@ure/renderer-core',
+  '@ure/vfx',
 ]);
 
 const FORBIDDEN_PLATFORM_TOKENS = [

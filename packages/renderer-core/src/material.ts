@@ -1,7 +1,24 @@
 import { Color, type ColorLike, clamp } from '@ure/math';
 import type { TextureHandle } from './handles';
-import type { AlphaMode, CullMode, DepthCompare, RenderPipelineState } from './pipeline-state';
+import type {
+  AlphaMode,
+  BlendMode,
+  CullMode,
+  DepthCompare,
+  RenderPipelineState,
+} from './pipeline-state';
+import {
+  type DissolveParams,
+  type HologramParams,
+  type ParallaxParams,
+  type SubsurfaceParams,
+  createDissolveParams,
+  createHologramParams,
+  createParallaxParams,
+  createSubsurfaceParams,
+} from './surface-fx';
 import { type WaterMaterialParams, createDefaultWaterMaterialParams } from './water-params';
+import { type FoliageWindParams, createFoliageWindParams } from './wind-grass';
 
 /**
  * Backend-agnostic material contract supporting `unlit`, `lit-basic`, Metallic-Roughness `pbr`,
@@ -10,8 +27,8 @@ import { type WaterMaterialParams, createDefaultWaterMaterialParams } from './wa
 
 export type MaterialShadingModel = 'unlit' | 'lit-basic' | 'pbr' | 'distortion' | 'water';
 
-/** Optical refraction surface mode (ADR-0014 / ADR-0016). */
-export type RefractionStyle = 'lens' | 'water' | 'shield';
+/** Optical refraction surface mode (ADR-0014 / ADR-0016 / ADR-0022). */
+export type RefractionStyle = 'lens' | 'water' | 'shield' | 'portal';
 
 /** Screen-space distortion field shape (ADR-0015 / ADR-0016). */
 export type DistortionMode = 'vortex' | 'shockwave' | 'heatwave';
@@ -21,8 +38,11 @@ export interface MaterialOptions {
   readonly name?: string | undefined;
   readonly shadingModel?: MaterialShadingModel | undefined;
   readonly alphaMode?: AlphaMode | undefined;
+  readonly blendMode?: BlendMode | undefined;
   readonly alphaCutoff?: number | undefined;
   readonly cullMode?: CullMode | undefined;
+  /** Convenience flag forcing `cullMode: 'none'` for foliage, glass, shields, and double-sided decals. */
+  readonly doubleSided?: boolean | undefined;
   readonly depthTest?: boolean | undefined;
   readonly depthWrite?: boolean | undefined;
   readonly depthCompare?: DepthCompare | undefined;
@@ -105,6 +125,16 @@ export interface MaterialOptions {
   readonly wetPuddleScale?: number | undefined;
   /** Per-material screen-space reflection multiplier `[0, 2]` (default `1.0`). */
   readonly ssrIntensity?: number | undefined;
+  /** Optional Subsurface Scattering (SSS) translucency config (ADR-0022). */
+  readonly subsurface?: Partial<SubsurfaceParams> | undefined;
+  /** Optional procedural 3D edge-glowing Dissolve config (ADR-0022). */
+  readonly dissolve?: Partial<DissolveParams> | undefined;
+  /** Optional sci-fi / arcane Hologram projection config (ADR-0022). */
+  readonly hologram?: Partial<HologramParams> | undefined;
+  /** Optional 3-tier hierarchical GPU vertex wind for dynamic trees & foliage (ADR-0023). */
+  readonly foliageWind?: Partial<FoliageWindParams> | undefined;
+  /** Optional Steep Parallax Occlusion Mapping (POM) relief detail config (URE-TD-001 §11.2). */
+  readonly parallax?: Partial<ParallaxParams> | undefined;
 }
 
 export class Material {
@@ -112,6 +142,7 @@ export class Material {
   public name: string;
   public shadingModel: MaterialShadingModel;
   public alphaMode: AlphaMode;
+  public blendMode: BlendMode;
   public alphaCutoff: number;
   public cullMode: CullMode;
   public depthTest: boolean;
@@ -165,14 +196,20 @@ export class Material {
   public wetness: number;
   public wetPuddleScale: number;
   public ssrIntensity: number;
+  public subsurface: SubsurfaceParams | null;
+  public dissolve: DissolveParams | null;
+  public hologram: HologramParams | null;
+  public foliageWind: FoliageWindParams | null;
+  public parallax: ParallaxParams | null;
 
   public constructor(options: MaterialOptions) {
     this.id = options.id;
     this.name = options.name ?? options.id;
     this.shadingModel = options.shadingModel ?? 'pbr';
     this.alphaMode = options.alphaMode ?? 'opaque';
+    this.blendMode = options.blendMode ?? 'alpha';
     this.alphaCutoff = options.alphaCutoff ?? 0.5;
-    this.cullMode = options.cullMode ?? 'back';
+    this.cullMode = options.doubleSided ? 'none' : (options.cullMode ?? 'back');
     this.depthTest = options.depthTest ?? true;
     this.depthWrite = options.depthWrite ?? this.alphaMode !== 'blend';
     this.depthCompare = options.depthCompare ?? 'less';
@@ -235,6 +272,11 @@ export class Material {
     this.wetness = clamp(options.wetness ?? 0, 0, 1);
     this.wetPuddleScale = clamp(options.wetPuddleScale ?? 0, 0, 16);
     this.ssrIntensity = clamp(options.ssrIntensity ?? 1.0, 0, 2);
+    this.subsurface = options.subsurface ? createSubsurfaceParams(options.subsurface) : null;
+    this.dissolve = options.dissolve ? createDissolveParams(options.dissolve) : null;
+    this.hologram = options.hologram ? createHologramParams(options.hologram) : null;
+    this.foliageWind = options.foliageWind ? createFoliageWindParams(options.foliageWind) : null;
+    this.parallax = options.parallax ? createParallaxParams(options.parallax) : null;
   }
 
   public get isWater(): boolean {
@@ -265,6 +307,7 @@ export class Material {
       depthCompare: this.depthCompare,
       cullMode: this.cullMode,
       blend: this.alphaMode === 'blend',
+      blendMode: this.blendMode,
     };
   }
 }

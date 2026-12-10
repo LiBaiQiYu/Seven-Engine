@@ -105,9 +105,10 @@ export function createDefaultWaterMaterialParams(
   const params = new Float32Array(16);
   // Default 4 coastal Gerstner waves matching WATER_WAVE_PRESETS.coastal
   waves.set([
-    0.82, 0.57, 0.22, 14.5, 0.42, 0.91, 0.16, 8.8, -0.52, 0.85, 0.12, 5.1, 0.94, -0.34, 0.09, 2.9,
+    0.82, 0.57, 0.135, 13.5, 0.42, 0.91, 0.095, 7.6, -0.52, 0.85, 0.068, 4.3, 0.94, -0.34, 0.048,
+    2.3,
   ]);
-  params.set([1, 0.92, 0, 0, 1, 0.96, 0, 0, 1, 1.05, 0, 0, 1, 1.12, 0, 0]);
+  params.set([1, 0.85, 0, 0, 1, 0.92, 0, 0, 1, 1.0, 0, 0, 1, 1.08, 0, 0]);
   if (overrides?.gerstnerWaves) waves.set(overrides.gerstnerWaves.subarray(0, 16));
   if (overrides?.gerstnerParams) params.set(overrides.gerstnerParams.subarray(0, 16));
 
@@ -122,27 +123,27 @@ export function createDefaultWaterMaterialParams(
       : [0.46, 0.16, 0.075],
     fresnelF0: overrides?.fresnelF0 ?? 0.02,
     fresnelPower: overrides?.fresnelPower ?? 5.0,
-    refractionStrength: overrides?.refractionStrength ?? 0.48,
-    chromaticDispersion: overrides?.chromaticDispersion ?? 0.28,
-    normalDetailScaleA: overrides?.normalDetailScaleA ?? 0.45,
-    normalDetailScaleB: overrides?.normalDetailScaleB ?? 1.15,
-    normalDetailStrength: overrides?.normalDetailStrength ?? 0.62,
+    refractionStrength: overrides?.refractionStrength ?? 0.34,
+    chromaticDispersion: overrides?.chromaticDispersion ?? 0.06,
+    normalDetailScaleA: overrides?.normalDetailScaleA ?? 0.58,
+    normalDetailScaleB: overrides?.normalDetailScaleB ?? 1.55,
+    normalDetailStrength: overrides?.normalDetailStrength ?? 0.56,
     normalScrollA: overrides?.normalScrollA
       ? [overrides.normalScrollA[0], overrides.normalScrollA[1]]
-      : [0.18, 0.11],
+      : [0.16, 0.1],
     normalScrollB: overrides?.normalScrollB
       ? [overrides.normalScrollB[0], overrides.normalScrollB[1]]
-      : [-0.14, 0.22],
-    causticsScale: overrides?.causticsScale ?? 0.58,
-    causticsIntensity: overrides?.causticsIntensity ?? 1.15,
-    causticsSpeed: overrides?.causticsSpeed ?? 1.1,
-    causticsDepthFade: overrides?.causticsDepthFade ?? 0.26,
+      : [-0.12, 0.19],
+    causticsScale: overrides?.causticsScale ?? 0.65,
+    causticsIntensity: overrides?.causticsIntensity ?? 1.05,
+    causticsSpeed: overrides?.causticsSpeed ?? 0.95,
+    causticsDepthFade: overrides?.causticsDepthFade ?? 0.3,
     foamColor: copyRgb(overrides?.foamColor ?? { r: 0.94, g: 0.98, b: 1.0, a: 1 }),
-    foamCrestThreshold: overrides?.foamCrestThreshold ?? 0.36,
-    foamCrestIntensity: overrides?.foamCrestIntensity ?? 1.1,
-    foamShoreWidth: overrides?.foamShoreWidth ?? 1.25,
-    foamShoreIntensity: overrides?.foamShoreIntensity ?? 1.2,
-    foamNoiseScale: overrides?.foamNoiseScale ?? 0.72,
+    foamCrestThreshold: overrides?.foamCrestThreshold ?? 0.46,
+    foamCrestIntensity: overrides?.foamCrestIntensity ?? 0.85,
+    foamShoreWidth: overrides?.foamShoreWidth ?? 0.42,
+    foamShoreIntensity: overrides?.foamShoreIntensity ?? 0.72,
+    foamNoiseScale: overrides?.foamNoiseScale ?? 0.95,
     shoreWaveDamping: overrides?.shoreWaveDamping ?? 0.8,
     interactionTexture: overrides?.interactionTexture ?? null,
     interactionBounds: overrides?.interactionBounds
@@ -170,7 +171,7 @@ export function createDefaultUnderwaterConfig(): UnderwaterConfig {
     causticsScale: 0.58,
     causticsSpeed: 1.1,
     sunShaftIntensity: 0.75,
-    distortionStrength: 0.42,
-    vignette: 0.28,
+    distortionStrength: 0.18,
+    vignette: 0.24,
   };
 }

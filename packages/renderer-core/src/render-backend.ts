@@ -1,5 +1,7 @@
 import { type CapabilityRegistry, type ViewportMetrics, createModuleToken } from '@ure/core';
 import type { ClipSpaceDepth, ColorLike, Frustum, Matrix3, Matrix4, Vec3Like } from '@ure/math';
+import type { CsmFrameData, ShadowViewportRect } from './csm';
+import type { PreparedDecalInstance } from './decal';
 import type {
   DebugLinesBatch,
   FramebufferDesc,
@@ -8,6 +10,7 @@ import type {
   InstancedBillboardBatch,
   MeshHandle,
   PostProcessConfig,
+  RibbonBatch,
   ShadowMapHandle,
   TextureDesc,
   TextureHandle,
@@ -16,7 +19,10 @@ import type { DirectionalLightData, RenderEnvironment, SkyConfig } from './light
 import type { Material } from './material';
 import type { ClearOptions, RenderPipelineState } from './pipeline-state';
 import type { SsrConfig } from './ssr-config';
+import type { TaaConfig } from './taa-config';
+import type { VolumetricFogConfig } from './volumetric-config';
 import type { UnderwaterConfig } from './water-params';
+import type { GrassBatch } from './wind-grass';
 
 /**
  * Structural camera view contract (matches `@ure/camera` `CameraViewSnapshot` without coupling).
@@ -38,6 +44,9 @@ export interface DrawShadowCasterCommand {
   readonly lightViewProjection: Matrix4;
   /** Optional contiguous column-major skinning matrices (`jointCount * 16` floats). */
   readonly jointMatrices?: Float32Array | null | undefined;
+  /** Optional material & environment enabling wind-synchronized foliage shadow displacement (ADR-0023). */
+  readonly material?: Material | undefined;
+  readonly environment?: RenderEnvironment | undefined;
   /** When `true`, executes depth-only vertex/skinning pass with color writes masked off. */
   readonly depthOnly?: boolean | undefined;
   /** Optional read-only background color (+ optional depth) framebuffer snapshot for optical refraction. */
@@ -46,6 +55,8 @@ export interface DrawShadowCasterCommand {
   readonly hasSceneDepthCopy?: boolean | undefined;
   /** Optional read-only scene framebuffer whose depth texture occludes distortion proxy geometry. */
   readonly sceneDepthSource?: FramebufferHandle | null | undefined;
+  /** Maximum available mip level on `sceneColorCopy` when `SceneColorPyramid` is active (`0` = single mip). */
+  readonly sceneColorPyramidMaxMip?: number | undefined;
   readonly viewportPhysicalWidth?: number | undefined;
   readonly viewportPhysicalHeight?: number | undefined;
 }
@@ -70,9 +81,41 @@ export interface PostProcessSsrInput {
   readonly environment: RenderEnvironment;
 }
 
+export interface PostProcessVolumetricInput {
+  readonly config: VolumetricFogConfig;
+  readonly camera: RenderCameraView;
+  readonly environment: RenderEnvironment;
+  readonly shadowMap: ShadowMapHandle | null;
+  readonly lightViewProjection: Matrix4 | null;
+  readonly csm: CsmFrameData | null;
+  readonly contactShadowsEnabled: boolean;
+  readonly contactShadowLength: number;
+  readonly contactShadowIntensity: number;
+}
+
+export interface PostProcessTaaInput {
+  readonly config: TaaConfig;
+  readonly unjitteredCamera: RenderCameraView;
+  readonly jitterNdcX: number;
+  readonly jitterNdcY: number;
+  readonly frameIndex: number;
+}
+
+export interface DrawDecalsCommand {
+  readonly decals: readonly PreparedDecalInstance[];
+  readonly camera: RenderCameraView;
+  readonly environment: RenderEnvironment;
+  readonly sceneDepthCopy: FramebufferHandle;
+  readonly viewportPhysicalWidth: number;
+  readonly viewportPhysicalHeight: number;
+  readonly applyOutputEncoding: boolean;
+}
+
 export interface FramebufferCopyOptions {
   readonly color?: boolean | undefined;
   readonly depth?: boolean | undefined;
+  /** When `true`, builds a mipmap chain (`SceneColorPyramid`) on the destination color attachment (ADR-0019). */
+  readonly generateMipmaps?: boolean | undefined;
 }
 
 export interface DrawPrimitiveCommand {
@@ -85,6 +128,8 @@ export interface DrawPrimitiveCommand {
   readonly environment: RenderEnvironment;
   readonly shadowMap: ShadowMapHandle | null;
   readonly lightViewProjection: Matrix4 | null;
+  /** Optional multi-cascade CSM atlas data when `environment.shadows.technique === 'csm'` (ADR-0020). */
+  readonly csm?: CsmFrameData | null | undefined;
   /** `true` when rendering directly to screen (no post-process pass); `false` for linear FBO target. */
   readonly applyOutputEncoding: boolean;
   /** Optional contiguous column-major skinning matrices (`jointCount * 16` floats). */
@@ -97,6 +142,8 @@ export interface DrawPrimitiveCommand {
   readonly hasSceneDepthCopy?: boolean | undefined;
   /** Optional read-only scene framebuffer whose depth texture occludes distortion proxy geometry. */
   readonly sceneDepthSource?: FramebufferHandle | null | undefined;
+  /** Maximum available mip level on `sceneColorCopy` when `SceneColorPyramid` is active (`0` = single mip). */
+  readonly sceneColorPyramidMaxMip?: number | undefined;
   readonly viewportPhysicalWidth?: number | undefined;
   readonly viewportPhysicalHeight?: number | undefined;
 }
@@ -118,11 +165,44 @@ export interface DrawInstancedBillboardsCommand {
   readonly viewportPhysicalHeight?: number | undefined;
 }
 
+export interface DrawRibbonsCommand {
+  readonly batch: RibbonBatch;
+  readonly camera: RenderCameraView;
+  readonly environment: RenderEnvironment;
+  readonly applyOutputEncoding: boolean;
+  readonly sceneDepthCopy?: FramebufferHandle | null | undefined;
+  readonly viewportPhysicalWidth?: number | undefined;
+  readonly viewportPhysicalHeight?: number | undefined;
+}
+
 export interface DrawDebugLinesCommand {
   readonly batch: DebugLinesBatch;
   readonly camera: RenderCameraView;
   readonly environment: RenderEnvironment;
   readonly applyOutputEncoding: boolean;
+}
+
+export interface DrawInstancedGrassCommand {
+  readonly batch: GrassBatch;
+  readonly camera: RenderCameraView;
+  readonly environment: RenderEnvironment;
+  readonly shadowMap: ShadowMapHandle | null;
+  readonly lightViewProjection: Matrix4 | null;
+  readonly csm: CsmFrameData | null;
+  readonly applyOutputEncoding: boolean;
+}
+
+/** Per-pass CPU/GPU execution profile captured by `RenderGraph` with zero per-frame allocations (ADR-0019). */
+export interface PassProfileEntry {
+  readonly name: string;
+  enabled: boolean;
+  executed: boolean;
+  cpuTimeMs: number;
+  gpuTimeMs: number | null;
+  drawCalls: number;
+  triangles: number;
+  readonly inputs: readonly string[];
+  readonly outputs: readonly string[];
 }
 
 export interface FrameRenderStats {
@@ -136,18 +216,34 @@ export interface FrameRenderStats {
   waterCalls: number;
   refractionCalls: number;
   distortionCalls: number;
+  decalCalls: number;
   transparentCalls: number;
   instancedBillboardCalls: number;
   instancedBillboards: number;
+  grassCalls: number;
+  grassBlades: number;
   shadowResolution: number;
+  shadowCascades: number;
   skyRendered: boolean;
   postProcessActive: boolean;
+  taaActive: boolean;
+  giActive: boolean;
   gpuMeshes: number;
   gpuTextures: number;
   gpuFramebuffers: number;
   geometryMemoryBytes: number;
   textureMemoryBytes: number;
   renderSubmitTimeMs: number;
+  /** Async hardware GPU frame duration in ms (`null` when `EXT_disjoint_timer_query_webgl2` unavailable). */
+  gpuFrameTimeMs: number | null;
+  gpuTimingSupported: boolean;
+  renderTargetSwitches: number;
+  framebufferCopies: number;
+  activeRenderTargets: number;
+  transientPoolHits: number;
+  transientPoolMisses: number;
+  sceneColorPyramidMips: number;
+  passTimings: readonly PassProfileEntry[];
 }
 
 export function createEmptyFrameStats(): FrameRenderStats {
@@ -162,18 +258,33 @@ export function createEmptyFrameStats(): FrameRenderStats {
     waterCalls: 0,
     refractionCalls: 0,
     distortionCalls: 0,
+    decalCalls: 0,
     transparentCalls: 0,
     instancedBillboardCalls: 0,
     instancedBillboards: 0,
+    grassCalls: 0,
+    grassBlades: 0,
     shadowResolution: 0,
+    shadowCascades: 0,
     skyRendered: false,
     postProcessActive: false,
+    taaActive: false,
+    giActive: false,
     gpuMeshes: 0,
     gpuTextures: 0,
     gpuFramebuffers: 0,
     geometryMemoryBytes: 0,
     textureMemoryBytes: 0,
     renderSubmitTimeMs: 0,
+    gpuFrameTimeMs: null,
+    gpuTimingSupported: false,
+    renderTargetSwitches: 0,
+    framebufferCopies: 0,
+    activeRenderTargets: 0,
+    transientPoolHits: 0,
+    transientPoolMisses: 0,
+    sceneColorPyramidMips: 0,
+    passTimings: [],
   };
 }
 
@@ -186,14 +297,23 @@ export function resetPerFrameStats(stats: FrameRenderStats): void {
   stats.waterCalls = 0;
   stats.refractionCalls = 0;
   stats.distortionCalls = 0;
+  stats.decalCalls = 0;
   stats.transparentCalls = 0;
   stats.instancedBillboardCalls = 0;
   stats.instancedBillboards = 0;
+  stats.grassCalls = 0;
+  stats.grassBlades = 0;
   stats.submittedObjects = 0;
   stats.culledObjects = 0;
   stats.shadowResolution = 0;
+  stats.shadowCascades = 0;
   stats.skyRendered = false;
   stats.postProcessActive = false;
+  stats.taaActive = false;
+  stats.giActive = false;
+  stats.renderTargetSwitches = 0;
+  stats.framebufferCopies = 0;
+  stats.sceneColorPyramidMips = 0;
 }
 
 /**
@@ -209,6 +329,8 @@ export interface IRenderBackend {
   resize(physicalWidth: number, physicalHeight: number): void;
 
   createMesh(desc: GpuMeshDesc): MeshHandle;
+  /** Optional zero-allocation in-place vertex buffer stream update (`gl.bufferSubData`) for PBD cloth/morphs. */
+  updateMeshVertices?(handle: MeshHandle, primitiveIndex: number, vertexData: Float32Array): void;
   destroyMesh(handle: MeshHandle): void;
 
   createTexture(desc: TextureDesc): TextureHandle;
@@ -226,7 +348,7 @@ export interface IRenderBackend {
   createShadowMap(id: string, resolution: number): ShadowMapHandle;
   destroyShadowMap(handle: ShadowMapHandle): void;
 
-  beginShadowPass(shadowMap: ShadowMapHandle): void;
+  beginShadowPass(shadowMap: ShadowMapHandle, viewportRect?: ShadowViewportRect): void;
   drawShadowCaster(command: DrawShadowCasterCommand): void;
   endShadowPass(): void;
 
@@ -236,7 +358,13 @@ export interface IRenderBackend {
   setPipelineState(state: RenderPipelineState): void;
   drawMeshPrimitive(command: DrawPrimitiveCommand): void;
   drawInstancedBillboards(command: DrawInstancedBillboardsCommand): void;
+  /** Optional camera-facing HDR ribbon/trail strip renderer (ADR-0024). */
+  drawRibbons?(command: DrawRibbonsCommand): void;
   drawDebugLines(command: DrawDebugLinesCommand): void;
+  /** Optional depth-projected box decal renderer (ADR-0020). */
+  drawDecals?(command: DrawDecalsCommand): void;
+  /** Optional GPU-instanced interactive grass meadow renderer (ADR-0023). */
+  drawInstancedGrass?(command: DrawInstancedGrassCommand): void;
   renderSky(command: DrawSkyCommand): void;
   renderPostProcess(
     sourceTarget: FramebufferHandle,
@@ -245,8 +373,20 @@ export interface IRenderBackend {
     distortion?: PostProcessDistortionInput | null,
     underwater?: PostProcessUnderwaterInput | null,
     ssr?: PostProcessSsrInput | null,
+    volumetric?: PostProcessVolumetricInput | null,
+    taa?: PostProcessTaaInput | null,
   ): void;
   endFrame(): void;
+
+  /** Optional non-blocking hardware GPU pass timer scope (ADR-0019). */
+  beginPassTimer?(passName: string): void;
+  endPassTimer?(passName: string): void;
+  /** Returns latest completed async per-pass GPU timings in ms, or `null` when unsupported. */
+  getGpuPassTimings?(): ReadonlyMap<string, number> | null;
+  /** Returns latest completed async total GPU frame duration in ms, or `null` when unsupported. */
+  getLastGpuFrameTimeMs?(): number | null;
+  /** Returns framebuffer bind/switch count accumulated during the current frame. */
+  getRenderTargetSwitchCount?(): number;
 
   onContextLost(listener: () => void): () => void;
   onContextRestored(listener: () => void): () => void;

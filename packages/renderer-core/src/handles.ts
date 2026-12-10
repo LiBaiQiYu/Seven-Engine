@@ -62,10 +62,34 @@ export interface PostProcessConfig {
   bloomIntensity: number;
   bloomRadius: number;
   fxaaEnabled: boolean;
+  /** Radial lens chromatic aberration intensity `[0, 1]` (default `0`, ADR-0021). */
+  chromaticAberration?: number | undefined;
+  /** Animated photographic film grain strength `[0, 0.25]` (default `0`, ADR-0021). */
+  filmGrain?: number | undefined;
+  /** Elapsed time in seconds animating film grain phase. */
+  grainTime?: number | undefined;
+  /** Color grading white-balance temperature shift `[-1, +1]` (cool -> warm, default `0`). */
+  temperature?: number | undefined;
+  /** Color grading green/magenta tint shift `[-1, +1]` (default `0`). */
+  tint?: number | undefined;
+  /** Optical Depth of Field (Bokeh gather in linear HDR space, default `false`, ADR-0021). */
+  dofEnabled?: boolean | undefined;
+  /** DOF focal plane distance from camera in world meters (default `10`). */
+  dofFocusDistance?: number | undefined;
+  /** DOF crisp in-focus depth band width in meters (default `4.5`). */
+  dofFocusRange?: number | undefined;
+  /** Maximum bokeh blur radius in pixels `[1, 14]` (default `6`). */
+  dofMaxBlur?: number | undefined;
 }
 
 /** Packed stride per GPU billboard instance (`[px, py, pz, size, r, g, b, a, rot, frame, sx, sy]`). */
 export const BILLBOARD_INSTANCE_FLOATS = 12;
+
+/**
+ * Packed stride per camera-facing ribbon triangle vertex (`12 floats = 3 vec4 attributes`, ADR-0024):
+ * `[px, py, pz, signedHalfWidth, tx, ty, tz, u, r, g, b, a]`
+ */
+export const RIBBON_VERTEX_FLOATS = 12;
 
 /** Packed stride per 3D debug wireframe vertex (`[x, y, z, r, g, b, a]`). */
 export const DEBUG_LINE_FLOATS = 7;
@@ -74,9 +98,13 @@ export type DebugViewMode = 'none' | 'normals' | 'depth';
 
 export type RefractionQuality = 'full' | 'half' | 'fallback';
 
+export type BillboardShadingMode = 'standard' | 'fire' | 'smoke' | 'spark' | 'frost' | 'electric';
+
 export interface RefractionConfig {
   enabled: boolean;
   quality: RefractionQuality;
+  /** Enable mipmapped `SceneColorPyramid` generation for frosted/rough refraction blur (ADR-0019). */
+  sceneColorPyramidEnabled?: boolean | undefined;
 }
 
 export interface DebugLinesBatch {
@@ -92,8 +120,32 @@ export interface InstancedBillboardBatch {
   readonly texture?: TextureHandle | null | undefined;
   readonly tilesX?: number | undefined;
   readonly tilesY?: number | undefined;
-  readonly blendMode?: 'additive' | 'alpha' | undefined;
+  readonly blendMode?: 'additive' | 'alpha' | 'premultiplied' | undefined;
+  /** Stylized procedural particle shading mode (`'standard'` default, ADR-0024). */
+  readonly shadingMode?: BillboardShadingMode | undefined;
+  /** Optional contiguous 3D world velocities (`3 floats / instance`) enabling screen-projected stretched billboards. */
+  readonly velocityData?: Float32Array | null | undefined;
+  /** Velocity elongation multiplier when `velocityData` is bound (default `0.18`). */
+  readonly stretchFactor?: number | undefined;
+  /** Animation clock in seconds driving UV-scroll noise erosion & plasma flicker. */
+  readonly time?: number | undefined;
   /** Depth-fade softness distance in world units (`> 0` enables depth-softened soft particles, ADR-0016). */
+  readonly softFadeDistance?: number | undefined;
+}
+
+/** Camera-facing continuous HDR ribbon strip batch for lightning arcs, fire trails & slashes (ADR-0024). */
+export interface RibbonBatch {
+  readonly id: string;
+  /** Packed triangle vertices (`vertexCount * RIBBON_VERTEX_FLOATS`). */
+  readonly vertices: Float32Array;
+  readonly vertexCount: number;
+  readonly blendMode?: 'additive' | 'premultiplied' | 'alpha' | undefined;
+  /** Inner HDR hot-core sharpness `[1, 12]` (higher = sharper blinding filament core, default `5.5`). */
+  readonly coreSharpness?: number | undefined;
+  /** HDR luminance multiplier on the inner filament core (feeds Bloom, default `3.2`). */
+  readonly coreIntensity?: number | undefined;
+  /** Animation clock in seconds driving plasma edge noise along the ribbon. */
+  readonly time?: number | undefined;
   readonly softFadeDistance?: number | undefined;
 }
 
@@ -123,6 +175,8 @@ export interface FramebufferDesc {
   readonly depthAttachment?: boolean | undefined;
   /** When `true`, allocates a sampleable `DEPTH_COMPONENT24` texture instead of a renderbuffer. */
   readonly depthTexture?: boolean | undefined;
+  /** When `true`, allocates a hardware mipmap pyramid on color attachment 0 for blurred sampling (ADR-0019). */
+  readonly generateColorMipmaps?: boolean | undefined;
 }
 
 export interface GpuVertexAttribute {
@@ -144,6 +198,8 @@ export interface GpuPrimitiveDesc {
   readonly indices?: IndexArray | undefined;
   /** Optional packed `[j0, j1, j2, j3, w0, w1, w2, w3]` per vertex for GPU skinning. */
   readonly skinVertexData?: Float32Array | undefined;
+  /** Hint backend to allocate `DYNAMIC_DRAW` VBO for zero-alloc per-frame `updateMeshVertices` (e.g. PBD cloth). */
+  readonly dynamic?: boolean | undefined;
 }
 
 export interface GpuMeshDesc {
@@ -152,7 +208,7 @@ export interface GpuMeshDesc {
 }
 
 /** Convert a `@ure/geometry` `Mesh` into a backend upload descriptor (`GpuMeshDesc`). */
-export function meshToGpuMeshDesc(mesh: Mesh): GpuMeshDesc {
+export function meshToGpuMeshDesc(mesh: Mesh, dynamic: boolean = false): GpuMeshDesc {
   return {
     id: mesh.id,
     primitives: mesh.primitives.map((prim) => ({
@@ -173,6 +229,7 @@ export function meshToGpuMeshDesc(mesh: Mesh): GpuMeshDesc {
       skinVertexData: prim.skinning
         ? packSkinningBuffer(prim.skinning, prim.vertexCount)
         : undefined,
+      dynamic,
     })),
   };
 }

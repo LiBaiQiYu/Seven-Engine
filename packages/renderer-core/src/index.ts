@@ -1,5 +1,6 @@
 export {
   BILLBOARD_INSTANCE_FLOATS,
+  type BillboardShadingMode,
   DEBUG_LINE_FLOATS,
   type DebugLinesBatch,
   type DebugViewMode,
@@ -12,8 +13,10 @@ export {
   MAX_GPU_SKIN_JOINTS,
   type MeshHandle,
   type PostProcessConfig,
+  RIBBON_VERTEX_FLOATS,
   type RefractionConfig,
   type RefractionQuality,
+  type RibbonBatch,
   type ShadowMapHandle,
   type TextureDesc,
   type TextureFilter,
@@ -42,6 +45,16 @@ export {
   type MaterialShadingModel,
   type RefractionStyle,
 } from './material';
+export {
+  type DissolveParams,
+  type HologramParams,
+  type ParallaxParams,
+  type SubsurfaceParams,
+  createDissolveParams,
+  createHologramParams,
+  createParallaxParams,
+  createSubsurfaceParams,
+} from './surface-fx';
 
 export {
   type AmbientLightData,
@@ -66,16 +79,22 @@ export {
 
 export {
   type DrawDebugLinesCommand,
+  type DrawDecalsCommand,
   type DrawInstancedBillboardsCommand,
+  type DrawInstancedGrassCommand,
   type DrawPrimitiveCommand,
+  type DrawRibbonsCommand,
   type DrawShadowCasterCommand,
   type DrawSkyCommand,
   type FrameRenderStats,
   type FramebufferCopyOptions,
   type IRenderBackend,
+  type PassProfileEntry,
   type PostProcessDistortionInput,
   type PostProcessSsrInput,
+  type PostProcessTaaInput,
   type PostProcessUnderwaterInput,
+  type PostProcessVolumetricInput,
   RENDER_BACKEND_TOKEN,
   type RenderCameraView,
   createEmptyFrameStats,
@@ -94,6 +113,81 @@ export {
   SkyRenderPass,
   TransparentRenderPass,
 } from './render-pass';
+export {
+  RenderGraph,
+  type RenderGraphHazard,
+  type RenderGraphValidationResult,
+} from './render-graph';
+export {
+  ScreenSpaceDataPipeline,
+  type ScreenSpaceFrameDescriptor,
+  type ScreenSpaceSnapshotResult,
+  type SnapshotAcquireOptions,
+  computeColorPyramidMaxMip,
+} from './screen-space-data';
+export {
+  type TransientPoolStats,
+  TransientRenderTargetPool,
+  type TransientTargetSpec,
+} from './transient-target-pool';
+export {
+  type CsmFrameData,
+  MAX_SHADOW_CASCADES,
+  type ShadowViewportRect,
+  computeCascadeShadowMatrices,
+  createCsmFrameData,
+  getCascadeAtlasViewport,
+} from './csm';
+export {
+  type DecalDesc,
+  type DecalPattern,
+  type PreparedDecalInstance,
+  evaluateDecalLifecycleAlpha,
+  prepareDecalBatch,
+} from './decal';
+export { DecalRenderPass } from './decal-pass';
+export {
+  type LocalFogVolume,
+  type LocalFogVolumeShape,
+  MAX_LOCAL_FOG_VOLUMES,
+  type VolumetricDebugView,
+  type VolumetricFogConfig,
+  createDefaultVolumetricFogConfig,
+  createLocalFogVolume,
+} from './volumetric-config';
+export {
+  type JitterOffset,
+  type TaaConfig,
+  type TaaDebugView,
+  applyProjectionJitter,
+  computeHaltonJitter,
+  createDefaultTaaConfig,
+  halton,
+} from './taa-config';
+export {
+  type IrradianceVolume,
+  type IrradianceVolumeDesc,
+  type LightProbeGiConfig,
+  PROBE_ATLAS_TEXELS_PER_PROBE,
+  PROBE_MAX_HDR_RADIANCE,
+  SH_FLOATS_PER_PROBE,
+  createDefaultLightProbeGiConfig,
+  createIrradianceVolume,
+  getProbeWorldPosition,
+  packIrradianceVolumeAtlas,
+  sampleIrradianceVolume,
+  shAddDirectionalSample,
+  shAddHemisphere,
+  shClear,
+  shEvaluateIrradiance,
+} from './light-probes';
+export {
+  type GiBakeSceneInput,
+  type GiBounceSurface,
+  type GiOccluderBox,
+  type GiPointEmitter,
+  bakeIrradianceVolume,
+} from './probe-baker';
 export { DistortionRenderPass } from './distortion-pass';
 export { RefractionRenderPass } from './refraction-pass';
 export { WaterRenderPass } from './water-pass';
@@ -106,6 +200,18 @@ export {
 } from './water-params';
 
 export { createBevelNormalMapDesc, createCheckerTextureDesc } from './procedural-textures';
+export {
+  type FoliageWindParams,
+  GRASS_INSTANCE_FLOATS,
+  type GrassBatch,
+  type GrassInteractorUniform,
+  MAX_GRASS_INTERACTORS,
+  MAX_WIND_IMPULSES,
+  type WindConfig,
+  type WindImpulseUniform,
+  createDefaultWindConfig,
+  createFoliageWindParams,
+} from './wind-grass';
 export { ForwardRenderer, RENDERER_TOKEN } from './renderer';
 export { MockRenderBackend, type RecordedDrawCall } from './mock-backend';
 export { RendererModule } from './renderer-module';

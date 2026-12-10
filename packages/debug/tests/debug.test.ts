@@ -93,6 +93,56 @@ describe('@ure/debug FrameProfiler', () => {
     expect(copied).toBe(10);
     expect(Array.from(history)).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
   });
+
+  it('tracks GPU timings, RT switches, FBO copies, rolling per-pass EMA breakdowns, and formats reports (ADR-0019)', () => {
+    const profiler = new FrameProfiler(16);
+    for (let i = 0; i < 4; i++) {
+      profiler.record({
+        frameTimeMs: 12,
+        renderSubmitMs: 1.4,
+        gpuFrameTimeMs: 3.2,
+        drawCalls: 28,
+        triangles: 9200,
+        renderTargetSwitches: 7,
+        framebufferCopies: 2,
+        activeRenderTargets: 5,
+        geometryMemoryBytes: 512_000,
+        textureMemoryBytes: 2_048_000,
+        passTimings: [
+          {
+            name: 'opaque',
+            executed: true,
+            cpuTimeMs: 0.6,
+            gpuTimeMs: 1.8,
+            drawCalls: 20,
+            triangles: 8000,
+          },
+          {
+            name: 'postprocess',
+            executed: true,
+            cpuTimeMs: 0.4,
+            gpuTimeMs: 1.4,
+            drawCalls: 1,
+            triangles: 2,
+          },
+        ],
+      });
+    }
+
+    const summary = profiler.getSummary();
+    expect(summary.avgGpuFrameMs).toBeCloseTo(3.2, 4);
+    expect(summary.lastRenderTargetSwitches).toBe(7);
+    expect(summary.lastFramebufferCopies).toBe(2);
+    expect(summary.lastActiveRenderTargets).toBe(5);
+    expect(summary.passSummaries).toHaveLength(2);
+    expect(summary.passSummaries[0]?.avgGpuMs).toBeCloseTo(1.8, 4);
+
+    const report = profiler.formatReport();
+    expect(report).toContain('GPU 3.20ms');
+    expect(report).toContain('RT Switches 7');
+    expect(report).toContain('[opaque]');
+    expect(report).toContain('[postprocess]');
+  });
 });
 
 describe('@ure/debug auditSceneSnapshot & DebugModule', () => {

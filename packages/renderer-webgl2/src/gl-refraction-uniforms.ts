@@ -182,7 +182,14 @@ export function uploadRefractionUniforms(
   );
   const qInt = env.refraction.quality === 'full' ? 2 : env.refraction.quality === 'half' ? 1 : 0;
   gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_refractionQuality'), qInt);
-  const styleInt = mat.refractionStyle === 'water' ? 1 : mat.refractionStyle === 'shield' ? 2 : 0;
+  const styleInt =
+    mat.refractionStyle === 'water'
+      ? 1
+      : mat.refractionStyle === 'shield'
+        ? 2
+        : mat.refractionStyle === 'portal'
+          ? 3
+          : 0;
   gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_refractionStyle'), styleInt);
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_refractionPhase'), mat.refractionPhase);
   gl.uniform1f(
@@ -214,6 +221,9 @@ export function uploadRefractionUniforms(
   gl.bindTexture(gl.TEXTURE_2D, colorCopyTex ?? fallbackWhite.texture);
   gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_sceneColorCopy'), 7);
   gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasSceneColorCopy'), colorCopyTex ? 1 : 0);
+  const pyramidMaxMip =
+    sceneCopy?.hasColorMipmaps && cmd.sceneColorPyramidMaxMip ? cmd.sceneColorPyramidMaxMip : 0;
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_sceneColorPyramidMaxMip'), pyramidMaxMip);
 
   const depthCopyTex =
     cmd.hasSceneDepthCopy && sceneCopy?.depthTexture ? sceneCopy.depthTexture : null;

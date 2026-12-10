@@ -2,6 +2,7 @@ import { type CapabilityRegistry, EngineError, type ViewportMetrics } from '@ure
 import type {
   ClearOptions,
   DrawDebugLinesCommand,
+  DrawDecalsCommand,
   DrawInstancedBillboardsCommand,
   DrawPrimitiveCommand,
   DrawShadowCasterCommand,
@@ -15,9 +16,12 @@ import type {
   PostProcessConfig,
   PostProcessDistortionInput,
   PostProcessSsrInput,
+  PostProcessTaaInput,
   PostProcessUnderwaterInput,
+  PostProcessVolumetricInput,
   RenderPipelineState,
   ShadowMapHandle,
+  ShadowViewportRect,
   TextureDesc,
   TextureHandle,
 } from '@ure/renderer-core';
@@ -67,7 +71,9 @@ export class WebGPUBackend implements IRenderBackend {
   public submittedShadowCalls = 0;
   public submittedInstancedCalls = 0;
   public submittedDebugLineVertices = 0;
+  public submittedDecalCalls = 0;
   public submittedFramebufferCopies = 0;
+  public renderTargetSwitches = 0;
 
   public constructor(options: WebGPUBackendOptions) {
     this.device = options.device;
@@ -157,7 +163,7 @@ export class WebGPUBackend implements IRenderBackend {
     if (!this._contextLost) this.store.destroyShadowMap(handle);
   }
 
-  public beginShadowPass(shadowMap: ShadowMapHandle): void {
+  public beginShadowPass(shadowMap: ShadowMapHandle, viewportRect?: ShadowViewportRect): void {
     if (!this.device || this._contextLost) return;
     const tex = this.store.shadowMaps.get(shadowMap.id);
     if (!tex) return;
@@ -167,10 +173,20 @@ export class WebGPUBackend implements IRenderBackend {
       depthStencilAttachment: {
         view: tex.createView(),
         depthClearValue: 1,
-        depthLoadOp: 'clear',
+        depthLoadOp: viewportRect?.clear === false ? 'load' : 'clear',
         depthStoreOp: 'store',
       },
     });
+    if (viewportRect) {
+      this.activePass.setViewport?.(
+        viewportRect.x,
+        viewportRect.y,
+        viewportRect.width,
+        viewportRect.height,
+        0,
+        1,
+      );
+    }
   }
 
   public drawShadowCaster(command: DrawShadowCasterCommand): void {
@@ -222,7 +238,11 @@ export class WebGPUBackend implements IRenderBackend {
   }
 
   public bindFramebuffer(target: FramebufferHandle | null): void {
-    this.boundFramebufferId = target ? target.id : null;
+    const nextId = target ? target.id : null;
+    if (nextId !== this.boundFramebufferId) {
+      this.renderTargetSwitches++;
+    }
+    this.boundFramebufferId = nextId;
   }
   public clearTarget(_clear: ClearOptions): void {}
   public setPipelineState(_state: RenderPipelineState): void {}
@@ -253,6 +273,14 @@ export class WebGPUBackend implements IRenderBackend {
     this.submittedDebugLineVertices += command.batch.vertexCount;
   }
 
+  public drawDecals(command: DrawDecalsCommand): void {
+    if (!this.activePass || this._contextLost || command.decals.length === 0) return;
+    for (let i = 0; i < command.decals.length; i++) {
+      this.activePass.draw(36, 1);
+      this.submittedDecalCalls++;
+    }
+  }
+
   public renderSky(_command: DrawSkyCommand): void {
     if (!this.activePass || this._contextLost) return;
     this.activePass.draw(3, 1);
@@ -265,6 +293,8 @@ export class WebGPUBackend implements IRenderBackend {
     _distortion?: PostProcessDistortionInput | null,
     _underwater?: PostProcessUnderwaterInput | null,
     _ssr?: PostProcessSsrInput | null,
+    _volumetric?: PostProcessVolumetricInput | null,
+    _taa?: PostProcessTaaInput | null,
   ): void {
     if (!this.device || this._contextLost || !this.context) return;
     this.endFrame();
@@ -280,18 +310,20 @@ export class WebGPUBackend implements IRenderBackend {
   }
 
   public endFrame(): void {
+    this.renderTargetSwitches = 0;
     if (!this.device || !this.activeEncoder || !this.activePass) return;
     this.activePass.end();
     this.device.queue.submit([this.activeEncoder.finish()]);
     this.activePass = null;
     this.activeEncoder = null;
   }
-
+  public getRenderTargetSwitchCount(): number {
+    return this.renderTargetSwitches;
+  }
   public onContextLost(listener: () => void): () => void {
     this.lostListeners.add(listener);
     return () => this.lostListeners.delete(listener);
   }
-
   public onContextRestored(listener: () => void): () => void {
     this.restoredListeners.add(listener);
     return () => this.restoredListeners.delete(listener);

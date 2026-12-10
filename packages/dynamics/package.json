@@ -1,0 +1,18 @@
+{
+  "name": "@ure/dynamics",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@ure/core": "workspace:*",
+    "@ure/geometry": "workspace:*",
+    "@ure/math": "workspace:*"
+  }
+}

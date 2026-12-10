@@ -2,8 +2,11 @@ import type {
   DrawPrimitiveCommand,
   DrawShadowCasterCommand,
   ShadowMapHandle,
+  ShadowViewportRect,
 } from '@ure/renderer-core';
 import { uploadDistortionUniforms } from './distortion-shader';
+import { uploadFoliageWindUniforms } from './foliage-wind-chunk';
+import type { GlLightProbeAtlas } from './gl-probe-atlas';
 import type { GlBuiltInResources } from './gl-programs';
 import { uploadRefractionUniforms } from './gl-refraction-uniforms';
 import type { GlStateAndResources } from './gl-state';
@@ -14,6 +17,8 @@ import {
 } from './gl-uniforms';
 import { getCachedUniformLocation } from './gl-utils';
 import { uploadWaterUniforms } from './gl-water-uniforms';
+import { uploadParallaxUniforms } from './parallax-chunk';
+import { uploadShadowDissolveUniforms, uploadSurfaceFxUniforms } from './surface-fx-chunk';
 
 /**
  * Low-level WebGL2 shadow-map depth pass and mesh draw dispatch helpers (PBR, Refraction, Distortion).
@@ -24,6 +29,7 @@ export function executeBeginShadowPass(
   store: GlStateAndResources,
   builtIn: GlBuiltInResources,
   shadowMap: ShadowMapHandle,
+  viewportRect?: ShadowViewportRect,
 ): void {
   const rec = store.shadowMaps.get(shadowMap.id);
   if (!rec) return;
@@ -34,7 +40,6 @@ export function executeBeginShadowPass(
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, rec.framebuffer);
   store.boundFramebufferId = null;
-  gl.viewport(0, 0, rec.resolution, rec.resolution);
   gl.colorMask(false, false, false, false);
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LESS);
@@ -47,8 +52,21 @@ export function executeBeginShadowPass(
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(1.5, 2.0);
   }
-  gl.clearDepth(1);
-  gl.clear(gl.DEPTH_BUFFER_BIT);
+  if (!viewportRect || viewportRect.clear) {
+    if (gl.SCISSOR_TEST !== undefined) gl.disable(gl.SCISSOR_TEST);
+    gl.viewport(0, 0, rec.resolution, rec.resolution);
+    gl.clearDepth(1);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+  }
+  if (viewportRect) {
+    gl.viewport(viewportRect.x, viewportRect.y, viewportRect.width, viewportRect.height);
+    if (gl.SCISSOR_TEST !== undefined && typeof gl.scissor === 'function') {
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(viewportRect.x, viewportRect.y, viewportRect.width, viewportRect.height);
+    }
+  } else {
+    gl.viewport(0, 0, rec.resolution, rec.resolution);
+  }
 
   gl.useProgram(builtIn.shadowProgram.program);
   store.activeProgramId = builtIn.shadowProgram.id;
@@ -61,11 +79,16 @@ export function executeDrawShadowCaster(
   builtIn: GlBuiltInResources,
   command: DrawShadowCasterCommand,
 ): void {
+  if (command.material?.dissolve && command.material.dissolve.progress >= 0.999) {
+    return;
+  }
   const prim = store.meshes.get(command.mesh.id)?.primitives[command.primitiveIndex];
   if (!prim) return;
 
   const prog = builtIn.shadowProgram;
   uploadSkinningUniforms(gl, prog, prim.hasSkinning, command.jointMatrices);
+  uploadFoliageWindUniforms(gl, prog, command.environment, command.material);
+  uploadShadowDissolveUniforms(gl, prog, command);
   gl.uniformMatrix4fv(
     getCachedUniformLocation(gl, prog, 'u_model'),
     false,
@@ -77,6 +100,8 @@ export function executeDrawShadowCaster(
     command.lightViewProjection.elements,
   );
 
+  const disableCull = command.material?.cullMode === 'none';
+  if (disableCull) gl.disable(gl.CULL_FACE);
   gl.bindVertexArray(prim.vao);
   if (prim.ibo && prim.indexCount > 0) {
     gl.drawElements(prim.mode, prim.indexCount, prim.indexType, 0);
@@ -84,9 +109,13 @@ export function executeDrawShadowCaster(
     gl.drawArrays(prim.mode, 0, prim.vertexCount);
   }
   gl.bindVertexArray(null);
+  if (disableCull) gl.enable(gl.CULL_FACE);
 }
 
 export function executeEndShadowPass(gl: WebGL2RenderingContext, store: GlStateAndResources): void {
+  if (gl.SCISSOR_TEST !== undefined) {
+    gl.disable(gl.SCISSOR_TEST);
+  }
   if (gl.POLYGON_OFFSET_FILL !== undefined) {
     gl.disable(gl.POLYGON_OFFSET_FILL);
   }
@@ -103,6 +132,7 @@ export function executeDrawMeshPrimitive(
   command: DrawPrimitiveCommand,
   scratch: UniformUploadScratch,
   hasFloatColorBuffer: boolean = true,
+  probeAtlas?: GlLightProbeAtlas,
 ): void {
   const prim = store.meshes.get(command.mesh.id)?.primitives[command.primitiveIndex];
   if (!prim) return;
@@ -251,6 +281,14 @@ export function executeDrawMeshPrimitive(
     builtIn.fallbackWhiteTex,
     scratch,
   );
+  uploadFoliageWindUniforms(gl, program, command.environment, command.material);
+  if (program.id === builtIn.pbrProgram.id) {
+    if (probeAtlas) {
+      probeAtlas.uploadUniforms(gl, program, command.environment.gi, builtIn.fallbackWhiteTex);
+    }
+    uploadSurfaceFxUniforms(gl, program, command);
+    uploadParallaxUniforms(gl, program, command, store.textures, builtIn.fallbackWhiteTex);
+  }
 
   gl.bindVertexArray(prim.vao);
   if (prim.ibo && prim.indexCount > 0) {

@@ -1,19 +1,21 @@
 import {
-  BILLBOARD_INSTANCED_FRAGMENT_SHADER,
-  BILLBOARD_INSTANCED_VERTEX_SHADER,
   BLOOM_BLUR_FRAGMENT_SHADER,
   BLOOM_EXTRACT_FRAGMENT_SHADER,
   DEBUG_LINE_FRAGMENT_SHADER,
   DEBUG_LINE_VERTEX_SHADER,
   FXAA_FRAGMENT_SHADER,
 } from './advanced-shaders';
+import { DECAL_FRAGMENT_SHADER, DECAL_VERTEX_SHADER } from './decal-shader';
 import {
   DISTORTION_FRAGMENT_SHADER,
   DISTORTION_RESOLVE_FRAGMENT_SHADER,
 } from './distortion-shader';
 import { HIZ_COPY_FRAGMENT_SHADER, HIZ_DOWNSAMPLE_FRAGMENT_SHADER } from './gl-hiz-pyramid';
+import { GRASS_FRAGMENT_SHADER, GRASS_VERTEX_SHADER } from './grass-shader';
 import { type GlTextureRecord, createGlTexture, destroyGlTexture } from './gl-resources';
 import { type CompiledGlProgram, compileGlProgram } from './gl-utils';
+import { BILLBOARD_FX_FRAGMENT_SHADER, BILLBOARD_FX_VERTEX_SHADER } from './particle-fx-shader';
+import { RIBBON_FRAGMENT_SHADER, RIBBON_VERTEX_SHADER } from './ribbon-shader';
 import {
   POSTPROCESS_FRAGMENT_SHADER,
   POSTPROCESS_VERTEX_SHADER,
@@ -35,7 +37,14 @@ import {
   SSR_TEMPORAL_FRAGMENT_SHADER,
 } from './ssr-resolve-shaders';
 import { SSR_TRACE_FRAGMENT_SHADER } from './ssr-trace-shader';
+import { DOF_BOKEH_FRAGMENT_SHADER, TAA_RESOLVE_FRAGMENT_SHADER } from './taa-dof-shaders';
 import { UNDERWATER_POST_FRAGMENT_SHADER } from './underwater-shader';
+import {
+  VOLUMETRIC_BLUR_FRAGMENT_SHADER,
+  VOLUMETRIC_COMPOSITE_FRAGMENT_SHADER,
+  VOLUMETRIC_DEPTH_HALF_FRAGMENT_SHADER,
+  VOLUMETRIC_RAYMARCH_FRAGMENT_SHADER,
+} from './volumetric-shaders';
 import { WATER_FRAGMENT_SHADER } from './water-shader';
 import { WATER_VERTEX_SHADER } from './water-vertex-shader';
 
@@ -56,6 +65,7 @@ export interface GlBuiltInResources {
   readonly shadowProgram: CompiledGlProgram;
   readonly skyProgram: CompiledGlProgram;
   readonly billboardProgram: CompiledGlProgram;
+  readonly ribbonProgram: CompiledGlProgram;
   readonly debugLineProgram: CompiledGlProgram;
   readonly bloomExtractProgram: CompiledGlProgram;
   readonly bloomBlurProgram: CompiledGlProgram;
@@ -67,6 +77,14 @@ export interface GlBuiltInResources {
   readonly ssrBlurProgram: CompiledGlProgram;
   readonly ssrTemporalProgram: CompiledGlProgram;
   readonly ssrCompositeProgram: CompiledGlProgram;
+  readonly volDepthHalfProgram: CompiledGlProgram;
+  readonly volRaymarchProgram: CompiledGlProgram;
+  readonly volBlurProgram: CompiledGlProgram;
+  readonly volCompositeProgram: CompiledGlProgram;
+  readonly decalProgram: CompiledGlProgram;
+  readonly taaResolveProgram: CompiledGlProgram;
+  readonly dofBokehProgram: CompiledGlProgram;
+  readonly grassProgram: CompiledGlProgram;
   readonly fullscreenVao: WebGLVertexArrayObject | null;
   readonly fallbackWhiteTex: GlTextureRecord;
 }
@@ -131,8 +149,14 @@ export function createBuiltInResources(gl: WebGL2RenderingContext): GlBuiltInRes
   const billboardProgram = compileGlProgram(
     gl,
     'ure.billboard-instanced',
-    BILLBOARD_INSTANCED_VERTEX_SHADER,
-    BILLBOARD_INSTANCED_FRAGMENT_SHADER,
+    BILLBOARD_FX_VERTEX_SHADER,
+    BILLBOARD_FX_FRAGMENT_SHADER,
+  );
+  const ribbonProgram = compileGlProgram(
+    gl,
+    'ure.ribbon-hdr',
+    RIBBON_VERTEX_SHADER,
+    RIBBON_FRAGMENT_SHADER,
   );
   const debugLineProgram = compileGlProgram(
     gl,
@@ -200,6 +224,54 @@ export function createBuiltInResources(gl: WebGL2RenderingContext): GlBuiltInRes
     POSTPROCESS_VERTEX_SHADER,
     SSR_COMPOSITE_FRAGMENT_SHADER,
   );
+  const volDepthHalfProgram = compileGlProgram(
+    gl,
+    'ure.vol-depth-half',
+    POSTPROCESS_VERTEX_SHADER,
+    VOLUMETRIC_DEPTH_HALF_FRAGMENT_SHADER,
+  );
+  const volRaymarchProgram = compileGlProgram(
+    gl,
+    'ure.vol-raymarch',
+    POSTPROCESS_VERTEX_SHADER,
+    VOLUMETRIC_RAYMARCH_FRAGMENT_SHADER,
+  );
+  const volBlurProgram = compileGlProgram(
+    gl,
+    'ure.vol-blur',
+    POSTPROCESS_VERTEX_SHADER,
+    VOLUMETRIC_BLUR_FRAGMENT_SHADER,
+  );
+  const volCompositeProgram = compileGlProgram(
+    gl,
+    'ure.vol-composite',
+    POSTPROCESS_VERTEX_SHADER,
+    VOLUMETRIC_COMPOSITE_FRAGMENT_SHADER,
+  );
+  const decalProgram = compileGlProgram(
+    gl,
+    'ure.decal',
+    DECAL_VERTEX_SHADER,
+    DECAL_FRAGMENT_SHADER,
+  );
+  const taaResolveProgram = compileGlProgram(
+    gl,
+    'ure.taa-resolve',
+    POSTPROCESS_VERTEX_SHADER,
+    TAA_RESOLVE_FRAGMENT_SHADER,
+  );
+  const dofBokehProgram = compileGlProgram(
+    gl,
+    'ure.dof-bokeh',
+    POSTPROCESS_VERTEX_SHADER,
+    DOF_BOKEH_FRAGMENT_SHADER,
+  );
+  const grassProgram = compileGlProgram(
+    gl,
+    'ure.grass-instanced',
+    GRASS_VERTEX_SHADER,
+    GRASS_FRAGMENT_SHADER,
+  );
   const fullscreenVao = gl.createVertexArray();
   const fallbackWhiteTex = createGlTexture(gl, {
     id: '__ure_fallback_white__',
@@ -238,6 +310,15 @@ export function createBuiltInResources(gl: WebGL2RenderingContext): GlBuiltInRes
     ssrBlurProgram,
     ssrTemporalProgram,
     ssrCompositeProgram,
+    volDepthHalfProgram,
+    volRaymarchProgram,
+    volBlurProgram,
+    volCompositeProgram,
+    decalProgram,
+    taaResolveProgram,
+    dofBokehProgram,
+    grassProgram,
+    ribbonProgram,
     fullscreenVao,
     fallbackWhiteTex,
   };
@@ -258,6 +339,7 @@ export function disposeBuiltInResources(gl: WebGL2RenderingContext, res: GlBuilt
   gl.deleteProgram(res.shadowProgram.program);
   gl.deleteProgram(res.skyProgram.program);
   gl.deleteProgram(res.billboardProgram.program);
+  gl.deleteProgram(res.ribbonProgram.program);
   gl.deleteProgram(res.debugLineProgram.program);
   gl.deleteProgram(res.bloomExtractProgram.program);
   gl.deleteProgram(res.bloomBlurProgram.program);
@@ -269,4 +351,12 @@ export function disposeBuiltInResources(gl: WebGL2RenderingContext, res: GlBuilt
   gl.deleteProgram(res.ssrBlurProgram.program);
   gl.deleteProgram(res.ssrTemporalProgram.program);
   gl.deleteProgram(res.ssrCompositeProgram.program);
+  gl.deleteProgram(res.volDepthHalfProgram.program);
+  gl.deleteProgram(res.volRaymarchProgram.program);
+  gl.deleteProgram(res.volBlurProgram.program);
+  gl.deleteProgram(res.volCompositeProgram.program);
+  gl.deleteProgram(res.decalProgram.program);
+  gl.deleteProgram(res.taaResolveProgram.program);
+  gl.deleteProgram(res.dofBokehProgram.program);
+  gl.deleteProgram(res.grassProgram.program);
 }

@@ -1,4 +1,8 @@
-import { BILLBOARD_INSTANCE_FLOATS, type DrawInstancedBillboardsCommand } from '@ure/renderer-core';
+import {
+  BILLBOARD_INSTANCE_FLOATS,
+  type BillboardShadingMode,
+  type DrawInstancedBillboardsCommand,
+} from '@ure/renderer-core';
 import type { GlTextureRecord } from './gl-resources';
 import type { GlStateAndResources } from './gl-state';
 import { toneMappingToInt } from './gl-uniforms';
@@ -7,16 +11,27 @@ import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
 const QUAD_CORNERS = new Float32Array([-0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5]);
 const QUAD_INDICES = new Uint16Array([0, 1, 2, 0, 2, 3]);
 const INSTANCE_STRIDE_BYTES = BILLBOARD_INSTANCE_FLOATS * 4; // 48 bytes
+const VEL_STRIDE_BYTES = 12; // 3 floats
+
+function shadingModeToInt(mode: BillboardShadingMode | undefined): number {
+  if (mode === 'fire') return 1;
+  if (mode === 'smoke') return 2;
+  if (mode === 'spark') return 3;
+  if (mode === 'frost') return 4;
+  if (mode === 'electric') return 5;
+  return 0;
+}
 
 /**
- * Persistent WebGL2 GPU-instanced billboard / particle renderer (`gl.drawElementsInstanced`).
- * Renders thousands of particles in 1 draw call with dynamic instance VBO growth and zero GC leaks.
+ * Persistent WebGL2 GPU-instanced stylized particle/billboard renderer (`gl.drawElementsInstanced`).
+ * Supports Dual-Blend premultiplied alpha, 3D velocity-stretched sparks, FBM erosion & sun-lit smoke.
  */
 export class GlBillboardInstancedRenderer {
   private vao: WebGLVertexArrayObject | null = null;
   private quadVbo: WebGLBuffer | null = null;
   private quadIbo: WebGLBuffer | null = null;
   private instanceVbo: WebGLBuffer | null = null;
+  private velocityVbo: WebGLBuffer | null = null;
   private capacityInstances = 0;
 
   public initialize(gl: WebGL2RenderingContext): void {
@@ -24,7 +39,10 @@ export class GlBillboardInstancedRenderer {
     this.quadVbo = gl.createBuffer();
     this.quadIbo = gl.createBuffer();
     this.instanceVbo = gl.createBuffer();
-    if (!this.vao || !this.quadVbo || !this.quadIbo || !this.instanceVbo) return;
+    this.velocityVbo = gl.createBuffer();
+    if (!this.vao || !this.quadVbo || !this.quadIbo || !this.instanceVbo || !this.velocityVbo) {
+      return;
+    }
 
     gl.bindVertexArray(this.vao);
 
@@ -50,6 +68,15 @@ export class GlBillboardInstancedRenderer {
       }
     }
 
+    // Optional per-instance 3D velocity attribute (location = 4, divisor = 1)
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.velocityVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, this.capacityInstances * VEL_STRIDE_BYTES, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 3, gl.FLOAT, false, VEL_STRIDE_BYTES, 0);
+    if (typeof gl.vertexAttribDivisor === 'function') {
+      gl.vertexAttribDivisor(4, 1);
+    }
+
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
@@ -63,7 +90,7 @@ export class GlBillboardInstancedRenderer {
     fallbackWhite: GlTextureRecord,
   ): void {
     const { batch, camera, environment, applyOutputEncoding } = command;
-    if (!this.vao || !this.instanceVbo || batch.instanceCount <= 0) return;
+    if (!this.vao || !this.instanceVbo || !this.velocityVbo || batch.instanceCount <= 0) return;
 
     const floatCount = batch.instanceCount * BILLBOARD_INSTANCE_FLOATS;
     if (batch.instanceData.length < floatCount) return;
@@ -72,9 +99,13 @@ export class GlBillboardInstancedRenderer {
         ? batch.instanceData
         : batch.instanceData.subarray(0, floatCount);
 
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceVbo);
-    if (batch.instanceCount > this.capacityInstances) {
+    const grew = batch.instanceCount > this.capacityInstances;
+    if (grew) {
       this.capacityInstances = Math.max(batch.instanceCount, this.capacityInstances * 2);
+    }
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceVbo);
+    if (grew) {
       gl.bufferData(
         gl.ARRAY_BUFFER,
         this.capacityInstances * INSTANCE_STRIDE_BYTES,
@@ -87,13 +118,34 @@ export class GlBillboardInstancedRenderer {
       gl.bufferData(gl.ARRAY_BUFFER, uploadSlice, gl.DYNAMIC_DRAW);
     }
 
+    const velFloats = batch.instanceCount * 3;
+    const hasVelocity = Boolean(batch.velocityData && batch.velocityData.length >= velFloats);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.velocityVbo);
+    if (grew) {
+      gl.bufferData(gl.ARRAY_BUFFER, this.capacityInstances * VEL_STRIDE_BYTES, gl.DYNAMIC_DRAW);
+    }
+    if (hasVelocity && batch.velocityData) {
+      const velSlice =
+        batch.velocityData.length === velFloats
+          ? batch.velocityData
+          : batch.velocityData.subarray(0, velFloats);
+      if (typeof gl.bufferSubData === 'function') {
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, velSlice);
+      } else {
+        gl.bufferData(gl.ARRAY_BUFFER, velSlice, gl.DYNAMIC_DRAW);
+      }
+    }
+
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
     store.setColorOnlyDrawBuffer(gl, true);
-    if (batch.blendMode === 'alpha') {
+    const isPremul = batch.blendMode === 'premultiplied';
+    if (isPremul) {
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    } else if (batch.blendMode === 'alpha') {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     } else {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
@@ -105,20 +157,38 @@ export class GlBillboardInstancedRenderer {
       store.activeProgramId = prog.id;
     }
 
-    gl.uniformMatrix4fv(
-      getCachedUniformLocation(gl, prog, 'u_viewMatrix'),
-      false,
-      camera.viewMatrix.elements,
+    const loc = (n: string) => getCachedUniformLocation(gl, prog, n);
+    gl.uniformMatrix4fv(loc('u_viewMatrix'), false, camera.viewMatrix.elements);
+    gl.uniformMatrix4fv(loc('u_viewProjection'), false, camera.viewProjectionMatrix.elements);
+    gl.uniform2f(loc('u_tiles'), Math.max(1, batch.tilesX ?? 1), Math.max(1, batch.tilesY ?? 1));
+    gl.uniform1i(loc('u_hasVelocity'), hasVelocity ? 1 : 0);
+    gl.uniform1f(loc('u_stretchFactor'), batch.stretchFactor ?? 0.18);
+    gl.uniform1i(loc('u_shadingMode'), shadingModeToInt(batch.shadingMode));
+    gl.uniform1i(loc('u_premultiplied'), isPremul ? 1 : 0);
+    gl.uniform1f(loc('u_time'), batch.time ?? 0);
+    gl.uniform3f(
+      loc('u_sunDir'),
+      environment.sun.direction.x,
+      environment.sun.direction.y,
+      environment.sun.direction.z,
     );
-    gl.uniformMatrix4fv(
-      getCachedUniformLocation(gl, prog, 'u_viewProjection'),
-      false,
-      camera.viewProjectionMatrix.elements,
+    gl.uniform3f(
+      loc('u_sunColor'),
+      environment.sun.color.r * environment.sun.intensity * 0.55,
+      environment.sun.color.g * environment.sun.intensity * 0.55,
+      environment.sun.color.b * environment.sun.intensity * 0.55,
     );
-    gl.uniform2f(
-      getCachedUniformLocation(gl, prog, 'u_tiles'),
-      Math.max(1, batch.tilesX ?? 1),
-      Math.max(1, batch.tilesY ?? 1),
+    gl.uniform3f(
+      loc('u_ambientSky'),
+      environment.ambient.skyColor.r,
+      environment.ambient.skyColor.g,
+      environment.ambient.skyColor.b,
+    );
+    gl.uniform3f(
+      loc('u_ambientGround'),
+      environment.ambient.groundColor.r,
+      environment.ambient.groundColor.g,
+      environment.ambient.groundColor.b,
     );
 
     const texRec = batch.texture ? (store.textures.get(batch.texture.id) ?? null) : null;
@@ -182,11 +252,13 @@ export class GlBillboardInstancedRenderer {
       if (this.quadVbo) gl.deleteBuffer(this.quadVbo);
       if (this.quadIbo) gl.deleteBuffer(this.quadIbo);
       if (this.instanceVbo) gl.deleteBuffer(this.instanceVbo);
+      if (this.velocityVbo) gl.deleteBuffer(this.velocityVbo);
     }
     this.vao = null;
     this.quadVbo = null;
     this.quadIbo = null;
     this.instanceVbo = null;
+    this.velocityVbo = null;
     this.capacityInstances = 0;
   }
 }

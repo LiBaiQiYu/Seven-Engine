@@ -9,6 +9,7 @@ export interface GlFramebufferRecord {
   readonly depthTexture: WebGLTexture | null;
   readonly width: number;
   readonly height: number;
+  readonly hasColorMipmaps: boolean;
 }
 
 export interface GlShadowMapRecord {
@@ -36,6 +37,7 @@ export function createGlFramebuffer(
   const colorTextures: WebGLTexture[] = [];
   const hdrSupported = useHdrColor && Boolean(gl.RGBA16F) && Boolean(gl.HALF_FLOAT);
 
+  const wantMipmaps = Boolean(desc.generateColorMipmaps);
   for (let i = 0; i < colorCount; i++) {
     const tex = gl.createTexture();
     if (!tex) {
@@ -56,7 +58,12 @@ export function createGlFramebuffer(
       hdrSupported ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE,
       null,
     );
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    const useMipsOnTex = wantMipmaps && i === 0;
+    gl.texParameteri(
+      gl.TEXTURE_2D,
+      gl.TEXTURE_MIN_FILTER,
+      useMipsOnTex ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
+    );
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -139,6 +146,12 @@ export function createGlFramebuffer(
     }
   }
 
+  // Allocate mip chain storage on color0 after final format fallback so SceneColorPyramid is immediately complete
+  if (wantMipmaps && colorTextures[0] && typeof gl.generateMipmap === 'function') {
+    gl.bindTexture(gl.TEXTURE_2D, colorTextures[0]);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
+
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.bindTexture(gl.TEXTURE_2D, null);
   gl.bindRenderbuffer(gl.RENDERBUFFER, null);
@@ -151,6 +164,7 @@ export function createGlFramebuffer(
     depthTexture,
     width: desc.width,
     height: desc.height,
+    hasColorMipmaps: wantMipmaps,
   };
 }
 
@@ -203,6 +217,19 @@ export function copyGlFramebuffer(
       gl.DEPTH_BUFFER_BIT,
       gl.NEAREST,
     );
+  }
+
+  // Generate hardware SceneColorPyramid mipmap chain on color0 when requested (ADR-0019)
+  if (
+    options.generateMipmaps &&
+    dst.hasColorMipmaps &&
+    dst.colorTextures[0] &&
+    typeof gl.generateMipmap === 'function'
+  ) {
+    gl.activeTexture(gl.TEXTURE0 + 7);
+    gl.bindTexture(gl.TEXTURE_2D, dst.colorTextures[0]);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, src ? src.framebuffer : null);

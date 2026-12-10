@@ -51,9 +51,9 @@ void main() {
   vec2 edgeDamp = smoothstep(vec2(0.0), vec2(0.08), v_uv) * smoothstep(vec2(1.0), vec2(0.92), v_uv);
   float edgeMask = edgeDamp.x * edgeDamp.y;
   vec2 wobble = vec2(
-    sin(v_uv.y * 16.0 + u_time * 2.4) + 0.5 * cos(v_uv.x * 11.0 - u_time * 1.9),
-    cos(v_uv.x * 14.0 + u_time * 2.1) + 0.5 * sin(v_uv.y * 19.0 - u_time * 2.7)
-  ) * (0.0038 * u_distortionStrength * u_submersion * edgeMask);
+    sin(v_uv.y * 16.0 + u_time * 2.2) + 0.5 * cos(v_uv.x * 11.0 - u_time * 1.7),
+    cos(v_uv.x * 14.0 + u_time * 1.9) + 0.5 * sin(v_uv.y * 19.0 - u_time * 2.4)
+  ) * (0.0014 * u_distortionStrength * u_submersion * edgeMask);
   vec2 sampleUv = clamp(v_uv + wobble, vec2(0.001), vec2(0.999));
 
   vec3 baseCol = texture(u_sceneColor, sampleUv).rgb;
@@ -72,13 +72,14 @@ void main() {
       vec3 dpx = dFdx(worldPos);
       vec3 dpy = dFdy(worldPos);
       vec3 surfN = normalize(cross(dpx, dpy) + vec3(0.0, 1e-5, 0.0));
-      float upMask = smoothstep(0.0, 0.52, abs(surfN.y));
+      // Horizontal seabed has |surfN.y| ~ 1 while vertical pillar walls have |surfN.y| ~ 0
+      float upMask = smoothstep(0.38, 0.78, abs(surfN.y));
       vec3 L = normalize(u_sunDir);
       vec2 causticXZ = worldPos.xz - (L.xz / max(L.y, 0.25)) * subDepth * 0.65;
       vec3 caustics = evaluateChromaticCaustics(causticXZ, u_time * u_causticsSpeed, u_causticsScale);
       float distFade = exp(-camDist * 0.055);
       float depthFade = exp(-subDepth * 0.18) * smoothstep(0.03, 0.24, subDepth);
-      result += caustics * u_sunColor * (u_causticsIntensity * upMask * distFade * depthFade * 0.78);
+      result += caustics * u_sunColor * (u_causticsIntensity * upMask * distFade * depthFade * 0.92);
     }
   }
 

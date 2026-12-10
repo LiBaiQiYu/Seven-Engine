@@ -179,7 +179,8 @@ async function bootstrap(): Promise<void> {
   const updateSunDirection = (elevDeg: number): void => {
     const renderer = engine.resolve(RENDERER_TOKEN);
     const elev = elevDeg * DEG_TO_RAD;
-    const azim = 36 * DEG_TO_RAD;
+    // Place sun out across the open ocean horizon so GGX wave sparkle, backlit emerald crests & silver clouds shine!
+    const azim = 148 * DEG_TO_RAD;
     const c = Math.cos(elev);
     Object.assign(renderer.environment.sun.direction, {
       x: Math.sin(azim) * c,
@@ -202,59 +203,102 @@ async function bootstrap(): Promise<void> {
         const particles = ctx.resolve(PARTICLES_TOKEN);
         const renderer = ctx.resolve(RENDERER_TOKEN);
 
+        const isCompact = initialVp.logicalWidth < 768;
+
+        // Phase 4: Procedural atmospheric sky + drifting volumetric cumulus clouds (reflected on water)
         renderer.environment.sky.enabled = true;
-        Object.assign(renderer.environment.sky.zenithColor, { r: 0.09, g: 0.36, b: 0.82 });
-        Object.assign(renderer.environment.sky.horizonColor, { r: 0.56, g: 0.82, b: 0.96 });
-        renderer.environment.sky.sunDiscSize = 0.042;
-        renderer.environment.sky.sunHaloIntensity = 1.05;
+        Object.assign(renderer.environment.sky.zenithColor, { r: 0.08, g: 0.34, b: 0.78 });
+        Object.assign(renderer.environment.sky.horizonColor, { r: 0.58, g: 0.8, b: 0.94 });
+        renderer.environment.sky.sunDiscSize = 0.038;
+        renderer.environment.sky.sunHaloIntensity = 0.92;
+        renderer.environment.sky.cloudsEnabled = true;
+        renderer.environment.sky.cloudCoverage = 0.46;
+        renderer.environment.sky.cloudDensity = 0.92;
+        renderer.environment.sky.cloudSpeed = 0.34;
+        renderer.environment.sky.cloudShadowStrength = 0.22;
 
         Object.assign(renderer.environment.sun.color, { r: 1.0, g: 0.95, b: 0.86 });
-        renderer.environment.sun.intensity = 2.85;
+        renderer.environment.sun.intensity = 2.75;
+        Object.assign(renderer.environment.ambient.skyColor, { r: 0.56, g: 0.74, b: 0.94 });
+        renderer.environment.ambient.intensity = 0.44;
+        renderer.environment.ambient.iblIntensity = 0.78;
+
+        // Phase 2: 3-Cascade CSM 2x2 Atlas + Screen-Space Contact Shadows
         renderer.environment.shadows.enabled = true;
+        renderer.environment.shadows.technique = 'csm';
+        renderer.environment.shadows.cascadeCount = 3;
+        renderer.environment.shadows.resolution = isCompact ? 1024 : 2048;
+        renderer.environment.shadows.csmMaxDistance = 56;
+        renderer.environment.shadows.csmBlendFraction = 0.14;
         renderer.environment.shadows.orthoExtent = 22;
         renderer.environment.shadows.far = 64;
+        renderer.environment.shadows.bias = 0.0016;
+        renderer.environment.shadows.normalBias = 0.048;
         renderer.environment.shadows.pcfEnabled = true;
+        renderer.environment.shadows.contactShadowsEnabled = !isCompact;
+        renderer.environment.shadows.contactShadowLength = 0.34;
+        renderer.environment.shadows.contactShadowIntensity = 0.44;
 
+        // Keep open sunlit cove crisp without streaky daylight shaft bands across the ocean
+        renderer.environment.volumetricFog.enabled = false;
+
+        // Phase 3: 16x TAA + CAS Sharpen eliminating capillary water sparkle flicker
+        renderer.environment.taa.enabled = true;
+        renderer.environment.taa.jitterScale = 0.85;
+        renderer.environment.taa.historyWeight = 0.8;
+        renderer.environment.taa.varianceGamma = 1.05;
+        renderer.environment.taa.sharpenStrength = 0.3;
+        renderer.environment.taa.jitterPeriod = 16;
+
+        // Phase 3: Filmic ACES HDR Post-Process
         renderer.environment.postProcess.enabled = true;
         renderer.environment.postProcess.toneMapping = 'aces';
-        renderer.environment.postProcess.exposure = 1.08;
+        renderer.environment.postProcess.exposure = 1.04;
+        renderer.environment.postProcess.contrast = 1.05;
+        renderer.environment.postProcess.saturation = 1.04;
+        renderer.environment.postProcess.vignette = 0.14;
         renderer.environment.postProcess.bloomEnabled = true;
-        renderer.environment.postProcess.bloomThreshold = 1.05;
-        renderer.environment.postProcess.bloomIntensity = 0.52;
+        renderer.environment.postProcess.bloomThreshold = 1.18;
+        renderer.environment.postProcess.bloomIntensity = 0.36;
         renderer.environment.postProcess.fxaaEnabled = true;
+
+        // Phase 1: SceneColorPyramid depth-blurred transmission + Hi-Z Temporal SSR
         renderer.environment.refraction.enabled = true;
         renderer.environment.refraction.quality = 'full';
+        renderer.environment.refraction.sceneColorPyramidEnabled = true;
         renderer.environment.ssr.enabled = true;
         renderer.environment.ssr.hiZEnabled = true;
-        renderer.environment.ssr.halfResolution = initialVp.logicalWidth < 768;
-        renderer.environment.ssr.intensity = 0.85;
-        renderer.environment.ssr.maxSteps = 40;
+        renderer.environment.ssr.halfResolution = isCompact;
+        renderer.environment.ssr.intensity = 1.05;
+        renderer.environment.ssr.maxSteps = isCompact ? 32 : 44;
         renderer.environment.ssr.maxRoughness = 0.42;
+        renderer.environment.ssr.blurRadius = 3.2;
         renderer.environment.ssr.temporalBlend = 0.82;
         renderer.environment.underwater.enabled = true;
         renderer.environment.underwater.waterLevel = 0;
-        renderer.environment.underwater.sunShaftIntensity = 1.15;
-        renderer.environment.underwater.causticsIntensity = 1.55;
+        renderer.environment.underwater.sunShaftIntensity = 0.95;
+        renderer.environment.underwater.causticsIntensity = 1.25;
+        renderer.environment.underwater.distortionStrength = 0.16;
 
         const builtCove = buildCoastalCoveScene(scene, renderer, materials);
         coveScene = builtCove;
 
-        // Interactive 2D Ripple & Shoreline Field covering central 44m x 44m cove
-        const rippleRes = 96;
+        // High-res 128x128 2D Ripple & Shoreline Field covering central 36m x 36m cove (crisp non-jelly rings)
+        const rippleRes = 128;
         rippleField = new WaterRippleField({
           resolution: rippleRes,
-          minX: -22,
-          minZ: -22,
-          sizeX: 44,
-          sizeZ: 44,
-          waveStiffness: 0.21,
-          damping: 0.955,
-          foamDecay: 1.9,
+          minX: -18,
+          minZ: -18,
+          sizeX: 36,
+          sizeZ: 36,
+          waveStiffness: 0.22,
+          damping: 0.946,
+          foamDecay: 2.35,
         });
         rippleField.bakeShorelineFromHeightmap(
           (wx, wz) => builtCove.heightmap.getHeightAt(wx, wz),
           0,
-          2.6,
+          2.8,
         );
 
         interactionPixels = new Uint8Array(rippleRes * rippleRes * 4);
@@ -276,7 +320,7 @@ async function bootstrap(): Promise<void> {
           baseLevel: 0,
           preset: 'coastal',
           chopScale: 1.0,
-          shoreWaveDamping: 0.82,
+          shoreWaveDamping: 0.86,
           rippleField,
         });
 
@@ -284,8 +328,8 @@ async function bootstrap(): Promise<void> {
           id: 'fluid:ocean-grid',
           width: 64,
           depth: 64,
-          segmentsX: 112,
-          segmentsZ: 112,
+          segmentsX: 160,
+          segmentsZ: 160,
           maxWaveHeightMargin: 3.5,
         });
         renderer.uploadMesh(waterMesh);
@@ -293,29 +337,32 @@ async function bootstrap(): Promise<void> {
         waterMat = new Material({
           id: 'mat:fluid-ocean',
           shadingModel: 'water',
+          ssrIntensity: 1.15,
           water: {
-            shallowColor: { r: 0.05, g: 0.62, b: 0.66, a: 1 },
-            deepColor: { r: 0.012, g: 0.1, b: 0.24, a: 1 },
-            absorptionRgb: [0.46, 0.155, 0.072],
+            shallowColor: { r: 0.04, g: 0.38, b: 0.44, a: 1 },
+            deepColor: { r: 0.008, g: 0.065, b: 0.16, a: 1 },
+            absorptionRgb: [0.54, 0.19, 0.095],
             fresnelF0: 0.02,
-            fresnelPower: 4.8,
-            refractionStrength: 0.56,
-            chromaticDispersion: 0.3,
-            normalDetailScaleA: 0.48,
-            normalDetailScaleB: 1.25,
-            normalDetailStrength: 0.68,
-            causticsScale: 0.62,
-            causticsIntensity: 1.35,
-            causticsSpeed: 1.15,
-            causticsDepthFade: 0.24,
-            foamCrestThreshold: 0.44,
-            foamCrestIntensity: 0.95,
-            foamShoreWidth: 0.58,
-            foamShoreIntensity: 0.95,
-            foamNoiseScale: 0.78,
-            shoreWaveDamping: 0.82,
+            fresnelPower: 5.0,
+            refractionStrength: 0.34,
+            chromaticDispersion: 0.06,
+            normalDetailScaleA: 0.62,
+            normalDetailScaleB: 1.65,
+            normalDetailStrength: 0.62,
+            normalScrollA: [0.16, 0.09],
+            normalScrollB: [-0.12, 0.18],
+            causticsScale: 0.68,
+            causticsIntensity: 1.15,
+            causticsSpeed: 0.95,
+            causticsDepthFade: 0.28,
+            foamCrestThreshold: 0.48,
+            foamCrestIntensity: 0.78,
+            foamShoreWidth: 0.42,
+            foamShoreIntensity: 0.72,
+            foamNoiseScale: 1.05,
+            shoreWaveDamping: 0.86,
             interactionTexture: interTex,
-            interactionBounds: [-22, -22, 44, 44],
+            interactionBounds: [-18, -18, 36, 36],
           },
         });
         if (waterMat.water) {
@@ -394,9 +441,23 @@ async function bootstrap(): Promise<void> {
           camera.applyViewport(viewport);
         });
 
-        // Initial welcoming splash ripples near floating raft & ruins
-        rippleField.addImpulse(-1.6, 0.2, 2.2, 0.72, 0.85);
-        rippleField.addImpulse(2.2, -1.0, 1.9, 0.65, 0.75);
+        // Gentle initial concentric ripples near floating raft & ruins
+        rippleField.applyBodyInteraction({
+          x: -1.6,
+          z: 0.2,
+          radius: 1.1,
+          submergedVolume: 0.85,
+          vy: -1.6,
+          energy: 0.55,
+        });
+        rippleField.applyBodyInteraction({
+          x: 2.2,
+          z: -1.0,
+          radius: 0.95,
+          submergedVolume: 0.65,
+          vy: -1.4,
+          energy: 0.45,
+        });
       },
       update: (dt) => {
         const safeDt = Math.min(0.05, Math.max(0, dt));
@@ -426,6 +487,7 @@ async function bootstrap(): Promise<void> {
 
           waterMat.water.time = simTime;
           waterSurface.packUniforms(waterMat.water.gerstnerWaves, waterMat.water.gerstnerParams);
+          renderer.environment.sky.cloudTime = simTime;
 
           // Exact wave-aware underwater camera detection!
           const liveSurfaceY = waterSurface.sampleHeightAt(
@@ -553,20 +615,23 @@ async function bootstrap(): Promise<void> {
     btnPresetCoastal.classList.toggle('active-cyan', preset === 'coastal');
     btnPresetStorm.classList.toggle('active-cyan', preset === 'stormyOcean');
     if (preset === 'stormyOcean') {
-      waterMat.water.foamCrestThreshold = 0.24;
-      waterMat.water.foamCrestIntensity = 1.55;
+      waterMat.water.foamCrestThreshold = 0.34;
+      waterMat.water.foamCrestIntensity = 1.15;
+      waterMat.water.normalDetailStrength = 0.78;
       rangeChop.value = '1.35';
       waterSurface.chopScale = 1.35;
       valChop.textContent = '1.35×';
     } else if (preset === 'calmLake') {
-      waterMat.water.foamCrestThreshold = 0.45;
-      waterMat.water.foamCrestIntensity = 0.75;
+      waterMat.water.foamCrestThreshold = 0.62;
+      waterMat.water.foamCrestIntensity = 0.45;
+      waterMat.water.normalDetailStrength = 0.36;
       rangeChop.value = '0.65';
       waterSurface.chopScale = 0.65;
       valChop.textContent = '0.65×';
     } else {
-      waterMat.water.foamCrestThreshold = 0.34;
-      waterMat.water.foamCrestIntensity = 1.15;
+      waterMat.water.foamCrestThreshold = 0.48;
+      waterMat.water.foamCrestIntensity = 0.78;
+      waterMat.water.normalDetailStrength = 0.62;
       rangeChop.value = '1.0';
       waterSurface.chopScale = 1.0;
       valChop.textContent = '1.00×';

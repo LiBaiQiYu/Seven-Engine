@@ -6,8 +6,9 @@ import type { ColorLike, Vec3Like, Vector3 } from '@ure/math';
  */
 export const PARTICLE_INSTANCE_FLOATS = 12;
 
-export type ParticleBlendMode = 'additive' | 'alpha';
+export type ParticleBlendMode = 'additive' | 'alpha' | 'premultiplied';
 export type ParticleBillboardMode = 'camera' | 'stretched';
+export type ParticleShadingMode = 'standard' | 'fire' | 'smoke' | 'spark' | 'frost' | 'electric';
 
 export type EmitterShape =
   | { readonly kind: 'point' }
@@ -74,6 +75,16 @@ export interface ParticleEmitterConfig {
   readonly textureAnimCycles?: number | undefined;
   readonly blendMode?: ParticleBlendMode | undefined;
   readonly billboardMode?: ParticleBillboardMode | undefined;
+  /** Stylized procedural shader mode (`'standard' | 'fire' | 'smoke' | 'spark' | 'frost' | 'electric'`). */
+  readonly shadingMode?: ParticleShadingMode | undefined;
+  /** Screen-space velocity elongation scale when `billboardMode === 'stretched'` (default `0.18`). */
+  readonly stretchFactor?: number | undefined;
+  /** Divergence-free 3D Curl Noise turbulence acceleration in m/s² (`0` = disabled, ADR-0024). */
+  readonly curlNoiseStrength?: number | undefined;
+  /** Spatial frequency of Curl Noise swirls in rad/m (default `1.2`). */
+  readonly curlNoiseFrequency?: number | undefined;
+  /** Temporal evolution speed of Curl Noise field (default `1.0`). */
+  readonly curlNoiseSpeed?: number | undefined;
   /** Optional infinite horizontal collision plane height `y = collisionPlaneY`. */
   readonly collisionPlaneY?: number | null | undefined;
   /** Optional custom surface height collision callback (overrides `collisionPlaneY` when provided). */

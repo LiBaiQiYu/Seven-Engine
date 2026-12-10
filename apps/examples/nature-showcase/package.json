@@ -1,0 +1,29 @@
+{
+  "name": "@ure/example-nature-showcase",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5180",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4180"
+  },
+  "dependencies": {
+    "@ure/camera": "workspace:*",
+    "@ure/core": "workspace:*",
+    "@ure/debug": "workspace:*",
+    "@ure/dynamics": "workspace:*",
+    "@ure/geometry": "workspace:*",
+    "@ure/input": "workspace:*",
+    "@ure/math": "workspace:*",
+    "@ure/renderer-core": "workspace:*",
+    "@ure/renderer-webgl2": "workspace:*",
+    "@ure/scene": "workspace:*",
+    "@ure/terrain": "workspace:*",
+    "@ure/vfx": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}

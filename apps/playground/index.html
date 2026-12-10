@@ -38,6 +38,7 @@
             <div class="stat"><span>Assets</span><strong id="stat-assets">--</strong></div>
             <div class="stat"><span>Backend</span><strong id="stat-backend">WebGL2</strong></div>
             <div class="stat"><span>ECS / Trig</span><strong id="stat-ecs">--</strong></div>
+            <div class="stat"><span>GPU / RT</span><strong id="stat-gpu-pass">--</strong></div>
             <div class="stat"><span>Picked</span><strong id="stat-picked">None</strong></div>
           </section>
 
@@ -47,6 +48,18 @@
               <span id="sparkline-meta">Avg -- · P95 --ms</span>
             </div>
             <canvas id="profiler-sparkline" width="256" height="44"></canvas>
+            <div
+              id="pass-profile-line"
+              style="
+                margin-top: 4px;
+                font-size: 10px;
+                line-height: 1.35;
+                opacity: 0.85;
+                font-family: ui-monospace, monospace;
+              "
+            >
+              Passes: --
+            </div>
           </section>
 
           <section class="control-group">
@@ -63,6 +76,7 @@
               <option value="performance">Performance (512px · 无后处理)</option>
               <option value="balanced" selected>Balanced (1024px PCF · ACES)</option>
               <option value="quality">Quality (2048px PCF · 高清)</option>
+              <option value="ultra">Ultra (4096px PCF · 64-Step SSR)</option>
             </select>
           </section>
 

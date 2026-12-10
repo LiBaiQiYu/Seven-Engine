@@ -57,7 +57,11 @@ export function createGlMesh(gl: WebGL2RenderingContext, desc: GpuMeshDesc): GlM
 
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, prim.vertexData, gl.STATIC_DRAW);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      prim.vertexData,
+      prim.dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW,
+    );
 
     for (const attr of prim.attributes) {
       gl.enableVertexAttribArray(attr.location);
@@ -131,6 +135,19 @@ export function destroyGlMesh(gl: WebGL2RenderingContext, record: GlMeshRecord):
     if (prim.skinVbo) gl.deleteBuffer(prim.skinVbo);
     if (prim.ibo) gl.deleteBuffer(prim.ibo);
   }
+}
+
+export function updateGlMeshVertices(
+  gl: WebGL2RenderingContext,
+  record: GlMeshRecord,
+  primitiveIndex: number,
+  vertexData: Float32Array,
+): void {
+  const prim = record.primitives[primitiveIndex];
+  if (!prim) return;
+  gl.bindBuffer(gl.ARRAY_BUFFER, prim.vbo);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertexData);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
 }
 
 export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): GlTextureRecord {

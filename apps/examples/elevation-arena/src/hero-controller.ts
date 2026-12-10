@@ -18,6 +18,7 @@ import {
 } from '@ure/renderer-core';
 import type { Scene, SceneNode } from '@ure/scene';
 import type { ArenaMapData } from './arena-map';
+import type { BlackHolePullSample } from './black-hole-ability';
 
 /** Subtle tileable optical-lens ripple normal map enhancing refraction on flat voxel facets. */
 function createOpticalCloakNormalDesc(): TextureDesc {
@@ -145,6 +146,7 @@ export class ArenaHeroController {
   private lastClickZ = 0;
   private clickPulseAge = 99;
   private isMovingNow = false;
+  private gravityStatus: 'none' | 'pulled' | 'trapped' = 'none';
   private readonly rotQuat = new Quaternion();
 
   public constructor(
@@ -169,7 +171,14 @@ export class ArenaHeroController {
 
   public get currentFsmState(): string {
     const base = this.fsm?.currentState ?? (this.isMovingNow ? 'Walk' : 'Idle');
-    return this.cloakFactor > 0.05 ? `${base} · 隐身` : base;
+    const cloakTag = this.cloakFactor > 0.05 ? ' · 隐身' : '';
+    const gravTag =
+      this.gravityStatus === 'trapped'
+        ? ' · 引力束缚'
+        : this.gravityStatus === 'pulled'
+          ? ' · 引力牵引'
+          : '';
+    return `${base}${cloakTag}${gravTag}`;
   }
 
   public get isCloaked(): boolean {
@@ -431,56 +440,78 @@ export class ArenaHeroController {
     this.fsm?.setTrigger('wave');
   }
 
-  public update(deltaTime: number): void {
+  public update(deltaTime: number, gravityPull?: BlackHolePullSample | null): void {
     const dt = Math.min(0.05, Math.max(0, deltaTime));
     this.clickPulseAge += dt;
 
     let moved = false;
-    const wp = this.waypoints[0];
-    if (wp) {
-      const dx = wp.x - this.position.x;
-      const dz = wp.z - this.position.z;
-      const dist = Math.hypot(dx, dz);
+    const trapped = Boolean(gravityPull?.immobilized);
+    this.gravityStatus = trapped ? 'trapped' : gravityPull ? 'pulled' : 'none';
 
-      if (dist <= 0.22) {
-        this.waypoints.shift();
-      } else {
-        const dirX = dx / dist;
-        const dirZ = dz / dist;
-        const step = Math.min(dist, this.moveSpeed * dt);
-        const nx = this.position.x + dirX * step;
-        const nz = this.position.z + dirZ * step;
+    if (trapped) {
+      // Completely bound inside the Black Hole control radius: own locomotion suppressed!
+      this.waypoints.length = 0;
+    } else {
+      const wp = this.waypoints[0];
+      if (wp) {
+        const dx = wp.x - this.position.x;
+        const dz = wp.z - this.position.z;
+        const dist = Math.hypot(dx, dz);
 
-        if (this.map.isWalkable(nx, nz)) {
-          this.position.x = nx;
-          this.position.z = nz;
-          moved = true;
+        if (dist <= 0.22) {
+          this.waypoints.shift();
         } else {
-          const angles = [0.55, -0.55, 1.05, -1.05];
-          for (const a of angles) {
-            const c = Math.cos(a);
-            const s = Math.sin(a);
-            const sx = this.position.x + (dirX * c - dirZ * s) * step * 0.85;
-            const sz = this.position.z + (dirX * s + dirZ * c) * step * 0.85;
-            if (this.map.isWalkable(sx, sz)) {
-              this.position.x = sx;
-              this.position.z = sz;
-              moved = true;
-              break;
+          const dirX = dx / dist;
+          const dirZ = dz / dist;
+          const step = Math.min(dist, this.moveSpeed * dt);
+          const nx = this.position.x + dirX * step;
+          const nz = this.position.z + dirZ * step;
+
+          if (this.map.isWalkable(nx, nz)) {
+            this.position.x = nx;
+            this.position.z = nz;
+            moved = true;
+          } else {
+            const angles = [0.55, -0.55, 1.05, -1.05];
+            for (const a of angles) {
+              const c = Math.cos(a);
+              const s = Math.sin(a);
+              const sx = this.position.x + (dirX * c - dirZ * s) * step * 0.85;
+              const sz = this.position.z + (dirX * s + dirZ * c) * step * 0.85;
+              if (this.map.isWalkable(sx, sz)) {
+                this.position.x = sx;
+                this.position.z = sz;
+                moved = true;
+                break;
+              }
+            }
+            if (!moved) {
+              this.waypoints.shift();
             }
           }
-          if (!moved) {
-            this.waypoints.shift();
+
+          if (moved) {
+            const targetYaw = Math.atan2(dirX, dirZ);
+            let deltaYaw = targetYaw - this.yaw;
+            while (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
+            while (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
+            this.yaw += deltaYaw * Math.min(1, dt * 13);
           }
         }
+      }
+    }
 
-        if (moved) {
-          const targetYaw = Math.atan2(dirX, dirZ);
-          let deltaYaw = targetYaw - this.yaw;
-          while (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
-          while (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
-          this.yaw += deltaYaw * Math.min(1, dt * 13);
-        }
+    // Apply physical Black Hole gravitational displacement (closer = stronger pull; trapped = swirled inward)
+    if (gravityPull) {
+      const lim = this.map.worldSize * 0.5 - 1.4;
+      const gx = clamp(this.position.x + gravityPull.pullX * dt, -lim, lim);
+      const gz = clamp(this.position.z + gravityPull.pullZ * dt, -lim, lim);
+      if (trapped || this.map.isWalkable(gx, gz)) {
+        this.position.x = gx;
+        this.position.z = gz;
+      }
+      if (trapped) {
+        this.yaw += dt * 4.5;
       }
     }
 

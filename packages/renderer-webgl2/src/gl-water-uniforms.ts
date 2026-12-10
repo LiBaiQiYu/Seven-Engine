@@ -84,6 +84,17 @@ export function uploadWaterUniforms(
     env.sky.groundColor.g,
     env.sky.groundColor.b,
   );
+  gl.uniform1i(
+    getCachedUniformLocation(gl, prog, 'u_cloudsEnabled'),
+    env.sky.cloudsEnabled ? 1 : 0,
+  );
+  gl.uniform1f(
+    getCachedUniformLocation(gl, prog, 'u_cloudCoverage'),
+    env.sky.cloudCoverage ?? 0.48,
+  );
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_cloudDensity'), env.sky.cloudDensity ?? 0.95);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_cloudSpeed'), env.sky.cloudSpeed ?? 0.45);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_cloudTime'), env.sky.cloudTime ?? 0);
   gl.uniform3f(
     getCachedUniformLocation(gl, prog, 'u_ambientSky'),
     env.ambient.skyColor.r,
@@ -211,6 +222,10 @@ export function uploadWaterUniforms(
   gl.bindTexture(gl.TEXTURE_2D, colorCopyTex ?? fallbackWhite.texture);
   gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_sceneColorCopy'), 7);
   gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasSceneColorCopy'), colorCopyTex ? 1 : 0);
+  gl.uniform1f(
+    getCachedUniformLocation(gl, prog, 'u_sceneColorPyramidMaxMip'),
+    colorCopyTex ? (cmd.sceneColorPyramidMaxMip ?? 0) : 0,
+  );
 
   const depthCopyTex =
     cmd.hasSceneDepthCopy && sceneCopy?.depthTexture ? sceneCopy.depthTexture : null;

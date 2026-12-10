@@ -421,10 +421,15 @@ async function bootstrapPlayground(): Promise<void> {
           frameTimeMs: engine.time.frameTime * 1000,
           physicsMs: physStats.totalStepTimeMs,
           renderSubmitMs: stats.renderSubmitTimeMs,
+          gpuFrameTimeMs: stats.gpuFrameTimeMs,
           drawCalls: stats.drawCalls,
           triangles: stats.triangles,
+          renderTargetSwitches: stats.renderTargetSwitches,
+          framebufferCopies: stats.framebufferCopies,
+          activeRenderTargets: stats.activeRenderTargets,
           geometryMemoryBytes: stats.geometryMemoryBytes,
           textureMemoryBytes: stats.textureMemoryBytes,
+          passTimings: stats.passTimings,
         });
 
         const profileSummary = debug.profiler.getSummary();

@@ -4,26 +4,33 @@ import type {
   PostProcessConfig,
   PostProcessDistortionInput,
   PostProcessSsrInput,
+  PostProcessTaaInput,
   PostProcessUnderwaterInput,
+  PostProcessVolumetricInput,
 } from '@ure/renderer-core';
+import { GlBloomPass } from './gl-bloom-pass';
 import type { GlBuiltInResources } from './gl-programs';
 import { GlSsrPipeline } from './gl-ssr-pipeline';
 import type { GlStateAndResources } from './gl-state';
+import { GlTaaDofPipeline } from './gl-taa-pipeline';
 import { type GlFramebufferRecord, createGlFramebuffer, destroyGlFramebuffer } from './gl-targets';
 import { uploadUnderwaterUniforms } from './gl-underwater-uniforms';
 import { uploadPostProcessUniforms } from './gl-uniforms';
 import { getCachedUniformLocation } from './gl-utils';
+import { GlVolumetricPipeline } from './gl-volumetric-pipeline';
 
 /**
- * Multi-stage WebGL2 Post-Process Pipeline: Underwater -> Distortion -> Hi-Z Temporal SSR
- * -> Half-Res Separable HDR Bloom -> ACES Tone Mapping -> FXAA 3.11.
+ * Multi-stage WebGL2 Post-Process Pipeline: Underwater -> Hi-Z Temporal SSR -> Distortion
+ * -> Volumetric Fog/God Rays & Contact Shadows -> Half-Res HDR Bloom -> ACES -> FXAA 3.11.
  */
 export class GlPostProcessPipeline {
   private readonly ssrPipeline = new GlSsrPipeline();
-  private underwaterTarget: GlFramebufferRecord | null = null;
-  private distortionResolveTarget: GlFramebufferRecord | null = null;
-  private bloomPing: GlFramebufferRecord | null = null;
-  private bloomPong: GlFramebufferRecord | null = null;
+  private readonly volumetricPipeline = new GlVolumetricPipeline();
+  private readonly taaDofPipeline = new GlTaaDofPipeline();
+  private readonly bloomPass = new GlBloomPass();
+  /** Shared full-resolution HDR transient ping-pong pair reused across underwater & distortion resolve. */
+  private hdrResolveA: GlFramebufferRecord | null = null;
+  private hdrResolveB: GlFramebufferRecord | null = null;
   private fxaaTarget: GlFramebufferRecord | null = null;
 
   public execute(
@@ -37,6 +44,8 @@ export class GlPostProcessPipeline {
     distortion?: PostProcessDistortionInput | null,
     underwater?: PostProcessUnderwaterInput | null,
     ssr?: PostProcessSsrInput | null,
+    volumetric?: PostProcessVolumetricInput | null,
+    taa?: PostProcessTaaInput | null,
   ): void {
     if (!builtIn.fullscreenVao) return;
     const src = store.framebuffers.get(sourceTarget.id);
@@ -53,13 +62,14 @@ export class GlPostProcessPipeline {
     store.activePipelineState = null;
 
     let sceneColorTex: WebGLTexture = rawSceneColorTex;
+    let usedHdrA = false;
 
     // 0a. Optional Underwater Perspective Post-Pass (world caustics + Beer-Lambert fog + sun shafts)
     if (underwater && underwater.config.enabled && underwater.config.submersion > 0.001) {
-      this.ensureUnderwaterTarget(gl, fullW, fullH, hasFloatColorBuffer);
-      const uw = this.underwaterTarget;
-      if (uw?.colorTextures[0]) {
+      const uw = this.acquireHdrResolve(gl, 0, fullW, fullH, hasFloatColorBuffer);
+      if (uw.colorTextures[0]) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, uw.framebuffer);
+        store.renderTargetSwitches++;
         gl.viewport(0, 0, fullW, fullH);
         const uwProg = builtIn.underwaterProgram;
         gl.useProgram(uwProg.program);
@@ -79,6 +89,7 @@ export class GlPostProcessPipeline {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, null);
         sceneColorTex = uw.colorTextures[0];
+        usedHdrA = true;
       }
     }
 
@@ -96,18 +107,26 @@ export class GlPostProcessPipeline {
         hasFloatColorBuffer,
         ssr,
       );
+      store.renderTargetSwitches += 4;
       store.activeProgramId = null;
+      usedHdrA = false;
     } else {
       this.ssrPipeline.resetHistory();
     }
 
-    // 0c. Optional Screen-Space Gravitational Lensing / Black Hole Resolve (feeds HDR Photon Ring & Disk into Bloom!)
+    // 0c. Optional Screen-Space Gravitational Lensing / Black Hole Resolve (reuses hdrResolveA when free!)
     const distRec = distortion ? (store.framebuffers.get(distortion.target.id) ?? null) : null;
     if (distortion && distRec?.colorTextures[0]) {
-      this.ensureDistortionResolveTarget(gl, fullW, fullH, hasFloatColorBuffer);
-      const resolved = this.distortionResolveTarget;
-      if (resolved?.colorTextures[0]) {
+      const resolved = this.acquireHdrResolve(
+        gl,
+        usedHdrA ? 1 : 0,
+        fullW,
+        fullH,
+        hasFloatColorBuffer,
+      );
+      if (resolved.colorTextures[0]) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, resolved.framebuffer);
+        store.renderTargetSwitches++;
         gl.viewport(0, 0, fullW, fullH);
         const dProg = builtIn.distortionResolveProgram;
         gl.useProgram(dProg.program);
@@ -150,69 +169,93 @@ export class GlPostProcessPipeline {
       }
     }
 
-    // 1. Optional Half-Resolution Separable HDR Bloom (Extract -> H-Blur -> V-Blur)
-    let bloomTex: WebGLTexture | null = null;
-    if (config.bloomEnabled && config.bloomIntensity > 1e-4) {
-      const halfW = Math.max(2, Math.floor(fullW * 0.5));
-      const halfH = Math.max(2, Math.floor(fullH * 0.5));
-      this.ensureBloomTargets(gl, halfW, halfH, hasFloatColorBuffer);
-
-      const ping = this.bloomPing;
-      const pong = this.bloomPong;
-      if (ping && pong && ping.colorTextures[0] && pong.colorTextures[0]) {
-        // 1a. Bright-pass extract -> bloomPing
-        gl.bindFramebuffer(gl.FRAMEBUFFER, ping.framebuffer);
-        gl.viewport(0, 0, halfW, halfH);
-        gl.useProgram(builtIn.bloomExtractProgram.program);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, sceneColorTex);
-        gl.uniform1i(getCachedUniformLocation(gl, builtIn.bloomExtractProgram, 'u_sceneColor'), 0);
-        gl.uniform1f(
-          getCachedUniformLocation(gl, builtIn.bloomExtractProgram, 'u_bloomThreshold'),
-          config.bloomThreshold,
-        );
-        gl.bindVertexArray(builtIn.fullscreenVao);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-        // 1b. Horizontal Gaussian blur: bloomPing -> bloomPong
-        const radius = Math.max(0.5, config.bloomRadius);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, pong.framebuffer);
-        gl.useProgram(builtIn.bloomBlurProgram.program);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, ping.colorTextures[0]);
-        gl.uniform1i(getCachedUniformLocation(gl, builtIn.bloomBlurProgram, 'u_sourceTex'), 0);
-        gl.uniform2f(
-          getCachedUniformLocation(gl, builtIn.bloomBlurProgram, 'u_direction'),
-          radius / halfW,
-          0,
-        );
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-        // 1c. Vertical Gaussian blur: bloomPong -> bloomPing
-        gl.bindFramebuffer(gl.FRAMEBUFFER, ping.framebuffer);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, pong.colorTextures[0]);
-        gl.uniform2f(
-          getCachedUniformLocation(gl, builtIn.bloomBlurProgram, 'u_direction'),
-          0,
-          radius / halfH,
-        );
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, null);
-        bloomTex = ping.colorTextures[0];
-      }
+    // 0d. Optional Shadow-Coupled Volumetric Fog, God Rays & Screen-Space Contact Shadows (ADR-0020)
+    if (
+      volumetric &&
+      src.depthTexture &&
+      (volumetric.config.enabled || volumetric.contactShadowsEnabled)
+    ) {
+      const shadowTex = volumetric.shadowMap
+        ? (store.shadowMaps.get(volumetric.shadowMap.id)?.depthTexture ?? null)
+        : null;
+      const volRes = this.volumetricPipeline.execute(
+        gl,
+        builtIn,
+        sceneColorTex,
+        surfaceTex,
+        src.depthTexture,
+        shadowTex,
+        fullW,
+        fullH,
+        hasFloatColorBuffer,
+        volumetric,
+      );
+      sceneColorTex = volRes.texture;
+      store.renderTargetSwitches += volRes.targetSwitches;
+      store.activeProgramId = null;
     }
 
-    // 2. Composite Pass (Bloom + Exposure + Tone Mapping + Color Grading + Vignette + Gamma)
-    const runFxaa = config.fxaaEnabled;
+    // 0e. Optional Temporal Anti-Aliasing (TAA: Halton jitter + depth motion vectors + YCoCg clip)
+    const taaActive = Boolean(taa && taa.config.enabled && src.depthTexture);
+    if (taaActive && taa && src.depthTexture) {
+      const taaRes = this.taaDofPipeline.executeTaa(
+        gl,
+        builtIn,
+        sceneColorTex,
+        src.depthTexture,
+        fullW,
+        fullH,
+        hasFloatColorBuffer,
+        taa,
+      );
+      sceneColorTex = taaRes.texture;
+      store.renderTargetSwitches += taaRes.targetSwitches;
+      store.activeProgramId = null;
+    } else {
+      this.taaDofPipeline.resetHistory();
+    }
+
+    // 0f. Optional Optical Bokeh Depth of Field (linear HDR 12-tap Vogel disk before Bloom & ACES)
+    const dofCam = taa?.unjitteredCamera ?? volumetric?.camera ?? ssr?.camera ?? null;
+    if (config.dofEnabled && src.depthTexture && dofCam) {
+      const dofRes = this.taaDofPipeline.executeDof(
+        gl,
+        builtIn,
+        sceneColorTex,
+        src.depthTexture,
+        fullW,
+        fullH,
+        hasFloatColorBuffer,
+        config,
+        dofCam,
+      );
+      sceneColorTex = dofRes.texture;
+      store.renderTargetSwitches += dofRes.targetSwitches;
+      store.activeProgramId = null;
+    }
+
+    // 1. Optional Half-Resolution Separable HDR Bloom (Extract -> H-Blur -> V-Blur)
+    const bloomRes = this.bloomPass.execute(
+      gl,
+      builtIn,
+      sceneColorTex,
+      fullW,
+      fullH,
+      config,
+      hasFloatColorBuffer,
+    );
+    const bloomTex = bloomRes.texture;
+    store.renderTargetSwitches += bloomRes.targetSwitches;
+
+    // 2. Composite Pass (CAS Sharpen + CA + Bloom + Exposure + Tone Mapping + Grading + Vignette + Grain)
+    const runFxaa = config.fxaaEnabled && !taaActive;
     if (runFxaa) {
       this.ensureFxaaTarget(gl, fullW, fullH);
     }
     const compositeTarget = runFxaa ? this.fxaaTarget : null;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, compositeTarget ? compositeTarget.framebuffer : null);
+    store.renderTargetSwitches++;
     gl.viewport(0, 0, fullW, fullH);
 
     const compProg = builtIn.postProcessProgram;
@@ -223,7 +266,11 @@ export class GlPostProcessPipeline {
     gl.bindTexture(gl.TEXTURE_2D, sceneColorTex);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, bloomTex ?? builtIn.fallbackWhiteTex.texture);
-    uploadPostProcessUniforms(gl, compProg, config, bloomTex !== null);
+    const sharpen =
+      taaActive && taa && taa.config.debugView !== 'motion-vectors'
+        ? taa.config.sharpenStrength
+        : 0;
+    uploadPostProcessUniforms(gl, compProg, config, bloomTex !== null, fullW, fullH, sharpen);
 
     gl.bindVertexArray(builtIn.fullscreenVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -237,6 +284,7 @@ export class GlPostProcessPipeline {
     // 3. Optional FXAA 3.11 Edge Antialiasing Pass (LDR sRGB compositeTarget -> default backbuffer)
     if (runFxaa && compositeTarget?.colorTextures[0]) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      store.renderTargetSwitches++;
       gl.viewport(0, 0, fullW, fullH);
       const fxaaProg = builtIn.fxaaProgram;
       gl.useProgram(fxaaProg.program);
@@ -258,20 +306,22 @@ export class GlPostProcessPipeline {
 
   public clearWithoutDelete(): void {
     this.ssrPipeline.clearWithoutDelete();
-    this.underwaterTarget = null;
-    this.distortionResolveTarget = null;
-    this.bloomPing = null;
-    this.bloomPong = null;
+    this.volumetricPipeline.clearWithoutDelete();
+    this.taaDofPipeline.clearWithoutDelete();
+    this.bloomPass.clearWithoutDelete();
+    this.hdrResolveA = null;
+    this.hdrResolveB = null;
     this.fxaaTarget = null;
   }
 
   public dispose(gl: WebGL2RenderingContext | null): void {
     this.ssrPipeline.dispose(gl);
+    this.volumetricPipeline.dispose(gl);
+    this.taaDofPipeline.dispose(gl);
+    this.bloomPass.dispose(gl);
     if (gl) {
-      if (this.underwaterTarget) destroyGlFramebuffer(gl, this.underwaterTarget);
-      if (this.distortionResolveTarget) destroyGlFramebuffer(gl, this.distortionResolveTarget);
-      if (this.bloomPing) destroyGlFramebuffer(gl, this.bloomPing);
-      if (this.bloomPong) destroyGlFramebuffer(gl, this.bloomPong);
+      if (this.hdrResolveA) destroyGlFramebuffer(gl, this.hdrResolveA);
+      if (this.hdrResolveB) destroyGlFramebuffer(gl, this.hdrResolveB);
       if (this.fxaaTarget) destroyGlFramebuffer(gl, this.fxaaTarget);
     }
     this.clearWithoutDelete();
@@ -294,46 +344,19 @@ export class GlPostProcessPipeline {
     );
   }
 
-  private ensureUnderwaterTarget(
+  private acquireHdrResolve(
     gl: WebGL2RenderingContext,
+    slot: 0 | 1,
     w: number,
     h: number,
     useHdr: boolean,
-  ): void {
-    this.underwaterTarget = this.ensureTarget(
-      gl,
-      this.underwaterTarget,
-      '__ure_underwater_resolve__',
-      w,
-      h,
-      useHdr,
-    );
-  }
-
-  private ensureDistortionResolveTarget(
-    gl: WebGL2RenderingContext,
-    w: number,
-    h: number,
-    useHdr: boolean,
-  ): void {
-    this.distortionResolveTarget = this.ensureTarget(
-      gl,
-      this.distortionResolveTarget,
-      '__ure_distortion_resolve__',
-      w,
-      h,
-      useHdr,
-    );
-  }
-
-  private ensureBloomTargets(
-    gl: WebGL2RenderingContext,
-    w: number,
-    h: number,
-    useHdr: boolean,
-  ): void {
-    this.bloomPing = this.ensureTarget(gl, this.bloomPing, '__ure_bloom_ping__', w, h, useHdr);
-    this.bloomPong = this.ensureTarget(gl, this.bloomPong, '__ure_bloom_pong__', w, h, useHdr);
+  ): GlFramebufferRecord {
+    if (slot === 0) {
+      this.hdrResolveA = this.ensureTarget(gl, this.hdrResolveA, '__ure_hdr_a__', w, h, useHdr);
+      return this.hdrResolveA;
+    }
+    this.hdrResolveB = this.ensureTarget(gl, this.hdrResolveB, '__ure_hdr_b__', w, h, useHdr);
+    return this.hdrResolveB;
   }
 
   private ensureFxaaTarget(gl: WebGL2RenderingContext, w: number, h: number): void {

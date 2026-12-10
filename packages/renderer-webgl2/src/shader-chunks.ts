@@ -9,16 +9,12 @@ vec3 perturbNormal(vec3 N, vec3 worldPos, vec2 uv, vec3 mapN, float scale) {
   vec3 dp2 = dFdy(worldPos);
   vec2 duv1 = dFdx(uv);
   vec2 duv2 = dFdy(uv);
-
   vec3 dp2perp = cross(dp2, N);
   vec3 dp1perp = cross(N, dp1);
   vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
   vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
-
   float maxLen = max(dot(T, T), dot(B, B));
-  if (maxLen < 1e-10) {
-    return N;
-  }
+  if (maxLen < 1e-10) return N;
   float invmax = inversesqrt(maxLen);
   mat3 TBN = mat3(T * invmax, B * invmax, N);
   vec3 n = mapN * 2.0 - 1.0;
@@ -62,6 +58,72 @@ float sampleDirectionalShadow(
     }
   }
   return lit / 9.0;
+}
+
+float sampleCsmAtlasCascade(
+  sampler2D shadowMap,
+  mat4 lightVP,
+  vec3 worldPos,
+  int cascadeIndex,
+  float bias,
+  float ndotl,
+  int pcfEnabled
+) {
+  vec4 sc = lightVP * vec4(worldPos, 1.0);
+  vec3 proj = sc.xyz / max(sc.w, 0.0001);
+  proj = proj * 0.5 + 0.5;
+  if (proj.x <= 0.004 || proj.x >= 0.996 || proj.y <= 0.004 || proj.y >= 0.996 || proj.z <= 0.0 || proj.z >= 1.0) {
+    return 1.0;
+  }
+  vec2 texelSize = 1.0 / vec2(textureSize(shadowMap, 0));
+  vec2 tileOrigin = vec2(float(cascadeIndex & 1), float((cascadeIndex >> 1) & 1)) * 0.5;
+  vec2 tileMin = tileOrigin + texelSize * 1.5;
+  vec2 tileMax = tileOrigin + vec2(0.5) - texelSize * 1.5;
+  vec2 atlasUv = clamp(tileOrigin + proj.xy * 0.5, tileMin, tileMax);
+  float cascadeScale = 1.0 + float(cascadeIndex) * 0.45;
+  float slopeBias = max(bias * cascadeScale * (1.0 - ndotl), bias * cascadeScale * 0.38);
+  float curD = proj.z - slopeBias;
+  if (pcfEnabled == 0) {
+    return curD > texture(shadowMap, atlasUv).r ? 0.0 : 1.0;
+  }
+  float lit = 0.0;
+  for (int x = -1; x <= 1; x++) {
+    for (int y = -1; y <= 1; y++) {
+      vec2 uv = clamp(atlasUv + vec2(float(x), float(y)) * texelSize, tileMin, tileMax);
+      lit += curD > texture(shadowMap, uv).r ? 0.0 : 1.0;
+    }
+  }
+  return lit / 9.0;
+}
+
+float sampleCsmShadow(
+  sampler2D shadowMap,
+  vec3 worldPos,
+  float viewZ,
+  mat4 csmMatrices[4],
+  vec4 csmSplits,
+  int cascadeCount,
+  float blendFrac,
+  float bias,
+  float ndotl,
+  int pcfEnabled
+) {
+  int c = cascadeCount - 1;
+  if (viewZ <= csmSplits.x) c = 0;
+  else if (cascadeCount > 1 && viewZ <= csmSplits.y) c = 1;
+  else if (cascadeCount > 2 && viewZ <= csmSplits.z) c = 2;
+  float s0 = sampleCsmAtlasCascade(shadowMap, csmMatrices[c], worldPos, c, bias, ndotl, pcfEnabled);
+  if (c + 1 < cascadeCount && blendFrac > 0.001) {
+    float splitEnd = c == 0 ? csmSplits.x : (c == 1 ? csmSplits.y : csmSplits.z);
+    float prevEnd = c == 0 ? 0.0 : (c == 1 ? csmSplits.x : csmSplits.y);
+    float band = max((splitEnd - prevEnd) * blendFrac, 0.25);
+    float t = clamp((viewZ - (splitEnd - band)) / band, 0.0, 1.0);
+    if (t > 0.001) {
+      float s1 = sampleCsmAtlasCascade(shadowMap, csmMatrices[c + 1], worldPos, c + 1, bias, ndotl, pcfEnabled);
+      return mix(s0, s1, t);
+    }
+  }
+  return s0;
 }
 `;
 

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>URE · Hi-Z Temporal SSR（屏幕空间反射 · 粗糙度模糊 · 雨后湿润地面 · 水面倒影）</title>
+  </head>
+  <body>
+    <canvas id="viewport"></canvas>
+
+    <aside id="hud-top" aria-label="SSR Controls">
+      <div class="hud-header">
+        <div>
+          <h1>URE Hi-Z Temporal SSR</h1>
+          <p class="subtitle">Hi-Z 金字塔步进 · 粗糙度双边模糊 · Fresnel · 时域稳定</p>
+        </div>
+        <button id="btn-toggle-hud" type="button" title="折叠面板">−</button>
+      </div>
+
+      <div id="hud-body">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <span class="stat-label">FPS / 帧耗</span>
+            <strong id="stat-fps">--</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">追踪模式</span>
+            <strong id="stat-mode">Hi-Z · 全分辨率</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">诊断视图</span>
+            <strong id="stat-view">最终合成</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">时域重投影</span>
+            <strong id="stat-temporal">84% AABB</strong>
+          </div>
+        </div>
+
+        <div class="toggle-row">
+          <button id="btn-ssr-toggle" type="button" class="active-cyan"><kbd>S</kbd> SSR 开</button>
+          <button id="btn-hiz-toggle" type="button" class="active-cyan">
+            <kbd>H</kbd> Hi-Z 开
+          </button>
+          <button id="btn-temp-toggle" type="button" class="active-violet">
+            <kbd>T</kbd> 时域稳定
+          </button>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>反射强度 (Intensity)</span>
+            <span id="val-intensity">1.15</span>
+          </div>
+          <input id="range-intensity" type="range" min="0" max="2.2" step="0.05" value="1.15" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>最大粗糙度截断 (Max Roughness)</span>
+            <span id="val-roughness">0.68</span>
+          </div>
+          <input id="range-roughness" type="range" min="0.15" max="0.95" step="0.02" value="0.68" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>雨后积水湿润度 (Floor Wetness)</span>
+            <span id="val-wetness">0.94</span>
+          </div>
+          <input id="range-wetness" type="range" min="0" max="1" step="0.02" value="0.94" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>屏幕边缘渐隐 (Edge Fade)</span>
+            <span id="val-edge">0.15</span>
+          </div>
+          <input id="range-edge" type="range" min="0.02" max="0.38" step="0.01" value="0.15" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>历史帧融合权重 (Temporal Blend)</span>
+            <span id="val-temporal">0.84</span>
+          </div>
+          <input id="range-temporal" type="range" min="0" max="0.95" step="0.02" value="0.84" />
+        </div>
+
+        <div id="status-line" class="status-line">
+          左：金属粗糙度梯度（0.05→0.46）；中：黑曜石镜面 + 水池；右：雨后湿润石砖积水。
+        </div>
+      </div>
+    </aside>
+
+    <div id="hint-pill">
+      左键拖拽旋转 · 滚轮缩放 · 1–4 切换诊断视图 · S/H/T 切换 SSR / Hi-Z / 时域稳定 · Q 切换视角
+    </div>
+
+    <div id="action-bar" aria-label="SSR Diagnostic Views & Camera">
+      <button id="btn-view-final" type="button" class="active-cyan"><kbd>1</kbd> 最终合成</button>
+      <button id="btn-view-ssr" type="button"><kbd>2</kbd> 仅 SSR 反射</button>
+      <button id="btn-view-hiz" type="button"><kbd>3</kbd> Hi-Z 深度金字塔</button>
+      <button id="btn-view-surf" type="button"><kbd>4</kbd> 法线与粗糙度</button>
+      <button id="btn-cam-cycle" type="button"><kbd>Q</kbd> 切换展区视角</button>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

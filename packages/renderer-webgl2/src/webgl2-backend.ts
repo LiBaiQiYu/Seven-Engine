@@ -6,12 +6,16 @@ import type {
   DrawPrimitiveCommand,
   DrawShadowCasterCommand,
   DrawSkyCommand,
+  FramebufferCopyOptions,
   FramebufferDesc,
   FramebufferHandle,
   GpuMeshDesc,
   IRenderBackend,
   MeshHandle,
   PostProcessConfig,
+  PostProcessDistortionInput,
+  PostProcessSsrInput,
+  PostProcessUnderwaterInput,
   RenderPipelineState,
   ShadowMapHandle,
   TextureDesc,
@@ -24,8 +28,8 @@ import {
   executeDrawMeshPrimitive,
   executeDrawShadowCaster,
   executeEndShadowPass,
-  executeSkyPass,
 } from './gl-passes';
+import { executeSkyPass } from './gl-sky-pass';
 import { GlPostProcessPipeline } from './gl-postprocess';
 import {
   type GlBuiltInResources,
@@ -160,11 +164,21 @@ export class WebGL2Backend implements IRenderBackend {
   public createTexture(desc: TextureDesc): TextureHandle {
     return this.store.createTexture(this.requireGl(), desc);
   }
+  public updateTexture(handle: TextureHandle, data: Uint8Array): void {
+    this.store.updateTexture(this.gl, this._contextLost, handle, data);
+  }
   public destroyTexture(handle: TextureHandle): void {
     this.store.destroyTexture(this.gl, this._contextLost, handle);
   }
   public createFramebuffer(desc: FramebufferDesc): FramebufferHandle {
     return this.store.createFramebuffer(this.requireGl(), desc, this.hasFloatColorBuffer);
+  }
+  public copyFramebuffer(
+    source: FramebufferHandle | null,
+    destination: FramebufferHandle,
+    options?: FramebufferCopyOptions,
+  ): void {
+    this.store.copyFramebuffer(this.gl, this._contextLost, source, destination, options);
   }
   public destroyFramebuffer(handle: FramebufferHandle): void {
     this.store.destroyFramebuffer(this.gl, this._contextLost, handle);
@@ -204,36 +218,15 @@ export class WebGL2Backend implements IRenderBackend {
     } else {
       gl.viewport(0, 0, bound.width, bound.height);
     }
+    this.clearTarget(clear);
+  }
 
-    let clearMask = 0;
-    if (clear.clearColor) {
-      const c = clear.color ?? { r: 0, g: 0, b: 0, a: 1 };
-      gl.clearColor(c.r, c.g, c.b, c.a);
-      clearMask |= gl.COLOR_BUFFER_BIT;
-    }
-    if (clear.clearDepth) {
-      gl.depthMask(true);
-      gl.clearDepth(clear.depth ?? 1);
-      clearMask |= gl.DEPTH_BUFFER_BIT;
-      this.store.activePipelineState = null;
-    }
-    if (clearMask !== 0) gl.clear(clearMask);
+  public clearTarget(clear: ClearOptions): void {
+    this.store.clearTarget(this.gl, this._contextLost, clear, this.hasFloatColorBuffer);
   }
 
   public bindFramebuffer(target: FramebufferHandle | null): void {
-    if (!this.gl || this._contextLost) return;
-    const gl = this.gl;
-    if (!target) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      this.store.boundFramebufferId = null;
-      return;
-    }
-    const rec = this.store.framebuffers.get(target.id);
-    if (rec) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, rec.framebuffer);
-      gl.viewport(0, 0, rec.width, rec.height);
-      this.store.boundFramebufferId = target.id;
-    }
+    this.store.bindFramebuffer(this.gl, this._contextLost, target);
   }
 
   public setPipelineState(state: RenderPipelineState): void {
@@ -243,7 +236,14 @@ export class WebGL2Backend implements IRenderBackend {
 
   public drawMeshPrimitive(command: DrawPrimitiveCommand): void {
     if (!this.gl || this._contextLost || !this.builtIn) return;
-    executeDrawMeshPrimitive(this.gl, this.store, this.builtIn, command, this.scratch);
+    executeDrawMeshPrimitive(
+      this.gl,
+      this.store,
+      this.builtIn,
+      command,
+      this.scratch,
+      this.hasFloatColorBuffer,
+    );
   }
 
   public drawInstancedBillboards(command: DrawInstancedBillboardsCommand): void {
@@ -271,6 +271,9 @@ export class WebGL2Backend implements IRenderBackend {
     sourceTarget: FramebufferHandle,
     viewport: ViewportMetrics,
     config: PostProcessConfig,
+    distortion?: PostProcessDistortionInput | null,
+    underwater?: PostProcessUnderwaterInput | null,
+    ssr?: PostProcessSsrInput | null,
   ): void {
     if (!this.gl || this._contextLost || !this.builtIn) return;
     this.postProcess.execute(
@@ -281,6 +284,9 @@ export class WebGL2Backend implements IRenderBackend {
       viewport,
       config,
       this.hasFloatColorBuffer,
+      distortion,
+      underwater,
+      ssr,
     );
   }
 

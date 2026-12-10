@@ -31,3 +31,12 @@ export {
   rehydrateTerrainChunkMesh,
   runTerrainChunkWorkerJob,
 } from './terrain-worker-job';
+export {
+  type ExtraHeightSampler,
+  type HeightmapLosOptions,
+  type HeightmapLosResult,
+  type HeightmapViewshedOptions,
+  HeightmapViewshedSolver,
+  type ViewshedObserver,
+  checkHeightmapLineOfSight,
+} from './visibility';

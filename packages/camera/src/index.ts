@@ -25,3 +25,8 @@ export {
   OrthographicCameraController,
   type OrthographicControllerOptions,
 } from './controllers';
+export {
+  type TopDownBounds,
+  TopDownCameraController,
+  type TopDownControllerOptions,
+} from './top-down-controller';

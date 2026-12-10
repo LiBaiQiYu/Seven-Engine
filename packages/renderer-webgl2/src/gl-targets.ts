@@ -1,11 +1,12 @@
 import { EngineError } from '@ure/core';
-import type { FramebufferDesc } from '@ure/renderer-core';
+import type { FramebufferCopyOptions, FramebufferDesc } from '@ure/renderer-core';
 
 export interface GlFramebufferRecord {
   readonly id: string;
   readonly framebuffer: WebGLFramebuffer;
   readonly colorTextures: readonly WebGLTexture[];
   readonly depthBuffer: WebGLRenderbuffer | null;
+  readonly depthTexture: WebGLTexture | null;
   readonly width: number;
   readonly height: number;
 }
@@ -62,14 +63,57 @@ export function createGlFramebuffer(
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, tex, 0);
     colorTextures.push(tex);
   }
+  if (colorCount > 1 && typeof gl.drawBuffers === 'function') {
+    const bufs: number[] = [];
+    for (let i = 0; i < colorCount; i++) bufs.push(gl.COLOR_ATTACHMENT0 + i);
+    gl.drawBuffers(bufs);
+  }
 
   let depthBuffer: WebGLRenderbuffer | null = null;
+  let depthTexture: WebGLTexture | null = null;
   if (desc.depthAttachment !== false) {
-    depthBuffer = gl.createRenderbuffer();
-    if (depthBuffer) {
-      gl.bindRenderbuffer(gl.RENDERBUFFER, depthBuffer);
-      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, desc.width, desc.height);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthBuffer);
+    if (desc.depthTexture) {
+      depthTexture = gl.createTexture();
+      if (depthTexture) {
+        gl.bindTexture(gl.TEXTURE_2D, depthTexture);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.DEPTH_COMPONENT24,
+          desc.width,
+          desc.height,
+          0,
+          gl.DEPTH_COMPONENT,
+          gl.UNSIGNED_INT,
+          null,
+        );
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        if (gl.TEXTURE_COMPARE_MODE !== undefined) {
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.NONE);
+        }
+        gl.framebufferTexture2D(
+          gl.FRAMEBUFFER,
+          gl.DEPTH_ATTACHMENT,
+          gl.TEXTURE_2D,
+          depthTexture,
+          0,
+        );
+      }
+    } else {
+      depthBuffer = gl.createRenderbuffer();
+      if (depthBuffer) {
+        gl.bindRenderbuffer(gl.RENDERBUFFER, depthBuffer);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, desc.width, desc.height);
+        gl.framebufferRenderbuffer(
+          gl.FRAMEBUFFER,
+          gl.DEPTH_ATTACHMENT,
+          gl.RENDERBUFFER,
+          depthBuffer,
+        );
+      }
     }
   }
 
@@ -104,9 +148,65 @@ export function createGlFramebuffer(
     framebuffer,
     colorTextures,
     depthBuffer,
+    depthTexture,
     width: desc.width,
     height: desc.height,
   };
+}
+
+export function copyGlFramebuffer(
+  gl: WebGL2RenderingContext,
+  src: GlFramebufferRecord | null,
+  dst: GlFramebufferRecord,
+  options: FramebufferCopyOptions = {},
+): void {
+  // Unbind snapshot texture units 7 & 8 before blitting to guarantee zero feedback loop
+  gl.activeTexture(gl.TEXTURE0 + 7);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.activeTexture(gl.TEXTURE0 + 8);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+
+  if (typeof gl.blitFramebuffer !== 'function' || !gl.READ_FRAMEBUFFER || !gl.DRAW_FRAMEBUFFER) {
+    return;
+  }
+
+  const srcW = src ? src.width : dst.width;
+  const srcH = src ? src.height : dst.height;
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, src ? src.framebuffer : null);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dst.framebuffer);
+
+  if (options.color !== false) {
+    gl.blitFramebuffer(
+      0,
+      0,
+      srcW,
+      srcH,
+      0,
+      0,
+      dst.width,
+      dst.height,
+      gl.COLOR_BUFFER_BIT,
+      gl.LINEAR,
+    );
+  }
+
+  if (options.depth && src && dst.depthTexture && srcW === dst.width && srcH === dst.height) {
+    gl.blitFramebuffer(
+      0,
+      0,
+      srcW,
+      srcH,
+      0,
+      0,
+      dst.width,
+      dst.height,
+      gl.DEPTH_BUFFER_BIT,
+      gl.NEAREST,
+    );
+  }
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, src ? src.framebuffer : null);
+  gl.viewport(0, 0, srcW, srcH);
 }
 
 export function destroyGlFramebuffer(
@@ -116,6 +216,7 @@ export function destroyGlFramebuffer(
   gl.deleteFramebuffer(record.framebuffer);
   for (const tex of record.colorTextures) gl.deleteTexture(tex);
   if (record.depthBuffer) gl.deleteRenderbuffer(record.depthBuffer);
+  if (record.depthTexture) gl.deleteTexture(record.depthTexture);
 }
 
 export function createGlShadowMap(

@@ -6,12 +6,16 @@ import type {
   DrawPrimitiveCommand,
   DrawShadowCasterCommand,
   DrawSkyCommand,
+  FramebufferCopyOptions,
   FramebufferDesc,
   FramebufferHandle,
   GpuMeshDesc,
   IRenderBackend,
   MeshHandle,
   PostProcessConfig,
+  PostProcessDistortionInput,
+  PostProcessSsrInput,
+  PostProcessUnderwaterInput,
   RenderPipelineState,
   ShadowMapHandle,
   TextureDesc,
@@ -19,14 +23,12 @@ import type {
 } from '@ure/renderer-core';
 import {
   GPU_BUFFER_USAGE,
-  GPU_TEXTURE_USAGE,
   type GpuBufferLike,
   type GpuCanvasContextLike,
   type GpuCommandEncoderLike,
   type GpuDeviceLike,
   type GpuRenderPassEncoderLike,
   type GpuShaderModuleLike,
-  type GpuTextureLike,
 } from './gpu-types';
 import { WebGpuResourceStore } from './webgpu-resources';
 import { WGSL_DEBUG_LINE_SHADER, WGSL_PBR_SHADER, WGSL_SHADOW_DEPTH_SHADER } from './wgsl-shaders';
@@ -50,9 +52,6 @@ export class WebGPUBackend implements IRenderBackend {
   private readonly format: string;
   private readonly store = new WebGpuResourceStore();
   private readonly shaderModules: GpuShaderModuleLike[] = [];
-
-  private depthTarget: GpuTextureLike | null = null;
-  private depthTargetSize = { width: 0, height: 0 };
   private frameUniformBuffer: GpuBufferLike | null = null;
 
   private activeEncoder: GpuCommandEncoderLike | null = null;
@@ -68,6 +67,7 @@ export class WebGPUBackend implements IRenderBackend {
   public submittedShadowCalls = 0;
   public submittedInstancedCalls = 0;
   public submittedDebugLineVertices = 0;
+  public submittedFramebufferCopies = 0;
 
   public constructor(options: WebGPUBackendOptions) {
     this.device = options.device;
@@ -113,19 +113,11 @@ export class WebGPUBackend implements IRenderBackend {
 
   public resize(physicalWidth: number, physicalHeight: number): void {
     if (!this.device || this._contextLost) return;
-    const w = Math.max(1, Math.round(physicalWidth));
-    const h = Math.max(1, Math.round(physicalHeight));
-    if (this.depthTarget && this.depthTargetSize.width === w && this.depthTargetSize.height === h) {
-      return;
-    }
-    this.depthTarget?.destroy();
-    this.depthTarget = this.device.createTexture({
-      label: 'ure.backbuffer.depth',
-      size: { width: w, height: h },
-      format: 'depth24plus',
-      usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT,
-    });
-    this.depthTargetSize = { width: w, height: h };
+    this.store.ensureBackbufferDepth(
+      this.device,
+      Math.max(1, Math.round(physicalWidth)),
+      Math.max(1, Math.round(physicalHeight)),
+    );
   }
 
   public createMesh(desc: GpuMeshDesc): MeshHandle {
@@ -137,11 +129,23 @@ export class WebGPUBackend implements IRenderBackend {
   public createTexture(desc: TextureDesc): TextureHandle {
     return this.store.createTexture(this.requireDevice(), desc);
   }
+  public updateTexture(handle: TextureHandle, data: Uint8Array): void {
+    if (this.device && !this._contextLost) this.store.updateTexture(this.device, handle, data);
+  }
   public destroyTexture(handle: TextureHandle): void {
     if (!this._contextLost) this.store.destroyTexture(handle);
   }
   public createFramebuffer(desc: FramebufferDesc): FramebufferHandle {
     return this.store.createFramebuffer(this.requireDevice(), desc);
+  }
+  public copyFramebuffer(
+    src: FramebufferHandle | null,
+    dst: FramebufferHandle,
+    opt?: FramebufferCopyOptions,
+  ): void {
+    if (!this._contextLost && this.store.copyFramebuffer(src, dst, opt)) {
+      this.submittedFramebufferCopies++;
+    }
   }
   public destroyFramebuffer(handle: FramebufferHandle): void {
     if (!this._contextLost) this.store.destroyFramebuffer(handle);
@@ -191,7 +195,7 @@ export class WebGPUBackend implements IRenderBackend {
       ? this.store.framebuffers.get(this.boundFramebufferId)
       : null;
     const colorTex = fbo ? fbo.colorTexture : (this.context?.getCurrentTexture() ?? null);
-    const depthTex = fbo ? fbo.depthTexture : this.depthTarget;
+    const depthTex = fbo ? fbo.depthTexture : this.store.getBackbufferDepth();
     if (!colorTex) return;
 
     this.activeEncoder = this.device.createCommandEncoder({ label: 'ure.main-frame' });
@@ -220,7 +224,7 @@ export class WebGPUBackend implements IRenderBackend {
   public bindFramebuffer(target: FramebufferHandle | null): void {
     this.boundFramebufferId = target ? target.id : null;
   }
-
+  public clearTarget(_clear: ClearOptions): void {}
   public setPipelineState(_state: RenderPipelineState): void {}
 
   public drawMeshPrimitive(command: DrawPrimitiveCommand): void {
@@ -258,6 +262,9 @@ export class WebGPUBackend implements IRenderBackend {
     _sourceTarget: FramebufferHandle,
     _viewport: ViewportMetrics,
     _config: PostProcessConfig,
+    _distortion?: PostProcessDistortionInput | null,
+    _underwater?: PostProcessUnderwaterInput | null,
+    _ssr?: PostProcessSsrInput | null,
   ): void {
     if (!this.device || this._contextLost || !this.context) return;
     this.endFrame();
@@ -315,7 +322,6 @@ export class WebGPUBackend implements IRenderBackend {
     this.disposed = true;
     if (!this._contextLost) {
       this.store.disposeAll();
-      this.depthTarget?.destroy();
       this.frameUniformBuffer?.destroy();
     }
     this.resetInternalState();
@@ -326,7 +332,6 @@ export class WebGPUBackend implements IRenderBackend {
 
   private resetInternalState(): void {
     this.store.clearTables();
-    this.depthTarget = null;
     this.frameUniformBuffer = null;
     this.activePass = null;
     this.activeEncoder = null;

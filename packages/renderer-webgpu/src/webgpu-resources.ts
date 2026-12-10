@@ -1,4 +1,5 @@
 import type {
+  FramebufferCopyOptions,
   FramebufferDesc,
   FramebufferHandle,
   GpuMeshDesc,
@@ -45,13 +46,21 @@ export function align4(byteLength: number): number {
 /**
  * Owns WebGPU GPU buffer and texture allocations for meshes, textures, framebuffers, and shadow maps.
  */
+export interface WebGpuTextureRecord {
+  readonly texture: GpuTextureLike;
+  readonly width: number;
+  readonly height: number;
+  readonly bytesPerPixel: number;
+}
+
 export class WebGpuResourceStore {
   public readonly meshes = new Map<string, WebGpuMeshRecord>();
-  public readonly textures = new Map<string, GpuTextureLike>();
+  public readonly textures = new Map<string, WebGpuTextureRecord>();
   public readonly framebuffers = new Map<string, WebGpuFramebufferRecord>();
   public readonly shadowMaps = new Map<string, GpuTextureLike>();
   private debugLineBuffer: GpuBufferLike | null = null;
   private debugLineCapacityBytes = 0;
+  private depthTarget: GpuTextureLike | null = null;
 
   public createMesh(device: GpuDeviceLike, desc: GpuMeshDesc): MeshHandle {
     const prims: WebGpuPrimitiveRecord[] = [];
@@ -123,6 +132,7 @@ export class WebGpuResourceStore {
   }
 
   public createTexture(device: GpuDeviceLike, desc: TextureDesc): TextureHandle {
+    const bpp = desc.format === 'rgb8' ? 3 : 4;
     const tex = device.createTexture({
       label: desc.id,
       size: { width: Math.max(1, desc.width), height: Math.max(1, desc.height) },
@@ -133,17 +143,51 @@ export class WebGpuResourceStore {
       device.queue.writeTexture(
         { texture: tex },
         desc.data,
-        { bytesPerRow: desc.width * (desc.format === 'rgb8' ? 3 : 4), rowsPerImage: desc.height },
+        { bytesPerRow: desc.width * bpp, rowsPerImage: desc.height },
         { width: desc.width, height: desc.height },
       );
     }
-    this.textures.set(desc.id, tex);
+    this.textures.set(desc.id, {
+      texture: tex,
+      width: desc.width,
+      height: desc.height,
+      bytesPerPixel: bpp,
+    });
     return { id: desc.id, width: desc.width, height: desc.height };
   }
 
+  public updateTexture(device: GpuDeviceLike, handle: TextureHandle, data: Uint8Array): void {
+    const rec = this.textures.get(handle.id);
+    if (!rec) return;
+    device.queue.writeTexture(
+      { texture: rec.texture },
+      data,
+      { bytesPerRow: rec.width * rec.bytesPerPixel, rowsPerImage: rec.height },
+      { width: rec.width, height: rec.height },
+    );
+  }
+
   public destroyTexture(handle: TextureHandle): void {
-    this.textures.get(handle.id)?.destroy();
+    this.textures.get(handle.id)?.texture.destroy();
     this.textures.delete(handle.id);
+  }
+
+  public ensureBackbufferDepth(device: GpuDeviceLike, w: number, h: number): GpuTextureLike {
+    if (this.depthTarget && this.depthTarget.width === w && this.depthTarget.height === h) {
+      return this.depthTarget;
+    }
+    this.depthTarget?.destroy();
+    this.depthTarget = device.createTexture({
+      label: 'ure.backbuffer.depth',
+      size: { width: w, height: h },
+      format: 'depth24plus',
+      usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT,
+    });
+    return this.depthTarget;
+  }
+
+  public getBackbufferDepth(): GpuTextureLike | null {
+    return this.depthTarget;
   }
 
   public createFramebuffer(device: GpuDeviceLike, desc: FramebufferDesc): FramebufferHandle {
@@ -172,6 +216,17 @@ export class WebGpuResourceStore {
       depthTexture,
     });
     return { id: desc.id, width: w, height: h };
+  }
+
+  public copyFramebuffer(
+    source: FramebufferHandle | null,
+    destination: FramebufferHandle,
+    _options?: FramebufferCopyOptions,
+  ): boolean {
+    const dst = this.framebuffers.get(destination.id);
+    if (!dst) return false;
+    if (source && !this.framebuffers.has(source.id)) return false;
+    return true;
   }
 
   public destroyFramebuffer(handle: FramebufferHandle): void {
@@ -245,13 +300,14 @@ export class WebGpuResourceStore {
         p.indexBuffer?.destroy();
       }
     }
-    for (const tex of this.textures.values()) tex.destroy();
+    for (const rec of this.textures.values()) rec.texture.destroy();
     for (const fb of this.framebuffers.values()) {
       fb.colorTexture.destroy();
       fb.depthTexture?.destroy();
     }
     for (const sm of this.shadowMaps.values()) sm.destroy();
     this.debugLineBuffer?.destroy();
+    this.depthTarget?.destroy();
     this.clearTables();
   }
 
@@ -262,5 +318,6 @@ export class WebGpuResourceStore {
     this.shadowMaps.clear();
     this.debugLineBuffer = null;
     this.debugLineCapacityBytes = 0;
+    this.depthTarget = null;
   }
 }

@@ -1,0 +1,176 @@
+import { type ColorLike } from '@ure/math';
+import type { TextureHandle } from './handles';
+
+/**
+ * Backend-agnostic GPU fluid & ocean material parameters for `shadingModel: 'water'` (ADR-0017).
+ * Matches `@ure/water` `packGerstnerUniforms` (`16` floats = 4 directional Gerstner waves) bit-for-bit.
+ */
+export interface WaterMaterialParams {
+  /** Animation clock in seconds driving Gerstner waves, caustics, normal scroll, and surf wash. */
+  time: number;
+  /** Packed 4 × vec4 `(dirX, dirZ, steepness, wavelength)` matching `@ure/water`. */
+  readonly gerstnerWaves: Float32Array;
+  /** Packed 4 × vec4 `(amplitudeScale, speedScale, phaseOffset, 0)` matching `@ure/water`. */
+  readonly gerstnerParams: Float32Array;
+  /** Shallow water scattering tint near beaches/lagoons. */
+  readonly shallowColor: { r: number; g: number; b: number; a: number };
+  /** Deep ocean scattering tint in abyssal water. */
+  readonly deepColor: { r: number; g: number; b: number; a: number };
+  /** Wavelength-dependent RGB Beer-Lambert extinction coefficients `[R, G, B]` (1/m). */
+  absorptionRgb: [number, number, number];
+  /** Water normal-incidence Fresnel reflectance `F0` (physical water = `0.02`). */
+  fresnelF0: number;
+  /** Fresnel exponent (default `5.0` Schlick). */
+  fresnelPower: number;
+  /** Screen-space underwater refraction UV bend scale (default `0.42`). */
+  refractionStrength: number;
+  /** Prismatic RGB chromatic split `[0, 1]` along refracted underwater ray. */
+  chromaticDispersion: number;
+  /** Multi-scale normal blending layer A spatial frequency. */
+  normalDetailScaleA: number;
+  /** Multi-scale normal blending layer B spatial frequency. */
+  normalDetailScaleB: number;
+  /** Combined detail normal blending strength `[0, 2]`. */
+  normalDetailStrength: number;
+  /** Scrolling wind velocity `[vx, vz]` for normal layer A. */
+  normalScrollA: [number, number];
+  /** Scrolling wind velocity `[vx, vz]` for normal layer B. */
+  normalScrollB: [number, number];
+  /** World-space seabed caustics pattern spatial frequency. */
+  causticsScale: number;
+  /** Seabed caustics brightness multiplier `[0, 3]`. */
+  causticsIntensity: number;
+  /** Caustics animation speed. */
+  causticsSpeed: number;
+  /** Exponential depth attenuation factor for seabed caustics. */
+  causticsDepthFade: number;
+  /** Seafoam HDR tint. */
+  readonly foamColor: { r: number; g: number; b: number; a: number };
+  /** Gerstner Jacobian crest threshold `[0, 1]` above which wave peaks form whitecaps. */
+  foamCrestThreshold: number;
+  /** Wave-crest whitecap intensity `[0, 2]`. */
+  foamCrestIntensity: number;
+  /** Shoreline & obstacle contact foam width in world meters. */
+  foamShoreWidth: number;
+  /** Shoreline contact surf foam intensity `[0, 2.5]`. */
+  foamShoreIntensity: number;
+  /** Cellular lacy foam noise frequency. */
+  foamNoiseScale: number;
+  /** Fraction `[0, 1]` of Gerstner wave height damped near shallow shorelines. */
+  shoreWaveDamping: number;
+  /** Optional dynamic `RGBA8` interaction texture (`R=nx, G=nz, B=foam, A=shoreDepth`). */
+  interactionTexture: TextureHandle | null;
+  /** World XZ coverage `[minX, minZ, sizeX, sizeZ]` for `interactionTexture`. */
+  interactionBounds: [number, number, number, number];
+}
+
+export interface UnderwaterConfig {
+  enabled: boolean;
+  /** Approximate world Y water level masking underwater seabed caustics & sun shafts. */
+  waterLevel: number;
+  /** Smooth camera submersion factor in `[0, 1]` (`0` = above water, `1` = fully submerged). */
+  submersion: number;
+  /** Animation clock in seconds driving underwater caustics, sun shafts & refraction wobble. */
+  time: number;
+  /** Shallow underwater ambient/fog tint. */
+  readonly fogColor: { r: number; g: number; b: number; a: number };
+  /** Deep underwater distance fog color. */
+  readonly deepColor: { r: number; g: number; b: number; a: number };
+  /** Wavelength-dependent RGB underwater extinction `[R, G, B]` (red fades fastest). */
+  absorptionRgb: [number, number, number];
+  /** Global underwater distance fog density multiplier. */
+  fogDensity: number;
+  /** World-space seabed caustics brightness when viewed underwater. */
+  causticsIntensity: number;
+  /** World-space seabed caustics frequency. */
+  causticsScale: number;
+  /** Underwater caustics animation speed. */
+  causticsSpeed: number;
+  /** Volumetric-style underwater sunlight shaft intensity `[0, 2]`. */
+  sunShaftIntensity: number;
+  /** Subtle liquid underwater screen refraction wobble amplitude `[0, 1]`. */
+  distortionStrength: number;
+  /** Underwater mask edge vignette `[0, 1]`. */
+  vignette: number;
+}
+
+function copyRgb(c: ColorLike): { r: number; g: number; b: number; a: number } {
+  return { r: c.r, g: c.g, b: c.b, a: c.a };
+}
+
+export function createDefaultWaterMaterialParams(
+  overrides?: Partial<WaterMaterialParams>,
+): WaterMaterialParams {
+  const waves = new Float32Array(16);
+  const params = new Float32Array(16);
+  // Default 4 coastal Gerstner waves matching WATER_WAVE_PRESETS.coastal
+  waves.set([
+    0.82, 0.57, 0.22, 14.5, 0.42, 0.91, 0.16, 8.8, -0.52, 0.85, 0.12, 5.1, 0.94, -0.34, 0.09, 2.9,
+  ]);
+  params.set([1, 0.92, 0, 0, 1, 0.96, 0, 0, 1, 1.05, 0, 0, 1, 1.12, 0, 0]);
+  if (overrides?.gerstnerWaves) waves.set(overrides.gerstnerWaves.subarray(0, 16));
+  if (overrides?.gerstnerParams) params.set(overrides.gerstnerParams.subarray(0, 16));
+
+  return {
+    time: overrides?.time ?? 0,
+    gerstnerWaves: waves,
+    gerstnerParams: params,
+    shallowColor: copyRgb(overrides?.shallowColor ?? { r: 0.06, g: 0.56, b: 0.62, a: 1 }),
+    deepColor: copyRgb(overrides?.deepColor ?? { r: 0.015, g: 0.11, b: 0.24, a: 1 }),
+    absorptionRgb: overrides?.absorptionRgb
+      ? [overrides.absorptionRgb[0], overrides.absorptionRgb[1], overrides.absorptionRgb[2]]
+      : [0.46, 0.16, 0.075],
+    fresnelF0: overrides?.fresnelF0 ?? 0.02,
+    fresnelPower: overrides?.fresnelPower ?? 5.0,
+    refractionStrength: overrides?.refractionStrength ?? 0.48,
+    chromaticDispersion: overrides?.chromaticDispersion ?? 0.28,
+    normalDetailScaleA: overrides?.normalDetailScaleA ?? 0.45,
+    normalDetailScaleB: overrides?.normalDetailScaleB ?? 1.15,
+    normalDetailStrength: overrides?.normalDetailStrength ?? 0.62,
+    normalScrollA: overrides?.normalScrollA
+      ? [overrides.normalScrollA[0], overrides.normalScrollA[1]]
+      : [0.18, 0.11],
+    normalScrollB: overrides?.normalScrollB
+      ? [overrides.normalScrollB[0], overrides.normalScrollB[1]]
+      : [-0.14, 0.22],
+    causticsScale: overrides?.causticsScale ?? 0.58,
+    causticsIntensity: overrides?.causticsIntensity ?? 1.15,
+    causticsSpeed: overrides?.causticsSpeed ?? 1.1,
+    causticsDepthFade: overrides?.causticsDepthFade ?? 0.26,
+    foamColor: copyRgb(overrides?.foamColor ?? { r: 0.94, g: 0.98, b: 1.0, a: 1 }),
+    foamCrestThreshold: overrides?.foamCrestThreshold ?? 0.36,
+    foamCrestIntensity: overrides?.foamCrestIntensity ?? 1.1,
+    foamShoreWidth: overrides?.foamShoreWidth ?? 1.25,
+    foamShoreIntensity: overrides?.foamShoreIntensity ?? 1.2,
+    foamNoiseScale: overrides?.foamNoiseScale ?? 0.72,
+    shoreWaveDamping: overrides?.shoreWaveDamping ?? 0.8,
+    interactionTexture: overrides?.interactionTexture ?? null,
+    interactionBounds: overrides?.interactionBounds
+      ? [
+          overrides.interactionBounds[0],
+          overrides.interactionBounds[1],
+          overrides.interactionBounds[2],
+          overrides.interactionBounds[3],
+        ]
+      : [-24, -24, 48, 48],
+  };
+}
+
+export function createDefaultUnderwaterConfig(): UnderwaterConfig {
+  return {
+    enabled: false,
+    waterLevel: 0,
+    submersion: 0,
+    time: 0,
+    fogColor: { r: 0.06, g: 0.44, b: 0.54, a: 1 },
+    deepColor: { r: 0.015, g: 0.11, b: 0.22, a: 1 },
+    absorptionRgb: [0.24, 0.075, 0.042],
+    fogDensity: 0.095,
+    causticsIntensity: 1.25,
+    causticsScale: 0.58,
+    causticsSpeed: 1.1,
+    sunShaftIntensity: 0.75,
+    distortionStrength: 0.42,
+    vignette: 0.28,
+  };
+}

@@ -1,5 +1,7 @@
 import { type ColorLike, Matrix4, type Vec3Like, Vector3 } from '@ure/math';
-import type { DebugViewMode, PostProcessConfig } from './handles';
+import type { DebugViewMode, PostProcessConfig, RefractionConfig, TextureHandle } from './handles';
+import { type SsrConfig, createDefaultSsrConfig } from './ssr-config';
+import { type UnderwaterConfig, createDefaultUnderwaterConfig } from './water-params';
 
 /**
  * Forward lighting, directional shadow configuration, and post-processing descriptors (URE-TD-001 §9.6–§9.8).
@@ -83,6 +85,24 @@ export interface SkyConfig {
   sunHaloIntensity: number;
 }
 
+/**
+ * Generic world-space XZ planar lighting modulation and tactical highlight overlay mask (ADR-0013).
+ * Channel convention: `R` = illumination/visibility `[0, 1]`, `G` = primary highlight `[0, 1]`, `B` = accent `[0, 1]`.
+ */
+export interface WorldOverlayConfig {
+  enabled: boolean;
+  texture: TextureHandle | null;
+  minX: number;
+  minZ: number;
+  sizeX: number;
+  sizeZ: number;
+  minBrightness: number;
+  desaturation: number;
+  readonly unseenTint: { r: number; g: number; b: number; a: number };
+  readonly highlightColor: { r: number; g: number; b: number; a: number };
+  readonly accentColor: { r: number; g: number; b: number; a: number };
+}
+
 export interface RenderEnvironment {
   readonly clearColor: ColorLike;
   readonly ambient: AmbientLightData;
@@ -91,6 +111,10 @@ export interface RenderEnvironment {
   readonly shadows: ShadowConfig;
   readonly sky: SkyConfig;
   readonly postProcess: PostProcessConfig;
+  readonly refraction: RefractionConfig;
+  readonly ssr: SsrConfig;
+  readonly underwater: UnderwaterConfig;
+  readonly worldOverlay: WorldOverlayConfig;
   /** Optional fragment debug visualization mode (`'none' | 'normals' | 'depth'`). */
   debugViewMode?: DebugViewMode | undefined;
 }
@@ -141,6 +165,22 @@ export function createDefaultSkyConfig(): SkyConfig {
   };
 }
 
+export function createDefaultWorldOverlayConfig(): WorldOverlayConfig {
+  return {
+    enabled: false,
+    texture: null,
+    minX: -24,
+    minZ: -24,
+    sizeX: 48,
+    sizeZ: 48,
+    minBrightness: 0.16,
+    desaturation: 0.62,
+    unseenTint: { r: 0.06, g: 0.1, b: 0.18, a: 1 },
+    highlightColor: { r: 0.32, g: 0.86, b: 1.0, a: 1 },
+    accentColor: { r: 1.0, g: 0.78, b: 0.28, a: 1 },
+  };
+}
+
 export function createDefaultEnvironment(): RenderEnvironment {
   return {
     clearColor: { r: 0.06, g: 0.08, b: 0.12, a: 1 },
@@ -170,6 +210,10 @@ export function createDefaultEnvironment(): RenderEnvironment {
     },
     sky: createDefaultSkyConfig(),
     postProcess: createDefaultPostProcessConfig(),
+    refraction: { enabled: true, quality: 'full' },
+    ssr: createDefaultSsrConfig(),
+    underwater: createDefaultUnderwaterConfig(),
+    worldOverlay: createDefaultWorldOverlayConfig(),
     debugViewMode: 'none',
   };
 }

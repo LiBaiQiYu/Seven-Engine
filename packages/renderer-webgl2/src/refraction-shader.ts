@@ -1,0 +1,263 @@
+import { OPTICAL_SURFACE_CHUNK } from './optical-surface-chunks';
+import {
+  LINEAR_DEPTH_CHUNK,
+  NORMAL_PERTURB_CHUNK,
+  OCT_NORMAL_CHUNK,
+  OUTPUT_ENCODING_CHUNK,
+  WORLD_OVERLAY_CHUNK,
+} from './shader-chunks';
+
+/**
+ * GLSL ES 3.00 shaders for Depth-Aware Optical Surfaces (ADR-0014 / ADR-0016):
+ * - Style 0 (`lens`): Optical cloak & curved crystal lenses with skeletal Depth Pre-Pass.
+ * - Style 1 (`water`): Planar surface refraction with animated ripples, Beer-Lambert depth tint & shoreline foam.
+ * - Style 2 (`shield`): Curved refractive energy dome with triplanar hex honeycomb & HDR depth-intersection seam.
+ */
+
+export const DEPTH_PREPASS_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+void main() {
+  // Depth-only pass (color writes masked off by RenderPipelineState.colorWrite = false).
+}
+`;
+
+export const REFRACTION_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+
+in vec3 v_worldPos;
+in vec3 v_worldNormal;
+in vec2 v_uv;
+in vec4 v_shadowCoord;
+
+uniform vec4 u_baseColor;
+uniform vec3 u_emissive;
+uniform float u_roughness;
+uniform float u_normalScale;
+uniform int u_hasBaseColorMap;
+uniform sampler2D u_baseColorMap;
+uniform int u_hasNormalMap;
+uniform sampler2D u_normalMap;
+
+uniform vec3 u_cameraPos;
+uniform mat4 u_viewMatrix;
+uniform vec2 u_cameraNearFar;
+uniform int u_isOrtho;
+uniform vec3 u_ambientSky;
+uniform vec3 u_ambientGround;
+uniform float u_ambientIntensity;
+uniform vec3 u_sunDir;
+uniform vec3 u_sunColor;
+uniform float u_sunIntensity;
+
+uniform float u_transmission;
+uniform float u_ior;
+uniform float u_refractionThickness;
+uniform float u_chromaticDispersion;
+uniform vec3 u_fresnelRimColor;
+uniform float u_fresnelRimIntensity;
+uniform float u_fresnelPower;
+uniform vec3 u_refractionTint;
+uniform int u_refractionQuality;
+uniform int u_refractionStyle;
+uniform float u_refractionPhase;
+uniform float u_refractionWaveScale;
+uniform float u_refractionWaveStrength;
+uniform float u_depthAbsorption;
+uniform float u_intersectionEdgeWidth;
+uniform vec3 u_intersectionEdgeColor;
+uniform float u_intersectionEdgeIntensity;
+
+uniform int u_hasSceneColorCopy;
+uniform sampler2D u_sceneColorCopy;
+uniform int u_hasSceneDepthCopy;
+uniform sampler2D u_sceneDepthCopy;
+uniform vec2 u_viewportSize;
+
+uniform int u_applyOutputEncoding;
+uniform int u_toneMappingMode;
+uniform float u_exposure;
+uniform float u_gamma;
+
+layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outSurface;
+${NORMAL_PERTURB_CHUNK}
+${OCT_NORMAL_CHUNK}
+${LINEAR_DEPTH_CHUNK}
+${OPTICAL_SURFACE_CHUNK}
+${WORLD_OVERLAY_CHUNK}
+${OUTPUT_ENCODING_CHUNK}
+
+void main() {
+  vec4 texColor = u_hasBaseColorMap == 1 ? texture(u_baseColorMap, v_uv) : vec4(1.0);
+  vec3 texLinear = u_hasBaseColorMap == 1 ? pow(texColor.rgb, vec3(2.2)) : vec3(1.0);
+  vec3 albedo = u_baseColor.rgb * texLinear;
+
+  vec3 baseN = normalize(v_worldNormal);
+  if (!gl_FrontFacing) baseN = -baseN;
+  vec3 N = baseN;
+  if (u_hasNormalMap == 1) {
+    vec3 mapN = texture(u_normalMap, v_uv).xyz;
+    N = perturbNormal(N, v_worldPos, v_uv, mapN, u_normalScale);
+  }
+
+  float waterCaustic = 0.0;
+  vec3 waterDeltaN = vec3(0.0);
+  float shieldHex = 0.0;
+  float shieldScan = 0.0;
+
+  if (u_refractionStyle == 1) {
+    vec3 waveN = evaluateWaterWaveNormal(
+      v_worldPos,
+      u_refractionWaveScale,
+      u_refractionPhase,
+      u_refractionWaveStrength,
+      waterCaustic
+    );
+    waterDeltaN = waveN - vec3(0.0, 1.0, 0.0);
+    N = normalize(N + waterDeltaN);
+  } else if (u_refractionStyle == 2) {
+    evaluateShieldPattern(
+      v_worldPos,
+      baseN,
+      u_refractionWaveScale,
+      u_refractionPhase,
+      shieldHex,
+      shieldScan
+    );
+    float ripple = sin(v_worldPos.y * 8.0 - u_refractionPhase * 5.0 + v_worldPos.x * 3.0);
+    N = normalize(N + vec3(ripple, 0.0, -ripple) * (u_refractionWaveStrength * 0.09));
+  }
+
+  vec3 V = normalize(u_cameraPos - v_worldPos);
+  vec3 L = normalize(u_sunDir);
+  vec3 H = normalize(V + L);
+
+  float NdotV = clamp(dot(N, V), 0.0, 1.0);
+  float NdotL = max(dot(N, L), 0.0);
+  float fresnel = pow(1.0 - NdotV, max(u_fresnelPower, 1.0));
+
+  float hemi = N.y * 0.5 + 0.5;
+  vec3 ambient = mix(u_ambientGround, u_ambientSky, hemi) * u_ambientIntensity;
+  vec3 litSurface = albedo * (ambient + u_sunColor * (NdotL * u_sunIntensity * 0.45));
+  litSurface = applyWorldOverlay(litSurface, v_worldPos);
+
+  float specExp = mix(128.0, 12.0, clamp(u_roughness, 0.04, 1.0));
+  float spec = pow(max(dot(N, H), 0.0), specExp) * (0.25 + 0.85 * fresnel);
+  vec3 specularGlint = u_sunColor * (spec * u_sunIntensity * (u_refractionStyle == 1 ? 0.9 : 0.55));
+
+  vec3 rimGlow = u_fresnelRimColor * (fresnel * u_fresnelRimIntensity);
+  vec3 emissive = u_emissive;
+
+  if (u_hasSceneColorCopy == 0) {
+    vec3 fallbackRgb = litSurface + rimGlow + specularGlint + emissive;
+    if (u_refractionStyle == 2) {
+      fallbackRgb += u_fresnelRimColor * (shieldHex * (0.3 + 0.6 * fresnel + 0.5 * shieldScan));
+    }
+    if (u_applyOutputEncoding == 1) {
+      fallbackRgb = applyToneMappingAndGamma(fallbackRgb, u_toneMappingMode, u_exposure, u_gamma);
+    }
+    float fallbackAlpha = clamp((1.0 - u_transmission) + fresnel * 0.62, 0.14, 0.94);
+    outColor = vec4(fallbackRgb, fallbackAlpha);
+    if (u_refractionStyle == 1) {
+      outSurface = vec4(encodeOctNormal(N), 0.06, 0.22);
+    } else if (u_refractionStyle == 0 && u_transmission > 0.72) {
+      outSurface = vec4(0.5, 0.5, 0.0, 0.0);
+    } else {
+      outSurface = vec4(0.5, 0.5, 0.15, 0.0);
+    }
+    return;
+  }
+
+  vec2 screenUV = gl_FragCoord.xy / max(u_viewportSize, vec2(1.0));
+  float deltaDepth = 1.5;
+  if (u_hasSceneDepthCopy == 1) {
+    float bgLinear = linearizeSceneDepth(texture(u_sceneDepthCopy, screenUV).r, u_cameraNearFar, u_isOrtho);
+    float fragLinear = linearizeSceneDepth(gl_FragCoord.z, u_cameraNearFar, u_isOrtho);
+    deltaDepth = max(bgLinear - fragLinear, 0.0);
+  }
+
+  float iorDelta = max(u_ior - 1.0, 0.0);
+  vec2 refractOffset;
+  if (u_refractionStyle == 1) {
+    float shoreDamp = smoothstep(0.02, 0.42, deltaDepth);
+    vec3 deltaView = (u_viewMatrix * vec4(waterDeltaN, 0.0)).xyz;
+    refractOffset = -deltaView.xy * (0.19 * iorDelta * u_refractionThickness) * shoreDamp;
+  } else {
+    vec3 Nview = normalize((u_viewMatrix * vec4(N, 0.0)).xyz);
+    refractOffset = -Nview.xy * (0.052 * iorDelta * u_refractionThickness) * (0.55 + 0.95 * fresnel);
+  }
+  vec2 uvG = clamp(screenUV + refractOffset, vec2(0.002), vec2(0.998));
+
+  // Foreground depth guard prevents closer opaque foreground objects from bleeding into refraction
+  if (u_hasSceneDepthCopy == 1) {
+    float bgDepth = texture(u_sceneDepthCopy, uvG).r;
+    if (bgDepth < gl_FragCoord.z - 0.0005) {
+      uvG = screenUV;
+      refractOffset = vec2(0.0);
+    }
+  }
+
+  vec3 refractedBg;
+  if (u_refractionQuality >= 2 && u_chromaticDispersion > 0.001) {
+    vec2 disp = refractOffset * (u_chromaticDispersion * 0.45);
+    vec2 uvR = clamp(uvG + disp, vec2(0.002), vec2(0.998));
+    vec2 uvB = clamp(uvG - disp, vec2(0.002), vec2(0.998));
+    if (u_hasSceneDepthCopy == 1) {
+      if (texture(u_sceneDepthCopy, uvR).r < gl_FragCoord.z - 0.0005) uvR = uvG;
+      if (texture(u_sceneDepthCopy, uvB).r < gl_FragCoord.z - 0.0005) uvB = uvG;
+    }
+    refractedBg = vec3(
+      texture(u_sceneColorCopy, uvR).r,
+      texture(u_sceneColorCopy, uvG).g,
+      texture(u_sceneColorCopy, uvB).b
+    );
+  } else {
+    refractedBg = texture(u_sceneColorCopy, uvG).rgb;
+  }
+
+  vec3 extraGlow = vec3(0.0);
+  if (u_refractionStyle == 1) {
+    // Beer-Lambert shallow-to-deep optical water absorption + caustics + depth shoreline foam
+    float beer = u_depthAbsorption > 0.001 ? exp(-deltaDepth * u_depthAbsorption) : 1.0;
+    vec3 deepWater = applyWorldOverlay(albedo * 0.48, v_worldPos);
+    refractedBg = mix(deepWater, refractedBg * u_refractionTint, clamp(beer, 0.16, 1.0));
+    float shallowClear = smoothstep(0.03, 0.25, deltaDepth) * clamp(beer, 0.15, 1.0);
+    refractedBg += applyWorldOverlay(u_sunColor * (waterCaustic * 0.18 * shallowClear), v_worldPos);
+
+    if (u_intersectionEdgeWidth > 0.001 && u_intersectionEdgeIntensity > 0.001) {
+      float foamBand = smoothstep(u_intersectionEdgeWidth, 0.0, deltaDepth);
+      float foamNoise = 0.65 + 0.35 * sin(v_worldPos.x * 5.2 + v_worldPos.z * 5.2 - u_refractionPhase * 3.4);
+      float foam = foamBand * foamBand * foamNoise;
+      extraGlow += applyWorldOverlay(u_intersectionEdgeColor * (foam * u_intersectionEdgeIntensity), v_worldPos);
+    }
+    extraGlow += applyWorldOverlay(u_ambientSky * (fresnel * 0.42), v_worldPos);
+  } else if (u_refractionStyle == 2) {
+    refractedBg *= u_refractionTint;
+    float seam = u_intersectionEdgeWidth > 0.001
+      ? pow(clamp(1.0 - deltaDepth / u_intersectionEdgeWidth, 0.0, 1.0), 2.1)
+      : 0.0;
+    float hexGlow = shieldHex * (0.28 + 0.85 * fresnel + 0.85 * shieldScan + 1.25 * seam);
+    extraGlow += u_fresnelRimColor * (hexGlow * 0.72 + shieldScan * 0.16);
+    extraGlow += u_intersectionEdgeColor * (seam * u_intersectionEdgeIntensity);
+  } else {
+    refractedBg *= u_refractionTint;
+  }
+
+  float effectiveTransmission = clamp(u_transmission * (1.0 - fresnel * 0.25), 0.0, 1.0);
+  vec3 finalRgb = mix(litSurface, refractedBg, effectiveTransmission) + rimGlow + specularGlint + emissive + extraGlow;
+
+  if (u_applyOutputEncoding == 1) {
+    finalRgb = applyToneMappingAndGamma(finalRgb, u_toneMappingMode, u_exposure, u_gamma);
+  }
+  outColor = vec4(finalRgb, 1.0);
+  if (u_refractionStyle == 1) {
+    outSurface = vec4(encodeOctNormal(N), 0.06, 0.22);
+  } else if (u_refractionStyle == 0 && u_transmission > 0.72) {
+    // Tag optically cloaked / stealthed lenses with (B=0, A=0): no self-SSR & no solid mirror block in water
+    outSurface = vec4(0.5, 0.5, 0.0, 0.0);
+  } else {
+    // Energy shields & frosted glass: no opaque SSR plastered on self, while allowing glow to reflect in water
+    outSurface = vec4(0.5, 0.5, 0.15, 0.0);
+  }
+}
+`;

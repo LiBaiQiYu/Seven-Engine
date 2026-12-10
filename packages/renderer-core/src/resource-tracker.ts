@@ -12,6 +12,8 @@ import {
 import type { FrameRenderStats, IRenderBackend } from './render-backend';
 
 const SCENE_TARGET_ID = '__ure_scene_target__';
+const SCENE_COPY_TARGET_ID = '__ure_scene_copy__';
+const DISTORTION_TARGET_ID = '__ure_distortion_target__';
 const SHADOW_MAP_ID = '__ure_dir_shadow__';
 
 /**
@@ -29,6 +31,10 @@ export class RendererResourceTracker {
 
   private shadowMapHandle: ShadowMapHandle | null = null;
   private sceneTargetHandle: FramebufferHandle | null = null;
+  private sceneTargetColorAttachments = 1;
+  private sceneCopyTargetHandle: FramebufferHandle | null = null;
+  private sceneCopyHasDepthTexture = false;
+  private distortionTargetHandle: FramebufferHandle | null = null;
 
   public constructor(
     private readonly backend: IRenderBackend,
@@ -76,6 +82,15 @@ export class RendererResourceTracker {
     return this.textureHandles.get(id);
   }
 
+  public updateTexture(id: string, data: Uint8Array): boolean {
+    const handle = this.textureHandles.get(id);
+    const desc = this.textureDescriptors.get(id);
+    if (!handle || !desc) return false;
+    this.textureDescriptors.set(id, { ...desc, data });
+    this.backend.updateTexture(handle, data);
+    return true;
+  }
+
   public destroyTexture(id: string): void {
     const handle = this.textureHandles.get(id);
     if (!handle) return;
@@ -120,13 +135,19 @@ export class RendererResourceTracker {
     return this.shadowMapHandle;
   }
 
-  public ensureSceneTarget(width: number, height: number): FramebufferHandle {
+  public ensureSceneTarget(
+    width: number,
+    height: number,
+    colorAttachments: number = 1,
+  ): FramebufferHandle {
     const w = Math.max(1, Math.round(width));
     const h = Math.max(1, Math.round(height));
+    const attachments = Math.max(1, Math.min(2, Math.round(colorAttachments)));
     if (
       this.sceneTargetHandle &&
       this.sceneTargetHandle.width === w &&
-      this.sceneTargetHandle.height === h
+      this.sceneTargetHandle.height === h &&
+      this.sceneTargetColorAttachments === attachments
     ) {
       return this.sceneTargetHandle;
     }
@@ -137,16 +158,77 @@ export class RendererResourceTracker {
       id: SCENE_TARGET_ID,
       width: w,
       height: h,
-      colorAttachments: 1,
+      colorAttachments: attachments,
       depthAttachment: true,
+      depthTexture: true,
     });
+    this.sceneTargetColorAttachments = attachments;
     this.recomputeMemoryStats();
     return this.sceneTargetHandle;
+  }
+
+  public ensureSceneCopyTarget(
+    width: number,
+    height: number,
+    withDepthTexture: boolean,
+  ): FramebufferHandle {
+    const w = Math.max(1, Math.round(width));
+    const h = Math.max(1, Math.round(height));
+    if (
+      this.sceneCopyTargetHandle &&
+      this.sceneCopyTargetHandle.width === w &&
+      this.sceneCopyTargetHandle.height === h &&
+      this.sceneCopyHasDepthTexture === withDepthTexture
+    ) {
+      return this.sceneCopyTargetHandle;
+    }
+    if (this.sceneCopyTargetHandle) {
+      this.backend.destroyFramebuffer(this.sceneCopyTargetHandle);
+    }
+    this.sceneCopyTargetHandle = this.backend.createFramebuffer({
+      id: SCENE_COPY_TARGET_ID,
+      width: w,
+      height: h,
+      colorAttachments: 1,
+      depthAttachment: withDepthTexture,
+      depthTexture: withDepthTexture,
+    });
+    this.sceneCopyHasDepthTexture = withDepthTexture;
+    this.recomputeMemoryStats();
+    return this.sceneCopyTargetHandle;
+  }
+
+  public ensureDistortionTarget(width: number, height: number): FramebufferHandle {
+    const w = Math.max(2, Math.round(width));
+    const h = Math.max(2, Math.round(height));
+    if (
+      this.distortionTargetHandle &&
+      this.distortionTargetHandle.width === w &&
+      this.distortionTargetHandle.height === h
+    ) {
+      return this.distortionTargetHandle;
+    }
+    if (this.distortionTargetHandle) {
+      this.backend.destroyFramebuffer(this.distortionTargetHandle);
+    }
+    this.distortionTargetHandle = this.backend.createFramebuffer({
+      id: DISTORTION_TARGET_ID,
+      width: w,
+      height: h,
+      colorAttachments: 2,
+      depthAttachment: false,
+    });
+    this.recomputeMemoryStats();
+    return this.distortionTargetHandle;
   }
 
   public handleContextLost(): void {
     this.shadowMapHandle = null;
     this.sceneTargetHandle = null;
+    this.sceneTargetColorAttachments = 1;
+    this.sceneCopyTargetHandle = null;
+    this.sceneCopyHasDepthTexture = false;
+    this.distortionTargetHandle = null;
     this.recomputeMemoryStats();
   }
 
@@ -170,6 +252,15 @@ export class RendererResourceTracker {
     if (this.sceneTargetHandle) {
       this.backend.destroyFramebuffer(this.sceneTargetHandle);
       this.sceneTargetHandle = null;
+    }
+    if (this.sceneCopyTargetHandle) {
+      this.backend.destroyFramebuffer(this.sceneCopyTargetHandle);
+      this.sceneCopyTargetHandle = null;
+      this.sceneCopyHasDepthTexture = false;
+    }
+    if (this.distortionTargetHandle) {
+      this.backend.destroyFramebuffer(this.distortionTargetHandle);
+      this.distortionTargetHandle = null;
     }
     for (const handle of this.meshHandles.values()) this.backend.destroyMesh(handle);
     for (const handle of this.textureHandles.values()) this.backend.destroyTexture(handle);
@@ -213,8 +304,16 @@ export class RendererResourceTracker {
       texBytes += this.shadowMapHandle.resolution * this.shadowMapHandle.resolution * 4;
     }
     if (this.sceneTargetHandle) {
-      // Estimated RGBA16F color (8 Bpp) + DEPTH_COMPONENT24 (4 Bpp)
-      texBytes += this.sceneTargetHandle.width * this.sceneTargetHandle.height * 12;
+      // Estimated RGBA16F color attachment(s) (8 Bpp each) + DEPTH_COMPONENT24 (4 Bpp)
+      const bpp = this.sceneTargetColorAttachments * 8 + 4;
+      texBytes += this.sceneTargetHandle.width * this.sceneTargetHandle.height * bpp;
+    }
+    if (this.sceneCopyTargetHandle) {
+      const bpp = this.sceneCopyHasDepthTexture ? 12 : 8;
+      texBytes += this.sceneCopyTargetHandle.width * this.sceneCopyTargetHandle.height * bpp;
+    }
+    if (this.distortionTargetHandle) {
+      texBytes += this.distortionTargetHandle.width * this.distortionTargetHandle.height * 16;
     }
 
     this.stats.geometryMemoryBytes = geomBytes;

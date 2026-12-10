@@ -17,7 +17,11 @@ import type {
   DrawPrimitiveCommand,
   DrawShadowCasterCommand,
   DrawSkyCommand,
+  FramebufferCopyOptions,
   IRenderBackend,
+  PostProcessDistortionInput,
+  PostProcessSsrInput,
+  PostProcessUnderwaterInput,
 } from './render-backend';
 
 export interface RecordedDrawCall {
@@ -59,6 +63,18 @@ export class MockRenderBackend implements IRenderBackend {
   public recordedDebugLineVertices = 0;
   public skyPassesExecuted = 0;
   public postProcessPassesExecuted = 0;
+  public textureUpdates = 0;
+  public framebufferCopies = 0;
+  public recordedRefractionDraws = 0;
+  public recordedWaterDraws = 0;
+  public recordedDistortionDraws = 0;
+  public recordedDepthPrePassDraws = 0;
+  public recordedSoftBillboardBatches = 0;
+  public postProcessHadDistortion = false;
+  public postProcessHadUnderwater = false;
+  public postProcessHadSsr = false;
+  public lastSceneTargetColorAttachments = 1;
+  public lastPostProcessDistortion: PostProcessDistortionInput | null = null;
 
   private readonly lostListeners = new Set<() => void>();
   private readonly restoredListeners = new Set<() => void>();
@@ -133,13 +149,30 @@ export class MockRenderBackend implements IRenderBackend {
     return { id: desc.id, width: desc.width, height: desc.height };
   }
 
+  public updateTexture(handle: TextureHandle, _data: Uint8Array): void {
+    if (this._contextLost || !this.liveTextures.has(handle.id)) return;
+    this.textureUpdates++;
+  }
+
   public destroyTexture(handle: TextureHandle): void {
     this.liveTextures.delete(handle.id);
   }
 
   public createFramebuffer(desc: FramebufferDesc): FramebufferHandle {
     this.liveFramebuffers.add(desc.id);
+    if (desc.id === '__ure_scene_target__') {
+      this.lastSceneTargetColorAttachments = desc.colorAttachments ?? 1;
+    }
     return { id: desc.id, width: desc.width, height: desc.height };
+  }
+
+  public copyFramebuffer(
+    _source: FramebufferHandle | null,
+    destination: FramebufferHandle,
+    _options?: FramebufferCopyOptions,
+  ): void {
+    if (this._contextLost || !this.liveFramebuffers.has(destination.id)) return;
+    this.framebufferCopies++;
   }
 
   public destroyFramebuffer(handle: FramebufferHandle): void {
@@ -178,6 +211,16 @@ export class MockRenderBackend implements IRenderBackend {
     this.recordedDraws.length = 0;
     this.recordedBillboardInstances = 0;
     this.recordedDebugLineVertices = 0;
+    this.recordedRefractionDraws = 0;
+    this.recordedWaterDraws = 0;
+    this.recordedDistortionDraws = 0;
+    this.recordedDepthPrePassDraws = 0;
+    this.recordedSoftBillboardBatches = 0;
+    this.postProcessHadDistortion = false;
+    this.postProcessHadUnderwater = false;
+    this.postProcessHadSsr = false;
+    this.lastPostProcessDistortion = null;
+    this.framebufferCopies = 0;
     this.skyPassesExecuted = 0;
     this.postProcessPassesExecuted = 0;
   }
@@ -186,12 +229,27 @@ export class MockRenderBackend implements IRenderBackend {
     this._activeFramebuffer = target;
   }
 
+  public clearTarget(_clear: ClearOptions): void {
+    // No-op in headless mock
+  }
+
   public setPipelineState(state: RenderPipelineState): void {
     this._activePipelineState = state;
   }
 
   public drawMeshPrimitive(command: DrawPrimitiveCommand): void {
     if (this._contextLost) return;
+    if (command.depthOnly) {
+      this.recordedDepthPrePassDraws++;
+      return;
+    }
+    if (command.material.isDistortion) {
+      this.recordedDistortionDraws++;
+    } else if (command.material.isWater) {
+      this.recordedWaterDraws++;
+    } else if (command.material.isRefractive) {
+      this.recordedRefractionDraws++;
+    }
     this.recordedDraws.push({
       meshId: command.mesh.id,
       primitiveIndex: command.primitiveIndex,
@@ -207,6 +265,9 @@ export class MockRenderBackend implements IRenderBackend {
   public drawInstancedBillboards(command: DrawInstancedBillboardsCommand): void {
     if (this._contextLost) return;
     this.recordedBillboardInstances += command.batch.instanceCount;
+    if (command.sceneDepthCopy && (command.batch.softFadeDistance ?? 0) > 0.001) {
+      this.recordedSoftBillboardBatches++;
+    }
   }
 
   public drawDebugLines(command: DrawDebugLinesCommand): void {
@@ -223,9 +284,16 @@ export class MockRenderBackend implements IRenderBackend {
     _sourceTarget: FramebufferHandle,
     _viewport: ViewportMetrics,
     _config: PostProcessConfig,
+    distortion?: PostProcessDistortionInput | null,
+    underwater?: PostProcessUnderwaterInput | null,
+    ssr?: PostProcessSsrInput | null,
   ): void {
     if (this._contextLost) return;
     this.postProcessPassesExecuted++;
+    this.postProcessHadDistortion = Boolean(distortion);
+    this.postProcessHadUnderwater = Boolean(underwater);
+    this.postProcessHadSsr = Boolean(ssr);
+    this.lastPostProcessDistortion = distortion ?? null;
   }
 
   public endFrame(): void {

@@ -133,7 +133,8 @@ uniform int u_toneMappingMode;
 uniform float u_exposure;
 uniform float u_gamma;
 
-out vec4 outColor;
+layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outSurface;
 ${OUTPUT_ENCODING_CHUNK}
 void main() {
   vec4 nearP = u_invViewProjection * vec4(v_ndc, -1.0, 1.0);
@@ -165,5 +166,6 @@ void main() {
     color = applyToneMappingAndGamma(color, u_toneMappingMode, u_exposure, u_gamma);
   }
   outColor = vec4(color, 1.0);
+  outSurface = vec4(0.5, 0.5, 1.0, 0.0);
 }
 `;

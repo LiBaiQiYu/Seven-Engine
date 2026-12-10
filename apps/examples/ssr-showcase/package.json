@@ -1,0 +1,24 @@
+{
+  "name": "@ure/example-ssr-showcase",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5176",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4176"
+  },
+  "dependencies": {
+    "@ure/camera": "workspace:*",
+    "@ure/core": "workspace:*",
+    "@ure/geometry": "workspace:*",
+    "@ure/math": "workspace:*",
+    "@ure/renderer-core": "workspace:*",
+    "@ure/renderer-webgl2": "workspace:*",
+    "@ure/scene": "workspace:*",
+    "@ure/water": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}

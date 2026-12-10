@@ -1,4 +1,4 @@
-import type { ColorLike, Vec3Like } from '@ure/math';
+import type { ColorLike, Vec3Like, Vector3 } from '@ure/math';
 
 /**
  * Packed GPU instance stride per particle (12 floats = 48 bytes = 3 vec4 attributes):
@@ -33,6 +33,20 @@ export interface ScalarStop {
  */
 export type ParticleCollisionFn = (x: number, y: number, z: number) => number | null;
 
+/**
+ * Optional zero-GC external acceleration field callback (e.g. sampling `@ure/physics` `SingularityField`
+ * without coupling `@ure/particles` to `@ure/physics`, ADR-0015).
+ */
+export type ParticleExternalForceFn = (
+  px: number,
+  py: number,
+  pz: number,
+  vx: number,
+  vy: number,
+  vz: number,
+  outAcceleration: Vector3,
+) => void;
+
 export interface ParticleEmitterConfig {
   readonly id: string;
   readonly maxParticles?: number | undefined;
@@ -64,6 +78,8 @@ export interface ParticleEmitterConfig {
   readonly collisionPlaneY?: number | null | undefined;
   /** Optional custom surface height collision callback (overrides `collisionPlaneY` when provided). */
   readonly collisionFn?: ParticleCollisionFn | null | undefined;
+  /** Optional external acceleration field sampler applied per particle each tick (ADR-0015). */
+  readonly externalForceFn?: ParticleExternalForceFn | null | undefined;
   readonly bounceRestitution?: number | undefined;
   readonly bounceFriction?: number | undefined;
   readonly seed?: number | undefined;

@@ -46,6 +46,13 @@ export { sampleHeightfieldSurface } from './narrow-phase-heightfield';
 export { PhysicsEventTracker } from './event-tracker';
 export { SequentialImpulseSolver, type SequentialImpulseSolverOptions } from './solver';
 export { DistanceConstraint } from './constraints';
-export { GravityField, RadialField, VortexField, WindField } from './force-fields';
+export {
+  GravityField,
+  RadialField,
+  SingularityField,
+  type SingularityFieldOptions,
+  VortexField,
+  WindField,
+} from './force-fields';
 export { PhysicsWorld, type PhysicsWorldOptions } from './physics-world';
 export { PhysicsModule } from './physics-module';

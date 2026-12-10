@@ -1,5 +1,5 @@
 import { createModuleToken } from '@ure/core';
-import type { AABB, Quaternion, Ray, Vector3 } from '@ure/math';
+import type { AABB, Quaternion, Ray, Vec3Like, Vector3 } from '@ure/math';
 import type { RigidBody, RigidBodyOptions } from './rigid-body';
 
 /**
@@ -40,6 +40,11 @@ export interface ForceField {
   readonly id?: string | undefined;
   enabled?: boolean | undefined;
   apply(body: RigidBody, deltaTime: number): void;
+  /**
+   * Optional zero-GC spatial acceleration sampler at `(position, velocity)` for particles
+   * or kinematic controllers sharing the same physical field without coupling to `RigidBody`.
+   */
+  sampleAcceleration?(position: Vec3Like, velocity: Vec3Like, out: Vector3): boolean;
 }
 
 export interface PhysicsConstraint {

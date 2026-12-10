@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>URE · Elevation Arena（高地差 · 阴影 · 视野遮蔽）</title>
+  </head>
+  <body>
+    <canvas id="viewport"></canvas>
+
+    <aside id="hud-top" aria-label="Elevation Arena Controls">
+      <div class="hud-header">
+        <div>
+          <h1>URE Elevation Arena</h1>
+          <p class="subtitle">Dota2 河道预设 · 高地地形差 · Hi-Z SSR · 视野遮蔽</p>
+        </div>
+        <button id="btn-toggle-hud" type="button" title="折叠面板">−</button>
+      </div>
+
+      <div id="hud-body">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <span class="stat-label">FPS / 帧耗</span>
+            <strong id="stat-fps">--</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">当前海拔</span>
+            <strong id="stat-elev">河道 0.0m</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">动画状态机</span>
+            <strong id="stat-fsm">Idle</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">发现敌方 / 守卫</span>
+            <strong id="stat-vision">0/3 · 0 守卫</strong>
+          </div>
+        </div>
+
+        <div class="toggle-grid">
+          <label><input id="chk-fog" type="checkbox" checked /> 视野迷雾</label>
+          <label><input id="chk-flying" type="checkbox" /> 高空视野</label>
+          <label><input id="chk-lock" type="checkbox" checked /> 锁定镜头</label>
+          <label><input id="chk-debug" type="checkbox" /> 调试视线</label>
+          <label><input id="chk-ssr" type="checkbox" checked /> 实时反射 SSR</label>
+          <label><input id="chk-wet" type="checkbox" checked /> 雨后湿润</label>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>太阳方位（高地投影）</span>
+            <span id="val-sun">54°</span>
+          </div>
+          <input id="range-sun" type="range" min="-180" max="180" step="1" value="54" />
+        </div>
+
+        <div id="status-line" class="status-line">正在加载像素英雄与高地地形...</div>
+      </div>
+    </aside>
+
+    <div id="action-bar" aria-label="Tactical Abilities">
+      <button id="btn-orb" type="button"><kbd>Q</kbd> 冲击球</button>
+      <button id="btn-ward" type="button"><kbd>E</kbd> 放守卫</button>
+      <button id="btn-blackhole" type="button"><kbd>R</kbd> 引力黑洞</button>
+      <button id="btn-cloak" type="button"><kbd>T</kbd> 光学隐身</button>
+      <button id="btn-shield" type="button"><kbd>G</kbd> 护盾气泡</button>
+      <button id="btn-heatwave" type="button"><kbd>H</kbd> 烈焰热浪</button>
+      <button id="btn-wave" type="button"><kbd>F</kbd> 挥手</button>
+      <button id="btn-go-high" type="button">⛰ 登高地</button>
+      <button id="btn-go-river" type="button">🌊 回河道</button>
+      <button id="btn-clear-wards" type="button">清守卫</button>
+    </div>
+
+    <div id="minimap-wrap" aria-label="Tactical Minimap">
+      <div class="minimap-title">战术小地图（点击平移镜头）</div>
+      <canvas id="minimap" width="168" height="168"></canvas>
+    </div>
+
+    <div id="hint-pill">左/右键点击地面移动 · WASD 平移 · 滚轮缩放 · Space 锁定镜头</div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

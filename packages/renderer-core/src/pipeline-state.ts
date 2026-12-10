@@ -5,6 +5,7 @@ import type { ColorLike } from '@ure/math';
  */
 
 export type AlphaMode = 'opaque' | 'mask' | 'blend';
+export type BlendMode = 'alpha' | 'additive';
 export type CullMode = 'none' | 'back' | 'front';
 export type DepthCompare = 'less' | 'lequal' | 'always' | 'never';
 
@@ -14,6 +15,10 @@ export interface RenderPipelineState {
   readonly depthCompare: DepthCompare;
   readonly cullMode: CullMode;
   readonly blend: boolean;
+  /** Blend equation mode when `blend` is `true` (`'alpha'` default, `'additive'` for optical fields). */
+  readonly blendMode?: BlendMode | undefined;
+  /** When `false`, masks RGBA color writes (used for depth pre-pass). Defaults to `true`. */
+  readonly colorWrite?: boolean | undefined;
 }
 
 export interface ClearOptions {
@@ -36,6 +41,8 @@ export function pipelineStatesEqual(a: RenderPipelineState, b: RenderPipelineSta
     a.depthWrite === b.depthWrite &&
     a.depthCompare === b.depthCompare &&
     a.cullMode === b.cullMode &&
-    a.blend === b.blend
+    a.blend === b.blend &&
+    (a.blendMode ?? 'alpha') === (b.blendMode ?? 'alpha') &&
+    (a.colorWrite ?? true) === (b.colorWrite ?? true)
   );
 }

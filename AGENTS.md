@@ -29,6 +29,7 @@
 | `@ure/physics`         | `packages/physics`         | `[@ure/math, @ure/core]`                | 禁止依赖 Scene / Renderer / Geometry / DOM；全管线接口化   |
 | `@ure/animation`       | `packages/animation`       | `[@ure/math, @ure/core]`                | 禁止依赖 Scene / Renderer / Assets / DOM；零分配姿态与蒙皮 |
 | `@ure/terrain`         | `packages/terrain`         | `[@ure/math, @ure/core, @ure/geometry]` | 禁止依赖 Scene / Renderer / Physics / DOM；精确高度与 LOD  |
+| `@ure/water`           | `packages/water`           | `[@ure/math, @ure/core, @ure/geometry]` | 禁止依赖 Scene / Renderer / Physics / DOM；Gerstner 与涟漪 |
 | `@ure/particles`       | `packages/particles`       | `[@ure/math, @ure/core]`                | 禁止依赖 Scene / Renderer / Physics / DOM；零 GC SoA 粒子  |
 | `@ure/audio`           | `packages/audio`           | `[@ure/math, @ure/core]`                | 禁止依赖 Renderer / Scene / DOM；可插拔空间音频后端        |
 | `@ure/debug`           | `packages/debug`           | `[@ure/math, @ure/core]`                | 禁止成为其他系统前置依赖，禁止依赖 Renderer / Physics 实现 |
@@ -82,3 +83,9 @@ _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/chec
   - [ADR-0010](./docs/adr/0010-asset-pipeline-ktx2-debug-profiling-and-audio.md) — M6 资源管线（KTX2 / glTF 优化）、`@ure/debug` 调试剖析与 `@ure/audio` 空间音频架构
   - [ADR-0011](./docs/adr/0011-m7-webgpu-backend-worker-compute-and-mobile-optimization.md) — M7 WebGPU 后端原型、Worker 后台计算管线与移动端自适应优化架构
   - [ADR-0012](./docs/adr/0012-ecs-architecture-heightfield-collider-and-collision-events.md) — 轻量稀疏集 ECS `@ure/ecs`、地形高度场碰撞体与碰撞/触发器生命周期事件架构
+  - [ADR-0013](./docs/adr/0013-animation-fsm-terrain-los-and-world-overlay-mask.md) — 动画状态机、地形通视场（Viewshed）、动态纹理增量更新与世界空间投影遮罩架构
+  - [ADR-0014](./docs/adr/0014-scene-snapshot-and-optical-refraction-pipeline.md) — 场景背景抓帧、可采样深度与通用透镜式光学折射管线（阶段 A）
+  - [ADR-0015](./docs/adr/0015-singularity-field-and-screen-space-distortion-pipeline.md) — 物理奇点引力场、粒子力场采样与半分辨率屏幕空间光学扭曲管线（阶段 B）
+  - [ADR-0016](./docs/adr/0016-planar-refraction-shields-heatwaves-and-soft-particles.md) — 深度感知光学表面（面折射/护盾气泡）、多模式屏幕空间扭曲（热浪/冲击波）与软粒子管线
+  - [ADR-0017](./docs/adr/0017-fluid-and-water-rendering-system.md) — 通用流体与水体渲染系统（`@ure/water`、Gerstner 动态波形、焦散、泡沫、岸边交互与水下视角）
+  - [ADR-0018](./docs/adr/0018-hiz-temporal-screen-space-reflections.md) — 基于 Hi-Z 深度金字塔与历史帧稳定的屏幕空间反射（SSR）管线

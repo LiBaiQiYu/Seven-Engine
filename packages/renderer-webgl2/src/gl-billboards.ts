@@ -92,6 +92,7 @@ export class GlBillboardInstancedRenderer {
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
+    store.setColorOnlyDrawBuffer(gl, true);
     if (batch.blendMode === 'alpha') {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     } else {
@@ -125,6 +126,29 @@ export class GlBillboardInstancedRenderer {
     gl.bindTexture(gl.TEXTURE_2D, texRec ? texRec.texture : fallbackWhite.texture);
     gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_particleMap'), 0);
     gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasTexture'), texRec ? 1 : 0);
+
+    const depthCopyRec = command.sceneDepthCopy
+      ? (store.framebuffers.get(command.sceneDepthCopy.id) ?? null)
+      : null;
+    const depthTex = depthCopyRec?.depthTexture ?? null;
+    const softDist = batch.softFadeDistance ?? 0;
+    gl.activeTexture(gl.TEXTURE0 + 8);
+    gl.bindTexture(gl.TEXTURE_2D, depthTex ?? fallbackWhite.texture);
+    gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_sceneDepth'), 8);
+    gl.uniform1i(
+      getCachedUniformLocation(gl, prog, 'u_hasSceneDepth'),
+      depthTex && softDist > 0.001 ? 1 : 0,
+    );
+    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_softFadeDistance'), softDist);
+    gl.uniform2f(
+      getCachedUniformLocation(gl, prog, 'u_viewportSize'),
+      command.viewportPhysicalWidth ?? depthCopyRec?.width ?? 1,
+      command.viewportPhysicalHeight ?? depthCopyRec?.height ?? 1,
+    );
+    gl.uniform2f(getCachedUniformLocation(gl, prog, 'u_cameraNearFar'), camera.near, camera.far);
+    const isOrtho = Math.abs((camera.projectionMatrix.elements[15] ?? 0) - 1) < 1e-4 ? 1 : 0;
+    gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_isOrtho'), isOrtho);
+
     gl.uniform1i(
       getCachedUniformLocation(gl, prog, 'u_applyOutputEncoding'),
       applyOutputEncoding ? 1 : 0,
@@ -146,6 +170,9 @@ export class GlBillboardInstancedRenderer {
       gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
     }
     gl.bindVertexArray(null);
+    gl.activeTexture(gl.TEXTURE0 + 8);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    store.setColorOnlyDrawBuffer(gl, false);
     gl.depthMask(true);
   }
 

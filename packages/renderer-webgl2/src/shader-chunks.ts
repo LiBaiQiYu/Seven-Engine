@@ -188,3 +188,100 @@ vec3 evaluateAnalyticIbl(
   return (diffuseIbl + specularIbl) * ao;
 }
 `;
+
+export const OCT_NORMAL_CHUNK = `
+vec2 octSignNotZero(vec2 v) {
+  return vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
+}
+
+vec2 encodeOctNormal(vec3 n) {
+  vec3 nn = normalize(n);
+  float l1 = abs(nn.x) + abs(nn.y) + abs(nn.z);
+  vec2 p = nn.xy / max(l1, 1e-5);
+  if (nn.z < 0.0) {
+    p = (1.0 - abs(p.yx)) * octSignNotZero(p);
+  }
+  return p * 0.5 + 0.5;
+}
+
+vec3 decodeOctNormal(vec2 e) {
+  vec2 f = e * 2.0 - 1.0;
+  vec3 n = vec3(f.x, f.y, 1.0 - abs(f.x) - abs(f.y));
+  float t = clamp(-n.z, 0.0, 1.0);
+  n.x += n.x >= 0.0 ? -t : t;
+  n.y += n.y >= 0.0 ? -t : t;
+  return normalize(n);
+}
+`;
+
+export const WET_PUDDLE_CHUNK = `
+float wetHash21(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float wetNoise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(wetHash21(i), wetHash21(i + vec2(1.0, 0.0)), u.x),
+    mix(wetHash21(i + vec2(0.0, 1.0)), wetHash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+float evaluateWetPuddleMask(vec3 worldPos, vec3 N, float wetness, float puddleScale) {
+  if (wetness <= 0.001) return 0.0;
+  if (puddleScale <= 0.001) return wetness;
+  vec2 p = worldPos.xz * puddleScale;
+  float n = wetNoise2(p) * 0.62 + wetNoise2(p * 2.35 + vec2(4.1, -2.7)) * 0.28 + wetNoise2(p * 5.2) * 0.1;
+  float upMask = smoothstep(0.55, 0.92, N.y);
+  float threshold = mix(0.86, 0.34, wetness);
+  float puddle = smoothstep(threshold - 0.09, threshold + 0.09, n) * upMask;
+  return clamp(max(wetness * 0.28, puddle * wetness), 0.0, 1.0);
+}
+`;
+
+export const LINEAR_DEPTH_CHUNK = `
+float linearizeSceneDepth(float depthBuf, vec2 nearFar, int isOrtho) {
+  float near = max(nearFar.x, 0.001);
+  float far = max(nearFar.y, near + 0.01);
+  if (isOrtho == 1) {
+    return mix(near, far, depthBuf);
+  }
+  float ndc = depthBuf * 2.0 - 1.0;
+  return (2.0 * near * far) / max(far + near - ndc * (far - near), 0.0001);
+}
+`;
+
+export const WORLD_OVERLAY_CHUNK = `
+uniform int u_worldOverlayEnabled;
+uniform sampler2D u_worldOverlayMap;
+uniform vec4 u_worldOverlayBounds;
+uniform float u_worldOverlayMinBrightness;
+uniform float u_worldOverlayDesaturation;
+uniform vec3 u_worldOverlayUnseenTint;
+uniform vec3 u_worldOverlayHighlightColor;
+uniform vec3 u_worldOverlayAccentColor;
+
+vec3 applyWorldOverlay(vec3 linearColor, vec3 worldPos) {
+  if (u_worldOverlayEnabled == 0) {
+    return linearColor;
+  }
+  vec2 uv = clamp(
+    (worldPos.xz - u_worldOverlayBounds.xy) * u_worldOverlayBounds.zw,
+    vec2(0.0),
+    vec2(1.0)
+  );
+  vec4 mask = texture(u_worldOverlayMap, uv);
+  float vis = mask.r;
+  float shadeT = 1.0 - vis;
+  float luma = dot(linearColor, vec3(0.2126, 0.7152, 0.0722));
+  vec3 desat = mix(linearColor, vec3(luma), u_worldOverlayDesaturation * shadeT);
+  float brightness = mix(u_worldOverlayMinBrightness, 1.0, vis);
+  vec3 shaded = desat * brightness + u_worldOverlayUnseenTint * (shadeT * 0.24);
+  shaded += u_worldOverlayHighlightColor * (mask.g * 0.9);
+  shaded += u_worldOverlayAccentColor * (mask.b * 0.7);
+  return shaded;
+}
+`;

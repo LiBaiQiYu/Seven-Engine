@@ -15,5 +15,6 @@ export {
   type ParticleBlendMode,
   type ParticleCollisionFn,
   type ParticleEmitterConfig,
+  type ParticleExternalForceFn,
   type ScalarStop,
 } from './types';

@@ -46,8 +46,14 @@ function compareTransparent(a: QueuedRenderItem, b: QueuedRenderItem): number {
  */
 export class RenderQueue {
   private readonly opaquePool: QueuedRenderItem[] = [];
+  private readonly waterPool: QueuedRenderItem[] = [];
+  private readonly refractionPool: QueuedRenderItem[] = [];
+  private readonly distortionPool: QueuedRenderItem[] = [];
   private readonly transparentPool: QueuedRenderItem[] = [];
   private readonly _opaqueItems: QueuedRenderItem[] = [];
+  private readonly _waterItems: QueuedRenderItem[] = [];
+  private readonly _refractionItems: QueuedRenderItem[] = [];
+  private readonly _distortionItems: QueuedRenderItem[] = [];
   private readonly _transparentItems: QueuedRenderItem[] = [];
 
   private _submittedCount = 0;
@@ -55,6 +61,18 @@ export class RenderQueue {
 
   public get opaqueItems(): readonly QueuedRenderItem[] {
     return this._opaqueItems;
+  }
+
+  public get waterItems(): readonly QueuedRenderItem[] {
+    return this._waterItems;
+  }
+
+  public get refractionItems(): readonly QueuedRenderItem[] {
+    return this._refractionItems;
+  }
+
+  public get distortionItems(): readonly QueuedRenderItem[] {
+    return this._distortionItems;
   }
 
   public get transparentItems(): readonly QueuedRenderItem[] {
@@ -71,6 +89,9 @@ export class RenderQueue {
 
   public clear(): void {
     this._opaqueItems.length = 0;
+    this._waterItems.length = 0;
+    this._refractionItems.length = 0;
+    this._distortionItems.length = 0;
     this._transparentItems.length = 0;
     this._submittedCount = 0;
     this._culledCount = 0;
@@ -109,59 +130,50 @@ export class RenderQueue {
     const castShadow = item.castShadow ?? item.material.castShadow;
     const jointMatrices = item.jointMatrices ?? null;
 
-    if (item.material.isTransparent) {
-      const idx = this._transparentItems.length;
-      let slot = this.transparentPool[idx];
-      if (!slot) {
-        slot = {
-          mesh: item.mesh,
-          material: item.material,
-          worldMatrix: item.worldMatrix,
-          renderOrder,
-          distanceSq,
-          shadingSortKey,
-          castShadow,
-          jointMatrices,
-        };
-        this.transparentPool.push(slot);
-      } else {
-        slot.mesh = item.mesh;
-        slot.material = item.material;
-        slot.worldMatrix = item.worldMatrix;
-        slot.renderOrder = renderOrder;
-        slot.distanceSq = distanceSq;
-        slot.shadingSortKey = shadingSortKey;
-        slot.castShadow = castShadow;
-        slot.jointMatrices = jointMatrices;
-      }
-      this._transparentItems.push(slot);
+    const targetPool = item.material.isDistortion
+      ? this.distortionPool
+      : item.material.isWater
+        ? this.waterPool
+        : item.material.isRefractive
+          ? this.refractionPool
+          : item.material.isTransparent
+            ? this.transparentPool
+            : this.opaquePool;
+    const targetList = item.material.isDistortion
+      ? this._distortionItems
+      : item.material.isWater
+        ? this._waterItems
+        : item.material.isRefractive
+          ? this._refractionItems
+          : item.material.isTransparent
+            ? this._transparentItems
+            : this._opaqueItems;
+
+    const idx = targetList.length;
+    let slot = targetPool[idx];
+    if (!slot) {
+      slot = {
+        mesh: item.mesh,
+        material: item.material,
+        worldMatrix: item.worldMatrix,
+        renderOrder,
+        distanceSq,
+        shadingSortKey,
+        castShadow,
+        jointMatrices,
+      };
+      targetPool.push(slot);
     } else {
-      const idx = this._opaqueItems.length;
-      let slot = this.opaquePool[idx];
-      if (!slot) {
-        slot = {
-          mesh: item.mesh,
-          material: item.material,
-          worldMatrix: item.worldMatrix,
-          renderOrder,
-          distanceSq,
-          shadingSortKey,
-          castShadow,
-          jointMatrices,
-        };
-        this.opaquePool.push(slot);
-      } else {
-        slot.mesh = item.mesh;
-        slot.material = item.material;
-        slot.worldMatrix = item.worldMatrix;
-        slot.renderOrder = renderOrder;
-        slot.distanceSq = distanceSq;
-        slot.shadingSortKey = shadingSortKey;
-        slot.castShadow = castShadow;
-        slot.jointMatrices = jointMatrices;
-      }
-      this._opaqueItems.push(slot);
+      slot.mesh = item.mesh;
+      slot.material = item.material;
+      slot.worldMatrix = item.worldMatrix;
+      slot.renderOrder = renderOrder;
+      slot.distanceSq = distanceSq;
+      slot.shadingSortKey = shadingSortKey;
+      slot.castShadow = castShadow;
+      slot.jointMatrices = jointMatrices;
     }
+    targetList.push(slot);
 
     this._submittedCount++;
     return true;
@@ -169,6 +181,9 @@ export class RenderQueue {
 
   public sort(): void {
     this._opaqueItems.sort(compareOpaque);
+    this._waterItems.sort(compareTransparent);
+    this._refractionItems.sort(compareTransparent);
+    this._distortionItems.sort(compareTransparent);
     this._transparentItems.sort(compareTransparent);
   }
 }

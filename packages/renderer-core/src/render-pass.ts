@@ -7,7 +7,12 @@ import type {
   ShadowMapHandle,
 } from './handles';
 import type { RenderEnvironment } from './lighting';
-import type { FrameRenderStats, IRenderBackend, RenderCameraView } from './render-backend';
+import type {
+  FrameRenderStats,
+  IRenderBackend,
+  PostProcessDistortionInput,
+  RenderCameraView,
+} from './render-backend';
 import type { QueuedRenderItem, RenderQueue } from './render-queue';
 
 /**
@@ -29,6 +34,12 @@ export interface RenderPassContext {
   readonly shadowMap: ShadowMapHandle | null;
   readonly lightViewProjection: Matrix4 | null;
   readonly sceneTarget: FramebufferHandle | null;
+  readonly sceneCopyTarget: FramebufferHandle | null;
+  readonly hasSceneDepthCopy: boolean;
+  sceneDepthCopyValid: boolean;
+  waterRendered: boolean;
+  readonly distortionTarget: FramebufferHandle | null;
+  activeDistortion: PostProcessDistortionInput | null;
   readonly applyOutputEncodingInMainPass: boolean;
   readonly billboardBatches: readonly InstancedBillboardBatch[];
   readonly debugLines: DebugLinesBatch | null;
@@ -179,16 +190,49 @@ export class ParticleRenderPass implements RenderPass {
   public enabled = true;
 
   public execute(ctx: RenderPassContext): void {
-    const { backend, camera, environment, applyOutputEncodingInMainPass, billboardBatches, stats } =
-      ctx;
+    const {
+      backend,
+      camera,
+      viewport,
+      environment,
+      applyOutputEncodingInMainPass,
+      billboardBatches,
+      sceneTarget,
+      sceneCopyTarget,
+      hasSceneDepthCopy,
+      stats,
+    } = ctx;
+
+    let anySoftBatch = false;
+    for (let i = 0; i < billboardBatches.length; i++) {
+      const b = billboardBatches[i];
+      if (b && b.instanceCount > 0 && (b.softFadeDistance ?? 0) > 0.001) {
+        anySoftBatch = true;
+        break;
+      }
+    }
+
+    if (anySoftBatch && sceneCopyTarget && hasSceneDepthCopy && !ctx.sceneDepthCopyValid) {
+      backend.copyFramebuffer(sceneTarget, sceneCopyTarget, { color: false, depth: true });
+      ctx.sceneDepthCopyValid = true;
+    }
+
     for (let i = 0; i < billboardBatches.length; i++) {
       const batch = billboardBatches[i];
       if (!batch || batch.instanceCount <= 0) continue;
+      const useSoftDepth =
+        (batch.softFadeDistance ?? 0) > 0.001 &&
+        sceneCopyTarget !== null &&
+        hasSceneDepthCopy &&
+        ctx.sceneDepthCopyValid;
       backend.drawInstancedBillboards({
         batch,
         camera,
         environment,
         applyOutputEncoding: applyOutputEncodingInMainPass,
+        sceneDepthCopy: useSoftDepth ? sceneCopyTarget : null,
+        viewportPhysicalWidth: viewport.physicalWidth,
+        viewportPhysicalHeight: viewport.physicalHeight,
       });
       stats.drawCalls++;
       stats.instancedBillboardCalls++;
@@ -228,9 +272,32 @@ export class PostProcessRenderPass implements RenderPass {
   public enabled = true;
 
   public execute(ctx: RenderPassContext): void {
-    const { backend, sceneTarget, viewport, environment, stats } = ctx;
+    const { backend, camera, sceneTarget, viewport, environment, activeDistortion, stats } = ctx;
     if (!sceneTarget || !environment.postProcess.enabled) return;
-    backend.renderPostProcess(sceneTarget, viewport, environment.postProcess);
+    const underwater =
+      environment.underwater.enabled && environment.underwater.submersion > 0.001
+        ? {
+            config: environment.underwater,
+            camera,
+            sun: environment.sun,
+            sky: environment.sky,
+          }
+        : null;
+    const ssr = environment.ssr.enabled
+      ? {
+          config: environment.ssr,
+          camera,
+          environment,
+        }
+      : null;
+    backend.renderPostProcess(
+      sceneTarget,
+      viewport,
+      environment.postProcess,
+      activeDistortion,
+      underwater,
+      ssr,
+    );
     stats.drawCalls++;
     stats.postProcessActive = true;
   }

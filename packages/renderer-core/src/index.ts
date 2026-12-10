@@ -12,6 +12,8 @@ export {
   MAX_GPU_SKIN_JOINTS,
   type MeshHandle,
   type PostProcessConfig,
+  type RefractionConfig,
+  type RefractionQuality,
   type ShadowMapHandle,
   type TextureDesc,
   type TextureFilter,
@@ -24,6 +26,7 @@ export {
 
 export {
   type AlphaMode,
+  type BlendMode,
   type ClearOptions,
   type CullMode,
   DEFAULT_CLEAR_OPTIONS,
@@ -32,7 +35,13 @@ export {
   pipelineStatesEqual,
 } from './pipeline-state';
 
-export { Material, type MaterialOptions, type MaterialShadingModel } from './material';
+export {
+  type DistortionMode,
+  Material,
+  type MaterialOptions,
+  type MaterialShadingModel,
+  type RefractionStyle,
+} from './material';
 
 export {
   type AmbientLightData,
@@ -45,11 +54,13 @@ export {
   type ShadowConfig,
   type ShadowTechnique,
   type SkyConfig,
+  type WorldOverlayConfig,
   computeDirectionalShadowMatrix,
   computeShadowCascadeSplits,
   createDefaultEnvironment,
   createDefaultPostProcessConfig,
   createDefaultSkyConfig,
+  createDefaultWorldOverlayConfig,
   createPointLight,
 } from './lighting';
 
@@ -60,7 +71,11 @@ export {
   type DrawShadowCasterCommand,
   type DrawSkyCommand,
   type FrameRenderStats,
+  type FramebufferCopyOptions,
   type IRenderBackend,
+  type PostProcessDistortionInput,
+  type PostProcessSsrInput,
+  type PostProcessUnderwaterInput,
   RENDER_BACKEND_TOKEN,
   type RenderCameraView,
   createEmptyFrameStats,
@@ -79,6 +94,16 @@ export {
   SkyRenderPass,
   TransparentRenderPass,
 } from './render-pass';
+export { DistortionRenderPass } from './distortion-pass';
+export { RefractionRenderPass } from './refraction-pass';
+export { WaterRenderPass } from './water-pass';
+export { type SsrConfig, type SsrDebugView, createDefaultSsrConfig } from './ssr-config';
+export {
+  type UnderwaterConfig,
+  type WaterMaterialParams,
+  createDefaultUnderwaterConfig,
+  createDefaultWaterMaterialParams,
+} from './water-params';
 
 export { createBevelNormalMapDesc, createCheckerTextureDesc } from './procedural-textures';
 export { ForwardRenderer, RENDERER_TOKEN } from './renderer';

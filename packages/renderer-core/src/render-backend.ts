@@ -1,5 +1,5 @@
 import { type CapabilityRegistry, type ViewportMetrics, createModuleToken } from '@ure/core';
-import type { ClipSpaceDepth, Frustum, Matrix3, Matrix4, Vec3Like } from '@ure/math';
+import type { ClipSpaceDepth, ColorLike, Frustum, Matrix3, Matrix4, Vec3Like } from '@ure/math';
 import type {
   DebugLinesBatch,
   FramebufferDesc,
@@ -12,9 +12,11 @@ import type {
   TextureDesc,
   TextureHandle,
 } from './handles';
-import type { RenderEnvironment } from './lighting';
+import type { DirectionalLightData, RenderEnvironment, SkyConfig } from './lighting';
 import type { Material } from './material';
 import type { ClearOptions, RenderPipelineState } from './pipeline-state';
+import type { SsrConfig } from './ssr-config';
+import type { UnderwaterConfig } from './water-params';
 
 /**
  * Structural camera view contract (matches `@ure/camera` `CameraViewSnapshot` without coupling).
@@ -36,6 +38,41 @@ export interface DrawShadowCasterCommand {
   readonly lightViewProjection: Matrix4;
   /** Optional contiguous column-major skinning matrices (`jointCount * 16` floats). */
   readonly jointMatrices?: Float32Array | null | undefined;
+  /** When `true`, executes depth-only vertex/skinning pass with color writes masked off. */
+  readonly depthOnly?: boolean | undefined;
+  /** Optional read-only background color (+ optional depth) framebuffer snapshot for optical refraction. */
+  readonly sceneColorCopy?: FramebufferHandle | null | undefined;
+  /** `true` when `sceneColorCopy` contains a valid sampleable depth texture matching the active target. */
+  readonly hasSceneDepthCopy?: boolean | undefined;
+  /** Optional read-only scene framebuffer whose depth texture occludes distortion proxy geometry. */
+  readonly sceneDepthSource?: FramebufferHandle | null | undefined;
+  readonly viewportPhysicalWidth?: number | undefined;
+  readonly viewportPhysicalHeight?: number | undefined;
+}
+
+export interface PostProcessDistortionInput {
+  readonly target: FramebufferHandle;
+  readonly ringColor: ColorLike;
+  readonly ringIntensity: number;
+  readonly chromatic: number;
+}
+
+export interface PostProcessUnderwaterInput {
+  readonly config: UnderwaterConfig;
+  readonly camera: RenderCameraView;
+  readonly sun: DirectionalLightData;
+  readonly sky: SkyConfig;
+}
+
+export interface PostProcessSsrInput {
+  readonly config: SsrConfig;
+  readonly camera: RenderCameraView;
+  readonly environment: RenderEnvironment;
+}
+
+export interface FramebufferCopyOptions {
+  readonly color?: boolean | undefined;
+  readonly depth?: boolean | undefined;
 }
 
 export interface DrawPrimitiveCommand {
@@ -52,6 +89,16 @@ export interface DrawPrimitiveCommand {
   readonly applyOutputEncoding: boolean;
   /** Optional contiguous column-major skinning matrices (`jointCount * 16` floats). */
   readonly jointMatrices?: Float32Array | null | undefined;
+  /** When `true`, executes depth-only vertex/skinning pass with color writes masked off. */
+  readonly depthOnly?: boolean | undefined;
+  /** Optional read-only background color (+ optional depth) framebuffer snapshot for optical refraction. */
+  readonly sceneColorCopy?: FramebufferHandle | null | undefined;
+  /** `true` when `sceneColorCopy` contains a valid sampleable depth texture matching the active target. */
+  readonly hasSceneDepthCopy?: boolean | undefined;
+  /** Optional read-only scene framebuffer whose depth texture occludes distortion proxy geometry. */
+  readonly sceneDepthSource?: FramebufferHandle | null | undefined;
+  readonly viewportPhysicalWidth?: number | undefined;
+  readonly viewportPhysicalHeight?: number | undefined;
 }
 
 export interface DrawSkyCommand {
@@ -65,6 +112,10 @@ export interface DrawInstancedBillboardsCommand {
   readonly camera: RenderCameraView;
   readonly environment: RenderEnvironment;
   readonly applyOutputEncoding: boolean;
+  /** Optional read-only scene depth snapshot enabling soft particle terrain/obstacle intersection fade (ADR-0016). */
+  readonly sceneDepthCopy?: FramebufferHandle | null | undefined;
+  readonly viewportPhysicalWidth?: number | undefined;
+  readonly viewportPhysicalHeight?: number | undefined;
 }
 
 export interface DrawDebugLinesCommand {
@@ -82,6 +133,9 @@ export interface FrameRenderStats {
   submittedObjects: number;
   culledObjects: number;
   opaqueCalls: number;
+  waterCalls: number;
+  refractionCalls: number;
+  distortionCalls: number;
   transparentCalls: number;
   instancedBillboardCalls: number;
   instancedBillboards: number;
@@ -105,6 +159,9 @@ export function createEmptyFrameStats(): FrameRenderStats {
     submittedObjects: 0,
     culledObjects: 0,
     opaqueCalls: 0,
+    waterCalls: 0,
+    refractionCalls: 0,
+    distortionCalls: 0,
     transparentCalls: 0,
     instancedBillboardCalls: 0,
     instancedBillboards: 0,
@@ -118,6 +175,25 @@ export function createEmptyFrameStats(): FrameRenderStats {
     textureMemoryBytes: 0,
     renderSubmitTimeMs: 0,
   };
+}
+
+export function resetPerFrameStats(stats: FrameRenderStats): void {
+  stats.drawCalls = 0;
+  stats.shadowDrawCalls = 0;
+  stats.triangles = 0;
+  stats.vertices = 0;
+  stats.opaqueCalls = 0;
+  stats.waterCalls = 0;
+  stats.refractionCalls = 0;
+  stats.distortionCalls = 0;
+  stats.transparentCalls = 0;
+  stats.instancedBillboardCalls = 0;
+  stats.instancedBillboards = 0;
+  stats.submittedObjects = 0;
+  stats.culledObjects = 0;
+  stats.shadowResolution = 0;
+  stats.skyRendered = false;
+  stats.postProcessActive = false;
 }
 
 /**
@@ -136,9 +212,15 @@ export interface IRenderBackend {
   destroyMesh(handle: MeshHandle): void;
 
   createTexture(desc: TextureDesc): TextureHandle;
+  updateTexture(handle: TextureHandle, data: Uint8Array): void;
   destroyTexture(handle: TextureHandle): void;
 
   createFramebuffer(desc: FramebufferDesc): FramebufferHandle;
+  copyFramebuffer(
+    source: FramebufferHandle | null,
+    destination: FramebufferHandle,
+    options?: FramebufferCopyOptions,
+  ): void;
   destroyFramebuffer(handle: FramebufferHandle): void;
 
   createShadowMap(id: string, resolution: number): ShadowMapHandle;
@@ -150,6 +232,7 @@ export interface IRenderBackend {
 
   beginFrame(viewport: ViewportMetrics, clear: ClearOptions): void;
   bindFramebuffer(target: FramebufferHandle | null): void;
+  clearTarget(clear: ClearOptions): void;
   setPipelineState(state: RenderPipelineState): void;
   drawMeshPrimitive(command: DrawPrimitiveCommand): void;
   drawInstancedBillboards(command: DrawInstancedBillboardsCommand): void;
@@ -159,6 +242,9 @@ export interface IRenderBackend {
     sourceTarget: FramebufferHandle,
     viewport: ViewportMetrics,
     config: PostProcessConfig,
+    distortion?: PostProcessDistortionInput | null,
+    underwater?: PostProcessUnderwaterInput | null,
+    ssr?: PostProcessSsrInput | null,
   ): void;
   endFrame(): void;
 

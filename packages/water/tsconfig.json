@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "tsBuildInfoFile": "./tsconfig.tsbuildinfo"
+  },
+  "references": [{ "path": "../math" }, { "path": "../core" }, { "path": "../geometry" }],
+  "include": ["src/**/*.ts"]
+}

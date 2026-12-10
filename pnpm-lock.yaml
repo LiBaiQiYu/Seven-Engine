@@ -65,6 +65,9 @@ importers:
       '@ure/terrain':
         specifier: workspace:*
         version: link:packages/terrain
+      '@ure/water':
+        specifier: workspace:*
+        version: link:packages/water
       '@vitest/coverage-v8':
         specifier: ^3.2.4
         version: 3.2.7(supports-color@7.2.0)(vitest@3.2.7(@types/node@22.20.7)(supports-color@7.2.0)(tsx@4.23.15))
@@ -89,6 +92,135 @@ importers:
       vitest:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@22.20.7)(supports-color@7.2.0)(tsx@4.23.15)
+
+  apps/examples/elevation-arena:
+    dependencies:
+      '@ure/animation':
+        specifier: workspace:*
+        version: link:../../../packages/animation
+      '@ure/assets':
+        specifier: workspace:*
+        version: link:../../../packages/assets
+      '@ure/audio':
+        specifier: workspace:*
+        version: link:../../../packages/audio
+      '@ure/camera':
+        specifier: workspace:*
+        version: link:../../../packages/camera
+      '@ure/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ure/debug':
+        specifier: workspace:*
+        version: link:../../../packages/debug
+      '@ure/ecs':
+        specifier: workspace:*
+        version: link:../../../packages/ecs
+      '@ure/geometry':
+        specifier: workspace:*
+        version: link:../../../packages/geometry
+      '@ure/input':
+        specifier: workspace:*
+        version: link:../../../packages/input
+      '@ure/math':
+        specifier: workspace:*
+        version: link:../../../packages/math
+      '@ure/particles':
+        specifier: workspace:*
+        version: link:../../../packages/particles
+      '@ure/physics':
+        specifier: workspace:*
+        version: link:../../../packages/physics
+      '@ure/renderer-core':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-core
+      '@ure/renderer-webgl2':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgl2
+      '@ure/scene':
+        specifier: workspace:*
+        version: link:../../../packages/scene
+      '@ure/terrain':
+        specifier: workspace:*
+        version: link:../../../packages/terrain
+      '@ure/water':
+        specifier: workspace:*
+        version: link:../../../packages/water
+    devDependencies:
+      vite:
+        specifier: ^6.3.5
+        version: 6.4.6(@types/node@22.20.7)(tsx@4.23.15)
+
+  apps/examples/fluid-ocean:
+    dependencies:
+      '@ure/camera':
+        specifier: workspace:*
+        version: link:../../../packages/camera
+      '@ure/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ure/geometry':
+        specifier: workspace:*
+        version: link:../../../packages/geometry
+      '@ure/input':
+        specifier: workspace:*
+        version: link:../../../packages/input
+      '@ure/math':
+        specifier: workspace:*
+        version: link:../../../packages/math
+      '@ure/particles':
+        specifier: workspace:*
+        version: link:../../../packages/particles
+      '@ure/renderer-core':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-core
+      '@ure/renderer-webgl2':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgl2
+      '@ure/scene':
+        specifier: workspace:*
+        version: link:../../../packages/scene
+      '@ure/terrain':
+        specifier: workspace:*
+        version: link:../../../packages/terrain
+      '@ure/water':
+        specifier: workspace:*
+        version: link:../../../packages/water
+    devDependencies:
+      vite:
+        specifier: ^6.3.5
+        version: 6.4.6(@types/node@22.20.7)(tsx@4.23.15)
+
+  apps/examples/ssr-showcase:
+    dependencies:
+      '@ure/camera':
+        specifier: workspace:*
+        version: link:../../../packages/camera
+      '@ure/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ure/geometry':
+        specifier: workspace:*
+        version: link:../../../packages/geometry
+      '@ure/math':
+        specifier: workspace:*
+        version: link:../../../packages/math
+      '@ure/renderer-core':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-core
+      '@ure/renderer-webgl2':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgl2
+      '@ure/scene':
+        specifier: workspace:*
+        version: link:../../../packages/scene
+      '@ure/water':
+        specifier: workspace:*
+        version: link:../../../packages/water
+    devDependencies:
+      vite:
+        specifier: ^6.3.5
+        version: 6.4.6(@types/node@22.20.7)(tsx@4.23.15)
 
   apps/playground:
     dependencies:
@@ -282,6 +414,18 @@ importers:
         version: link:../math
 
   packages/terrain:
+    dependencies:
+      '@ure/core':
+        specifier: workspace:*
+        version: link:../core
+      '@ure/geometry':
+        specifier: workspace:*
+        version: link:../geometry
+      '@ure/math':
+        specifier: workspace:*
+        version: link:../math
+
+  packages/water:
     dependencies:
       '@ure/core':
         specifier: workspace:*

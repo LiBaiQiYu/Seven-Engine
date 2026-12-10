@@ -1,4 +1,6 @@
 import {
+  type ClearOptions,
+  type FramebufferCopyOptions,
   type FramebufferDesc,
   type FramebufferHandle,
   type GpuMeshDesc,
@@ -16,16 +18,21 @@ import {
   createGlTexture,
   destroyGlMesh,
   destroyGlTexture,
+  updateGlTexture,
 } from './gl-resources';
 import {
   type GlFramebufferRecord,
   type GlShadowMapRecord,
+  copyGlFramebuffer,
   createGlFramebuffer,
   createGlShadowMap,
   destroyGlFramebuffer,
   destroyGlShadowMap,
 } from './gl-targets';
 import { toGlDepthFunc } from './gl-utils';
+
+const SURFACE_CLEAR_VALUE = new Float32Array([0.5, 0.5, 1.0, 0.0]);
+const ZERO_CLEAR_VALUE = new Float32Array([0.0, 0.0, 0.0, 0.0]);
 
 /**
  * Encapsulates cached WebGL2 pipeline state and live GPU resource tables so
@@ -40,11 +47,13 @@ export class GlStateAndResources {
   public activePipelineState: RenderPipelineState | null = null;
   public activeProgramId: string | null = null;
   public boundFramebufferId: string | null = null;
+  public colorWriteEnabled = true;
 
   public resetCache(): void {
     this.activePipelineState = null;
     this.activeProgramId = null;
     this.boundFramebufferId = null;
+    this.colorWriteEnabled = true;
   }
 
   public clearTables(): void {
@@ -94,6 +103,18 @@ export class GlStateAndResources {
     return { id: desc.id, width: desc.width, height: desc.height };
   }
 
+  public updateTexture(
+    gl: WebGL2RenderingContext | null,
+    contextLost: boolean,
+    handle: TextureHandle,
+    data: Uint8Array,
+  ): void {
+    if (!gl || contextLost) return;
+    const record = this.textures.get(handle.id);
+    if (!record) return;
+    updateGlTexture(gl, record, data);
+  }
+
   public destroyTexture(
     gl: WebGL2RenderingContext | null,
     contextLost: boolean,
@@ -115,6 +136,21 @@ export class GlStateAndResources {
     const record = createGlFramebuffer(gl, desc, useHdrColor);
     this.framebuffers.set(desc.id, record);
     return { id: desc.id, width: desc.width, height: desc.height };
+  }
+
+  public copyFramebuffer(
+    gl: WebGL2RenderingContext | null,
+    contextLost: boolean,
+    source: FramebufferHandle | null,
+    destination: FramebufferHandle,
+    options?: FramebufferCopyOptions,
+  ): void {
+    if (!gl || contextLost) return;
+    const dst = this.framebuffers.get(destination.id);
+    if (!dst) return;
+    const src = source ? (this.framebuffers.get(source.id) ?? null) : null;
+    copyGlFramebuffer(gl, src, dst, options);
+    this.boundFramebufferId = src ? src.id : null;
   }
 
   public destroyFramebuffer(
@@ -176,11 +212,89 @@ export class GlStateAndResources {
 
     if (state.blend) {
       gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      if (state.blendMode === 'additive') {
+        gl.blendFunc(gl.ONE, gl.ONE);
+      } else {
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      }
     } else {
       gl.disable(gl.BLEND);
     }
+    const cw = state.colorWrite !== false;
+    if (cw !== this.colorWriteEnabled) {
+      gl.colorMask(cw, cw, cw, cw);
+      this.colorWriteEnabled = cw;
+    }
     this.activePipelineState = state;
+  }
+
+  public bindFramebuffer(
+    gl: WebGL2RenderingContext | null,
+    contextLost: boolean,
+    target: FramebufferHandle | null,
+  ): void {
+    if (!gl || contextLost) return;
+    if (!target) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      this.boundFramebufferId = null;
+      return;
+    }
+    const rec = this.framebuffers.get(target.id);
+    if (rec) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, rec.framebuffer);
+      gl.viewport(0, 0, rec.width, rec.height);
+      this.boundFramebufferId = target.id;
+    }
+  }
+
+  /** Restrict MRT draw buffers to color0 during alpha-blended particles/debug lines so surface normals stay intact. */
+  public setColorOnlyDrawBuffer(gl: WebGL2RenderingContext, onlyColor0: boolean): void {
+    if (!this.boundFramebufferId || typeof gl.drawBuffers !== 'function') return;
+    const rec = this.framebuffers.get(this.boundFramebufferId);
+    if (!rec || rec.colorTextures.length <= 1) return;
+    if (onlyColor0) {
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+    } else {
+      const bufs: number[] = [];
+      for (let i = 0; i < rec.colorTextures.length; i++) bufs.push(gl.COLOR_ATTACHMENT0 + i);
+      gl.drawBuffers(bufs);
+    }
+  }
+
+  public clearTarget(
+    gl: WebGL2RenderingContext | null,
+    contextLost: boolean,
+    clear: ClearOptions,
+    hasFloatColorBuffer: boolean,
+  ): void {
+    if (!gl || contextLost) return;
+    let clearMask = 0;
+    if (clear.clearColor) {
+      const c = clear.color ?? { r: 0, g: 0, b: 0, a: 1 };
+      const isLdrDist =
+        !hasFloatColorBuffer && this.boundFramebufferId === '__ure_distortion_target__';
+      gl.clearColor(isLdrDist ? 0.5 : c.r, isLdrDist ? 0.5 : c.g, c.b, c.a);
+      clearMask |= gl.COLOR_BUFFER_BIT;
+    }
+    if (clear.clearDepth) {
+      gl.depthMask(true);
+      gl.clearDepth(clear.depth ?? 1);
+      clearMask |= gl.DEPTH_BUFFER_BIT;
+      this.activePipelineState = null;
+    }
+    if (clearMask !== 0) gl.clear(clearMask);
+    if (clear.clearColor && this.boundFramebufferId && typeof gl.clearBufferfv === 'function') {
+      const rec = this.framebuffers.get(this.boundFramebufferId);
+      if (rec && rec.colorTextures.length > 1) {
+        gl.clearBufferfv(
+          gl.COLOR,
+          1,
+          this.boundFramebufferId === '__ure_distortion_target__'
+            ? ZERO_CLEAR_VALUE
+            : SURFACE_CLEAR_VALUE,
+        );
+      }
+    }
   }
 
   public disposeAll(gl: WebGL2RenderingContext): void {

@@ -72,6 +72,13 @@ export const DEBUG_LINE_FLOATS = 7;
 
 export type DebugViewMode = 'none' | 'normals' | 'depth';
 
+export type RefractionQuality = 'full' | 'half' | 'fallback';
+
+export interface RefractionConfig {
+  enabled: boolean;
+  quality: RefractionQuality;
+}
+
 export interface DebugLinesBatch {
   readonly vertices: Float32Array;
   readonly vertexCount: number;
@@ -86,6 +93,8 @@ export interface InstancedBillboardBatch {
   readonly tilesX?: number | undefined;
   readonly tilesY?: number | undefined;
   readonly blendMode?: 'additive' | 'alpha' | undefined;
+  /** Depth-fade softness distance in world units (`> 0` enables depth-softened soft particles, ADR-0016). */
+  readonly softFadeDistance?: number | undefined;
 }
 
 export type TextureFormat = 'rgba8' | 'rgb8' | 'depth24';
@@ -112,6 +121,8 @@ export interface FramebufferDesc {
   readonly height: number;
   readonly colorAttachments?: number | undefined;
   readonly depthAttachment?: boolean | undefined;
+  /** When `true`, allocates a sampleable `DEPTH_COMPONENT24` texture instead of a renderbuffer. */
+  readonly depthTexture?: boolean | undefined;
 }
 
 export interface GpuVertexAttribute {

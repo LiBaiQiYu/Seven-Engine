@@ -1,0 +1,27 @@
+{
+  "name": "@ure/example-fluid-ocean",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5175",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4175"
+  },
+  "dependencies": {
+    "@ure/camera": "workspace:*",
+    "@ure/core": "workspace:*",
+    "@ure/geometry": "workspace:*",
+    "@ure/input": "workspace:*",
+    "@ure/math": "workspace:*",
+    "@ure/particles": "workspace:*",
+    "@ure/renderer-core": "workspace:*",
+    "@ure/renderer-webgl2": "workspace:*",
+    "@ure/scene": "workspace:*",
+    "@ure/terrain": "workspace:*",
+    "@ure/water": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}

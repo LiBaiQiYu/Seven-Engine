@@ -30,3 +30,9 @@ export {
 } from './pose';
 export { SkeletonInstance } from './skeleton-instance';
 export { CpuSkinner } from './skinner';
+export {
+  type AnimationStateDefinition,
+  AnimationStateMachine,
+  type AnimationStateMachineParams,
+  type AnimationTransitionDefinition,
+} from './state-machine';

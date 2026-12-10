@@ -190,6 +190,43 @@ export function uploadDrawUniforms(
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_shadowBias'), env.shadows.bias);
   gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_shadowPcf'), env.shadows.pcfEnabled ? 1 : 0);
 
+  // Generic world-space XZ lighting modulation & tactical highlight overlay on texture unit 6
+  const ov = env.worldOverlay;
+  const ovTex = ov.enabled && ov.texture ? (textures.get(ov.texture.id) ?? null) : null;
+  bindTextureSlot(gl, prog, 6, 'u_worldOverlayMap', 'u_worldOverlayEnabled', ovTex, fallbackWhite);
+  if (ovTex) {
+    gl.uniform4f(
+      getCachedUniformLocation(gl, prog, 'u_worldOverlayBounds'),
+      ov.minX,
+      ov.minZ,
+      1 / Math.max(1e-3, ov.sizeX),
+      1 / Math.max(1e-3, ov.sizeZ),
+    );
+    gl.uniform1f(
+      getCachedUniformLocation(gl, prog, 'u_worldOverlayMinBrightness'),
+      ov.minBrightness,
+    );
+    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_worldOverlayDesaturation'), ov.desaturation);
+    gl.uniform3f(
+      getCachedUniformLocation(gl, prog, 'u_worldOverlayUnseenTint'),
+      ov.unseenTint.r,
+      ov.unseenTint.g,
+      ov.unseenTint.b,
+    );
+    gl.uniform3f(
+      getCachedUniformLocation(gl, prog, 'u_worldOverlayHighlightColor'),
+      ov.highlightColor.r,
+      ov.highlightColor.g,
+      ov.highlightColor.b,
+    );
+    gl.uniform3f(
+      getCachedUniformLocation(gl, prog, 'u_worldOverlayAccentColor'),
+      ov.accentColor.r,
+      ov.accentColor.g,
+      ov.accentColor.b,
+    );
+  }
+
   if (mat.shadingModel === 'lit-basic') {
     gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_specularStrength'), mat.specularStrength);
     gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_shininess'), mat.shininess);
@@ -206,6 +243,9 @@ export function uploadDrawUniforms(
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_roughness'), mat.roughness);
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_normalScale'), mat.normalScale);
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_occlusionStrength'), mat.occlusionStrength);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_wetness'), mat.wetness);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_wetPuddleScale'), mat.wetPuddleScale);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_ssrIntensity'), mat.ssrIntensity);
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_iblIntensity'), env.ambient.iblIntensity);
 
   const normalTex = mat.normalTexture ? (textures.get(mat.normalTexture.id) ?? null) : null;

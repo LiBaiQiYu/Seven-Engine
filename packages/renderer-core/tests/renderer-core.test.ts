@@ -336,4 +336,284 @@ describe('@ure/renderer-core ForwardRenderer, M2 PBR/Shadows/PostProcess & conte
 
     renderer.dispose();
   });
+
+  it('executes RefractionRenderPass with on-demand scene snapshot, Depth Pre-Pass, and QualityProfile degradation', () => {
+    const backend = new MockRenderBackend();
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+    const box = renderer.uploadMesh(createBoxGeometry({ id: 'refract-box' }));
+
+    const opaqueMat = new Material({ id: 'ground-pbr', shadingModel: 'pbr' });
+    const cloakMat = new Material({
+      id: 'cloak-lens',
+      shadingModel: 'pbr',
+      transmission: 0.9,
+      ior: 1.32,
+      refractionThickness: 0.85,
+      chromaticDispersion: 0.45,
+      refractionDepthPrePass: true,
+    });
+    expect(opaqueMat.isRefractive).toBe(false);
+    expect(cloakMat.isRefractive).toBe(true);
+    expect(cloakMat.isTransparent).toBe(false);
+
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+
+    // 1. No refractive objects -> 0 framebuffer copies, 0 refraction draws
+    renderer.applyQualityProfile(QUALITY_PRESETS.quality);
+    const opaqueOnly = renderer.renderFrame(createTestCameraView(), vp, [
+      { mesh: box, material: opaqueMat, worldMatrix: new Matrix4() },
+    ]);
+    expect(opaqueOnly.refractionCalls).toBe(0);
+    expect(backend.framebufferCopies).toBe(0);
+
+    // 2. Refractive object in 'quality' tier -> full-res snapshot + depth pre-pass + refraction draw
+    const fullStats = renderer.renderFrame(createTestCameraView(), vp, [
+      { mesh: box, material: opaqueMat, worldMatrix: new Matrix4().makeTranslation(0, 0, -2) },
+      { mesh: box, material: cloakMat, worldMatrix: new Matrix4() },
+    ]);
+    expect(renderer.environment.refraction.quality).toBe('full');
+    expect(fullStats.opaqueCalls).toBe(1);
+    expect(fullStats.refractionCalls).toBe(1);
+    expect(backend.framebufferCopies).toBe(1);
+    expect(backend.recordedDepthPrePassDraws).toBe(1);
+    expect(backend.recordedRefractionDraws).toBe(1);
+
+    // 3. 'balanced' tier -> half-res snapshot
+    renderer.applyQualityProfile(QUALITY_PRESETS.balanced);
+    expect(renderer.environment.refraction.quality).toBe('half');
+    renderer.renderFrame(createTestCameraView(), vp, [
+      { mesh: box, material: cloakMat, worldMatrix: new Matrix4() },
+    ]);
+    expect(backend.framebufferCopies).toBe(1);
+
+    // 4. 'performance' tier -> fallback mode (0 FBO snapshot copies, Fresnel cloak fallback)
+    renderer.applyQualityProfile(QUALITY_PRESETS.performance);
+    expect(renderer.environment.refraction.quality).toBe('fallback');
+    const perfStats = renderer.renderFrame(createTestCameraView(), vp, [
+      { mesh: box, material: cloakMat, worldMatrix: new Matrix4() },
+    ]);
+    expect(perfStats.refractionCalls).toBe(1);
+    expect(backend.framebufferCopies).toBe(0);
+
+    // 5. Distortion proxy mesh routes through DistortionRenderPass -> PostProcess distortion resolve
+    renderer.applyQualityProfile(QUALITY_PRESETS.quality);
+    const lensMat = new Material({
+      id: 'singularity-lens',
+      shadingModel: 'distortion',
+      distortionStrength: 1.5,
+      distortionSwirl: 3.0,
+      distortionHorizonRadius: 0.25,
+    });
+    expect(lensMat.isDistortion).toBe(true);
+    expect(lensMat.isRefractive).toBe(false);
+    expect(lensMat.isTransparent).toBe(false);
+
+    const distStats = renderer.renderFrame(createTestCameraView(), vp, [
+      { mesh: box, material: opaqueMat, worldMatrix: new Matrix4().makeTranslation(0, 0, -2) },
+      { mesh: box, material: lensMat, worldMatrix: new Matrix4() },
+    ]);
+    expect(distStats.distortionCalls).toBe(1);
+    expect(backend.recordedDistortionDraws).toBe(1);
+    expect(backend.postProcessHadDistortion).toBe(true);
+
+    // Performance tier skips distortion buffer gracefully
+    renderer.applyQualityProfile(QUALITY_PRESETS.performance);
+    const perfDist = renderer.renderFrame(createTestCameraView(), vp, [
+      { mesh: box, material: lensMat, worldMatrix: new Matrix4() },
+    ]);
+    expect(perfDist.distortionCalls).toBe(0);
+
+    renderer.dispose();
+    expect(backend.liveFramebuffers.size).toBe(0);
+  });
+
+  it('supports water/shield optical styles, heatwave ring priority, and zero-redundant-copy soft particles (ADR-0016)', () => {
+    const backend = new MockRenderBackend();
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+    renderer.applyQualityProfile(QUALITY_PRESETS.quality);
+
+    const mesh = renderer.uploadMesh(createBoxGeometry({ id: 'adr16-mesh' }));
+    const waterMat = new Material({
+      id: 'water-planar',
+      shadingModel: 'pbr',
+      transmission: 0.92,
+      ior: 1.33,
+      refractionStyle: 'water',
+      refractionDepthPrePass: false,
+      depthAbsorption: 1.8,
+      intersectionEdgeWidth: 0.35,
+      intersectionEdgeIntensity: 1.1,
+    });
+    const shieldMat = new Material({
+      id: 'shield-bubble',
+      shadingModel: 'pbr',
+      transmission: 0.9,
+      ior: 1.2,
+      refractionStyle: 'shield',
+      refractionDepthPrePass: false,
+      intersectionEdgeWidth: 0.72,
+      intersectionEdgeIntensity: 2.2,
+    });
+    const heatwaveMat = new Material({
+      id: 'heatwave',
+      shadingModel: 'distortion',
+      distortionMode: 'heatwave',
+      distortionNoiseScale: 1.5,
+      distortionStrength: 2.0,
+      distortionRingColor: { r: 1, g: 0.4, b: 0.1, a: 1 },
+      distortionRingIntensity: 0,
+    });
+    const blackHoleMat = new Material({
+      id: 'blackhole',
+      shadingModel: 'distortion',
+      distortionMode: 'vortex',
+      distortionStrength: 2.0,
+      distortionRingColor: { r: 0.44, g: 0.22, b: 1.18, a: 1 },
+      distortionRingIntensity: 1.85,
+    });
+
+    const softData = new Float32Array(8 * BILLBOARD_INSTANCE_FLOATS);
+    const softBatch = {
+      id: 'soft-mist',
+      instanceData: softData,
+      instanceCount: 8,
+      blendMode: 'alpha' as const,
+      softFadeDistance: 1.2,
+    };
+
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+
+    // 1. Water + Shield + Soft Particles + BlackHole + Heatwave in the SAME frame:
+    // RefractionRenderPass copies color+depth once, ParticleRenderPass reuses that exact depth copy (0 extra blit)!
+    const combinedStats = renderer.renderFrame(
+      createTestCameraView(),
+      vp,
+      [
+        { mesh, material: waterMat, worldMatrix: new Matrix4() },
+        { mesh, material: shieldMat, worldMatrix: new Matrix4().makeTranslation(1, 0, 0) },
+        { mesh, material: blackHoleMat, worldMatrix: new Matrix4().makeTranslation(2, 0, 0) },
+        { mesh, material: heatwaveMat, worldMatrix: new Matrix4().makeTranslation(-2, 0, 0) },
+      ],
+      undefined,
+      0xffffffff,
+      [softBatch],
+    );
+    expect(combinedStats.refractionCalls).toBe(2);
+    expect(combinedStats.distortionCalls).toBe(2);
+    expect(backend.framebufferCopies).toBe(1);
+    expect(backend.recordedSoftBillboardBatches).toBe(1);
+    // Zero-intensity heatwave never overwrites Black Hole's violet Einstein ring color
+    expect(backend.lastPostProcessDistortion?.ringColor.b).toBeCloseTo(1.18, 2);
+    expect(backend.lastPostProcessDistortion?.ringIntensity).toBeCloseTo(1.85, 2);
+
+    // 2. Standalone soft particles (no refractive meshes) trigger a single depth-only copy
+    renderer.renderFrame(createTestCameraView(), vp, [], undefined, 0xffffffff, [softBatch]);
+    expect(backend.framebufferCopies).toBe(1);
+    expect(backend.recordedSoftBillboardBatches).toBe(1);
+
+    // 3. Hard particles (softFadeDistance omitted/0) trigger zero depth copies
+    renderer.renderFrame(createTestCameraView(), vp, [], undefined, 0xffffffff, [
+      { id: 'hard', instanceData: softData, instanceCount: 8, blendMode: 'additive' },
+    ]);
+    expect(backend.framebufferCopies).toBe(0);
+    expect(backend.recordedSoftBillboardBatches).toBe(0);
+
+    renderer.dispose();
+    expect(backend.liveFramebuffers.size).toBe(0);
+  });
+
+  it('routes shadingModel: water through WaterRenderPass and activates UnderwaterPostProcess (ADR-0017)', () => {
+    const backend = new MockRenderBackend();
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+    renderer.applyQualityProfile(QUALITY_PRESETS.quality);
+
+    const mesh = renderer.uploadMesh(createBoxGeometry({ id: 'water-plane' }));
+    const waterMat = new Material({ id: 'ocean-mat', shadingModel: 'water' });
+    expect(waterMat.isWater).toBe(true);
+    expect(waterMat.isRefractive).toBe(false);
+    expect(waterMat.isTransparent).toBe(false);
+    expect(waterMat.water).not.toBeNull();
+
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+    renderer.environment.underwater.enabled = true;
+    renderer.environment.underwater.submersion = 0.85;
+
+    const stats = renderer.renderFrame(createTestCameraView(), vp, [
+      { mesh, material: waterMat, worldMatrix: new Matrix4() },
+    ]);
+    expect(stats.waterCalls).toBe(1);
+    expect(backend.recordedWaterDraws).toBe(1);
+    expect(backend.framebufferCopies).toBe(1);
+    expect(backend.postProcessHadUnderwater).toBe(true);
+
+    renderer.dispose();
+    expect(backend.liveFramebuffers.size).toBe(0);
+  });
+
+  it('allocates dual MRT scene target on demand for SSR and scales with QualityProfile (ADR-0018)', () => {
+    const backend = new MockRenderBackend();
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+    const mesh = renderer.uploadMesh(createBoxGeometry({ id: 'ssr-floor' }));
+    const wetFloorMat = new Material({
+      id: 'wet-floor',
+      shadingModel: 'pbr',
+      metallic: 0.1,
+      roughness: 0.82,
+      wetness: 0.9,
+      wetPuddleScale: 0.45,
+      ssrIntensity: 1.4,
+    });
+    expect(wetFloorMat.wetness).toBeCloseTo(0.9, 4);
+    expect(wetFloorMat.wetPuddleScale).toBeCloseTo(0.45, 4);
+    expect(wetFloorMat.ssrIntensity).toBeCloseTo(1.4, 4);
+
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+
+    // 1. SSR disabled by default -> 1 color attachment, zero SSR post-process overhead
+    expect(renderer.environment.ssr.enabled).toBe(false);
+    renderer.renderFrame(createTestCameraView(), vp, [
+      { mesh, material: wetFloorMat, worldMatrix: new Matrix4() },
+    ]);
+    expect(backend.lastSceneTargetColorAttachments).toBe(1);
+    expect(backend.postProcessHadSsr).toBe(false);
+
+    // 2. Enable SSR -> scene FBO upgrades automatically to 2 MRT attachments + passes SSR input
+    renderer.environment.ssr.enabled = true;
+    renderer.applyQualityProfile(QUALITY_PRESETS.quality);
+    expect(renderer.environment.ssr.halfResolution).toBe(false);
+    expect(renderer.environment.ssr.maxSteps).toBe(48);
+    renderer.renderFrame(createTestCameraView(), vp, [
+      { mesh, material: wetFloorMat, worldMatrix: new Matrix4() },
+    ]);
+    expect(backend.lastSceneTargetColorAttachments).toBe(2);
+    expect(backend.postProcessHadSsr).toBe(true);
+
+    // 3. Balanced tier drops SSR to half-resolution 32 steps
+    renderer.applyQualityProfile(QUALITY_PRESETS.balanced);
+    expect(renderer.environment.ssr.halfResolution).toBe(true);
+    expect(renderer.environment.ssr.maxSteps).toBe(32);
+
+    // 4. Performance tier disables SSR completely
+    renderer.applyQualityProfile(QUALITY_PRESETS.performance);
+    expect(renderer.environment.ssr.enabled).toBe(false);
+
+    renderer.dispose();
+    expect(backend.liveFramebuffers.size).toBe(0);
+  });
 });

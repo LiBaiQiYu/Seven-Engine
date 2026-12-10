@@ -8,6 +8,7 @@ import {
   type ParticleBlendMode,
   type ParticleCollisionFn,
   type ParticleEmitterConfig,
+  type ParticleExternalForceFn,
   type ScalarStop,
 } from './types';
 
@@ -57,6 +58,7 @@ export class ParticleEmitter {
   public billboardMode: ParticleBillboardMode;
   public collisionPlaneY: number | null;
   public collisionFn: ParticleCollisionFn | null;
+  public externalForceFn: ParticleExternalForceFn | null;
   public bounceRestitution: number;
   public bounceFriction: number;
   public enabled: boolean;
@@ -74,6 +76,7 @@ export class ParticleEmitter {
   private readonly angularVel: Float32Array;
 
   private readonly rng: SeededRandom;
+  private readonly scratchExtAcc = new Vector3();
   private _activeCount = 0;
   private emissionAccumulator = 0;
 
@@ -104,6 +107,7 @@ export class ParticleEmitter {
     this.billboardMode = config.billboardMode ?? 'camera';
     this.collisionPlaneY = config.collisionPlaneY === undefined ? null : config.collisionPlaneY;
     this.collisionFn = config.collisionFn ?? null;
+    this.externalForceFn = config.externalForceFn ?? null;
     this.bounceRestitution = clamp(config.bounceRestitution ?? 0.45, 0, 1);
     this.bounceFriction = clamp(config.bounceFriction ?? 0.78, 0, 1);
     this.enabled = config.enabled ?? true;
@@ -188,13 +192,31 @@ export class ParticleEmitter {
       }
 
       this.age[i] = nextAge;
-      let vx = ((this.velX[i] ?? 0) + ax * dt) * dragFactor;
-      let vy = ((this.velY[i] ?? 0) + ay * dt) * dragFactor;
-      let vz = ((this.velZ[i] ?? 0) + az * dt) * dragFactor;
+      const curPx = this.posX[i] ?? 0;
+      const curPy = this.posY[i] ?? 0;
+      const curPz = this.posZ[i] ?? 0;
+      const curVx = this.velX[i] ?? 0;
+      const curVy = this.velY[i] ?? 0;
+      const curVz = this.velZ[i] ?? 0;
 
-      const px = (this.posX[i] ?? 0) + vx * dt;
-      let py = (this.posY[i] ?? 0) + vy * dt;
-      const pz = (this.posZ[i] ?? 0) + vz * dt;
+      let totalAx = ax;
+      let totalAy = ay;
+      let totalAz = az;
+      if (this.externalForceFn) {
+        this.scratchExtAcc.set(0, 0, 0);
+        this.externalForceFn(curPx, curPy, curPz, curVx, curVy, curVz, this.scratchExtAcc);
+        totalAx += this.scratchExtAcc.x;
+        totalAy += this.scratchExtAcc.y;
+        totalAz += this.scratchExtAcc.z;
+      }
+
+      let vx = (curVx + totalAx * dt) * dragFactor;
+      let vy = (curVy + totalAy * dt) * dragFactor;
+      let vz = (curVz + totalAz * dt) * dragFactor;
+
+      const px = curPx + vx * dt;
+      let py = curPy + vy * dt;
+      const pz = curPz + vz * dt;
 
       // Basic plane or custom surface height collision with bounce & friction
       const groundY = this.collisionFn ? this.collisionFn(px, py, pz) : this.collisionPlaneY;

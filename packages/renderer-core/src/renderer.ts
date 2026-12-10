@@ -22,6 +22,7 @@ import {
   type IRenderBackend,
   type RenderCameraView,
   createEmptyFrameStats,
+  resetPerFrameStats,
 } from './render-backend';
 import {
   DebugRenderPass,
@@ -33,8 +34,11 @@ import {
   SkyRenderPass,
   TransparentRenderPass,
 } from './render-pass';
+import { DistortionRenderPass } from './distortion-pass';
+import { RefractionRenderPass } from './refraction-pass';
 import { RenderQueue, type RenderSubmissionItem } from './render-queue';
 import { RendererResourceTracker } from './resource-tracker';
+import { WaterRenderPass } from './water-pass';
 
 function nowMs(): number {
   const perf = (globalThis as { performance?: { now?: () => number } }).performance;
@@ -68,8 +72,11 @@ export class ForwardRenderer {
       new ShadowRenderPass(),
       new OpaqueRenderPass(),
       new SkyRenderPass(),
+      new WaterRenderPass(),
+      new RefractionRenderPass(),
       new TransparentRenderPass(),
       new ParticleRenderPass(),
+      new DistortionRenderPass(),
       new DebugRenderPass(),
       new PostProcessRenderPass(),
     );
@@ -97,6 +104,14 @@ export class ForwardRenderer {
     this.environment.postProcess.enabled = profile.postProcessEnabled;
     this.environment.postProcess.bloomEnabled = profile.postProcessEnabled;
     this.environment.postProcess.fxaaEnabled = profile.postProcessEnabled;
+    this.environment.refraction.quality =
+      profile.tier === 'quality' ? 'full' : profile.tier === 'balanced' ? 'half' : 'fallback';
+    if (profile.tier === 'performance') {
+      this.environment.ssr.enabled = false;
+    } else {
+      this.environment.ssr.halfResolution = profile.tier === 'balanced';
+      this.environment.ssr.maxSteps = profile.tier === 'quality' ? 48 : 32;
+    }
   }
 
   public addPass(pass: RenderPass): this {
@@ -130,6 +145,10 @@ export class ForwardRenderer {
 
   public getTextureHandle(id: string): TextureHandle | undefined {
     return this.resources.getTextureHandle(id);
+  }
+
+  public updateTexture(id: string, data: Uint8Array): boolean {
+    return this.resources.updateTexture(id, data);
   }
 
   public destroyTexture(id: string): void {
@@ -175,20 +194,7 @@ export class ForwardRenderer {
     debugLines: DebugLinesBatch | null = null,
   ): Readonly<FrameRenderStats> {
     const startMs = nowMs();
-
-    this._stats.drawCalls = 0;
-    this._stats.shadowDrawCalls = 0;
-    this._stats.triangles = 0;
-    this._stats.vertices = 0;
-    this._stats.opaqueCalls = 0;
-    this._stats.transparentCalls = 0;
-    this._stats.instancedBillboardCalls = 0;
-    this._stats.instancedBillboards = 0;
-    this._stats.submittedObjects = 0;
-    this._stats.culledObjects = 0;
-    this._stats.shadowResolution = 0;
-    this._stats.skyRendered = false;
-    this._stats.postProcessActive = false;
+    resetPerFrameStats(this._stats);
 
     if (this.disposed || this.backend.isContextLost) {
       this._stats.renderSubmitTimeMs = nowMs() - startMs;
@@ -223,8 +229,53 @@ export class ForwardRenderer {
     const postPass = this.getPass('postprocess');
     const postEnabled = this.environment.postProcess.enabled && (postPass?.enabled ?? false);
     const activeSceneTarget = postEnabled
-      ? this.resources.ensureSceneTarget(viewport.physicalWidth, viewport.physicalHeight)
+      ? this.resources.ensureSceneTarget(
+          viewport.physicalWidth,
+          viewport.physicalHeight,
+          this.environment.ssr.enabled ? 2 : 1,
+        )
       : null;
+
+    const notFallback =
+      this.environment.refraction.quality !== 'fallback' && activeSceneTarget !== null;
+    const needWaterCopy =
+      notFallback && this.queue.waterItems.length > 0 && (this.getPass('water')?.enabled ?? false);
+    const needRefractionCopy =
+      notFallback &&
+      this.queue.refractionItems.length > 0 &&
+      this.environment.refraction.enabled &&
+      (this.getPass('refraction')?.enabled ?? false);
+    let needSoftDepth = false;
+    if (notFallback && (this.getPass('particles')?.enabled ?? false)) {
+      for (let i = 0; i < billboardBatches.length; i++) {
+        const b = billboardBatches[i];
+        if (b && b.instanceCount > 0 && (b.softFadeDistance ?? 0) > 0.001) {
+          needSoftDepth = true;
+          break;
+        }
+      }
+    }
+    const copyFullRes =
+      this.environment.refraction.quality === 'full' || needWaterCopy || needSoftDepth;
+    const copyW = copyFullRes ? viewport.physicalWidth : Math.max(1, viewport.physicalWidth >> 1);
+    const copyH = copyFullRes ? viewport.physicalHeight : Math.max(1, viewport.physicalHeight >> 1);
+    const activeSceneCopy =
+      needWaterCopy || needRefractionCopy || needSoftDepth
+        ? this.resources.ensureSceneCopyTarget(copyW, copyH, copyFullRes)
+        : null;
+
+    const distortionPass = this.getPass('distortion');
+    const fullDistRes = this.environment.refraction.quality === 'full';
+    const activeDistortionTarget =
+      notFallback &&
+      this.queue.distortionItems.length > 0 &&
+      this.environment.refraction.enabled &&
+      (distortionPass?.enabled ?? false)
+        ? this.resources.ensureDistortionTarget(
+            fullDistRes ? viewport.physicalWidth : Math.max(2, viewport.physicalWidth >> 1),
+            fullDistRes ? viewport.physicalHeight : Math.max(2, viewport.physicalHeight >> 1),
+          )
+        : null;
 
     const passCtx = {
       backend: this.backend,
@@ -237,6 +288,12 @@ export class ForwardRenderer {
       shadowMap: activeShadowMap,
       lightViewProjection: activeLightVP,
       sceneTarget: activeSceneTarget,
+      sceneCopyTarget: activeSceneCopy,
+      hasSceneDepthCopy: Boolean(activeSceneCopy && copyFullRes),
+      sceneDepthCopyValid: false,
+      waterRendered: false,
+      distortionTarget: activeDistortionTarget,
+      activeDistortion: null,
       applyOutputEncodingInMainPass: activeSceneTarget === null,
       billboardBatches,
       debugLines,

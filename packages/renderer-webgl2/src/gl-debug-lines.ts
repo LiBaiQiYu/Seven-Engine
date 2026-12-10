@@ -69,6 +69,7 @@ export class GlDebugLineRenderer {
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    store.setColorOnlyDrawBuffer(gl, true);
     store.activePipelineState = null;
 
     if (store.activeProgramId !== prog.id) {
@@ -85,6 +86,7 @@ export class GlDebugLineRenderer {
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.LINES, 0, batch.vertexCount);
     gl.bindVertexArray(null);
+    store.setColorOnlyDrawBuffer(gl, false);
     gl.depthMask(true);
   }
 

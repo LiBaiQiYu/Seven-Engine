@@ -1,4 +1,4 @@
-import { OUTPUT_ENCODING_CHUNK } from './shader-chunks';
+import { LINEAR_DEPTH_CHUNK, OUTPUT_ENCODING_CHUNK } from './shader-chunks';
 
 /**
  * M5 GLSL ES 3.00 shaders for GPU-instanced billboards (particles),
@@ -52,17 +52,33 @@ in vec4 v_color;
 
 uniform int u_hasTexture;
 uniform sampler2D u_particleMap;
+uniform int u_hasSceneDepth;
+uniform sampler2D u_sceneDepth;
+uniform vec2 u_viewportSize;
+uniform vec2 u_cameraNearFar;
+uniform int u_isOrtho;
+uniform float u_softFadeDistance;
 uniform int u_applyOutputEncoding;
 uniform int u_toneMappingMode;
 uniform float u_exposure;
 uniform float u_gamma;
 
 out vec4 outColor;
+${LINEAR_DEPTH_CHUNK}
 ${OUTPUT_ENCODING_CHUNK}
 void main() {
   vec4 tex = u_hasTexture == 1 ? texture(u_particleMap, v_uv) : vec4(1.0);
   vec3 rgb = v_color.rgb * tex.rgb;
   float alpha = v_color.a * tex.a;
+
+  if (u_hasSceneDepth == 1 && u_softFadeDistance > 0.001) {
+    vec2 screenUV = gl_FragCoord.xy / max(u_viewportSize, vec2(1.0));
+    float sceneZ = linearizeSceneDepth(texture(u_sceneDepth, screenUV).r, u_cameraNearFar, u_isOrtho);
+    float partZ = linearizeSceneDepth(gl_FragCoord.z, u_cameraNearFar, u_isOrtho);
+    float softT = clamp((sceneZ - partZ) / u_softFadeDistance, 0.0, 1.0);
+    alpha *= softT * softT * (3.0 - 2.0 * softT);
+  }
+
   if (alpha < 0.004) discard;
 
   if (u_applyOutputEncoding == 1) {

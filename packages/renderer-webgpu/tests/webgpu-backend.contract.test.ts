@@ -36,6 +36,7 @@ interface WebGpuSpy {
   drawCalls: number;
   drawIndexedCalls: number;
   configuredCount: number;
+  writeTextureCalls: number;
 }
 
 function createMockWebGpuDevice(): {
@@ -51,6 +52,7 @@ function createMockWebGpuDevice(): {
     drawCalls: 0,
     drawIndexedCalls: 0,
     configuredCount: 0,
+    writeTextureCalls: 0,
   };
 
   const makeTexture = (width: number, height: number, tracked: boolean): GpuTextureLike => {
@@ -72,7 +74,9 @@ function createMockWebGpuDevice(): {
     limits: { maxTextureDimension2D: 8192, maxColorAttachments: 8, maxVertexBuffers: 8 },
     queue: {
       writeBuffer: () => {},
-      writeTexture: () => {},
+      writeTexture: () => {
+        spy.writeTextureCalls++;
+      },
       submit: (cmds) => {
         spy.submittedCmdBuffers += cmds.length;
       },
@@ -154,6 +158,13 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
     const renderer = new ForwardRenderer(backend);
     const box = renderer.uploadMesh(createBoxGeometry());
     const tex = renderer.createCheckerTexture('wgpu-checker', 16, 4);
+    const writesBefore = spy.writeTextureCalls;
+    const liveTexBefore = spy.liveTextures.size;
+    expect(renderer.updateTexture('wgpu-checker', new Uint8Array(16 * 16 * 4).fill(200))).toBe(
+      true,
+    );
+    expect(spy.writeTextureCalls).toBe(writesBefore + 1);
+    expect(spy.liveTextures.size).toBe(liveTexBefore);
     const mat = new Material({ id: 'wgpu-pbr', shadingModel: 'pbr', baseColorTexture: tex });
 
     const vp = computeViewportMetrics(
@@ -165,7 +176,19 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
     const stats = renderer.renderFrame(
       createZeroToOneCamera(),
       vp,
-      [{ mesh: box, material: mat, worldMatrix: new Matrix4() }],
+      [
+        { mesh: box, material: mat, worldMatrix: new Matrix4() },
+        {
+          mesh: box,
+          material: new Material({
+            id: 'wgpu-cloak',
+            shadingModel: 'pbr',
+            transmission: 0.9,
+            ior: 1.3,
+          }),
+          worldMatrix: new Matrix4().makeTranslation(1, 0, 0),
+        },
+      ],
       undefined,
       0xffffffff,
       [
@@ -180,14 +203,16 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
 
     expect(stats.shadowDrawCalls).toBe(1);
     expect(stats.opaqueCalls).toBe(1);
+    expect(stats.refractionCalls).toBe(1);
     expect(stats.skyRendered).toBe(true);
     expect(stats.instancedBillboardCalls).toBe(1);
     expect(stats.postProcessActive).toBe(true);
     expect(backend.submittedShadowCalls).toBe(1);
-    expect(backend.submittedDrawCalls).toBe(1);
+    expect(backend.submittedDrawCalls).toBe(3); // 1 opaque + 1 depth pre-pass + 1 refraction
+    expect(backend.submittedFramebufferCopies).toBe(1);
     expect(backend.submittedInstancedCalls).toBe(1);
     expect(backend.submittedDebugLineVertices).toBe(4);
-    expect(spy.drawIndexedCalls).toBe(2); // 1 shadow + 1 main PBR
+    expect(spy.drawIndexedCalls).toBe(4); // 1 shadow + 1 opaque + 1 depth pre-pass + 1 refraction
     expect(spy.drawCalls).toBe(4); // 1 sky + 1 instanced + 1 debug lines + 1 postprocess
     expect(spy.submittedCmdBuffers).toBe(3); // shadow + main + postprocess
 

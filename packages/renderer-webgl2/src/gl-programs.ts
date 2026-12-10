@@ -7,6 +7,11 @@ import {
   DEBUG_LINE_VERTEX_SHADER,
   FXAA_FRAGMENT_SHADER,
 } from './advanced-shaders';
+import {
+  DISTORTION_FRAGMENT_SHADER,
+  DISTORTION_RESOLVE_FRAGMENT_SHADER,
+} from './distortion-shader';
+import { HIZ_COPY_FRAGMENT_SHADER, HIZ_DOWNSAMPLE_FRAGMENT_SHADER } from './gl-hiz-pyramid';
 import { type GlTextureRecord, createGlTexture, destroyGlTexture } from './gl-resources';
 import { type CompiledGlProgram, compileGlProgram } from './gl-utils';
 import {
@@ -17,12 +22,22 @@ import {
   SKY_FRAGMENT_SHADER,
   SKY_VERTEX_SHADER,
 } from './postprocess-shaders';
+import { DEPTH_PREPASS_FRAGMENT_SHADER, REFRACTION_FRAGMENT_SHADER } from './refraction-shader';
 import {
   LIT_BASIC_FRAGMENT_SHADER,
   PBR_FRAGMENT_SHADER,
   SHARED_VERTEX_SHADER,
   UNLIT_FRAGMENT_SHADER,
 } from './shaders';
+import {
+  SSR_BLUR_FRAGMENT_SHADER,
+  SSR_COMPOSITE_FRAGMENT_SHADER,
+  SSR_TEMPORAL_FRAGMENT_SHADER,
+} from './ssr-resolve-shaders';
+import { SSR_TRACE_FRAGMENT_SHADER } from './ssr-trace-shader';
+import { UNDERWATER_POST_FRAGMENT_SHADER } from './underwater-shader';
+import { WATER_FRAGMENT_SHADER } from './water-shader';
+import { WATER_VERTEX_SHADER } from './water-vertex-shader';
 
 /**
  * Owns compiled built-in WebGL2 shader programs, empty fullscreen triangle VAO,
@@ -32,6 +47,12 @@ export interface GlBuiltInResources {
   readonly unlitProgram: CompiledGlProgram;
   readonly litProgram: CompiledGlProgram;
   readonly pbrProgram: CompiledGlProgram;
+  readonly depthPrePassProgram: CompiledGlProgram;
+  readonly refractionProgram: CompiledGlProgram;
+  readonly waterProgram: CompiledGlProgram;
+  readonly underwaterProgram: CompiledGlProgram;
+  readonly distortionProgram: CompiledGlProgram;
+  readonly distortionResolveProgram: CompiledGlProgram;
   readonly shadowProgram: CompiledGlProgram;
   readonly skyProgram: CompiledGlProgram;
   readonly billboardProgram: CompiledGlProgram;
@@ -40,6 +61,12 @@ export interface GlBuiltInResources {
   readonly bloomBlurProgram: CompiledGlProgram;
   readonly postProcessProgram: CompiledGlProgram;
   readonly fxaaProgram: CompiledGlProgram;
+  readonly hiZCopyProgram: CompiledGlProgram;
+  readonly hiZDownsampleProgram: CompiledGlProgram;
+  readonly ssrTraceProgram: CompiledGlProgram;
+  readonly ssrBlurProgram: CompiledGlProgram;
+  readonly ssrTemporalProgram: CompiledGlProgram;
+  readonly ssrCompositeProgram: CompiledGlProgram;
   readonly fullscreenVao: WebGLVertexArrayObject | null;
   readonly fallbackWhiteTex: GlTextureRecord;
 }
@@ -58,6 +85,42 @@ export function createBuiltInResources(gl: WebGL2RenderingContext): GlBuiltInRes
     LIT_BASIC_FRAGMENT_SHADER,
   );
   const pbrProgram = compileGlProgram(gl, 'ure.pbr', SHARED_VERTEX_SHADER, PBR_FRAGMENT_SHADER);
+  const depthPrePassProgram = compileGlProgram(
+    gl,
+    'ure.depth-prepass',
+    SHARED_VERTEX_SHADER,
+    DEPTH_PREPASS_FRAGMENT_SHADER,
+  );
+  const refractionProgram = compileGlProgram(
+    gl,
+    'ure.refraction',
+    SHARED_VERTEX_SHADER,
+    REFRACTION_FRAGMENT_SHADER,
+  );
+  const waterProgram = compileGlProgram(
+    gl,
+    'ure.water',
+    WATER_VERTEX_SHADER,
+    WATER_FRAGMENT_SHADER,
+  );
+  const underwaterProgram = compileGlProgram(
+    gl,
+    'ure.underwater-post',
+    POSTPROCESS_VERTEX_SHADER,
+    UNDERWATER_POST_FRAGMENT_SHADER,
+  );
+  const distortionProgram = compileGlProgram(
+    gl,
+    'ure.distortion',
+    SHARED_VERTEX_SHADER,
+    DISTORTION_FRAGMENT_SHADER,
+  );
+  const distortionResolveProgram = compileGlProgram(
+    gl,
+    'ure.distortion-resolve',
+    POSTPROCESS_VERTEX_SHADER,
+    DISTORTION_RESOLVE_FRAGMENT_SHADER,
+  );
   const shadowProgram = compileGlProgram(
     gl,
     'ure.shadow-depth',
@@ -101,6 +164,42 @@ export function createBuiltInResources(gl: WebGL2RenderingContext): GlBuiltInRes
     POSTPROCESS_VERTEX_SHADER,
     FXAA_FRAGMENT_SHADER,
   );
+  const hiZCopyProgram = compileGlProgram(
+    gl,
+    'ure.hiz-copy',
+    POSTPROCESS_VERTEX_SHADER,
+    HIZ_COPY_FRAGMENT_SHADER,
+  );
+  const hiZDownsampleProgram = compileGlProgram(
+    gl,
+    'ure.hiz-downsample',
+    POSTPROCESS_VERTEX_SHADER,
+    HIZ_DOWNSAMPLE_FRAGMENT_SHADER,
+  );
+  const ssrTraceProgram = compileGlProgram(
+    gl,
+    'ure.ssr-trace',
+    POSTPROCESS_VERTEX_SHADER,
+    SSR_TRACE_FRAGMENT_SHADER,
+  );
+  const ssrBlurProgram = compileGlProgram(
+    gl,
+    'ure.ssr-blur',
+    POSTPROCESS_VERTEX_SHADER,
+    SSR_BLUR_FRAGMENT_SHADER,
+  );
+  const ssrTemporalProgram = compileGlProgram(
+    gl,
+    'ure.ssr-temporal',
+    POSTPROCESS_VERTEX_SHADER,
+    SSR_TEMPORAL_FRAGMENT_SHADER,
+  );
+  const ssrCompositeProgram = compileGlProgram(
+    gl,
+    'ure.ssr-composite',
+    POSTPROCESS_VERTEX_SHADER,
+    SSR_COMPOSITE_FRAGMENT_SHADER,
+  );
   const fullscreenVao = gl.createVertexArray();
   const fallbackWhiteTex = createGlTexture(gl, {
     id: '__ure_fallback_white__',
@@ -119,6 +218,12 @@ export function createBuiltInResources(gl: WebGL2RenderingContext): GlBuiltInRes
     unlitProgram,
     litProgram,
     pbrProgram,
+    depthPrePassProgram,
+    refractionProgram,
+    waterProgram,
+    underwaterProgram,
+    distortionProgram,
+    distortionResolveProgram,
     shadowProgram,
     skyProgram,
     billboardProgram,
@@ -127,6 +232,12 @@ export function createBuiltInResources(gl: WebGL2RenderingContext): GlBuiltInRes
     bloomBlurProgram,
     postProcessProgram,
     fxaaProgram,
+    hiZCopyProgram,
+    hiZDownsampleProgram,
+    ssrTraceProgram,
+    ssrBlurProgram,
+    ssrTemporalProgram,
+    ssrCompositeProgram,
     fullscreenVao,
     fallbackWhiteTex,
   };
@@ -138,6 +249,12 @@ export function disposeBuiltInResources(gl: WebGL2RenderingContext, res: GlBuilt
   gl.deleteProgram(res.unlitProgram.program);
   gl.deleteProgram(res.litProgram.program);
   gl.deleteProgram(res.pbrProgram.program);
+  gl.deleteProgram(res.depthPrePassProgram.program);
+  gl.deleteProgram(res.refractionProgram.program);
+  gl.deleteProgram(res.waterProgram.program);
+  gl.deleteProgram(res.underwaterProgram.program);
+  gl.deleteProgram(res.distortionProgram.program);
+  gl.deleteProgram(res.distortionResolveProgram.program);
   gl.deleteProgram(res.shadowProgram.program);
   gl.deleteProgram(res.skyProgram.program);
   gl.deleteProgram(res.billboardProgram.program);
@@ -146,4 +263,10 @@ export function disposeBuiltInResources(gl: WebGL2RenderingContext, res: GlBuilt
   gl.deleteProgram(res.bloomBlurProgram.program);
   gl.deleteProgram(res.postProcessProgram.program);
   gl.deleteProgram(res.fxaaProgram.program);
+  gl.deleteProgram(res.hiZCopyProgram.program);
+  gl.deleteProgram(res.hiZDownsampleProgram.program);
+  gl.deleteProgram(res.ssrTraceProgram.program);
+  gl.deleteProgram(res.ssrBlurProgram.program);
+  gl.deleteProgram(res.ssrTemporalProgram.program);
+  gl.deleteProgram(res.ssrCompositeProgram.program);
 }

@@ -11,6 +11,7 @@
     { "path": "./packages/physics" },
     { "path": "./packages/animation" },
     { "path": "./packages/terrain" },
+    { "path": "./packages/water" },
     { "path": "./packages/particles" },
     { "path": "./packages/audio" },
     { "path": "./packages/debug" },

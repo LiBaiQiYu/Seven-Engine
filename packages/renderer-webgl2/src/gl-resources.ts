@@ -24,6 +24,7 @@ export interface GlTextureRecord {
   readonly texture: WebGLTexture;
   readonly width: number;
   readonly height: number;
+  readonly format: 'rgba8' | 'rgb8';
 }
 
 function toGlComponentType(
@@ -174,7 +175,34 @@ export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): 
   }
 
   gl.bindTexture(gl.TEXTURE_2D, null);
-  return { id: desc.id, texture, width: desc.width, height: desc.height };
+  return {
+    id: desc.id,
+    texture,
+    width: desc.width,
+    height: desc.height,
+    format: format === 'rgb8' ? 'rgb8' : 'rgba8',
+  };
+}
+
+export function updateGlTexture(
+  gl: WebGL2RenderingContext,
+  record: GlTextureRecord,
+  data: Uint8Array,
+): void {
+  gl.bindTexture(gl.TEXTURE_2D, record.texture);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texSubImage2D(
+    gl.TEXTURE_2D,
+    0,
+    0,
+    0,
+    record.width,
+    record.height,
+    record.format === 'rgb8' ? gl.RGB : gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    data,
+  );
+  gl.bindTexture(gl.TEXTURE_2D, null);
 }
 
 export function destroyGlTexture(gl: WebGL2RenderingContext, record: GlTextureRecord): void {

@@ -30,9 +30,17 @@ interface RawPointerEventLike {
   preventDefault?(): void;
 }
 
+interface RawKeyboardEventTargetLike {
+  readonly tagName?: string;
+  readonly type?: string;
+  readonly isContentEditable?: boolean;
+}
+
 interface RawKeyboardEventLike {
   readonly code?: string;
   readonly repeat?: boolean;
+  readonly target?: RawKeyboardEventTargetLike | null;
+  preventDefault?(): void;
 }
 
 interface RawWheelEventLike {
@@ -41,15 +49,48 @@ interface RawWheelEventLike {
   preventDefault?(): void;
 }
 
+interface RawContextMenuEventLike {
+  preventDefault?(): void;
+}
+
 export interface DomInputBindingOptions {
   /** Prevent browser page scroll/zoom gestures on canvas wheel/pointer events (default `true`). */
   readonly preventDefault?: boolean | undefined;
+  /** Suppress browser right-click context menu on the game surface (default `false`). */
+  readonly preventContextMenu?: boolean | undefined;
+  /** Ignore keyboard events originating from editable inputs (`INPUT`/`TEXTAREA`/`SELECT`, default `false`). */
+  readonly ignoreEditableTargets?: boolean | undefined;
+  /** Prevent default browser behavior for specified key codes (e.g. `['Tab', 'Space', 'F1']`). */
+  readonly preventDefaultKeys?: readonly string[] | undefined;
 }
 
 function normalizePointerKind(raw: string | undefined): PointerKind {
   if (raw === 'touch') return 'touch';
   if (raw === 'pen') return 'pen';
   return 'mouse';
+}
+
+const NON_TEXT_INPUT_TYPES = new Set([
+  'checkbox',
+  'radio',
+  'range',
+  'button',
+  'submit',
+  'reset',
+  'color',
+  'file',
+]);
+
+function isEditableTarget(target: RawKeyboardEventTargetLike | null | undefined): boolean {
+  if (!target) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName?.toUpperCase();
+  if (tag === 'TEXTAREA') return true;
+  if (tag === 'INPUT') {
+    const inputType = target.type?.toLowerCase() ?? 'text';
+    return !NON_TEXT_INPUT_TYPES.has(inputType);
+  }
+  return false;
 }
 
 /**
@@ -62,6 +103,12 @@ export function bindDomInput(
   options: DomInputBindingOptions = {},
 ): () => void {
   const prevent = options.preventDefault ?? true;
+  const preventContextMenu = options.preventContextMenu ?? false;
+  const ignoreEditable = options.ignoreEditableTargets ?? false;
+  const preventKeySet =
+    options.preventDefaultKeys && options.preventDefaultKeys.length > 0
+      ? new Set(options.preventDefaultKeys)
+      : null;
 
   const toLocal = (ev: RawPointerEventLike): { x: number; y: number } => {
     const rect = surface.getBoundingClientRect();
@@ -76,7 +123,7 @@ export function bindDomInput(
     const { x, y } = toLocal(ev);
     const id = ev.pointerId ?? 0;
     const kind = normalizePointerKind(ev.pointerType);
-    if (prevent && kind === 'touch') {
+    if (prevent && (kind === 'touch' || (ev.buttons ?? 0) === 4)) {
       ev.preventDefault?.();
     }
     surface.setPointerCapture?.(id);
@@ -112,15 +159,27 @@ export function bindDomInput(
     input.feedWheel(ev.deltaX ?? 0, ev.deltaY ?? 0);
   };
 
+  const onContextMenu = (raw: unknown): void => {
+    if (preventContextMenu) {
+      (raw as RawContextMenuEventLike).preventDefault?.();
+    }
+  };
+
   const onKeyDown = (raw: unknown): void => {
     const ev = raw as RawKeyboardEventLike;
-    if (ev.repeat || !ev.code) return;
+    if (!ev.code) return;
+    if (ignoreEditable && isEditableTarget(ev.target)) return;
+    if (preventKeySet?.has(ev.code)) {
+      ev.preventDefault?.();
+    }
+    if (ev.repeat) return;
     input.feedKeyDown(ev.code);
   };
 
   const onKeyUp = (raw: unknown): void => {
     const ev = raw as RawKeyboardEventLike;
     if (!ev.code) return;
+    if (ignoreEditable && isEditableTarget(ev.target)) return;
     input.feedKeyUp(ev.code);
   };
 
@@ -133,6 +192,9 @@ export function bindDomInput(
   surface.addEventListener('pointerup', onPointerUp);
   surface.addEventListener('pointercancel', onPointerCancel);
   surface.addEventListener('wheel', onWheel, { passive: !prevent });
+  if (preventContextMenu) {
+    surface.addEventListener('contextmenu', onContextMenu);
+  }
 
   globalTarget.addEventListener('keydown', onKeyDown);
   globalTarget.addEventListener('keyup', onKeyUp);
@@ -144,6 +206,9 @@ export function bindDomInput(
     surface.removeEventListener('pointerup', onPointerUp);
     surface.removeEventListener('pointercancel', onPointerCancel);
     surface.removeEventListener('wheel', onWheel);
+    if (preventContextMenu) {
+      surface.removeEventListener('contextmenu', onContextMenu);
+    }
     globalTarget.removeEventListener('keydown', onKeyDown);
     globalTarget.removeEventListener('keyup', onKeyUp);
     globalTarget.removeEventListener('blur', onBlur);

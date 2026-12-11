@@ -101,3 +101,4 @@ _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/chec
   - [ADR-0025](./docs/adr/0025-dota2-terrain-splat-stylized-materials-and-gtao.md) — 四层高度混合地形材质、三平面悬崖投影、风格化单位/道具 PBR 与半分辨率双边 GTAO（Phase 7）
   - [ADR-0026](./docs/adr/0026-dynamic-lights-ubo-lut-daynight-and-instanced-meshes.md) — 32 盏动态点/聚光灯 UBO、双 3D LUT 昼夜平滑调色与通用 GPU 实例化网格管线（Phase 8）
   - [ADR-0027](./docs/adr/0027-navigation-world-hud-and-web-audio-backend.md) — 零 GC 寻路避障子系统 `@ure/nav`（A* / FlowField / RVO）、世界空间血条飘字与 Web Audio 空间音频后端（Phase 9）
+  - [ADR-0028](./docs/adr/0028-moba-tactical-input-and-interaction-framework.md) — 可复用 MOBA / RTS 语义输入与战术交互框架（上下文路由、鼠标点击拖拽/边缘滚屏、Attack-Move / Hold / Stop、可变技能施法模式与 Dota 2 / LoL 预设）

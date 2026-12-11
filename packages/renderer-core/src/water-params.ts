@@ -60,6 +60,12 @@ export interface WaterMaterialParams {
   foamNoiseScale: number;
   /** Fraction `[0, 1]` of Gerstner wave height damped near shallow shorelines. */
   shoreWaveDamping: number;
+  /** Enable gravity-accelerated fluid waterfall cascade shading on curved waterfall meshes. */
+  waterfallMode: boolean;
+  /** Vertical cascade flow speed multiplier `[0.2, 8]` when `waterfallMode` is enabled (default `2.2`). */
+  waterfallFlowSpeed: number;
+  /** Waterfall white-water streak, crest lip & plunge foam intensity `[0, 2.5]` (default `1.0`). */
+  waterfallFoamIntensity: number;
   /** Optional dynamic `RGBA8` interaction texture (`R=nx, G=nz, B=foam, A=shoreDepth`). */
   interactionTexture: TextureHandle | null;
   /** World XZ coverage `[minX, minZ, sizeX, sizeZ]` for `interactionTexture`. */
@@ -148,6 +154,9 @@ export function createDefaultWaterMaterialParams(
     foamShoreIntensity: overrides?.foamShoreIntensity ?? 0.72,
     foamNoiseScale: overrides?.foamNoiseScale ?? 0.95,
     shoreWaveDamping: overrides?.shoreWaveDamping ?? 0.8,
+    waterfallMode: overrides?.waterfallMode ?? false,
+    waterfallFlowSpeed: overrides?.waterfallFlowSpeed ?? 2.2,
+    waterfallFoamIntensity: overrides?.waterfallFoamIntensity ?? 1.0,
     interactionTexture: overrides?.interactionTexture ?? null,
     interactionBounds: overrides?.interactionBounds
       ? [

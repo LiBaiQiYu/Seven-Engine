@@ -23,3 +23,4 @@ export {
   type WaterSurfaceOptions,
   createWaterGridMesh,
 } from './water-surface';
+export { type WaterfallMeshOptions, createWaterfallMesh } from './waterfall-mesh';

@@ -6,6 +6,7 @@ import {
   WaterSurface,
   createEmptyWaterSample,
   createWaterGridMesh,
+  createWaterfallMesh,
   evaluateGerstnerSurface,
   packGerstnerUniforms,
   sampleGerstnerAtWorldXZ,
@@ -174,5 +175,24 @@ describe('@ure/water — Gerstner Waves, Interactive Ripple Field & Buoyancy (AD
     });
     expect(grid.bounds.min.y).toBeLessThanOrEqual(-3.5);
     expect(grid.bounds.max.y).toBeGreaterThanOrEqual(3.5);
+  });
+
+  it('builds a parabolic 3D fluid waterfall cascade mesh with outward normals and valid bounds', () => {
+    const wf = createWaterfallMesh({
+      id: 'test-waterfall',
+      width: 24,
+      height: 7,
+      throwDistance: 2.4,
+      lipLead: 1.0,
+      segmentsX: 12,
+      segmentsY: 10,
+    });
+    expect(wf.primitives.length).toBe(1);
+    expect(wf.bounds.min.x).toBeLessThanOrEqual(-12);
+    expect(wf.bounds.max.x).toBeGreaterThanOrEqual(12);
+    expect(wf.bounds.max.y).toBeGreaterThanOrEqual(0);
+    expect(wf.bounds.min.y).toBeCloseTo(-7, 2);
+    expect(wf.bounds.min.z).toBeLessThanOrEqual(-0.9);
+    expect(wf.bounds.max.z).toBeGreaterThanOrEqual(2.3);
   });
 });

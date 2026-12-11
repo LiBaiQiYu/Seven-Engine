@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>第七世界 · The Seven World — MOBA 战场与英雄实装</title>
+  </head>
+  <body>
+    <canvas id="viewport"></canvas>
+    <canvas id="world-hud"></canvas>
+
+    <div id="loading-overlay">
+      <div class="loading-card">
+        <div class="loading-emblem">7</div>
+        <h2>第七世界 · THE SEVEN WORLD</h2>
+        <p id="loading-text">正在加载地形高度场、建筑 GLB 与可操作骨骼英雄…</p>
+      </div>
+    </div>
+
+    <aside id="hud-top" class="ui-surface" aria-label="The Seven World Control Inspector">
+      <div class="hud-header">
+        <div>
+          <h1>第七世界 · The Seven World</h1>
+          <p class="subtitle">MOBA 单路峡谷 · GLB 英雄 + 引擎级战术输入架构</p>
+        </div>
+        <button id="btn-toggle-hud" type="button" title="折叠面板">−</button>
+      </div>
+
+      <div id="hud-body">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <span class="stat-label">FPS / GPU 耗时</span>
+            <strong id="stat-fps">--</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">英雄坐标 / 状态</span>
+            <strong id="stat-pos">-24.0, 0.0 · 待命</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">地图资产 / 审计</span>
+            <strong id="stat-assets">17 建筑 · 8 草丛</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">渲染统计</span>
+            <strong id="stat-draws">--</strong>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <label>
+            <span>操作预设</span>
+            <select id="sel-preset">
+              <option value="dota2" selected>Dota 2 Style (ZXCVBN 物品 / 1-9 编队)</option>
+              <option value="lol">LoL Style (1-6 物品 / B 回城 / V 撤退)</option>
+            </select>
+          </label>
+          <label>
+            <span>施法模式</span>
+            <select id="sel-cast-mode">
+              <option value="normal-cast" selected>普通施法 (按键→左键确认)</option>
+              <option value="quick-cast">智能施法 (按键立即释放)</option>
+              <option value="quick-cast-indicator">指示器施法 (按住预览→松开释放)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="toggle-grid">
+          <label><input id="chk-cam-lock" type="checkbox" /> 镜头锁定 (Y)</label>
+          <label><input id="chk-edge-scroll" type="checkbox" /> 边缘滚屏</label>
+          <label><input id="chk-gtao" type="checkbox" checked /> GTAO 遮蔽</label>
+          <label><input id="chk-ssr" type="checkbox" checked /> 河道 SSR</label>
+          <label><input id="chk-taa" type="checkbox" checked /> TAA 抗锯齿</label>
+          <label><input id="chk-nav-overlay" type="checkbox" /> 导航/草丛热图</label>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>昼夜时段 (双 3D LUT)</span>
+            <span id="val-time">白昼 12:00</span>
+          </div>
+          <input id="range-time" type="range" min="0" max="1" step="0.01" value="0.5" />
+        </div>
+
+        <div id="status-line" class="status-line">
+          右键地面移动/攻击敌方，中键拖拽移镜，Space 居中英雄，Q/W/E/R/D/F 施法（Alt+E 自我施法），A
+          攻击移动，S 停止，H 保持。
+        </div>
+      </div>
+    </aside>
+
+    <!-- Top-right quick camera bookmarks -->
+    <div id="cam-strip" class="ui-surface" aria-label="Quick Camera Bookmarks">
+      <button id="btn-cam-hero" type="button" class="active-gold"><kbd>Space</kbd> 英雄</button>
+      <button id="btn-cam-blue-base" type="button">蓝方基地</button>
+      <button id="btn-cam-bridge" type="button">中央石桥</button>
+      <button id="btn-cam-waterfall" type="button">河道瀑布</button>
+      <button id="btn-cam-red-base" type="button">红方基地</button>
+    </div>
+
+    <div id="rebind-banner" class="ui-surface hidden"></div>
+
+    <!-- Chat log + Enter / Shift+Enter context-isolated chat box -->
+    <div id="chat-log" aria-live="polite"></div>
+    <div id="chat-panel" class="ui-surface hidden">
+      <span id="chat-channel">队内</span>
+      <input
+        id="chat-input"
+        type="text"
+        placeholder="输入消息后按 Enter 发送，Esc 取消（局内快捷键已隔离）"
+      />
+    </div>
+
+    <!-- Context-isolated Shop Modal (P) -->
+    <section id="modal-shop" class="modal-card ui-surface hidden" aria-label="Item Shop">
+      <div class="modal-head">
+        <h2>战场商店 <kbd>P</kbd></h2>
+        <button id="btn-close-shop" type="button">✕</button>
+      </div>
+      <p class="modal-note">商店上下文已激活（Priority 400 · 阻断技能与移动输入）</p>
+      <div class="shop-list">
+        <button type="button" class="shop-buy-btn" data-item="星穹法杖 (+60 法强)">
+          ✦ 星穹法杖 · 1250G
+        </button>
+        <button type="button" class="shop-buy-btn" data-item="疾风战靴 (+45 移速)">
+          » 疾风战靴 · 900G
+        </button>
+        <button type="button" class="shop-buy-btn" data-item="苍穹圣盾 (+350 生命)">
+          ◈ 苍穹圣盾 · 1400G
+        </button>
+        <button type="button" class="shop-buy-btn" data-item="回城卷轴 (传送)">
+          ⚡ 回城卷轴 · 100G
+        </button>
+      </div>
+    </section>
+
+    <!-- Scoreboard Overlay (Tab) -->
+    <section id="modal-scoreboard" class="modal-card ui-surface hidden" aria-label="Scoreboard">
+      <div class="modal-head">
+        <h2>对局计分板 <kbd>Tab</kbd></h2>
+      </div>
+      <div class="score-table">
+        <div class="score-row blue">
+          <strong>蓝方 · 星辰使者 (LV.6)</strong><span>K/D/A 0 / 0 / 0 · 经济 1850</span>
+        </div>
+        <div class="score-row red">
+          <strong>红方 · 近/远程小兵 + 攻城投石车</strong><span>防御塔 3 · 水晶 1 · 主基地 1</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause / Keybind Reference Menu (Esc) -->
+    <section id="modal-menu" class="modal-card ui-surface hidden" aria-label="Pause Menu">
+      <div class="modal-head">
+        <h2>战术操控与快捷键说明 <kbd>Esc</kbd></h2>
+        <button id="btn-close-menu" type="button">✕</button>
+      </div>
+      <ul class="menu-help">
+        <li><b>右键</b>：地面移动 / 敌方攻击 / 友军跟随；<b>左键</b>：选中单位 / 确认施法</li>
+        <li>
+          <b>中键按住拖拽 / 方向键 / 边缘滚屏</b>：平移镜头；<b>滚轮</b>：缩放；<b>Space / Y</b
+          >：居中 / 锁定
+        </li>
+        <li><b>A / M / S / H / F1</b>：攻击移动 / 移动 / 停止 / 原地保持 / 选中主英雄</li>
+        <li>
+          <b>Shift + 右键</b>：排队指令；<b>Alt + 技能</b>：自我施法；<b>G / V</b>：标记与撤退信号
+        </li>
+        <li><b>P / Tab / Enter / Shift+Enter / F12</b>：商店 / 计分板 / 队内与全体聊天 / 截图</li>
+      </ul>
+    </section>
+
+    <!-- Bottom MOBA Hero Abilities, Items & Command Bar -->
+    <div id="moba-bar" class="ui-surface" aria-label="Hero Action Bar">
+      <div class="hero-card">
+        <div class="hero-emblem">Lv.6</div>
+        <div class="vitals">
+          <div class="vital-track hp">
+            <div id="bar-hp-fill"></div>
+            <span id="bar-hp-text">1200 / 1200</span>
+          </div>
+          <div class="vital-track mp">
+            <div id="bar-mp-fill"></div>
+            <span id="bar-mp-text">600 / 600</span>
+          </div>
+          <div class="cmd-strip">
+            <button id="btn-cmd-amove" type="button"><kbd>A</kbd> 攻击移动</button>
+            <button id="btn-cmd-stop" type="button"><kbd>S</kbd> 停止</button>
+            <button id="btn-cmd-hold" type="button"><kbd>H</kbd> 保持</button>
+            <button id="btn-cmd-recall" type="button"><kbd>Alt+B</kbd> 回城</button>
+            <button id="btn-rebind-mode" type="button" title="运行时重绑技能按键">⚙ 改键</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="ability-grid" class="slot-group"></div>
+      <div id="item-grid" class="slot-group items"></div>
+    </div>
+
+    <div id="minimap-panel" class="ui-surface" aria-label="Tactical Minimap">
+      <div class="minimap-title">小地图（左键移镜 · 右键行军）</div>
+      <canvas id="minimap-canvas" width="176" height="176"></canvas>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

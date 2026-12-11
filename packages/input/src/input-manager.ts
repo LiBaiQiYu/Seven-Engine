@@ -134,7 +134,7 @@ export class InputManager implements InputStateReader {
       existing.deltaY += y - existing.y;
       existing.x = x;
       existing.y = y;
-      existing.pressed = false;
+      existing.pressed = buttons !== 0;
       existing.buttons = buttons;
       existing.justReleased = true;
     }

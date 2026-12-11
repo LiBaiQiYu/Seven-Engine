@@ -16,6 +16,8 @@ layout(location = 2) in vec2 a_uv;
 uniform mat4 u_model;
 uniform mat4 u_viewProjection;
 uniform float u_waterTime;
+uniform int u_waterfallMode;
+uniform float u_waterfallFlowSpeed;
 uniform vec4 u_gerstnerWaves[4];
 uniform vec4 u_gerstnerParams[4];
 uniform float u_shoreWaveDamping;
@@ -35,6 +37,32 @@ const float GRAVITY = 9.81;
 void main() {
   vec4 baseWorld = u_model * vec4(a_position, 1.0);
   vec3 pos = baseWorld.xyz;
+
+  if (u_waterfallMode == 1) {
+    vec3 wNorm = normalize(mat3(u_model) * a_normal);
+    float vClamped = clamp(a_uv.y, 0.0, 1.0);
+    float fallEnv = smoothstep(0.0, 0.14, vClamped) * (0.35 + 0.65 * vClamped);
+    float tFlow = u_waterTime * max(u_waterfallFlowSpeed, 0.15);
+    float accelV = vClamped + vClamped * vClamped * 0.5;
+    float p1 = a_uv.x * 22.0 + sin(accelV * 6.0 - tFlow * 2.2) * 0.8;
+    float p2 = accelV * 13.5 - tFlow * 4.8;
+    float p3 = a_uv.x * 38.0 - accelV * 19.0 + tFlow * 6.2;
+    float wave = (sin(p1) * cos(p2) * 0.19 + sin(p3) * 0.085) * fallEnv;
+    pos += wNorm * wave;
+
+    // Analytical normal perturbation matching the traveling 3D waterfall swells
+    float dWaveU = (cos(p1) * cos(p2) * 0.16 + cos(p3) * 0.12) * fallEnv;
+    float dWaveV = (-sin(p1) * sin(p2) * 0.24 - cos(p3) * 0.14) * fallEnv;
+    vec3 perturbedN = normalize(wNorm + vec3(-dWaveU * 0.65, dWaveV * 0.55, 0.0));
+
+    v_worldPos = pos;
+    v_worldNormal = perturbedN;
+    v_uv = a_uv;
+    v_crest = clamp(wave * 3.8 + 0.5, 0.0, 1.0);
+    v_shoreFactor = 1.0;
+    gl_Position = u_viewProjection * vec4(pos, 1.0);
+    return;
+  }
 
   float shoreFactor = 1.0;
   if (u_hasInteractionMap == 1) {

@@ -1,0 +1,37 @@
+{
+  "name": "@seven-world/game",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5182",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4182"
+  },
+  "dependencies": {
+    "@ure/animation": "workspace:*",
+    "@ure/assets": "workspace:*",
+    "@ure/audio": "workspace:*",
+    "@ure/camera": "workspace:*",
+    "@ure/core": "workspace:*",
+    "@ure/debug": "workspace:*",
+    "@ure/dynamics": "workspace:*",
+    "@ure/ecs": "workspace:*",
+    "@ure/geometry": "workspace:*",
+    "@ure/input": "workspace:*",
+    "@ure/math": "workspace:*",
+    "@ure/nav": "workspace:*",
+    "@ure/particles": "workspace:*",
+    "@ure/physics": "workspace:*",
+    "@ure/renderer-core": "workspace:*",
+    "@ure/renderer-webgl2": "workspace:*",
+    "@ure/scene": "workspace:*",
+    "@ure/terrain": "workspace:*",
+    "@ure/vfx": "workspace:*",
+    "@ure/water": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}

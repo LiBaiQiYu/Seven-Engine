@@ -7,6 +7,7 @@ import {
 } from './shader-chunks';
 import { SKY_VOLUMETRIC_CLOUDS_CHUNK } from './sky-clouds-chunk';
 import { WATER_NOISE_AND_CAUSTICS_CHUNK } from './water-chunks';
+import { WATERFALL_SHADING_CHUNK } from './waterfall-chunk';
 
 /**
  * GLSL ES 3.00 Physical Liquid & Ocean Fragment Shader (ADR-0017 / ADR-0019 / ADR-0022):
@@ -44,6 +45,9 @@ uniform vec3 u_ambientGround;
 uniform float u_ambientIntensity;
 
 uniform float u_waterTime;
+uniform int u_waterfallMode;
+uniform float u_waterfallFlowSpeed;
+uniform float u_waterfallFoamIntensity;
 uniform vec3 u_shallowColor;
 uniform vec3 u_deepColor;
 uniform vec3 u_absorptionRgb;
@@ -111,12 +115,24 @@ vec3 sampleSkyReflection(vec3 dir, vec3 sunDir) {
   skyCol = skyCol * (1.0 - clouds.a) + clouds.rgb;
   return skyCol;
 }
+${WATERFALL_SHADING_CHUNK}
 
 void main() {
   vec3 L = normalize(u_sunDir);
   vec3 toCam = u_cameraPos - v_worldPos;
   float camDist = length(toCam);
   vec3 V = toCam / max(camDist, 1e-4);
+
+  if (u_waterfallMode == 1) {
+    vec4 wf = evaluateWaterfallShading(v_worldPos, normalize(v_worldNormal), v_uv, V, L, max(u_waterIor, 1.001), v_crest);
+    vec3 wfRgb = applyWorldOverlay(wf.rgb, v_worldPos);
+    if (u_applyOutputEncoding == 1) {
+      wfRgb = applyToneMappingAndGamma(wfRgb, u_toneMappingMode, u_exposure, u_gamma);
+    }
+    outColor = vec4(wfRgb, wf.a);
+    outSurface = vec4(encodeOctNormal(normalize(v_worldNormal)), 0.14, 0.35);
+    return;
+  }
 
   // 1. Multi-Scale Liquid Normals: Gerstner macro + 3-octave asymmetric capillary ripples + live wake field
   vec3 macroN = normalize(v_worldNormal);

@@ -6,6 +6,7 @@ import type {
 } from '@ure/renderer-core';
 import { uploadDistortionUniforms } from './distortion-shader';
 import { uploadFoliageWindUniforms } from './foliage-wind-chunk';
+import type { GlLightsUbo } from './gl-lights-ubo';
 import type { GlLightProbeAtlas } from './gl-probe-atlas';
 import type { GlBuiltInResources } from './gl-programs';
 import { uploadRefractionUniforms } from './gl-refraction-uniforms';
@@ -17,7 +18,9 @@ import {
 } from './gl-uniforms';
 import { getCachedUniformLocation } from './gl-utils';
 import { uploadWaterUniforms } from './gl-water-uniforms';
+import { uploadTerrainSplatUniforms } from './gl-terrain-uniforms';
 import { uploadParallaxUniforms } from './parallax-chunk';
+import { uploadStylizedUniforms } from './stylized-pbr-chunk';
 import { uploadShadowDissolveUniforms, uploadSurfaceFxUniforms } from './surface-fx-chunk';
 
 /**
@@ -86,6 +89,10 @@ export function executeDrawShadowCaster(
   if (!prim) return;
 
   const prog = builtIn.shadowProgram;
+  if (store.activeProgramId !== prog.id) {
+    gl.useProgram(prog.program);
+    store.activeProgramId = prog.id;
+  }
   uploadSkinningUniforms(gl, prog, prim.hasSkinning, command.jointMatrices);
   uploadFoliageWindUniforms(gl, prog, command.environment, command.material);
   uploadShadowDissolveUniforms(gl, prog, command);
@@ -133,6 +140,7 @@ export function executeDrawMeshPrimitive(
   scratch: UniformUploadScratch,
   hasFloatColorBuffer: boolean = true,
   probeAtlas?: GlLightProbeAtlas,
+  lightsUbo?: GlLightsUbo,
 ): void {
   const prim = store.meshes.get(command.mesh.id)?.primitives[command.primitiveIndex];
   if (!prim) return;
@@ -258,12 +266,15 @@ export function executeDrawMeshPrimitive(
     return;
   }
 
+  const isTerrainSplat = command.material.shadingModel === 'pbr' && command.material.isTerrainSplat;
   const program =
     command.material.shadingModel === 'unlit'
       ? builtIn.unlitProgram
       : command.material.shadingModel === 'lit-basic'
         ? builtIn.litProgram
-        : builtIn.pbrProgram;
+        : isTerrainSplat
+          ? builtIn.terrainSplatProgram
+          : builtIn.pbrProgram;
 
   if (store.activeProgramId !== program.id) {
     gl.useProgram(program.program);
@@ -283,11 +294,20 @@ export function executeDrawMeshPrimitive(
   );
   uploadFoliageWindUniforms(gl, program, command.environment, command.material);
   if (program.id === builtIn.pbrProgram.id) {
+    lightsUbo?.ensureUploaded(gl, command.environment, command.camera.worldPosition);
     if (probeAtlas) {
       probeAtlas.uploadUniforms(gl, program, command.environment.gi, builtIn.fallbackWhiteTex);
     }
     uploadSurfaceFxUniforms(gl, program, command);
     uploadParallaxUniforms(gl, program, command, store.textures, builtIn.fallbackWhiteTex);
+    uploadStylizedUniforms(gl, program, command);
+  } else if (program.id === builtIn.terrainSplatProgram.id) {
+    lightsUbo?.ensureUploaded(gl, command.environment, command.camera.worldPosition);
+    if (probeAtlas) {
+      probeAtlas.uploadUniforms(gl, program, command.environment.gi, builtIn.fallbackWhiteTex);
+    }
+    uploadSurfaceFxUniforms(gl, program, command);
+    uploadTerrainSplatUniforms(gl, program, command, store.textures, builtIn.fallbackWhiteTex);
   }
 
   gl.bindVertexArray(prim.vao);
@@ -297,4 +317,12 @@ export function executeDrawMeshPrimitive(
     gl.drawArrays(prim.mode, 0, prim.vertexCount);
   }
   gl.bindVertexArray(null);
+  if (isTerrainSplat) {
+    gl.activeTexture(gl.TEXTURE0 + 7);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0 + 8);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0 + 9);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
 }

@@ -1,0 +1,240 @@
+import {
+  type DrawInstancedMeshCommand,
+  type DrawInstancedShadowCommand,
+  type InstancedMeshBatch,
+  MESH_INSTANCE_FLOATS,
+} from '@ure/renderer-core';
+import { uploadFoliageWindUniforms } from './foliage-wind-chunk';
+import type { GlLightsUbo } from './gl-lights-ubo';
+import type { GlLightProbeAtlas } from './gl-probe-atlas';
+import type { GlBuiltInResources } from './gl-programs';
+import type { GlStateAndResources } from './gl-state';
+import { type UniformUploadScratch, uploadDrawUniforms } from './gl-uniforms';
+import { getCachedUniformLocation } from './gl-utils';
+import { uploadParallaxUniforms } from './parallax-chunk';
+import { uploadStylizedUniforms } from './stylized-pbr-chunk';
+import { uploadShadowDissolveUniforms, uploadSurfaceFxUniforms } from './surface-fx-chunk';
+
+interface InstancedBatchGpu {
+  buffer: WebGLBuffer;
+  capacityFloats: number;
+  lastVersion: number;
+}
+
+const INSTANCE_STRIDE_BYTES = MESH_INSTANCE_FLOATS * 4;
+
+/**
+ * Generic WebGL2 GPU Instanced Mesh & Instanced CSM Shadow renderer (ADR-0026).
+ * Caches per-batch instance VBOs keyed by `batch.id`, skips GPU uploads when `batch.version`
+ * is unchanged, and binds instanced attributes on locations `7..11` cleanly without polluting mesh VAOs.
+ */
+export class GlInstancedMeshRenderer {
+  private readonly batches = new Map<string, InstancedBatchGpu>();
+
+  public drawMain(
+    gl: WebGL2RenderingContext,
+    store: GlStateAndResources,
+    builtIn: GlBuiltInResources,
+    command: DrawInstancedMeshCommand,
+    scratch: UniformUploadScratch,
+    lightsUbo: GlLightsUbo,
+    probeAtlas?: GlLightProbeAtlas,
+  ): void {
+    const { batch } = command;
+    if (batch.instanceCount <= 0) return;
+    const primIndex = batch.primitiveIndex ?? 0;
+    const prim = store.meshes.get(batch.mesh.id)?.primitives[primIndex];
+    if (!prim) return;
+
+    const instBuf = this.ensureBatchBuffer(gl, batch);
+    if (!instBuf) return;
+
+    lightsUbo.ensureUploaded(gl, command.environment, command.camera.worldPosition);
+
+    const prog = builtIn.instancedPbrProgram;
+    if (store.activeProgramId !== prog.id) {
+      gl.useProgram(prog.program);
+      store.activeProgramId = prog.id;
+    }
+
+    const shadowRec = command.shadowMap
+      ? (store.shadowMaps.get(command.shadowMap.id) ?? null)
+      : null;
+    const syntheticCmd = {
+      material: batch.material,
+      camera: command.camera,
+      environment: command.environment,
+      shadowMap: command.shadowMap,
+      lightViewProjection: command.lightViewProjection,
+      csm: command.csm,
+      applyOutputEncoding: command.applyOutputEncoding,
+    };
+
+    uploadDrawUniforms(
+      gl,
+      prog,
+      syntheticCmd,
+      false,
+      store.textures,
+      shadowRec,
+      builtIn.fallbackWhiteTex,
+      scratch,
+    );
+    uploadFoliageWindUniforms(gl, prog, command.environment, batch.material);
+    if (probeAtlas) {
+      probeAtlas.uploadUniforms(gl, prog, command.environment.gi, builtIn.fallbackWhiteTex);
+    }
+    uploadSurfaceFxUniforms(gl, prog, syntheticCmd);
+    uploadParallaxUniforms(gl, prog, syntheticCmd, store.textures, builtIn.fallbackWhiteTex);
+    uploadStylizedUniforms(gl, prog, syntheticCmd);
+
+    this.drawPrimInstanced(gl, prim, instBuf, batch.instanceCount, true);
+  }
+
+  public drawShadow(
+    gl: WebGL2RenderingContext,
+    store: GlStateAndResources,
+    builtIn: GlBuiltInResources,
+    command: DrawInstancedShadowCommand,
+  ): void {
+    const { batch } = command;
+    if (batch.instanceCount <= 0) return;
+    if (batch.material.dissolve && batch.material.dissolve.progress >= 0.999) return;
+    const primIndex = batch.primitiveIndex ?? 0;
+    const prim = store.meshes.get(batch.mesh.id)?.primitives[primIndex];
+    if (!prim) return;
+
+    const instBuf = this.ensureBatchBuffer(gl, batch);
+    if (!instBuf) return;
+
+    const prog = builtIn.instancedShadowProgram;
+    if (store.activeProgramId !== prog.id) {
+      gl.useProgram(prog.program);
+      store.activeProgramId = prog.id;
+    }
+
+    uploadFoliageWindUniforms(gl, prog, command.environment, batch.material);
+    uploadShadowDissolveUniforms(gl, prog, {
+      mesh: batch.mesh,
+      primitiveIndex: primIndex,
+      modelMatrix: command.lightViewProjection,
+      lightViewProjection: command.lightViewProjection,
+      material: batch.material,
+      environment: command.environment,
+    });
+    gl.uniformMatrix4fv(
+      getCachedUniformLocation(gl, prog, 'u_lightViewProjection'),
+      false,
+      command.lightViewProjection.elements,
+    );
+
+    const disableCull = batch.material.cullMode === 'none';
+    if (disableCull) gl.disable(gl.CULL_FACE);
+    this.drawPrimInstanced(gl, prim, instBuf, batch.instanceCount, false);
+    if (disableCull) gl.enable(gl.CULL_FACE);
+  }
+
+  public clearWithoutDelete(): void {
+    this.batches.clear();
+  }
+
+  public dispose(gl: WebGL2RenderingContext | null): void {
+    if (gl) {
+      for (const entry of this.batches.values()) {
+        gl.deleteBuffer(entry.buffer);
+      }
+    }
+    this.batches.clear();
+  }
+
+  private ensureBatchBuffer(
+    gl: WebGL2RenderingContext,
+    batch: InstancedMeshBatch,
+  ): WebGLBuffer | null {
+    const requiredFloats = batch.instanceCount * MESH_INSTANCE_FLOATS;
+    if (requiredFloats <= 0 || batch.instanceData.length < requiredFloats) return null;
+
+    let entry = this.batches.get(batch.id);
+    if (!entry) {
+      const buf = gl.createBuffer();
+      if (!buf) return null;
+      const cap = Math.max(requiredFloats, MESH_INSTANCE_FLOATS * 16);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, cap * 4, gl.DYNAMIC_DRAW);
+      gl.bufferSubData(
+        gl.ARRAY_BUFFER,
+        0,
+        batch.instanceData.length === requiredFloats
+          ? batch.instanceData
+          : batch.instanceData.subarray(0, requiredFloats),
+      );
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      entry = {
+        buffer: buf,
+        capacityFloats: cap,
+        lastVersion: batch.version ?? -1,
+      };
+      this.batches.set(batch.id, entry);
+      return buf;
+    }
+
+    const needsRealloc = entry.capacityFloats < requiredFloats;
+    const versionChanged = batch.version === undefined || batch.version !== entry.lastVersion;
+    if (needsRealloc || versionChanged) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, entry.buffer);
+      const view =
+        batch.instanceData.length === requiredFloats
+          ? batch.instanceData
+          : batch.instanceData.subarray(0, requiredFloats);
+      if (needsRealloc) {
+        entry.capacityFloats = requiredFloats;
+        gl.bufferData(gl.ARRAY_BUFFER, view, gl.DYNAMIC_DRAW);
+      } else {
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, view);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      if (batch.version !== undefined) entry.lastVersion = batch.version;
+    }
+
+    return entry.buffer;
+  }
+
+  private drawPrimInstanced(
+    gl: WebGL2RenderingContext,
+    prim: {
+      readonly vao: WebGLVertexArrayObject | null;
+      readonly ibo: WebGLBuffer | null;
+      readonly mode: number;
+      readonly indexCount: number;
+      readonly indexType: number;
+      readonly vertexCount: number;
+    },
+    instBuf: WebGLBuffer,
+    instanceCount: number,
+    bindColorAttr: boolean,
+  ): void {
+    gl.bindVertexArray(prim.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+    const attrCount = bindColorAttr ? 5 : 4;
+    for (let i = 0; i < attrCount; i++) {
+      const loc = 7 + i;
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, INSTANCE_STRIDE_BYTES, i * 16);
+      gl.vertexAttribDivisor(loc, 1);
+    }
+
+    if (prim.ibo && prim.indexCount > 0) {
+      gl.drawElementsInstanced(prim.mode, prim.indexCount, prim.indexType, 0, instanceCount);
+    } else {
+      gl.drawArraysInstanced(prim.mode, 0, prim.vertexCount, instanceCount);
+    }
+
+    for (let i = 0; i < attrCount; i++) {
+      const loc = 7 + i;
+      gl.vertexAttribDivisor(loc, 0);
+      gl.disableVertexAttribArray(loc);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    gl.bindVertexArray(null);
+  }
+}

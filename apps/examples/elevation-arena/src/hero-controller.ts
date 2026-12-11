@@ -10,11 +10,13 @@ import {
 import { type GltfAsset, type GltfImageAsset, parseGlb } from '@ure/assets';
 import { createCapsuleGeometry } from '@ure/geometry';
 import { Quaternion, Vector3, clamp } from '@ure/math';
+import type { NavigationSystem } from '@ure/nav';
 import {
   type ForwardRenderer,
   Material,
   type TextureDesc,
   type TextureHandle,
+  createStylizedMaterialParams,
 } from '@ure/renderer-core';
 import type { Scene, SceneNode } from '@ure/scene';
 import type { ArenaMapData } from './arena-map';
@@ -121,15 +123,21 @@ export interface HeroMoveTarget {
 export class ArenaHeroController {
   public readonly rootNode: SceneNode;
   public readonly position = new Vector3(-1.4, 0, 1.4);
+  public readonly velocity = { x: 0, z: 0 };
   public yaw = Math.PI * 0.75; // Initially facing NE toward Dire high-ground ramp
   public moveSpeed = 5.4;
   public visionRadius = 9.2;
+  public hp = 1200;
+  public readonly maxHp = 1200;
+  public mana = 520;
+  public readonly maxMana = 520;
 
   private readonly scene: Scene;
   private readonly map: ArenaMapData;
   private readonly renderer: ForwardRenderer;
   private readonly animSystem: IAnimationSystem;
   private readonly materials: Map<string, Material>;
+  private navigator: NavigationSystem | null = null;
 
   private skeletonInstance: SkeletonInstance | null = null;
   private player: AnimationPlayer | null = null;
@@ -249,6 +257,17 @@ export class ArenaHeroController {
         fresnelPower: 2.6,
         refractionTint: { r: 0.92, g: 0.98, b: 1.0, a: 1 },
         refractionDepthPrePass: true,
+        stylized: createStylizedMaterialParams({
+          gradientStrength: 0.52,
+          gradientMinY: 0.0,
+          gradientMaxY: 1.75,
+          gradientBottomColor: { r: 0.68, g: 0.72, b: 0.78, a: 1 },
+          gradientTopColor: { r: 1.16, g: 1.14, b: 1.08, a: 1 },
+          rimColor: { r: 0.46, g: 0.88, b: 1.0, a: 1 },
+          rimIntensity: 0.72,
+          rimPower: 2.8,
+          rimSkyBias: 0.62,
+        }),
       });
       this.materials.set(heroMat.id, heroMat);
       this.heroMaterial = heroMat;
@@ -410,15 +429,62 @@ export class ArenaHeroController {
     }
   }
 
-  public commandMoveTo(x: number, z: number): void {
-    const limit = this.map.worldSize * 0.5 - 1.8;
+  public setNavigator(nav: NavigationSystem): void {
+    this.navigator = nav;
+  }
+
+  public getActiveWaypoints(): readonly { readonly x: number; readonly z: number }[] {
+    return this.waypoints;
+  }
+
+  public get preferredVelocity(): { readonly x: number; readonly z: number } {
+    const wp = this.waypoints[0];
+    if (!wp || this.gravityStatus === 'trapped') return { x: 0, z: 0 };
+    const dx = wp.x - this.position.x;
+    const dz = wp.z - this.position.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= 0.18) return { x: 0, z: 0 };
+    return { x: (dx / dist) * this.moveSpeed, z: (dz / dist) * this.moveSpeed };
+  }
+
+  public spendMana(cost: number): void {
+    this.mana = clamp(this.mana - cost, 0, this.maxMana);
+  }
+
+  public healHero(hpGain: number, manaGain: number): void {
+    this.hp = clamp(this.hp + hpGain, 0, this.maxHp);
+    this.mana = clamp(this.mana + manaGain, 0, this.maxMana);
+  }
+
+  public commandMoveTo(x: number, z: number): { readonly x: number; readonly z: number } {
+    const limit = this.map.worldSize * 0.5 - 1.7;
     const tx = clamp(x, -limit, limit);
     const tz = clamp(z, -limit, limit);
     this.waypoints.length = 0;
-    this.waypoints.push({ x: tx, z: tz });
-    this.lastClickX = tx;
-    this.lastClickZ = tz;
+
+    if (this.navigator) {
+      const res = this.navigator.findPath(this.position.x, this.position.z, tx, tz, {
+        smooth: true,
+        snapBlockedEndpoints: true,
+        maxSnapCells: 14,
+      });
+      if (res.waypoints.length > 0) {
+        for (let i = 0; i < res.waypoints.length; i++) {
+          const pt = res.waypoints[i];
+          if (pt) this.waypoints.push({ x: pt.x, z: pt.z });
+        }
+      } else {
+        this.waypoints.push({ x: tx, z: tz });
+      }
+    } else {
+      this.waypoints.push({ x: tx, z: tz });
+    }
+
+    const finalWp = this.waypoints[this.waypoints.length - 1];
+    this.lastClickX = finalWp ? finalWp.x : tx;
+    this.lastClickZ = finalWp ? finalWp.z : tz;
     this.clickPulseAge = 0;
+    return { x: this.lastClickX, z: this.lastClickZ };
   }
 
   public commandWaypoints(points: readonly { readonly x: number; readonly z: number }[]): void {
@@ -434,16 +500,42 @@ export class ArenaHeroController {
     }
   }
 
+  public stopMovement(): void {
+    this.waypoints.length = 0;
+    this.isMovingNow = false;
+    this.fsm?.setBool('isMoving', false);
+  }
+
+  public faceTarget(x: number, z: number): void {
+    const dx = x - this.position.x;
+    const dz = z - this.position.z;
+    if (Math.hypot(dx, dz) > 1e-4) {
+      this.yaw = Math.atan2(dx, dz);
+      this.rotQuat.fromAxisAngle(Vector3.UP, this.yaw);
+      this.rootNode.transform.rotation.copy(this.rotQuat);
+      this.rootNode.transform.markDirty();
+    }
+  }
+
   public triggerWave(): void {
     this.waypoints.length = 0;
     this.fsm?.setBool('isMoving', false);
     this.fsm?.setTrigger('wave');
   }
 
-  public update(deltaTime: number, gravityPull?: BlackHolePullSample | null): void {
+  public update(
+    deltaTime: number,
+    gravityPull?: BlackHolePullSample | null,
+    rvoVelocity?: { readonly vx: number; readonly vz: number } | null,
+  ): void {
     const dt = Math.min(0.05, Math.max(0, deltaTime));
     this.clickPulseAge += dt;
+    // Gentle Dota 2 base HP & Mana regeneration
+    this.hp = Math.min(this.maxHp, this.hp + 9 * dt);
+    this.mana = Math.min(this.maxMana, this.mana + 18 * dt);
 
+    const prevX = this.position.x;
+    const prevZ = this.position.z;
     let moved = false;
     const trapped = Boolean(gravityPull?.immobilized);
     this.gravityStatus = trapped ? 'trapped' : gravityPull ? 'pulled' : 'none';
@@ -452,18 +544,31 @@ export class ArenaHeroController {
       // Completely bound inside the Black Hole control radius: own locomotion suppressed!
       this.waypoints.length = 0;
     } else {
+      while (this.waypoints.length > 0) {
+        const wp = this.waypoints[0];
+        if (!wp) break;
+        const reachDist = this.waypoints.length > 1 ? 0.34 : 0.2;
+        if (Math.hypot(wp.x - this.position.x, wp.z - this.position.z) <= reachDist) {
+          this.waypoints.shift();
+        } else {
+          break;
+        }
+      }
+
       const wp = this.waypoints[0];
       if (wp) {
         const dx = wp.x - this.position.x;
         const dz = wp.z - this.position.z;
         const dist = Math.hypot(dx, dz);
-
-        if (dist <= 0.22) {
-          this.waypoints.shift();
-        } else {
-          const dirX = dx / dist;
-          const dirZ = dz / dist;
-          const step = Math.min(dist, this.moveSpeed * dt);
+        if (dist > 1e-4) {
+          const prefVx = (dx / dist) * this.moveSpeed;
+          const prefVz = (dz / dist) * this.moveSpeed;
+          const useVx = rvoVelocity ? rvoVelocity.vx : prefVx;
+          const useVz = rvoVelocity ? rvoVelocity.vz : prefVz;
+          const speed = Math.hypot(useVx, useVz);
+          const dirX = speed > 1e-4 ? useVx / speed : dx / dist;
+          const dirZ = speed > 1e-4 ? useVz / speed : dz / dist;
+          const step = Math.min(dist, Math.max(speed, 0.5) * dt);
           const nx = this.position.x + dirX * step;
           const nz = this.position.z + dirZ * step;
 
@@ -472,7 +577,7 @@ export class ArenaHeroController {
             this.position.z = nz;
             moved = true;
           } else {
-            const angles = [0.55, -0.55, 1.05, -1.05];
+            const angles = [0.45, -0.45, 0.9, -0.9];
             for (const a of angles) {
               const c = Math.cos(a);
               const s = Math.sin(a);
@@ -495,7 +600,7 @@ export class ArenaHeroController {
             let deltaYaw = targetYaw - this.yaw;
             while (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
             while (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
-            this.yaw += deltaYaw * Math.min(1, dt * 13);
+            this.yaw += deltaYaw * Math.min(1, dt * 14);
           }
         }
       }
@@ -515,6 +620,8 @@ export class ArenaHeroController {
       }
     }
 
+    this.velocity.x = dt > 1e-4 ? (this.position.x - prevX) / dt : 0;
+    this.velocity.z = dt > 1e-4 ? (this.position.z - prevZ) / dt : 0;
     this.isMovingNow = moved;
     this.position.y = this.map.heightmap.getHeightAt(this.position.x, this.position.z);
 

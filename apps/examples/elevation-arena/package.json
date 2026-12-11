@@ -20,6 +20,7 @@
     "@ure/geometry": "workspace:*",
     "@ure/input": "workspace:*",
     "@ure/math": "workspace:*",
+    "@ure/nav": "workspace:*",
     "@ure/particles": "workspace:*",
     "@ure/physics": "workspace:*",
     "@ure/renderer-core": "workspace:*",

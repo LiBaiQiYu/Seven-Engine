@@ -9,7 +9,16 @@ import type { TextureHandle } from './handles';
  */
 
 export type DecalPattern =
-  'texture' | 'rune-circle' | 'scorch' | 'crack' | 'puddle' | 'impact-ring' | 'frost';
+  | 'texture'
+  | 'rune-circle'
+  | 'scorch'
+  | 'crack'
+  | 'puddle'
+  | 'impact-ring'
+  | 'frost'
+  | 'move-click'
+  | 'target-ring'
+  | 'skillshot-line';
 
 export interface DecalDesc {
   readonly id: string;

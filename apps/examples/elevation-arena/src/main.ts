@@ -1,12 +1,13 @@
 import './styles.css';
 import { ANIMATION_TOKEN, AnimationModule } from '@ure/animation';
-import { AUDIO_TOKEN, AudioModule, MockAudioBackend } from '@ure/audio';
+import { AUDIO_TOKEN, AudioModule, type IAudioSource, WebAudioBackend } from '@ure/audio';
 import { PerspectiveCamera, TopDownCameraController } from '@ure/camera';
 import { Engine, LogLevel, ScheduledFrameDriver, type ViewportInput } from '@ure/core';
 import { DEBUG_TOKEN, DebugModule } from '@ure/debug';
 import { ECS_TOKEN, EcsModule } from '@ure/ecs';
 import { INPUT_TOKEN, InputModule, bindDomInput } from '@ure/input';
 import { DEG_TO_RAD, Ray, Vector3, clamp } from '@ure/math';
+import { NavigationSystem } from '@ure/nav';
 import {
   PARTICLES_TOKEN,
   ParticleEmitter,
@@ -28,11 +29,18 @@ import { VFX_TOKEN, VfxModule } from '@ure/vfx';
 import { ArenaEntityCoordinator } from './arena-entities';
 import { type ArenaMapData, buildElevationArenaMap } from './arena-map';
 import { ArenaNextGenFxController } from './arena-nextgen-fx';
+import { ArenaWorldAtmosphereController } from './arena-world-atmosphere';
 import { BlackHoleController } from './black-hole-ability';
 import { ArenaHeroController } from './hero-controller';
 import { DOTA2_MOBA_PRESET } from './moba-water-preset';
+import {
+  MobaTacticalController,
+  TARGETED_SKILLS,
+  type TargetedSkillId,
+} from './moba-tactical-input';
 import { TacticalVfxController } from './tactical-vfx';
 import { ArenaVisionSystem } from './vision-system';
+import { WorldHudOverlay } from './world-hud-overlay';
 
 function createGlowParticleTexture(): TextureDesc {
   const size = 32;
@@ -81,6 +89,8 @@ function measureViewport(canvas: HTMLCanvasElement): ViewportInput {
 
 async function bootstrap(): Promise<void> {
   const canvas = getEl<HTMLCanvasElement>('viewport');
+  const worldHudCanvas = getEl<HTMLCanvasElement>('world-hud');
+  const worldHud = new WorldHudOverlay(worldHudCanvas);
   const minimapCanvas = getEl<HTMLCanvasElement>('minimap');
   const minimapCtx = minimapCanvas.getContext('2d');
 
@@ -98,6 +108,14 @@ async function bootstrap(): Promise<void> {
   const chkWet = getEl<HTMLInputElement>('chk-wet');
   const chkTaa = getEl<HTMLInputElement>('chk-taa');
   const chkGi = getEl<HTMLInputElement>('chk-gi');
+  const chkGtao = getEl<HTMLInputElement>('chk-gtao');
+  const chkStylized = getEl<HTMLInputElement>('chk-stylized');
+  const chkLut = getEl<HTMLInputElement>('chk-lut');
+  const chkCycle = getEl<HTMLInputElement>('chk-cycle');
+  const chkBars = getEl<HTMLInputElement>('chk-bars');
+  const chkAudio = getEl<HTMLInputElement>('chk-audio');
+  const rangeTod = getEl<HTMLInputElement>('range-tod');
+  const valTod = getEl<HTMLElement>('val-tod');
   const rangeSun = getEl<HTMLInputElement>('range-sun');
   const valSun = getEl<HTMLElement>('val-sun');
   const rangePom = getEl<HTMLInputElement>('range-pom');
@@ -129,7 +147,7 @@ async function bootstrap(): Promise<void> {
     fovY: 46 * DEG_TO_RAD,
     fovFitMode: 'horizontal-min',
     referenceAspect: 16 / 9,
-    near: 0.3,
+    near: 1.8,
     far: 120,
   });
 
@@ -146,6 +164,8 @@ async function bootstrap(): Promise<void> {
 
   let cameraLocked = true;
   let debugEnabled = false;
+  let worldHudEnabled = true;
+  let lastFrameDt = 1 / 60;
   let pendingPanX = 0;
   let pendingPanY = 0;
   let pendingZoom = 0;
@@ -157,6 +177,35 @@ async function bootstrap(): Promise<void> {
   let blackHole: BlackHoleController | null = null;
   let tacticalVfx: TacticalVfxController | null = null;
   let nextGenFx: ArenaNextGenFxController | null = null;
+  let worldAtmosphere: ArenaWorldAtmosphereController | null = null;
+  let mobaTactical: MobaTacticalController | null = null;
+  let navSystem: NavigationSystem | null = null;
+  const sfxSources = new Map<string, IAudioSource>();
+  const webAudioBackend = new WebAudioBackend({ initialMasterVolume: 0.65 })
+    .registerProceduralClip('sfx:move', 'move-click')
+    .registerProceduralClip('sfx:chime', 'chime')
+    .registerProceduralClip('sfx:impact', 'impact')
+    .registerProceduralClip('sfx:fire', 'fire')
+    .registerProceduralClip('sfx:ice', 'ice')
+    .registerProceduralClip('sfx:lightning', 'lightning')
+    .registerProceduralClip('sfx:blackhole', 'blackhole')
+    .registerProceduralClip('sfx:nova', 'nova')
+    .registerProceduralClip('sfx:cloak', 'cloak');
+  const playSpatialSfx = (key: string, x: number, y: number, z: number): void => {
+    const src = sfxSources.get(key);
+    if (!src) return;
+    src.position.set(x, y, z);
+    src.stop();
+    src.play();
+  };
+  let hoveredEnemyPos: {
+    readonly name: string;
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+  } | null = null;
+  let rightHolding = false;
+  let rightHoldAccum = 0;
   let burstEmitter: ParticleEmitter | null = null;
   let waterSplashEmitter: ParticleEmitter | null = null;
   const materials = new Map<string, Material>();
@@ -176,7 +225,7 @@ async function bootstrap(): Promise<void> {
     .registerModule(new PhysicsModule({ gravity: { x: 0, y: -18, z: 0 } }))
     .registerModule(new AnimationModule({ updatePhase: 'update' }))
     .registerModule(new ParticleModule())
-    .registerModule(new AudioModule(new MockAudioBackend()))
+    .registerModule(new AudioModule(webAudioBackend))
     .registerModule(new WebGL2BackendModule({ canvas }))
     .registerModule(new RendererModule())
     .registerModule(new VfxModule())
@@ -226,13 +275,15 @@ async function bootstrap(): Promise<void> {
         env.shadows.enabled = true;
         env.shadows.technique = 'csm';
         env.shadows.cascadeCount = isCompact ? 2 : 3;
+        env.shadows.cascadeLambda = 0.42;
         env.shadows.resolution = isCompact ? 1024 : 2048;
-        env.shadows.csmMaxDistance = 46;
+        env.shadows.csmMaxDistance = 42;
+        env.shadows.csmBlendFraction = 0.24;
         env.shadows.orthoExtent = 18.5;
         env.shadows.near = 1;
         env.shadows.far = 48;
-        env.shadows.bias = 0.0012;
-        env.shadows.normalBias = 0.042;
+        env.shadows.bias = 0.0014;
+        env.shadows.normalBias = 0.04;
         env.shadows.contactShadowsEnabled = true;
         env.shadows.contactShadowLength = 0.34;
         env.shadows.contactShadowIntensity = 0.45;
@@ -259,6 +310,15 @@ async function bootstrap(): Promise<void> {
         env.postProcess.chromaticAberration = 0.03;
         env.postProcess.fxaaEnabled = true;
 
+        // Phase 7 (ADR-0025): Half-Res Bilateral GTAO with Jimenez Multi-Bounce chromatic crevice grounding
+        env.gtao.enabled = true;
+        env.gtao.radius = 1.45;
+        env.gtao.intensity = 0.85;
+        env.gtao.bias = 0.06;
+        env.gtao.steps = isCompact ? 2 : 3;
+        env.gtao.bilateralSharpness = 28;
+        env.gtao.multiBounce = true;
+
         // Dota 2 MOBA readability SSR preset: restrained blurred river reflections & dry high-ground skip
         env.ssr.enabled = true;
         env.ssr.hiZEnabled = true;
@@ -272,22 +332,84 @@ async function bootstrap(): Promise<void> {
         env.ssr.edgeFade = DOTA2_MOBA_PRESET.ssr.edgeFade;
         env.ssr.temporalBlend = DOTA2_MOBA_PRESET.ssr.temporalBlend;
 
+        const formatTodLabel = (t01: number, phase: string): string => {
+          const totalMins = Math.round((((t01 % 1) + 1) % 1) * 24 * 60) % (24 * 60);
+          const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
+          const mm = String(totalMins % 60).padStart(2, '0');
+          return `${phase} ${hh}:${mm}`;
+        };
+
         const updateSunAngle = (deg: number): void => {
-          const az = deg * DEG_TO_RAD;
-          const elev = DOTA2_MOBA_PRESET.sunElevationDeg * DEG_TO_RAD;
-          const cosE = Math.cos(elev);
-          Object.assign(env.sun.direction, {
-            x: Math.cos(az) * cosE,
-            y: Math.sin(elev),
-            z: Math.sin(az) * cosE,
-          });
           valSun.textContent = `${Math.round(deg)}°`;
+          if (worldAtmosphere) {
+            worldAtmosphere.setSunAzimuth(deg);
+          } else {
+            const az = deg * DEG_TO_RAD;
+            const elev = DOTA2_MOBA_PRESET.sunElevationDeg * DEG_TO_RAD;
+            const cosE = Math.cos(elev);
+            Object.assign(env.sun.direction, {
+              x: Math.cos(az) * cosE,
+              y: Math.sin(elev),
+              z: Math.sin(az) * cosE,
+            });
+          }
           nextGenFx?.rebakeGiForCurrentSun();
         };
         updateSunAngle(Number(rangeSun.value));
         rangeSun.addEventListener('input', () => updateSunAngle(Number(rangeSun.value)));
 
         arenaMap = buildElevationArenaMap(scene, renderer, materials);
+        worldAtmosphere = new ArenaWorldAtmosphereController(arenaMap, renderer, materials);
+        // Register all 84+ GPU-instanced forest grove trees & tall boulders into O(1) spatial occluders BEFORE baking viewshed
+        arenaMap.registerObstacles(worldAtmosphere.obstacles);
+        worldAtmosphere.setSunAzimuth(Number(rangeSun.value));
+
+        // Phase 9 (ADR-0027): 108x108 @ure/nav Grid A* + String Pulling + RVO Crowd Avoidance
+        const navMap = arenaMap;
+        navSystem = new NavigationSystem({
+          grid: {
+            width: 108,
+            height: 108,
+            worldWidth: navMap.worldSize,
+            worldDepth: navMap.worldSize,
+            originX: -navMap.worldSize * 0.5,
+            originZ: -navMap.worldSize * 0.5,
+            walkableSampler: (wx, wz) => navMap.isWalkable(wx, wz),
+            costSampler: (wx, wz) => {
+              const h = navMap.heightmap.getHeightAt(wx, wz);
+              return h < 0.35 ? 1.15 : 1.0;
+            },
+          },
+          rvo: { timeHorizon: 1.1, neighborDist: 3.4, sampleSteps: 8 },
+        });
+
+        // Register spatial WebAudio SFX sources for tactical abilities & right-click feedback
+        const sfxDefs: readonly [string, string, number, boolean][] = [
+          ['move', 'sfx:move', 0.42, false],
+          ['fire', 'sfx:fire', 0.85, true],
+          ['ice', 'sfx:ice', 0.85, true],
+          ['lightning', 'sfx:lightning', 0.9, true],
+          ['blackhole', 'sfx:blackhole', 0.95, true],
+          ['nova', 'sfx:nova', 0.85, true],
+          ['cloak', 'sfx:cloak', 0.72, false],
+        ];
+        for (const [k, clipId, volume, spatial] of sfxDefs) {
+          sfxSources.set(
+            k,
+            audio.createSource({
+              id: `arena:sfx:${k}`,
+              clipId,
+              volume,
+              spatial,
+              refDistance: 8,
+              maxDistance: 46,
+            }),
+          );
+        }
+        valTod.textContent = formatTodLabel(
+          worldAtmosphere.timeOfDay,
+          worldAtmosphere.currentSample.phaseLabel,
+        );
 
         const particleTex = renderer.uploadTexture(createGlowParticleTexture());
         burstEmitter = new ParticleEmitter({
@@ -339,6 +461,7 @@ async function bootstrap(): Promise<void> {
         nextGenFx = new ArenaNextGenFxController(arenaMap, renderer, vfx);
         vision = new ArenaVisionSystem(arenaMap, renderer);
         hero = new ArenaHeroController(scene, renderer, animSystem, arenaMap, materials);
+        if (navSystem) hero.setNavigator(navSystem);
         entities = new ArenaEntityCoordinator(
           ecsWorld,
           scene,
@@ -360,6 +483,9 @@ async function bootstrap(): Promise<void> {
               1.9,
             );
           },
+          (ev) => {
+            worldHud.spawnCombatText(ev);
+          },
         );
         blackHole = new BlackHoleController(
           scene,
@@ -370,12 +496,13 @@ async function bootstrap(): Promise<void> {
           materials,
         );
         tacticalVfx = new TacticalVfxController(scene, renderer, particles, arenaMap, materials);
+        mobaTactical = new MobaTacticalController(scene, renderer, particles, arenaMap, materials);
 
         const loadedGlb = await hero.loadCharacter('/models/pixel-character.glb');
         setBanner(
           loadedGlb
-            ? '像素英雄已就位！已全面接入 CSM / 72探针 GI / TAA 16× / 双高地传送门 / @ure/vfx 技能。'
-            : '已使用后备模型就位；点击地形爬坡体验高地视野与 Phase 1–4 管线。',
+            ? '像素英雄已就位！右键移动（支持按住拖行）· 按 Q/E/R/H/C/V/N 瞄准后左键释放技能 · S 急停。'
+            : '已使用后备模型就位；右键移动，按技能键瞄准后左键释放。',
         );
 
         camera.applyViewport(ctx.getViewport());
@@ -392,14 +519,15 @@ async function bootstrap(): Promise<void> {
         const renderer = engine.resolve(RENDERER_TOKEN);
 
         const heroPull = blackHole?.sampleCharacterPull(hero.position.x, hero.position.z) ?? null;
-        hero.update(dt, heroPull);
+        const rvoVel = navSystem
+          ? entities.solveCrowdRvo(navSystem, hero.position, hero.velocity, hero.preferredVelocity)
+          : null;
+        hero.update(dt, heroPull, rvoVel);
+        lastFrameDt = dt;
 
         const moveX =
-          (input.isKeyDown('KeyD') || input.isKeyDown('ArrowRight') ? 1 : 0) -
-          (input.isKeyDown('KeyA') || input.isKeyDown('ArrowLeft') ? 1 : 0);
-        const moveZ =
-          (input.isKeyDown('KeyW') || input.isKeyDown('ArrowUp') ? 1 : 0) -
-          (input.isKeyDown('KeyS') || input.isKeyDown('ArrowDown') ? 1 : 0);
+          (input.isKeyDown('ArrowRight') ? 1 : 0) - (input.isKeyDown('ArrowLeft') ? 1 : 0);
+        const moveZ = (input.isKeyDown('ArrowUp') ? 1 : 0) - (input.isKeyDown('ArrowDown') ? 1 : 0);
         if (moveX !== 0 || moveZ !== 0) {
           cameraLocked = false;
           chkLock.checked = false;
@@ -429,9 +557,15 @@ async function bootstrap(): Promise<void> {
           camController.target.z,
         );
 
-        const entityStats = entities.update(dt, hero.position, vision, debugEnabled, (x, z) =>
-          blackHole ? blackHole.sampleCharacterPull(x, z) : null,
+        const entityStats = entities.update(
+          dt,
+          hero.position,
+          vision,
+          debugEnabled,
+          (x, z) => (blackHole ? blackHole.sampleCharacterPull(x, z) : null),
+          hero.getActiveWaypoints(),
         );
+        worldHud.update(dt);
         simTime += Math.min(0.05, Math.max(0, dt));
         const wakeRes = arenaMap.updateWater(dt, simTime, hero.position);
         if (wakeRes && wakeRes.sprayParticles > 0 && waterSplashEmitter) {
@@ -444,7 +578,30 @@ async function bootstrap(): Promise<void> {
         }
         blackHole?.update(dt);
         tacticalVfx?.update(dt, hero.position);
+        mobaTactical?.update(dt);
         nextGenFx?.update(dt);
+        if (rightHolding && mobaTactical) {
+          rightHoldAccum += dt;
+          if (rightHoldAccum >= 0.11) {
+            rightHoldAccum = 0;
+            const cur = mobaTactical.getCursorWorld();
+            if (cur.valid) {
+              hero.commandMoveTo(cur.x, cur.z);
+              mobaTactical.triggerMoveClick(cur.x, cur.y, cur.z, true);
+            }
+          }
+        }
+        if (worldAtmosphere) {
+          const giDirty = worldAtmosphere.update(dt);
+          if (giDirty) nextGenFx?.rebakeGiForCurrentSun();
+          if (worldAtmosphere.autoCycle) {
+            rangeTod.value = worldAtmosphere.timeOfDay.toFixed(2);
+            const totalMins = Math.round(worldAtmosphere.timeOfDay * 24 * 60) % (24 * 60);
+            const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
+            const mm = String(totalMins % 60).padStart(2, '0');
+            valTod.textContent = `${worldAtmosphere.currentSample.phaseLabel} ${hh}:${mm}`;
+          }
+        }
         nextGenFx?.setRuneAuraVisible(entities.isRuneActive);
         vision.update(
           dt,
@@ -563,6 +720,7 @@ async function bootstrap(): Promise<void> {
           });
         }
         tacticalVfx?.appendBillboardBatches(billboardBatches, pTex);
+        mobaTactical?.appendBillboardBatches(billboardBatches);
 
         const debugBatch =
           debugEnabled && entities.debugLines.vertexCount > 0
@@ -578,6 +736,21 @@ async function bootstrap(): Promise<void> {
           for (const bb of ng.vfxOut.billboards) billboardBatches.push(bb);
         }
 
+        const selectedEnemy = mobaTactical
+          ? entities.getVisibleEnemyByName(mobaTactical.selectedEnemyName)
+          : null;
+        if (mobaTactical && mobaTactical.selectedEnemyName && !selectedEnemy) {
+          mobaTactical.selectedEnemyName = null;
+        }
+        const frameDecals = mobaTactical
+          ? mobaTactical.buildDecalList(
+              ng ? ng.decals : [],
+              activeHero.position,
+              selectedEnemy,
+              hoveredEnemyPos,
+            )
+          : ng?.decals;
+
         const frameStats = renderer.renderFrame(
           camView,
           engine.getViewport(),
@@ -586,10 +759,43 @@ async function bootstrap(): Promise<void> {
           0xffffffff,
           billboardBatches,
           ng ? ng.lineBatch : debugBatch,
-          ng ? ng.decals : undefined,
+          frameDecals,
           undefined,
           ng ? ng.vfxOut.ribbons : undefined,
+          worldAtmosphere ? worldAtmosphere.instancedBatches : undefined,
         );
+
+        if (worldHudEnabled) {
+          const heroStatusTag = activeHero.isCloaked
+            ? '光学隐身'
+            : tacticalVfx?.isShieldActive
+              ? '能量护盾'
+              : entities.flyingBoostRemaining > 0
+                ? `高空视野 ${entities.flyingBoostRemaining.toFixed(0)}s`
+                : '';
+          worldHud.render(
+            camera,
+            engine.getViewport(),
+            {
+              x: activeHero.position.x,
+              y: activeHero.position.y,
+              z: activeHero.position.z,
+              hp: activeHero.hp,
+              maxHp: activeHero.maxHp,
+              mana: activeHero.mana,
+              maxMana: activeHero.maxMana,
+              level: 18,
+              statusTag: heroStatusTag,
+            },
+            entities.getEnemyHudSnapshots(),
+            entities.getWardHudSnapshots(),
+            mobaTactical?.selectedEnemyName ?? null,
+            lastFrameDt,
+          );
+        } else {
+          const hctx = worldHudCanvas.getContext('2d');
+          hctx?.clearRect(0, 0, worldHudCanvas.width, worldHudCanvas.height);
+        }
         engine.resolve(DEBUG_TOKEN).profiler.record({
           frameTimeMs: frameMsSmooth,
           renderSubmitMs: frameStats.renderSubmitTimeMs,
@@ -619,60 +825,192 @@ async function bootstrap(): Promise<void> {
   const getBlackHole = (): BlackHoleController | null => blackHole;
   const getTacticalVfx = (): TacticalVfxController | null => tacticalVfx;
   const getNextGenFx = (): ArenaNextGenFxController | null => nextGenFx;
+  const getWorldAtmosphere = (): ArenaWorldAtmosphereController | null => worldAtmosphere;
+  const getMobaTactical = (): MobaTacticalController | null => mobaTactical;
 
   window.addEventListener('resize', () => {
     engine.resizeViewport(measureViewport(canvas));
   });
 
-  // Pointer click-to-move (left OR right click) + middle-drag pan + wheel zoom
+  // Dota 2 / LoL MOBA pointer controls:
+  // - Right-click ONLY: move hero (with hold-drag follow + converging green chevrons) / cancel aiming
+  // - Left-click: cast armed skill at cursor, or select enemy / hero unit (NEVER moves on desktop)
+  // - Middle-drag: free camera pan; wheel: zoom
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  let downX = 0;
-  let downY = 0;
   let panDragging = false;
 
-  const issueMoveAtClientPos = (clientX: number, clientY: number): void => {
+  const raycastTerrainAtClientPos = (
+    clientX: number,
+    clientY: number,
+  ): { readonly x: number; readonly y: number; readonly z: number } | null => {
     const map = getMap();
-    const h = getHero();
-    if (!map || !h) return;
+    if (!map) return null;
     const rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+    if (rect.width <= 0 || rect.height <= 0) return null;
     const lx = clientX - rect.left;
     const ly = clientY - rect.top;
     camera.screenToRay(lx, ly, engine.getViewport(), pickRay);
     const hit = map.terrain.raycast(pickRay, 120);
-    if (hit) {
-      h.commandMoveTo(hit.point.x, hit.point.z);
+    return hit ? { x: hit.point.x, y: hit.point.y, z: hit.point.z } : null;
+  };
+
+  const syncArmedButtons = (): void => {
+    const armed = getMobaTactical()?.armedSkill ?? null;
+    for (const id of Object.keys(TARGETED_SKILLS) as TargetedSkillId[]) {
+      const btn = document.getElementById(TARGETED_SKILLS[id].buttonId);
+      btn?.classList.toggle('armed-skill', armed === id);
     }
+    canvas.style.cursor = armed ? 'crosshair' : hoveredEnemyPos ? 'pointer' : 'default';
+  };
+
+  const disarmSkill = (silent = false): void => {
+    const mt = getMobaTactical();
+    if (!mt || !mt.armedSkill) return;
+    mt.armedSkill = null;
+    syncArmedButtons();
+    if (!silent) setBanner('已取消技能瞄准（右键移动 · 按 Q/E/R/H/C/V/N 选择技能后左键释放）。');
+  };
+
+  const armSkill = (skillId: TargetedSkillId, fromKeyboard = false): void => {
+    const mt = getMobaTactical();
+    const h = getHero();
+    if (!mt || !h) return;
+    if (mt.armedSkill === skillId) {
+      if (fromKeyboard) {
+        // Classic MOBA double-tap quick-cast at current cursor (or forward fallback)
+        const cur = mt.getCursorWorld();
+        const tx = cur.valid ? cur.x : h.position.x + Math.sin(h.yaw) * 4.2;
+        const tz = cur.valid ? cur.z : h.position.z + Math.cos(h.yaw) * 4.2;
+        executeTargetedSkillAt(skillId, tx, tz);
+      } else {
+        disarmSkill();
+      }
+      return;
+    }
+    mt.armedSkill = skillId;
+    const spec = TARGETED_SKILLS[skillId];
+    syncArmedButtons();
+    setBanner(
+      `🎯 瞄准【${spec.keyLabel} ${spec.name}】：左键点击地形释放 · 再按 ${spec.keyLabel} 立即在鼠标处快施 · 右键/Esc 取消`,
+    );
+  };
+
+  const issueMoveAtHit = (
+    hit: { readonly x: number; readonly y: number; readonly z: number },
+    compact = false,
+  ): void => {
+    const h = getHero();
+    if (!h) return;
+    h.commandMoveTo(hit.x, hit.z);
+    getMobaTactical()?.triggerMoveClick(hit.x, hit.y, hit.z, compact);
+    if (!compact) playSpatialSfx('move', hit.x, hit.y, hit.z);
   };
 
   canvas.addEventListener('pointerdown', (e) => {
-    downX = e.clientX;
-    downY = e.clientY;
-    if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+    webAudioBackend.unlock();
+    if (e.button === 1) {
       panDragging = true;
       cameraLocked = false;
       chkLock.checked = false;
       canvas.setPointerCapture(e.pointerId);
-    } else if (e.button === 2) {
-      issueMoveAtClientPos(e.clientX, e.clientY);
+      return;
+    }
+
+    const hit = raycastTerrainAtClientPos(e.clientX, e.clientY);
+    if (hit) getMobaTactical()?.setCursorWorld(hit.x, hit.y, hit.z);
+
+    if (e.button === 2) {
+      // Right-click: cancel any armed skill AND issue immediate MOBA move command + green chevrons
+      const mt = getMobaTactical();
+      if (mt?.armedSkill) {
+        disarmSkill(true);
+      }
+      rightHolding = true;
+      rightHoldAccum = 0;
+      if (hit) issueMoveAtHit(hit, false);
+      return;
+    }
+
+    if (e.button === 0) {
+      const mt = getMobaTactical();
+      const h = getHero();
+      const ent = getEntities();
+      const map = getMap();
+      if (!hit || !mt || !h || !ent || !map) return;
+
+      // 1. If a skill is armed -> Left-Click confirms & casts precisely at cursor!
+      if (mt.armedSkill) {
+        executeTargetedSkillAt(mt.armedSkill, hit.x, hit.z);
+        return;
+      }
+
+      // 2. Touch fallback (tablets/phones have no right button)
+      if (e.pointerType === 'touch') {
+        issueMoveAtHit(hit, false);
+        return;
+      }
+
+      // 3. Desktop Left-Click without armed skill: select enemy / hero unit (NEVER moves hero!)
+      const enemy = ent.findVisibleEnemyAt(hit.x, hit.z, 1.45);
+      if (enemy) {
+        if (mt.selectedEnemyName === enemy.name) {
+          // Clicking an already-selected enemy launches a basic Q Shock Orb toward them!
+          executeTargetedSkillAt('orb', enemy.x, enemy.z);
+        } else {
+          mt.selectedEnemyName = enemy.name;
+          setBanner(
+            `🎯 已选中敌方【${enemy.name}】（${map.classifyElevation(enemy.y)}）· 再次左键发射冲击球，或按 Q/V/R/H/C/N 瞄准释放`,
+          );
+        }
+        return;
+      }
+
+      if (Math.hypot(hit.x - h.position.x, hit.z - h.position.z) <= 1.2) {
+        mt.selectedEnemyName = null;
+        setBanner(
+          `🛡 己方像素英雄（${map.classifyElevation(h.position.y)}）· 右键移动 · 按 Q/E/R/H/C/V/N 瞄准后左键释放技能`,
+        );
+        return;
+      }
+
+      if (mt.selectedEnemyName) {
+        mt.selectedEnemyName = null;
+        setBanner('已取消目标选中（提示：仅右键移动，按 Q/E/R/H/C/V/N 瞄准后左键释放技能）。');
+      }
     }
   });
 
   canvas.addEventListener('pointermove', (e) => {
-    if (!panDragging) return;
-    pendingPanX += e.movementX;
-    pendingPanY += e.movementY;
+    if (panDragging) {
+      pendingPanX += e.movementX;
+      pendingPanY += e.movementY;
+      return;
+    }
+    const ent = getEntities();
+    const mt = getMobaTactical();
+    if (!ent || !mt) return;
+    const hit = raycastTerrainAtClientPos(e.clientX, e.clientY);
+    if (hit) {
+      mt.setCursorWorld(hit.x, hit.y, hit.z);
+      hoveredEnemyPos = ent.updateHoverHighlight(hit.x, hit.z);
+    } else {
+      mt.clearCursorWorld();
+      hoveredEnemyPos = ent.updateHoverHighlight(null, null);
+    }
+    canvas.style.cursor = mt.armedSkill ? 'crosshair' : hoveredEnemyPos ? 'pointer' : 'default';
   });
 
   canvas.addEventListener('pointerup', (e) => {
+    if (e.button === 2) {
+      rightHolding = false;
+    }
     if (panDragging) {
       panDragging = false;
       if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-      return;
     }
-    if (e.button === 0 && Math.hypot(e.clientX - downX, e.clientY - downY) < 8) {
-      issueMoveAtClientPos(e.clientX, e.clientY);
-    }
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (e.button === 2) rightHolding = false;
   });
 
   canvas.addEventListener(
@@ -780,40 +1118,126 @@ async function bootstrap(): Promise<void> {
     );
   });
 
+  chkGtao.addEventListener('change', () => {
+    const renderer = engine.resolve(RENDERER_TOKEN);
+    renderer.environment.gtao.enabled = chkGtao.checked;
+    setBanner(
+      chkGtao.checked
+        ? '🌑 已开启半分辨率双边 GTAO + 多重弹射着色：树根、石柱底、台阶夹角与角色脚底立体接地！'
+        : '🚫 已关闭 GTAO 环境光遮蔽（可直观 A/B 对比接触阴暗接地感）。',
+    );
+  });
+
+  const savedStylizedState = new Map<string, { readonly grad: number; readonly rim: number }>();
+  chkStylized.addEventListener('change', () => {
+    const on = chkStylized.checked;
+    for (const [id, mat] of materials.entries()) {
+      const st = mat.stylized;
+      if (!st) continue;
+      if (!savedStylizedState.has(id)) {
+        savedStylizedState.set(id, { grad: st.gradientStrength, rim: st.rimIntensity });
+      }
+      const base = savedStylizedState.get(id);
+      if (!base) continue;
+      st.gradientStrength = on ? base.grad : 0;
+      st.rimIntensity = on ? base.rim : 0;
+    }
+    setBanner(
+      on
+        ? '🎨 已开启 Dota 2 风格化垂直明暗渐变与独立轮廓光（Rim Light），提升混战单位辨识度！'
+        : '⬜ 已关闭单位垂直渐变与轮廓光（回归纯标准 PBR 便于 A/B 对比）。',
+    );
+  });
+
+  chkLut.addEventListener('change', () => {
+    const wa = getWorldAtmosphere();
+    if (!wa) return;
+    wa.lutEnabled = chkLut.checked;
+    wa.applyAtmosphere(Number(rangeSun.value));
+    setBanner(
+      chkLut.checked
+        ? '🎬 已开启双 3D LUT 昼夜平滑调色（白昼暖绿金 / 黄昏琥珀紫 / 月夜幽蓝暖灯）！'
+        : '⬜ 已关闭 3D LUT 色彩分级（纯 ACES 原始输出便于 A/B 对比）。',
+    );
+  });
+
+  chkCycle.addEventListener('change', () => {
+    const wa = getWorldAtmosphere();
+    if (!wa) return;
+    wa.autoCycle = chkCycle.checked;
+    setBanner(
+      chkCycle.checked
+        ? '🌗 已开启昼夜自动流转（48s 完整白昼→黄昏→月夜→黎明循环，火炬/神龛聚光灯自动亮起）！'
+        : '⏸ 已暂停自动昼夜流转（可手动拖动“昼夜时段”滑块定格任意时刻）。',
+    );
+  });
+
+  chkBars.addEventListener('change', () => {
+    worldHudEnabled = chkBars.checked;
+    setBanner(
+      worldHudEnabled
+        ? '❤️ 已开启世界空间分段血条、蓝条与技能伤害飘字（迷雾遮挡自动隐藏）。'
+        : '⬜ 已隐藏世界空间血条与飘字（纯净观景模式）。',
+    );
+  });
+
+  chkAudio.addEventListener('change', () => {
+    webAudioBackend.unlock();
+    const audio = engine.resolve(AUDIO_TOKEN);
+    audio.muted = !chkAudio.checked;
+    setBanner(
+      chkAudio.checked
+        ? '🔊 已开启 Web Audio 3D 空间音效（立体声定位 + 距离衰减 + 技能程序化合成音）。'
+        : '🔇 已静音 3D 空间音效。',
+    );
+  });
+
+  rangeTod.addEventListener('input', () => {
+    const wa = getWorldAtmosphere();
+    if (!wa) return;
+    wa.autoCycle = false;
+    chkCycle.checked = false;
+    const t01 = Number(rangeTod.value);
+    const giDirty = wa.setTimeOfDay(t01);
+    if (giDirty) getNextGenFx()?.rebakeGiForCurrentSun();
+    const totalMins = Math.round(wa.timeOfDay * 24 * 60) % (24 * 60);
+    const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
+    const mm = String(totalMins % 60).padStart(2, '0');
+    const phase = wa.currentSample.phaseLabel;
+    valTod.textContent = `${phase} ${hh}:${mm}`;
+    setBanner(
+      `🌗 当前时刻：${phase} ${hh}:${mm}（17 盏 UBO 动态火炬/聚光灯 + ${wa.totalInstancedProps} 个 GPU 实例化树林/石阵/灯柱）`,
+    );
+  });
+
   rangePom.addEventListener('input', () => {
     const scale = Number(rangePom.value);
     valPom.textContent = scale <= 0.001 ? '关' : scale.toFixed(3);
     const map = getMap();
-    if (map?.terrainMaterial.parallax) {
+    if (map?.terrainMaterial.terrainSplat) {
+      map.terrainMaterial.terrainSplat.pomScale = scale;
+    } else if (map?.terrainMaterial.parallax) {
       map.terrainMaterial.parallax.scale = scale;
       map.terrainMaterial.parallax.normalStrength = scale <= 0.001 ? 0 : 2.5;
     }
     setBanner(
       scale <= 0.001
-        ? '⬜ 已关闭地面视差贴图 POM（平面高程着色，便于 A/B 对比）。'
-        : `🪨 地面视差 POM 深度：${scale.toFixed(3)}（陡峭视差步进 + 方向自阴影 + 凹缝环境光遮蔽）`,
+        ? '⬜ 已关闭石板视差贴图 POM（保留四层高度混合与三平面悬崖法线）。'
+        : `🪨 生物群系遮罩 POM 深度：${scale.toFixed(3)}（仅雕花石板凹凸自阴影，草地保持手绘柔和）`,
     );
   });
 
   const actionClimbHighGround = (): void => {
-    getHero()?.commandWaypoints([
-      { x: 1.8, z: -1.8 },
-      { x: 5.4, z: -5.4 },
-      { x: 8.6, z: -8.6 },
-    ]);
+    getHero()?.commandMoveTo(8.6, -8.6);
     cameraLocked = true;
     chkLock.checked = true;
-    setBanner('⛰ 英雄正沿中路石阶爬上东北高地，观察高地阴影退散与敌方单位显形...');
+    setBanner('⛰ @ure/nav 自动规划最优石阶路线爬上东北高地，绕过石柱与树林...');
   };
   const actionReturnRiver = (): void => {
-    getHero()?.commandWaypoints([
-      { x: 5.0, z: -5.0 },
-      { x: 1.6, z: -1.6 },
-      { x: -1.4, z: 1.4 },
-    ]);
+    getHero()?.commandMoveTo(-1.4, 1.4);
     cameraLocked = true;
     chkLock.checked = true;
-    setBanner('🌊 英雄返回中央河道低地，高地将退入已探索记忆阴影。');
+    setBanner('🌊 @ure/nav 自动寻路返回中央河道低地，高地将退入已探索记忆阴影。');
   };
 
   const btnCloak = getEl<HTMLButtonElement>('btn-cloak');
@@ -826,8 +1250,20 @@ async function bootstrap(): Promise<void> {
   const toggleOpticalCloak = (): void => {
     const h = getHero();
     if (!h) return;
+    webAudioBackend.unlock();
     const cloaked = h.toggleCloak();
     btnCloak.classList.toggle('active-cyan', cloaked);
+    playSpatialSfx('cloak', h.position.x, h.position.y, h.position.z);
+    if (cloaked) {
+      h.spendMana(45);
+      worldHud.spawnCombatText({
+        x: h.position.x,
+        y: h.position.y + 2.2,
+        z: h.position.z,
+        text: '光学隐身',
+        kind: 'buff',
+      });
+    }
     setBanner(
       cloaked
         ? '🔮 光学隐身已激活（IOR 1.32 · 色散折射 · 骨骼 Depth Pre-Pass 防重影）'
@@ -836,9 +1272,22 @@ async function bootstrap(): Promise<void> {
   };
   const toggleShieldBubble = (): void => {
     const vfx = getTacticalVfx();
-    if (!vfx) return;
+    const h = getHero();
+    if (!vfx || !h) return;
+    webAudioBackend.unlock();
     const active = vfx.toggleShield();
     btnShield.classList.toggle('active-emerald', active);
+    playSpatialSfx('cloak', h.position.x, h.position.y, h.position.z);
+    if (active) {
+      h.spendMana(60);
+      worldHud.spawnCombatText({
+        x: h.position.x,
+        y: h.position.y + 2.2,
+        z: h.position.z,
+        text: '+护盾气泡',
+        kind: 'buff',
+      });
+    }
     setBanner(
       active
         ? '🛡 能量护盾气泡已展开（曲面折射 + 六边形能量网 + 地形深度相交 HDR 光圈）'
@@ -862,102 +1311,103 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const castHeatwaveAbility = (): void => {
+  function executeTargetedSkillAt(skillId: TargetedSkillId, rawX: number, rawZ: number): void {
     const h = getHero();
-    const vfx = getTacticalVfx();
-    if (!h || !vfx) return;
-    const tx = h.position.x + Math.sin(h.yaw) * 3.4;
-    const tz = h.position.z + Math.cos(h.yaw) * 3.4;
-    vfx.castHeatwaveAt(tx, tz, 5.2);
-    getNextGenFx()?.castInfernoFire(tx, tz);
-    emitWaterEvent(tx, tz, 1.1, 1.4, -2.2, 2.0);
-    btnHeatwave.classList.add('active-amber');
-    setBanner(
-      '🔥 烈焰爆发已释放！（Dual-Blend 黑体火焰→受光浓烟 + Curl Noise 拉伸火星 + 热浪折射）',
-    );
-  };
+    const mt = getMobaTactical();
+    if (!h || !mt) return;
+    const resolved = mt.resolveCastTarget(skillId, h.position, rawX, rawZ);
+    h.faceTarget(resolved.x, resolved.z);
+    mt.armedSkill = null;
+    syncArmedButtons();
+    mt.triggerCastClick(resolved.x, resolved.y, resolved.z, skillId);
 
-  const castGlacialIceAbility = (): void => {
-    const h = getHero();
-    const ng = getNextGenFx();
-    if (!h || !ng) return;
-    const tx = h.position.x + Math.sin(h.yaw) * 3.6;
-    const tz = h.position.z + Math.cos(h.yaw) * 3.6;
-    const hit = ng.castGlacialIce(tx, tz);
-    emitWaterEvent(hit.x, hit.z, 1.35, 2.2, -2.4, 2.1);
-    setBanner('❄️ 极寒冰爆已凝结！（14 根 3D 冰棱晶刺 + 径向霜冻镜面贴花 + 下沉寒雾 + 冰晶星尘）');
-  };
-
-  const castChainLightningAbility = (): void => {
-    const h = getHero();
-    const ng = getNextGenFx();
-    const ent = getEntities();
-    if (!h || !ng || !ent) return;
-    const res = ng.castChainLightning(h.position, h.yaw, ent.getVisibleEnemyPositions());
-    emitWaterEvent(res.targetX, res.targetZ, 0.9, 0.85, -1.8, 1.7);
-    btnLightning.classList.add('active-cyan');
-    setBanner(
-      res.lockedEnemy
-        ? '⚡ 天雷链电已锁定敌方！（21Hz 抽帧分形 HDR 电弧条带 + 3 股分叉雷击 + 高速拉伸电火花）'
-        : '⚡ 天雷链电已轰击前方！（21Hz 抽帧分形 HDR 电弧条带 + 3 股分叉雷击 + 高速拉伸电火花）',
-    );
-  };
-
-  const castArcaneNovaAbility = (): void => {
-    const h = getHero();
-    const ng = getNextGenFx();
-    if (!h || !ng) return;
-    const tx = h.position.x + Math.sin(h.yaw) * 3.4;
-    const tz = h.position.z + Math.cos(h.yaw) * 3.4;
-    const hit = ng.castArcaneNova(tx, tz);
-    emitWaterEvent(hit.x, hit.z, 1.5, 3.2, -2.8, 2.6);
-    setBanner('💥 @ure/vfx 秘法新星已释放！（冲击波折射 + 径向火花 + 灼痕贴花 + 瞬态雾球）');
-  };
-
-  getEl<HTMLButtonElement>('btn-orb').addEventListener('click', () => {
-    const h = getHero();
-    if (h) {
-      getEntities()?.castShockOrb(h.position, h.yaw);
+    if (skillId === 'orb') {
+      h.spendMana(40);
+      getEntities()?.castShockOrb(h.position, resolved.yaw);
       emitWaterEvent(
-        h.position.x + Math.sin(h.yaw) * 1.4,
-        h.position.z + Math.cos(h.yaw) * 1.4,
+        h.position.x + Math.sin(resolved.yaw) * 1.4,
+        h.position.z + Math.cos(resolved.yaw) * 1.4,
         0.55,
         0.18,
         -1.2,
         1.1,
       );
-    }
-  });
-  getEl<HTMLButtonElement>('btn-ward').addEventListener('click', () => {
-    const h = getHero();
-    if (h) {
-      getEntities()?.placeWard(
-        h.position.x + Math.sin(h.yaw) * 0.95,
-        h.position.z + Math.cos(h.yaw) * 0.95,
+      setBanner('💠 Q 冲击球已朝准星方向发射！');
+    } else if (skillId === 'ward') {
+      getEntities()?.placeWard(resolved.x, resolved.z);
+    } else if (skillId === 'blackhole') {
+      const bh = getBlackHole();
+      if (!bh) return;
+      h.spendMana(140);
+      bh.castAt(resolved.x, resolved.z, 8.0);
+      playSpatialSfx('blackhole', resolved.x, resolved.y, resolved.z);
+      getEntities()?.applyAreaDamage(resolved.x, resolved.z, 4.5, 190, 'void', '束缚!');
+      emitWaterEvent(resolved.x, resolved.z, 1.85, 6.2, -3.4, 3.4);
+      btnBlackHole.classList.add('active-violet');
+      setBanner(
+        '🌀 R 引力黑洞已在目标点展开！（纯净引力透镜 · 距离越近牵引越强 · 核心圈内完全束缚）',
       );
+    } else if (skillId === 'heatwave') {
+      const vfx = getTacticalVfx();
+      if (!vfx) return;
+      h.spendMana(85);
+      vfx.castHeatwaveAt(resolved.x, resolved.z, 5.2);
+      getNextGenFx()?.castInfernoFire(resolved.x, resolved.z);
+      playSpatialSfx('fire', resolved.x, resolved.y, resolved.z);
+      getEntities()?.applyAreaDamage(resolved.x, resolved.z, 3.1, 265, 'fire', '灼烧');
+      emitWaterEvent(resolved.x, resolved.z, 1.1, 1.4, -2.2, 2.0);
+      btnHeatwave.classList.add('active-amber');
+      setBanner('🔥 H 烈焰爆发已精准轰击落点！（黑体火焰→受光浓烟 + Curl Noise 火星 + 热浪折射）');
+    } else if (skillId === 'ice') {
+      const ng = getNextGenFx();
+      if (!ng) return;
+      h.spendMana(85);
+      const hit = ng.castGlacialIce(resolved.x, resolved.z);
+      playSpatialSfx('ice', hit.x, resolved.y, hit.z);
+      getEntities()?.applyAreaDamage(hit.x, hit.z, 3.1, 235, 'ice', '冻结');
+      emitWaterEvent(hit.x, hit.z, 1.35, 2.2, -2.4, 2.1);
+      setBanner('❄️ C 极寒冰爆已在目标点凝结！（14 根 3D 冰棱晶刺 + 径向霜冻贴花 + 下沉寒雾）');
+    } else if (skillId === 'lightning') {
+      const ng = getNextGenFx();
+      const ent = getEntities();
+      if (!ng || !ent) return;
+      h.spendMana(95);
+      const res = ng.castChainLightning(
+        h.position,
+        resolved.yaw,
+        ent.getVisibleEnemyPositions(),
+        resolved,
+      );
+      playSpatialSfx('lightning', res.targetX, resolved.y, res.targetZ);
+      ent.applyAreaDamage(res.targetX, res.targetZ, 2.6, 310, 'lightning', '⚡');
+      emitWaterEvent(res.targetX, res.targetZ, 0.9, 0.85, -1.8, 1.7);
+      btnLightning.classList.add('active-cyan');
+      setBanner(
+        res.lockedEnemy
+          ? '⚡ V 天雷链电已精准锁定目标敌方！（21Hz 抽帧分形 HDR 电弧 + 3 股分叉雷击）'
+          : '⚡ V 天雷链电已劈落准星位置！（21Hz 抽帧分形 HDR 电弧 + 3 股分叉雷击）',
+      );
+    } else if (skillId === 'nova') {
+      const ng = getNextGenFx();
+      if (!ng) return;
+      h.spendMana(100);
+      const hit = ng.castArcaneNova(resolved.x, resolved.z);
+      playSpatialSfx('nova', hit.x, resolved.y, hit.z);
+      getEntities()?.applyAreaDamage(hit.x, hit.z, 4.4, 280, 'void', '冲击');
+      emitWaterEvent(hit.x, hit.z, 1.5, 3.2, -2.8, 2.6);
+      setBanner('💥 N 秘法新星已在落点引爆！（冲击波折射 + 径向火花 + 灼痕贴花 + 瞬态雾球）');
     }
-  });
-  const castBlackHoleAbility = (): void => {
-    const h = getHero();
-    const bh = getBlackHole();
-    if (!h || !bh) return;
-    const tx = h.position.x + Math.sin(h.yaw) * 4.2;
-    const tz = h.position.z + Math.cos(h.yaw) * 4.2;
-    bh.castAt(tx, tz, 8.0);
-    emitWaterEvent(tx, tz, 1.85, 6.2, -3.4, 3.4);
-    btnBlackHole.classList.add('active-violet');
-    setBanner(
-      '🌀 引力黑洞已展开！（纯净引力透镜 · 距离越近牵引越强 · 核心控制圈内完全束缚无法移动）',
-    );
-  };
+  }
 
-  btnBlackHole.addEventListener('click', castBlackHoleAbility);
+  getEl<HTMLButtonElement>('btn-orb').addEventListener('click', () => armSkill('orb', false));
+  getEl<HTMLButtonElement>('btn-ward').addEventListener('click', () => armSkill('ward', false));
+  btnBlackHole.addEventListener('click', () => armSkill('blackhole', false));
   btnCloak.addEventListener('click', toggleOpticalCloak);
   btnShield.addEventListener('click', toggleShieldBubble);
-  btnHeatwave.addEventListener('click', castHeatwaveAbility);
-  btnIce.addEventListener('click', castGlacialIceAbility);
-  btnLightning.addEventListener('click', castChainLightningAbility);
-  btnNova.addEventListener('click', castArcaneNovaAbility);
+  btnHeatwave.addEventListener('click', () => armSkill('heatwave', false));
+  btnIce.addEventListener('click', () => armSkill('ice', false));
+  btnLightning.addEventListener('click', () => armSkill('lightning', false));
+  btnNova.addEventListener('click', () => armSkill('nova', false));
   getEl<HTMLButtonElement>('btn-wave').addEventListener('click', () => {
     getHero()?.triggerWave();
   });
@@ -969,29 +1419,35 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
+    webAudioBackend.unlock();
     const h = getHero();
-    if (e.code === 'KeyQ' && h) {
-      getEntities()?.castShockOrb(h.position, h.yaw);
-      emitWaterEvent(
-        h.position.x + Math.sin(h.yaw) * 1.4,
-        h.position.z + Math.cos(h.yaw) * 1.4,
-        0.55,
-        0.18,
-        -1.2,
-        1.1,
-      );
-    } else if (e.code === 'KeyE' && h) {
-      getEntities()?.placeWard(
-        h.position.x + Math.sin(h.yaw) * 0.95,
-        h.position.z + Math.cos(h.yaw) * 0.95,
-      );
-    } else if (e.code === 'KeyR') castBlackHoleAbility();
+    if (e.code === 'Escape') {
+      const mt = getMobaTactical();
+      if (mt?.armedSkill) {
+        disarmSkill();
+      } else if (mt?.selectedEnemyName) {
+        mt.selectedEnemyName = null;
+        setBanner('已取消目标选中。');
+      }
+      return;
+    }
+    if (e.code === 'KeyS' && !e.ctrlKey && !e.metaKey) {
+      // Classic MOBA Stop/Hold when not panning camera with WASD combo
+      if (h) {
+        h.stopMovement();
+        setBanner('✋ 英雄已原地急停（S 键 Stop / Hold）。');
+      }
+      return;
+    }
+    if (e.code === 'KeyQ') armSkill('orb', true);
+    else if (e.code === 'KeyE') armSkill('ward', true);
+    else if (e.code === 'KeyR') armSkill('blackhole', true);
     else if (e.code === 'KeyT') toggleOpticalCloak();
     else if (e.code === 'KeyG') toggleShieldBubble();
-    else if (e.code === 'KeyH') castHeatwaveAbility();
-    else if (e.code === 'KeyC') castGlacialIceAbility();
-    else if (e.code === 'KeyV') castChainLightningAbility();
-    else if (e.code === 'KeyN') castArcaneNovaAbility();
+    else if (e.code === 'KeyH') armSkill('heatwave', true);
+    else if (e.code === 'KeyC') armSkill('ice', true);
+    else if (e.code === 'KeyV') armSkill('lightning', true);
+    else if (e.code === 'KeyN') armSkill('nova', true);
     else if (e.code === 'KeyF') h?.triggerWave();
     else if (e.code === 'Space') {
       e.preventDefault();

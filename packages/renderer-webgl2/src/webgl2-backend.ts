@@ -5,6 +5,8 @@ import type {
   DrawDecalsCommand,
   DrawInstancedBillboardsCommand,
   DrawInstancedGrassCommand,
+  DrawInstancedMeshCommand,
+  DrawInstancedShadowCommand,
   DrawPrimitiveCommand,
   DrawRibbonsCommand,
   DrawShadowCasterCommand,
@@ -27,27 +29,20 @@ import type {
   TextureDesc,
   TextureHandle,
 } from '@ure/renderer-core';
-import { GlBillboardInstancedRenderer } from './gl-billboards';
-import { GlDebugLineRenderer } from './gl-debug-lines';
-import { GlDecalRenderer } from './gl-decals';
-import { GlGpuTimer } from './gl-gpu-timer';
-import { GlGrassPass } from './gl-grass-pass';
-import { GlLightProbeAtlas } from './gl-probe-atlas';
-import { GlRibbonRenderer } from './gl-ribbon';
 import {
   executeBeginShadowPass,
   executeDrawMeshPrimitive,
   executeDrawShadowCaster,
   executeEndShadowPass,
 } from './gl-passes';
-import { executeSkyPass } from './gl-sky-pass';
-import { GlPostProcessPipeline } from './gl-postprocess';
 import {
   type GlBuiltInResources,
   createBuiltInResources,
   disposeBuiltInResources,
 } from './gl-programs';
+import { executeSkyPass } from './gl-sky-pass';
 import { GlStateAndResources } from './gl-state';
+import { GlSubRenderers } from './gl-sub-renderers';
 import { UniformUploadScratch } from './gl-uniforms';
 import { probeWebGL2Capabilities } from './gl-utils';
 
@@ -69,14 +64,7 @@ export class WebGL2Backend implements IRenderBackend {
   private readonly contextAttributes: WebGLContextAttributes;
   private readonly store = new GlStateAndResources();
   private readonly scratch = new UniformUploadScratch();
-  private readonly billboards = new GlBillboardInstancedRenderer();
-  private readonly ribbons = new GlRibbonRenderer();
-  private readonly debugLines = new GlDebugLineRenderer();
-  private readonly decals = new GlDecalRenderer();
-  private readonly grass = new GlGrassPass();
-  private readonly probeAtlas = new GlLightProbeAtlas();
-  private readonly postProcess = new GlPostProcessPipeline();
-  private readonly gpuTimer = new GlGpuTimer();
+  private readonly subs = new GlSubRenderers();
   private gl: WebGL2RenderingContext | null;
   private builtIn: GlBuiltInResources | null = null;
   private hasFloatColorBuffer = false;
@@ -92,14 +80,7 @@ export class WebGL2Backend implements IRenderBackend {
     if (this._contextLost) return;
     this._contextLost = true;
     this.store.clearTables();
-    this.billboards.dispose(null);
-    this.ribbons.dispose(null);
-    this.debugLines.dispose(null);
-    this.decals.dispose(null);
-    this.grass.dispose(null);
-    this.probeAtlas.clearWithoutDelete();
-    this.postProcess.clearWithoutDelete();
-    this.gpuTimer.clearWithoutDelete();
+    this.subs.clearOnContextLost();
     this.builtIn = null;
     for (const listener of this.lostListeners) listener();
   };
@@ -109,11 +90,7 @@ export class WebGL2Backend implements IRenderBackend {
     this._contextLost = false;
     const gl = this.requireGl();
     this.builtIn = createBuiltInResources(gl);
-    this.billboards.initialize(gl);
-    this.ribbons.initialize(gl);
-    this.debugLines.initialize(gl);
-    this.decals.initialize(gl);
-    this.gpuTimer.initialize(gl);
+    this.subs.initialize(gl);
     this.store.resetCache();
     for (const listener of this.restoredListeners) listener();
   };
@@ -162,11 +139,7 @@ export class WebGL2Backend implements IRenderBackend {
     this.hasFloatColorBuffer = caps['floatColorBuffer'] === true;
     capabilities.registerBackend(this.backendId, caps);
     this.builtIn = createBuiltInResources(this.gl);
-    this.billboards.initialize(this.gl);
-    this.ribbons.initialize(this.gl);
-    this.debugLines.initialize(this.gl);
-    this.decals.initialize(this.gl);
-    this.gpuTimer.initialize(this.gl);
+    this.subs.initialize(this.gl);
     this.store.resetCache();
   }
 
@@ -233,6 +206,11 @@ export class WebGL2Backend implements IRenderBackend {
     if (this.gl && !this._contextLost && this.builtIn)
       executeDrawShadowCaster(this.gl, this.store, this.builtIn, command);
   }
+  public drawInstancedShadowCasters(command: DrawInstancedShadowCommand): void {
+    if (this.gl && !this._contextLost && this.builtIn) {
+      this.subs.instancedMeshes.drawShadow(this.gl, this.store, this.builtIn, command);
+    }
+  }
   public endShadowPass(): void {
     if (this.gl && !this._contextLost) executeEndShadowPass(this.gl, this.store);
   }
@@ -240,7 +218,8 @@ export class WebGL2Backend implements IRenderBackend {
   public beginFrame(viewport: ViewportMetrics, clear: ClearOptions): void {
     if (!this.gl || this._contextLost) return;
     const gl = this.gl;
-    this.gpuTimer.beginFrame(gl);
+    this.subs.gpuTimer.beginFrame(gl);
+    this.subs.lightsUbo.beginFrame();
     const bound = this.store.boundFramebufferId
       ? this.store.framebuffers.get(this.store.boundFramebufferId)
       : null;
@@ -276,13 +255,27 @@ export class WebGL2Backend implements IRenderBackend {
       command,
       this.scratch,
       this.hasFloatColorBuffer,
-      this.probeAtlas,
+      this.subs.probeAtlas,
+      this.subs.lightsUbo,
+    );
+  }
+
+  public drawInstancedMesh(command: DrawInstancedMeshCommand): void {
+    if (!this.gl || this._contextLost || !this.builtIn) return;
+    this.subs.instancedMeshes.drawMain(
+      this.gl,
+      this.store,
+      this.builtIn,
+      command,
+      this.scratch,
+      this.subs.lightsUbo,
+      this.subs.probeAtlas,
     );
   }
 
   public drawInstancedBillboards(command: DrawInstancedBillboardsCommand): void {
     if (!this.gl || this._contextLost || !this.builtIn) return;
-    this.billboards.draw(
+    this.subs.billboards.draw(
       this.gl,
       this.store,
       this.builtIn.billboardProgram,
@@ -293,7 +286,7 @@ export class WebGL2Backend implements IRenderBackend {
 
   public drawRibbons(command: DrawRibbonsCommand): void {
     if (!this.gl || this._contextLost || !this.builtIn) return;
-    this.ribbons.draw(
+    this.subs.ribbons.draw(
       this.gl,
       this.store,
       this.builtIn.ribbonProgram,
@@ -304,12 +297,12 @@ export class WebGL2Backend implements IRenderBackend {
 
   public drawDebugLines(command: DrawDebugLinesCommand): void {
     if (!this.gl || this._contextLost || !this.builtIn) return;
-    this.debugLines.draw(this.gl, this.store, this.builtIn.debugLineProgram, command);
+    this.subs.debugLines.draw(this.gl, this.store, this.builtIn.debugLineProgram, command);
   }
 
   public drawDecals(command: DrawDecalsCommand): void {
     if (!this.gl || this._contextLost || !this.builtIn) return;
-    this.decals.draw(
+    this.subs.decals.draw(
       this.gl,
       this.store,
       this.builtIn.decalProgram,
@@ -320,13 +313,13 @@ export class WebGL2Backend implements IRenderBackend {
 
   public drawInstancedGrass(command: DrawInstancedGrassCommand): void {
     if (!this.gl || this._contextLost || !this.builtIn) return;
-    this.grass.draw(
+    this.subs.grass.draw(
       this.gl,
       this.store,
       this.builtIn.grassProgram,
       command,
       this.builtIn.fallbackWhiteTex,
-      this.probeAtlas,
+      this.subs.probeAtlas,
     );
   }
 
@@ -346,7 +339,7 @@ export class WebGL2Backend implements IRenderBackend {
     taa?: PostProcessTaaInput | null,
   ): void {
     if (!this.gl || this._contextLost || !this.builtIn) return;
-    this.postProcess.execute(
+    this.subs.postProcess.execute(
       this.gl,
       this.store,
       this.builtIn,
@@ -366,16 +359,16 @@ export class WebGL2Backend implements IRenderBackend {
     this.store.renderTargetSwitches = 0;
   }
   public beginPassTimer(passName: string): void {
-    if (this.gl && !this._contextLost) this.gpuTimer.beginPass(this.gl, passName);
+    if (this.gl && !this._contextLost) this.subs.gpuTimer.beginPass(this.gl, passName);
   }
   public endPassTimer(_passName: string): void {
-    if (this.gl && !this._contextLost) this.gpuTimer.endPass(this.gl);
+    if (this.gl && !this._contextLost) this.subs.gpuTimer.endPass(this.gl);
   }
   public getGpuPassTimings(): ReadonlyMap<string, number> | null {
-    return this.gpuTimer.getPassTimings();
+    return this.subs.gpuTimer.getPassTimings();
   }
   public getLastGpuFrameTimeMs(): number | null {
-    return this.gpuTimer.getLastFrameTimeMs();
+    return this.subs.gpuTimer.getLastFrameTimeMs();
   }
   public getRenderTargetSwitchCount(): number {
     return this.store.renderTargetSwitches;
@@ -400,25 +393,11 @@ export class WebGL2Backend implements IRenderBackend {
     }
 
     if (this.gl && !this._contextLost) {
-      this.billboards.dispose(this.gl);
-      this.ribbons.dispose(this.gl);
-      this.debugLines.dispose(this.gl);
-      this.decals.dispose(this.gl);
-      this.grass.dispose(this.gl);
-      this.probeAtlas.dispose(this.gl);
-      this.postProcess.dispose(this.gl);
-      this.gpuTimer.dispose(this.gl);
+      this.subs.dispose(this.gl);
       this.store.disposeAll(this.gl);
       if (this.builtIn) disposeBuiltInResources(this.gl, this.builtIn);
     } else {
-      this.billboards.dispose(null);
-      this.ribbons.dispose(null);
-      this.debugLines.dispose(null);
-      this.decals.dispose(null);
-      this.grass.dispose(null);
-      this.probeAtlas.clearWithoutDelete();
-      this.postProcess.clearWithoutDelete();
-      this.gpuTimer.clearWithoutDelete();
+      this.subs.dispose(null);
     }
 
     this.store.clearTables();

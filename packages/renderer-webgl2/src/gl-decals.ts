@@ -24,6 +24,9 @@ function patternToInt(pattern: DecalPattern): number {
   if (pattern === 'puddle') return 4;
   if (pattern === 'impact-ring') return 5;
   if (pattern === 'frost') return 6;
+  if (pattern === 'move-click') return 7;
+  if (pattern === 'target-ring') return 8;
+  if (pattern === 'skillshot-line') return 9;
   return 0;
 }
 

@@ -23,7 +23,7 @@ export interface MinimapUnitMarker {
  */
 export class ArenaVisionSystem {
   public readonly solver: HeightmapViewshedSolver;
-  public readonly gridSize = 80;
+  public readonly gridSize = 128;
   public fogEnabled = true;
   public flyingVision = false;
 
@@ -33,10 +33,20 @@ export class ArenaVisionSystem {
 
   private readonly explored: Float32Array;
   private readonly smoothedVis: Float32Array;
+  private readonly targetVis: Float32Array;
+  private readonly blurScratchH: Float32Array;
   private readonly rampMask: Float32Array;
   private readonly overlayRgba: Uint8Array;
   private readonly minimapBase: Uint8ClampedArray;
   private readonly observersScratch: ViewshedObserver[] = [];
+
+  private lastHeroKeyX = Number.NaN;
+  private lastHeroKeyZ = Number.NaN;
+  private lastHeroKeyR = Number.NaN;
+  private lastFlying = false;
+  private lastFogEnabled = true;
+  private lastWardHash = '';
+  private visConverged = false;
 
   public constructor(map: ArenaMapData, renderer: ForwardRenderer) {
     this.map = map;
@@ -48,12 +58,14 @@ export class ArenaVisionSystem {
       gridWidth: n,
       gridHeight: n,
       bias: 0.08,
-      marchDensity: 1.35,
-      extraHeightAt: map.extraHeightAt,
+      polarRays: 360,
+      occluders: map.obstacles,
     });
 
     this.explored = new Float32Array(total);
     this.smoothedVis = new Float32Array(total);
+    this.targetVis = new Float32Array(total);
+    this.blurScratchH = new Float32Array(total);
     this.rampMask = new Float32Array(total);
     this.overlayRgba = new Uint8Array(total * 4);
     this.minimapBase = new Uint8ClampedArray(total * 4);
@@ -125,17 +137,50 @@ export class ArenaVisionSystem {
     ov.minZ = hm.originZ;
     ov.sizeX = hm.worldWidth;
     ov.sizeZ = hm.worldDepth;
-    ov.minBrightness = 0.14;
-    ov.desaturation = 0.68;
-    ov.unseenTint.r = 0.05;
-    ov.unseenTint.g = 0.09;
-    ov.unseenTint.b = 0.19;
-    ov.highlightColor.r = 0.25;
-    ov.highlightColor.g = 0.88;
+    ov.minBrightness = 0.16;
+    ov.desaturation = 0.72;
+    ov.unseenTint.r = 0.045;
+    ov.unseenTint.g = 0.085;
+    ov.unseenTint.b = 0.175;
+    ov.highlightColor.r = 0.28;
+    ov.highlightColor.g = 0.86;
     ov.highlightColor.b = 1.0;
     ov.accentColor.r = 1.0;
-    ov.accentColor.g = 0.78;
-    ov.accentColor.b = 0.3;
+    ov.accentColor.g = 0.82;
+    ov.accentColor.b = 0.36;
+  }
+
+  /** Re-bake blocker heightfield if dynamic trees/obstacles are added or destroyed at runtime. */
+  public rebakeOccluders(): void {
+    this.solver.rebakeHeights(undefined, this.map.obstacles);
+    this.lastHeroKeyX = Number.NaN;
+    this.visConverged = false;
+  }
+
+  /**
+   * Zero-GC separable 3-tap blur `[1,2,1]/4` preserving crisp single-tree cone shadows
+   * while smoothing grid edges (paired with Polar 3-tap angular filter & GPU C2 quintic filtering).
+   */
+  private blurField3Tap(src: Float32Array, dst: Float32Array): void {
+    const n = this.gridSize;
+    const tmp = this.blurScratchH;
+    for (let z = 0; z < n; z++) {
+      const row = z * n;
+      for (let x = 0; x < n; x++) {
+        const xm1 = x > 0 ? x - 1 : 0;
+        const xp1 = x + 1 < n ? x + 1 : n - 1;
+        tmp[row + x] =
+          ((src[row + xm1] ?? 0) + (src[row + x] ?? 0) * 2 + (src[row + xp1] ?? 0)) * 0.25;
+      }
+    }
+    for (let z = 0; z < n; z++) {
+      const zm1 = (z > 0 ? z - 1 : 0) * n;
+      const z0 = z * n;
+      const zp1 = (z + 1 < n ? z + 1 : n - 1) * n;
+      for (let x = 0; x < n; x++) {
+        dst[z0 + x] = ((tmp[zm1 + x] ?? 0) + (tmp[z0 + x] ?? 0) * 2 + (tmp[zp1 + x] ?? 0)) * 0.25;
+      }
+    }
   }
 
   public update(
@@ -144,105 +189,117 @@ export class ArenaVisionSystem {
     heroZ: number,
     heroRadius: number,
     wards: readonly WardVisionEntry[],
-    moveTarget: HeroMoveTarget,
+    _moveTarget?: HeroMoveTarget,
     flyingBoostActive: boolean = false,
   ): void {
     const dt = Math.min(0.1, Math.max(0.001, deltaTime));
     const flying = this.flyingVision || flyingBoostActive;
-
-    this.observersScratch.length = 0;
-    this.observersScratch.push({
-      x: heroX,
-      z: heroZ,
-      radius: flying ? heroRadius + 3.2 : heroRadius,
-      eyeHeight: 0.9,
-      targetHeight: 0.3,
-      maxElevationGain: 1.05,
-      elevationBlend: 0.38,
-      softEdge: 1.35,
-      flying,
-    });
-
-    for (let i = 0; i < wards.length; i++) {
-      const w = wards[i];
-      if (!w) continue;
-      this.observersScratch.push({
-        x: w.x,
-        z: w.z,
-        radius: w.radius,
-        eyeHeight: 1.15,
-        targetHeight: 0.3,
-        maxElevationGain: 1.15,
-        elevationBlend: 0.38,
-        softEdge: 1.35,
-        flying,
-      });
-    }
-
-    const liveVis = this.solver.evaluate(this.observersScratch);
-    const n = this.gridSize;
-    const hm = this.map.heightmap;
-    const cellX = hm.worldWidth / n;
-    const cellZ = hm.worldDepth / n;
-    const smoothAlpha = 1 - Math.exp(-11 * dt);
     const heroActiveRadius = flying ? heroRadius + 3.2 : heroRadius;
 
-    for (let gz = 0; gz < n; gz++) {
-      const wz = hm.originZ + (gz + 0.5) * cellZ;
-      const row = gz * n;
-      for (let gx = 0; gx < n; gx++) {
-        const wx = hm.originX + (gx + 0.5) * cellX;
-        const idx = row + gx;
-        const lv = liveVis[idx] ?? 0;
+    // Dirty check: skip O(rays * R) polar viewshed when hero/wards/mode are unchanged
+    const qx = Math.round(heroX * 40);
+    const qz = Math.round(heroZ * 40);
+    const qr = Math.round(heroActiveRadius * 20);
+    let wardHash = `${wards.length}`;
+    for (let i = 0; i < wards.length; i++) {
+      const w = wards[i];
+      if (w)
+        wardHash += `|${Math.round(w.x * 20)},${Math.round(w.z * 20)},${Math.round(w.radius * 10)}`;
+    }
 
-        const prevSmoothed = this.smoothedVis[idx] ?? 0;
-        const curSmoothed = prevSmoothed + (lv - prevSmoothed) * smoothAlpha;
-        this.smoothedVis[idx] = curSmoothed;
+    const observersDirty =
+      qx !== this.lastHeroKeyX ||
+      qz !== this.lastHeroKeyZ ||
+      qr !== this.lastHeroKeyR ||
+      flying !== this.lastFlying ||
+      wardHash !== this.lastWardHash;
+    const fogToggled = this.fogEnabled !== this.lastFogEnabled;
 
-        const prevExp = this.explored[idx] ?? 0;
-        if (lv > prevExp) this.explored[idx] = lv;
+    if (observersDirty) {
+      this.lastHeroKeyX = qx;
+      this.lastHeroKeyZ = qz;
+      this.lastHeroKeyR = qr;
+      this.lastFlying = flying;
+      this.lastWardHash = wardHash;
+      this.visConverged = false;
 
-        // Channel R: live vision (1.0), explored memory fog (0.44), unexplored shroud (0.0)
-        const rVis = this.fogEnabled
-          ? Math.max(curSmoothed, (this.explored[idx] ?? 0) * 0.44)
-          : 1.0;
+      this.observersScratch.length = 0;
+      this.observersScratch.push({
+        x: heroX,
+        z: heroZ,
+        radius: heroActiveRadius,
+        eyeHeight: 0.9,
+        targetHeight: 0.3,
+        maxElevationGain: 1.05,
+        elevationBlend: 0.46,
+        softEdge: 1.85,
+        flying,
+      });
 
-        // Channel G: crisp glowing hero vision rim + click-to-move pulse ring
-        let gRing = 0;
-        const dh = Math.hypot(wx - heroX, wz - heroZ);
-        const rimDelta = Math.abs(dh - (heroActiveRadius - 0.35));
-        if (rimDelta < 0.32 && curSmoothed > 0.08) {
-          gRing = Math.max(gRing, (1 - rimDelta / 0.32) * 0.36 * curSmoothed);
-        }
-
-        if (moveTarget.active) {
-          const dm = Math.hypot(wx - moveTarget.x, wz - moveTarget.z);
-          const pulseR = 0.25 + (moveTarget.pulseAge % 0.7) * 1.15;
-          const fade = clamp(1 - moveTarget.pulseAge * 0.65, 0.25, 1);
-          const ringDelta = Math.abs(dm - pulseR);
-          if (ringDelta < 0.3) {
-            gRing = Math.max(gRing, (1 - ringDelta / 0.3) * 0.85 * fade);
-          }
-        }
-
-        // Channel B: warm ward perimeter ring + subtle ramp guidance highlight
-        let bAccent = (this.rampMask[idx] ?? 0) * rVis;
-        for (let w = 0; w < wards.length; w++) {
-          const ward = wards[w];
-          if (!ward) continue;
-          const dw = Math.hypot(wx - ward.x, wz - ward.z);
-          const wRim = Math.abs(dw - (ward.radius - 0.35));
-          if (wRim < 0.32 && curSmoothed > 0.08) {
-            bAccent = Math.max(bAccent, (1 - wRim / 0.32) * 0.45 * curSmoothed);
-          }
-        }
-
-        const p = idx * 4;
-        this.overlayRgba[p] = clamp(Math.round(rVis * 255), 0, 255);
-        this.overlayRgba[p + 1] = clamp(Math.round(gRing * 255), 0, 255);
-        this.overlayRgba[p + 2] = clamp(Math.round(bAccent * 255), 0, 255);
-        this.overlayRgba[p + 3] = 255;
+      for (let i = 0; i < wards.length; i++) {
+        const w = wards[i];
+        if (!w) continue;
+        this.observersScratch.push({
+          x: w.x,
+          z: w.z,
+          radius: w.radius,
+          eyeHeight: 1.15,
+          targetHeight: 0.3,
+          maxElevationGain: 1.15,
+          elevationBlend: 0.46,
+          softEdge: 1.85,
+          flying,
+        });
       }
+
+      const rawLiveVis = this.solver.evaluate(this.observersScratch);
+      this.blurField3Tap(rawLiveVis, this.targetVis);
+      // Mirror crisp blurred visibility back to solver for consistent enemy unit culling
+      rawLiveVis.set(this.targetVis);
+    }
+
+    if (fogToggled) {
+      this.lastFogEnabled = this.fogEnabled;
+      this.visConverged = false;
+    }
+
+    // Zero CPU / zero GPU texture upload while idle and fully temporally converged!
+    if (this.visConverged) return;
+
+    const n = this.gridSize;
+    const total = n * n;
+    const smoothAlpha = 1 - Math.exp(-11.5 * dt);
+    let maxDelta = 0;
+
+    for (let idx = 0; idx < total; idx++) {
+      const lv = this.targetVis[idx] ?? 0;
+
+      const prevSmoothed = this.smoothedVis[idx] ?? 0;
+      const diff = lv - prevSmoothed;
+      const absDiff = diff < 0 ? -diff : diff;
+      if (absDiff > maxDelta) maxDelta = absDiff;
+      const curSmoothed = absDiff < 0.002 ? lv : prevSmoothed + diff * smoothAlpha;
+      this.smoothedVis[idx] = curSmoothed;
+
+      const prevExp = this.explored[idx] ?? 0;
+      if (lv > prevExp) this.explored[idx] = lv;
+
+      // Channel R: live vision (1.0), explored memory fog (0.45), unexplored shroud (0.0)
+      const rVis = this.fogEnabled ? Math.max(curSmoothed, (this.explored[idx] ?? 0) * 0.45) : 1.0;
+
+      // Channel G clean (tactical click & targeting rings render at full screen resolution via SDF decals)
+      // Channel B: subtle warm ramp stone guidance highlight
+      const bAccent = (this.rampMask[idx] ?? 0) * rVis * 0.55;
+
+      const p = idx * 4;
+      this.overlayRgba[p] = clamp(Math.round(rVis * 255), 0, 255);
+      this.overlayRgba[p + 1] = 0;
+      this.overlayRgba[p + 2] = clamp(Math.round(bAccent * 255), 0, 255);
+      this.overlayRgba[p + 3] = 255;
+    }
+
+    if (!observersDirty && maxDelta < 0.002) {
+      this.visConverged = true;
     }
 
     this.renderer.environment.worldOverlay.enabled = true;

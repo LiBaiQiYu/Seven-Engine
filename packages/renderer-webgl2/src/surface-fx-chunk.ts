@@ -91,7 +91,7 @@ vec3 evaluateSubsurfaceBounce(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo
 export function uploadSurfaceFxUniforms(
   gl: WebGL2RenderingContext,
   prog: CompiledGlProgram,
-  command: DrawPrimitiveCommand,
+  command: Pick<DrawPrimitiveCommand, 'material' | 'environment'>,
 ): void {
   const mat = command.material;
   const sky = command.environment.sky;

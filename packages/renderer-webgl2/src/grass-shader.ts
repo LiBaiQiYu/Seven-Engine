@@ -203,10 +203,11 @@ void main() {
   if (u_shadowEnabled == 1) {
     if (u_csmCascadeCount > 1) {
       float viewZ = -dot(vec4(v_worldPos, 1.0), u_viewRow2);
-      vec3 biasedPos = v_worldPos + vec3(0.0, u_shadowNormalBias, 0.0);
       shadow = sampleCsmShadow(
         u_shadowMap,
-        biasedPos,
+        v_worldPos,
+        vec3(0.0, 1.0, 0.0),
+        u_shadowNormalBias,
         viewZ,
         u_csmMatrices,
         u_csmSplits,

@@ -9,12 +9,22 @@ vec3 perturbNormal(vec3 N, vec3 worldPos, vec2 uv, vec3 mapN, float scale) {
   vec3 dp2 = dFdy(worldPos);
   vec2 duv1 = dFdx(uv);
   vec2 duv2 = dFdy(uv);
-  vec3 dp2perp = cross(dp2, N);
-  vec3 dp1perp = cross(N, dp1);
-  vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
-  vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+  float scaleP = max(
+    max(abs(dp1.x), max(abs(dp1.y), abs(dp1.z))),
+    max(abs(dp2.x), max(abs(dp2.y), abs(dp2.z)))
+  );
+  float scaleUv = max(max(abs(duv1.x), abs(duv1.y)), max(abs(duv2.x), abs(duv2.y)));
+  if (scaleP <= 1e-18 || scaleUv <= 1e-18) return N;
+  vec3 ndp1 = dp1 / scaleP;
+  vec3 ndp2 = dp2 / scaleP;
+  vec2 nduv1 = duv1 / scaleUv;
+  vec2 nduv2 = duv2 / scaleUv;
+  vec3 dp2perp = cross(ndp2, N);
+  vec3 dp1perp = cross(N, ndp1);
+  vec3 T = dp2perp * nduv1.x + dp1perp * nduv2.x;
+  vec3 B = dp2perp * nduv1.y + dp1perp * nduv2.y;
   float maxLen = max(dot(T, T), dot(B, B));
-  if (maxLen < 1e-10) return N;
+  if (maxLen < 1e-6) return N;
   float invmax = inversesqrt(maxLen);
   mat3 TBN = mat3(T * invmax, B * invmax, N);
   vec3 n = mapN * 2.0 - 1.0;
@@ -64,41 +74,57 @@ float sampleCsmAtlasCascade(
   sampler2D shadowMap,
   mat4 lightVP,
   vec3 worldPos,
+  vec3 geomN,
+  float normalBias,
   int cascadeIndex,
   float bias,
   float ndotl,
   int pcfEnabled
 ) {
-  vec4 sc = lightVP * vec4(worldPos, 1.0);
+  // Scale world-space normal bias proportionally with cascade texel footprint along geometric normal
+  float nBias = normalBias * (1.0 + float(cascadeIndex) * 1.35);
+  vec4 sc = lightVP * vec4(worldPos + geomN * nBias, 1.0);
   vec3 proj = sc.xyz / max(sc.w, 0.0001);
   proj = proj * 0.5 + 0.5;
   if (proj.x <= 0.004 || proj.x >= 0.996 || proj.y <= 0.004 || proj.y >= 0.996 || proj.z <= 0.0 || proj.z >= 1.0) {
     return 1.0;
   }
-  vec2 texelSize = 1.0 / vec2(textureSize(shadowMap, 0));
+  vec2 mapSize = vec2(textureSize(shadowMap, 0));
+  vec2 texelSize = 1.0 / mapSize;
   vec2 tileOrigin = vec2(float(cascadeIndex & 1), float((cascadeIndex >> 1) & 1)) * 0.5;
   vec2 tileMin = tileOrigin + texelSize * 1.5;
   vec2 tileMax = tileOrigin + vec2(0.5) - texelSize * 1.5;
   vec2 atlasUv = clamp(tileOrigin + proj.xy * 0.5, tileMin, tileMax);
-  float cascadeScale = 1.0 + float(cascadeIndex) * 0.45;
-  float slopeBias = max(bias * cascadeScale * (1.0 - ndotl), bias * cascadeScale * 0.38);
+  float cascadeScale = 1.0 + float(cascadeIndex) * 0.65;
+  float slopeBias = max(bias * cascadeScale * (1.0 - ndotl), bias * cascadeScale * 0.45);
   float curD = proj.z - slopeBias;
   if (pcfEnabled == 0) {
     return curD > texture(shadowMap, atlasUv).r ? 0.0 : 1.0;
   }
+
+  // Continuous bilinear-weighted 3x3 tent PCF (9 taps, eliminates blocky shadow staircase texels)
+  vec2 texPos = atlasUv * mapSize - 0.5;
+  vec2 frac = fract(texPos);
+  vec2 baseUv = (floor(texPos) + 0.5) * texelSize;
+  float wx[3] = float[3](1.0 - frac.x, 1.0, frac.x);
+  float wy[3] = float[3](1.0 - frac.y, 1.0, frac.y);
   float lit = 0.0;
-  for (int x = -1; x <= 1; x++) {
-    for (int y = -1; y <= 1; y++) {
-      vec2 uv = clamp(atlasUv + vec2(float(x), float(y)) * texelSize, tileMin, tileMax);
-      lit += curD > texture(shadowMap, uv).r ? 0.0 : 1.0;
+  for (int y = -1; y <= 1; y++) {
+    float rowW = wy[y + 1];
+    for (int x = -1; x <= 1; x++) {
+      vec2 uv = clamp(baseUv + vec2(float(x), float(y)) * texelSize, tileMin, tileMax);
+      float vis = curD > texture(shadowMap, uv).r ? 0.0 : 1.0;
+      lit += vis * (wx[x + 1] * rowW);
     }
   }
-  return lit / 9.0;
+  return lit * 0.25;
 }
 
 float sampleCsmShadow(
   sampler2D shadowMap,
   vec3 worldPos,
+  vec3 geomN,
+  float normalBias,
   float viewZ,
   mat4 csmMatrices[4],
   vec4 csmSplits,
@@ -112,14 +138,18 @@ float sampleCsmShadow(
   if (viewZ <= csmSplits.x) c = 0;
   else if (cascadeCount > 1 && viewZ <= csmSplits.y) c = 1;
   else if (cascadeCount > 2 && viewZ <= csmSplits.z) c = 2;
-  float s0 = sampleCsmAtlasCascade(shadowMap, csmMatrices[c], worldPos, c, bias, ndotl, pcfEnabled);
+  float s0 = sampleCsmAtlasCascade(
+    shadowMap, csmMatrices[c], worldPos, geomN, normalBias, c, bias, ndotl, pcfEnabled
+  );
   if (c + 1 < cascadeCount && blendFrac > 0.001) {
     float splitEnd = c == 0 ? csmSplits.x : (c == 1 ? csmSplits.y : csmSplits.z);
     float prevEnd = c == 0 ? 0.0 : (c == 1 ? csmSplits.x : csmSplits.y);
-    float band = max((splitEnd - prevEnd) * blendFrac, 0.25);
+    float band = max((splitEnd - prevEnd) * blendFrac, 0.35);
     float t = clamp((viewZ - (splitEnd - band)) / band, 0.0, 1.0);
     if (t > 0.001) {
-      float s1 = sampleCsmAtlasCascade(shadowMap, csmMatrices[c + 1], worldPos, c + 1, bias, ndotl, pcfEnabled);
+      float s1 = sampleCsmAtlasCascade(
+        shadowMap, csmMatrices[c + 1], worldPos, geomN, normalBias, c + 1, bias, ndotl, pcfEnabled
+      );
       return mix(s0, s1, t);
     }
   }
@@ -316,34 +346,4 @@ float linearizeSceneDepth(float depthBuf, vec2 nearFar, int isOrtho) {
 }
 `;
 
-export const WORLD_OVERLAY_CHUNK = `
-uniform int u_worldOverlayEnabled;
-uniform sampler2D u_worldOverlayMap;
-uniform vec4 u_worldOverlayBounds;
-uniform float u_worldOverlayMinBrightness;
-uniform float u_worldOverlayDesaturation;
-uniform vec3 u_worldOverlayUnseenTint;
-uniform vec3 u_worldOverlayHighlightColor;
-uniform vec3 u_worldOverlayAccentColor;
-
-vec3 applyWorldOverlay(vec3 linearColor, vec3 worldPos) {
-  if (u_worldOverlayEnabled == 0) {
-    return linearColor;
-  }
-  vec2 uv = clamp(
-    (worldPos.xz - u_worldOverlayBounds.xy) * u_worldOverlayBounds.zw,
-    vec2(0.0),
-    vec2(1.0)
-  );
-  vec4 mask = texture(u_worldOverlayMap, uv);
-  float vis = mask.r;
-  float shadeT = 1.0 - vis;
-  float luma = dot(linearColor, vec3(0.2126, 0.7152, 0.0722));
-  vec3 desat = mix(linearColor, vec3(luma), u_worldOverlayDesaturation * shadeT);
-  float brightness = mix(u_worldOverlayMinBrightness, 1.0, vis);
-  vec3 shaded = desat * brightness + u_worldOverlayUnseenTint * (shadeT * 0.24);
-  shaded += u_worldOverlayHighlightColor * (mask.g * 0.9);
-  shaded += u_worldOverlayAccentColor * (mask.b * 0.7);
-  return shaded;
-}
-`;
+export { WORLD_OVERLAY_CHUNK } from './world-overlay-chunk';

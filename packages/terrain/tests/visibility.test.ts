@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { Heightmap, HeightmapViewshedSolver, checkHeightmapLineOfSight } from '@ure/terrain';
+import {
+  Heightmap,
+  HeightmapViewshedSolver,
+  type ViewshedOccluder,
+  checkHeightmapLineOfSight,
+} from '@ure/terrain';
 
 /**
  * Deterministic 2-tier terraced heightmap:
@@ -112,5 +117,44 @@ describe('@ure/terrain checkHeightmapLineOfSight & HeightmapViewshedSolver', () 
     // 4. Flying observer at (-4, 0) ignores cliff occlusion and sees onto high ground (4, 0)
     solver.evaluate([{ x: -4, z: 0, radius: 11, flying: true }]);
     expect(solver.isVisible(4, 0)).toBe(true);
+  });
+
+  it('casts crisp shadow cones behind dense forest tree occluders while preserving narrow juke-path sight gaps', () => {
+    const hm = createStepCliffHeightmap();
+
+    // Two forest trees forming a narrow 2.6m walkable juke alley along z=0 on high ground (x=6.5),
+    // plus an 80-tree perimeter grove verifying dense-forest accuracy & zero trunk-skipping
+    const grove: ViewshedOccluder[] = [
+      { id: 'tree-north', x: 6.5, z: -1.7, radius: 0.72, height: 3.4 },
+      { id: 'tree-south', x: 6.5, z: 1.7, radius: 0.72, height: 3.4 },
+    ];
+    for (let i = 0; i < 80; i++) {
+      const ang = (i / 80) * Math.PI * 2;
+      grove.push({
+        id: `ring-tree-${i}`,
+        x: Math.cos(ang) * 14,
+        z: Math.sin(ang) * 14,
+        radius: 0.68,
+        height: 3.3,
+      });
+    }
+
+    const solver = new HeightmapViewshedSolver(hm, {
+      gridWidth: 128,
+      gridHeight: 128,
+      polarRays: 360,
+      occluders: grove,
+    });
+
+    // Observer on high ground (3, 0) looking east toward the two-tree juke gap at x=6.5
+    solver.evaluate([{ x: 3, z: 0, radius: 10.5, eyeHeight: 0.9, maxElevationGain: 1.05 }]);
+
+    // Narrow gap straight down the alley (9.5, 0) remains clearly visible!
+    expect(solver.isVisible(9.5, 0)).toBe(true);
+    // Points directly behind the north & south tree trunks cast dark shadow cones
+    expect(solver.isVisible(9.5, -3.2)).toBe(false);
+    expect(solver.isVisible(9.5, 3.2)).toBe(false);
+    // Still sees down over the bare western cliff lip into low ground (-3, 0)
+    expect(solver.isVisible(-3, 0)).toBe(true);
   });
 });

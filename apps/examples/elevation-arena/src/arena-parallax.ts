@@ -5,7 +5,7 @@ import type { TextureDesc } from '@ure/renderer-core';
 export const ARENA_POM_UV_SCALE = 12.0;
 
 /** Default POM vertical relief depth (`scale` in UV-scaled tangent space). */
-export const DEFAULT_ARENA_POM_SCALE = 0.075;
+export const DEFAULT_ARENA_POM_SCALE = 0.055;
 
 const ROWS = 4;
 const COLS = 4;

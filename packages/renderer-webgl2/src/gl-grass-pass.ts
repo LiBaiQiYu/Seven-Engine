@@ -307,12 +307,15 @@ export class GlGrassPass {
         getCachedUniformLocation(gl, prog, 'u_worldOverlayBounds'),
         ov.minX,
         ov.minZ,
-        ov.sizeX,
-        ov.sizeZ,
+        1 / Math.max(1e-4, ov.sizeX),
+        1 / Math.max(1e-4, ov.sizeZ),
       );
-      gl.uniform2f(
-        getCachedUniformLocation(gl, prog, 'u_worldOverlayParams'),
+      gl.uniform1f(
+        getCachedUniformLocation(gl, prog, 'u_worldOverlayMinBrightness'),
         ov.minBrightness,
+      );
+      gl.uniform1f(
+        getCachedUniformLocation(gl, prog, 'u_worldOverlayDesaturation'),
         ov.desaturation,
       );
       gl.uniform3f(

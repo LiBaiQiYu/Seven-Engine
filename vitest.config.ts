@@ -15,6 +15,7 @@ export default defineConfig({
       '@ure/camera': resolve(rootDir, 'packages/camera/src/index.ts'),
       '@ure/input': resolve(rootDir, 'packages/input/src/index.ts'),
       '@ure/physics': resolve(rootDir, 'packages/physics/src/index.ts'),
+      '@ure/nav': resolve(rootDir, 'packages/nav/src/index.ts'),
       '@ure/animation': resolve(rootDir, 'packages/animation/src/index.ts'),
       '@ure/terrain': resolve(rootDir, 'packages/terrain/src/index.ts'),
       '@ure/water': resolve(rootDir, 'packages/water/src/index.ts'),

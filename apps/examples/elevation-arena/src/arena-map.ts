@@ -6,8 +6,11 @@ import {
   type MeshHandle,
   type RenderSubmissionItem,
   type TextureDesc,
-  createParallaxParams,
+  createProceduralPbrTextures,
+  createStylizedMaterialParams,
   createSubsurfaceParams,
+  createTerrainAtlasTextures,
+  createTerrainSplatParams,
 } from '@ure/renderer-core';
 import type { Scene } from '@ure/scene';
 import { Heightmap, Terrain } from '@ure/terrain';
@@ -18,12 +21,7 @@ import {
   WaterSurface,
   createWaterGridMesh,
 } from '@ure/water';
-import {
-  ARENA_POM_UV_SCALE,
-  DEFAULT_ARENA_POM_SCALE,
-  buildArenaParallaxHeightTexture,
-  sampleArenaGroundRelief,
-} from './arena-parallax';
+import { DEFAULT_ARENA_POM_SCALE } from './arena-parallax';
 import { DOTA2_MOBA_PRESET } from './moba-water-preset';
 
 export interface ArenaObstacle {
@@ -31,7 +29,10 @@ export interface ArenaObstacle {
   readonly kind: 'pillar' | 'tree';
   readonly x: number;
   readonly z: number;
+  /** Vision occlusion footprint radius in world meters. */
   readonly radius: number;
+  /** Optional physical movement collision radius (defaults to `radius`, smaller than tree canopy for smooth juking). */
+  readonly walkRadius?: number | undefined;
   readonly height: number;
 }
 
@@ -40,6 +41,7 @@ export interface ArenaMapData {
   readonly terrain: Terrain;
   readonly terrainMaterial: Material;
   readonly obstacles: readonly ArenaObstacle[];
+  readonly registerObstacles: (extra: readonly ArenaObstacle[]) => void;
   readonly worldSize: number;
   readonly riverWaterY: number;
   readonly waterMaterial: Material;
@@ -112,9 +114,13 @@ function evaluateTerracedHeight(x: number, z: number): number {
   return Math.max(0, h + micro * (1 - rampMask * 0.8));
 }
 
-function buildTerracedSplatTexture(heightmap: Heightmap): TextureDesc {
-  const size = 1024;
-  const data = new Uint8Array(size * size * 4);
+function buildTerrainSplatAndBiomeMaps(heightmap: Heightmap): {
+  readonly weightMap: TextureDesc;
+  readonly biomeTintMap: TextureDesc;
+} {
+  const size = 512;
+  const weightData = new Uint8Array(size * size * 4);
+  const tintData = new Uint8Array(size * size * 4);
   const normal = new Vector3();
 
   for (let py = 0; py < size; py++) {
@@ -126,87 +132,90 @@ function buildTerracedSplatTexture(heightmap: Heightmap): TextureDesc {
       const h = heightmap.getHeightAt(wx, wz);
       heightmap.getNormalAt(wx, wz, normal);
       const { s, u } = riverCoords(wx, wz);
+      const absS = Math.abs(s);
       const ramp = rampFactorAt(s, u);
-      const relief = sampleArenaGroundRelief(
-        uNorm * ARENA_POM_UV_SCALE,
-        vNorm * ARENA_POM_UV_SCALE,
+      const direTint = smoothstep(-2.4, 2.8, s);
+
+      // Subtle organic boundary perturbation so biome transitions look hand-painted
+      const edgeNoise =
+        Math.sin(wx * 0.65 + wz * 0.48) * 0.14 + Math.cos(wx * 1.35 - wz * 1.15) * 0.08;
+
+      // Layer weights: R=moss-grass, G=packed-dirt/riverbed, B=carved temple flagstones, A=cliff-rock
+      const highMask = smoothstep(1.92, 2.48, h + edgeNoise * 0.35);
+      const onRamp = ramp * smoothstep(0.68, 1.02, h) * (1 - smoothstep(2.44, 2.68, h));
+      const riverBankDirt = 1 - smoothstep(0.32, 1.05, h + edgeNoise * 0.25);
+      // Worn dirt mid-lane footpath leading smoothly from riverbanks up toward the central ramps
+      const midLaneTrail =
+        (1 - smoothstep(1.15, 2.35, Math.abs(u) + edgeNoise * 0.45)) *
+        smoothstep(0.35, 0.85, h) *
+        (1 - highMask) *
+        0.58;
+      // Subtle weathered temple flagstones inset along lane center & high-ground sanctums
+      const plazaStone = clamp(Math.max(highMask * 0.96, onRamp * 0.98), 0, 1);
+      // Organic patchy moss clusters near plaza borders & ruins corners (NOT uniform across every joint!)
+      const mossPatch = smoothstep(
+        0.15,
+        0.78,
+        Math.sin(wx * 0.42 + wz * 0.36) * Math.cos(wx * 0.28 - wz * 0.51) + 0.32,
       );
+      const highMossEdge = highMask * (smoothstep(10.8, 14.8, absS) * 0.46 + mossPatch * 0.28);
+      const cliffMask = smoothstep(0.87, 0.69, normal.y) * (1 - onRamp * 0.82);
 
-      const grain = Math.sin(wx * 2.9 + wz * 1.7) * 0.5 + Math.cos(wx * 5.3 - wz * 4.1) * 0.5;
-      const pebbleGrain =
-        Math.sin(wx * 7.1 - wz * 5.8) * 0.5 + Math.cos(wx * 11.4 + wz * 8.9) * 0.5;
-
-      // Muted olive-slate riverbed silt & cobble pebbles aligned with POM height relief
-      let r = 44 + pebbleGrain * 6 + grain * 4 + relief.slabTone * 5 - relief.mortar * 12;
-      let g = 62 + pebbleGrain * 7 + grain * 4 + relief.slabTone * 6 - relief.mortar * 14;
-      let b = 60 + pebbleGrain * 5 + grain * 3 + relief.slabTone * 5 - relief.mortar * 12;
-
-      const grassT = smoothstep(0.28, 0.72, h);
-      const direTint = smoothstep(-2.0, 2.5, s);
-      // Moss-laced stone seams on low-ground lanes blend seamlessly with POM relief depth
-      const meadowR =
-        72 +
-        (1 - direTint) * 20 -
-        direTint * 8 +
-        grain * 5 +
-        relief.slabTone * 7 -
-        relief.mortar * 16;
-      const meadowG =
-        128 +
-        (1 - direTint) * 20 -
-        direTint * 18 +
-        grain * 6 +
-        relief.slabTone * 6 -
-        relief.mortar * 10;
-      const meadowB = 76 + direTint * 24 + grain * 4 + relief.slabTone * 5 - relief.mortar * 14;
-
-      r = r + (meadowR - r) * grassT;
-      g = g + (meadowG - g) * grassT;
-      b = b + (meadowB - b) * grassT;
-
-      // Damp darkened shoreline earth margin around riverWaterY (0.28m) for seamless land-water grounding
-      const dampShore = smoothstep(0.14, 0.32, h) * (1 - smoothstep(0.38, 0.78, h));
-      const dampFactor = 1 - dampShore * 0.34;
-      r *= dampFactor;
-      g *= dampFactor * (1 - dampShore * 0.04);
-      b *= dampFactor * (1 - dampShore * 0.02);
-
-      const highT = smoothstep(2.05, 2.52, h);
-      const stoneVar = relief.slabTone * 11;
-      const mortarDark = relief.mortar * 44;
-      const highR = 178 - direTint * 48 + stoneVar - mortarDark + grain * 4;
-      const highG = 166 - direTint * 34 + stoneVar - mortarDark * 0.92 + grain * 4;
-      const highB = 134 + direTint * 18 + stoneVar * 0.8 - mortarDark * 0.85 + grain * 4;
-      r = r + (highR - r) * highT;
-      g = g + (highG - g) * highT;
-      b = b + (highB - b) * highT;
-
-      const onRamp = ramp * smoothstep(0.75, 1.05, h) * (1 - smoothstep(2.42, 2.66, h));
-      if (onRamp > 0.05) {
-        const stairStripe = Math.sin(Math.abs(s) * 8.5) > 0 ? 16 : -10;
-        const rampMortar = relief.mortar * 36;
-        r = r + (188 + stairStripe + stoneVar * 0.7 - rampMortar - r) * onRamp * 0.85;
-        g = g + (178 + stairStripe + stoneVar * 0.7 - rampMortar * 0.94 - g) * onRamp * 0.85;
-        b = b + (152 + stairStripe + stoneVar * 0.6 - rampMortar * 0.88 - b) * onRamp * 0.85;
+      const wCliff = cliffMask;
+      const wStone = clamp(plazaStone - highMossEdge * 0.62, 0, 1) * (1 - wCliff * 0.9);
+      const wDirt =
+        clamp(Math.max(riverBankDirt, midLaneTrail), 0, 1) * (1 - wStone * 0.85) * (1 - wCliff);
+      let wGrass = clamp(1 - wCliff - wStone - wDirt, 0, 1);
+      // Only let moss creep subtly into mortar seams inside organic moss clusters & ruin margins
+      if (highMask > 0.25 && onRamp < 0.25 && wCliff < 0.2) {
+        wGrass = Math.max(wGrass, highMossEdge * 0.52);
       }
 
-      const cliffT = smoothstep(0.86, 0.7, normal.y) * (1 - onRamp * 0.85);
-      if (cliffT > 0.01) {
-        r = r + (72 + grain * 8 - relief.mortar * 22 - r) * cliffT;
-        g = g + (70 + grain * 8 - relief.mortar * 20 - g) * cliffT;
-        b = b + (78 + grain * 8 - relief.mortar * 18 - b) * cliffT;
-      }
-
+      const wSum = Math.max(wGrass + wDirt + wStone + wCliff, 1e-4);
       const idx = (py * size + px) * 4;
-      data[idx] = clamp(Math.round(r), 0, 255);
-      data[idx + 1] = clamp(Math.round(g), 0, 255);
-      data[idx + 2] = clamp(Math.round(b), 0, 255);
-      data[idx + 3] = 255;
+      weightData[idx] = clamp(Math.round((wGrass / wSum) * 255), 0, 255);
+      weightData[idx + 1] = clamp(Math.round((wDirt / wSum) * 255), 0, 255);
+      weightData[idx + 2] = clamp(Math.round((wStone / wSum) * 255), 0, 255);
+      weightData[idx + 3] = clamp(Math.round((wCliff / wSum) * 255), 0, 255);
+
+      // Macro Biome Tint map (128 = 1.0x neutral): Radiant warm sunlit emerald/sandstone vs Dire cool slate
+      const radiantR = 136 + highMask * 8;
+      const radiantG = 132 + highMask * 3;
+      const radiantB = 108;
+
+      const direR = 96 + highMask * 4;
+      const direG = 108 + highMask * 4;
+      const direB = 122 + highMask * 6;
+
+      let tr = radiantR + (direR - radiantR) * direTint;
+      let tg = radiantG + (direG - radiantG) * direTint;
+      let tb = radiantB + (direB - radiantB) * direTint;
+
+      // Subtle stair-step contrast band along stone ramps
+      if (onRamp > 0.08) {
+        const stepBand = Math.sin(absS * 8.5) > 0 ? 14 : -10;
+        tr += stepBand * onRamp;
+        tg += stepBand * onRamp;
+        tb += stepBand * 0.85 * onRamp;
+      }
+
+      // Damp darkened riverbed silt & shoreline margin around riverWaterY (0.28m)
+      const dampShore = smoothstep(0.08, 0.3, h) * (1 - smoothstep(0.38, 0.84, h));
+      const submerged = 1 - smoothstep(0.08, 0.34, h);
+      const dampMul = 1 - dampShore * 0.3 - submerged * 0.34;
+      tr *= dampMul;
+      tg *= dampMul * (1 + submerged * 0.08);
+      tb *= dampMul * (1 + submerged * 0.14);
+
+      tintData[idx] = clamp(Math.round(tr), 48, 224);
+      tintData[idx + 1] = clamp(Math.round(tg), 48, 224);
+      tintData[idx + 2] = clamp(Math.round(tb), 48, 224);
+      tintData[idx + 3] = 255;
     }
   }
 
-  return {
-    id: 'arena:terrain-splat',
+  const makeClampTex = (id: string, data: Uint8Array): TextureDesc => ({
+    id,
     width: size,
     height: size,
     format: 'rgba8',
@@ -216,6 +225,11 @@ function buildTerracedSplatTexture(heightmap: Heightmap): TextureDesc {
     wrapS: 'clamp-to-edge',
     wrapT: 'clamp-to-edge',
     generateMipmaps: true,
+  });
+
+  return {
+    weightMap: makeClampTex('arena:terrain-weights', weightData),
+    biomeTintMap: makeClampTex('arena:terrain-biome-tint', tintData),
   };
 }
 
@@ -223,14 +237,62 @@ function createArenaObstacles(): ArenaObstacle[] {
   return [
     { id: 'obs:pillar-mid-ne', kind: 'pillar', x: 4.5, z: -0.6, radius: 0.72, height: 3.1 },
     { id: 'obs:pillar-mid-sw', kind: 'pillar', x: -4.5, z: 0.6, radius: 0.72, height: 3.1 },
-    { id: 'obs:tree-ne-1', kind: 'tree', x: 8.6, z: -4.8, radius: 0.85, height: 3.2 },
-    { id: 'obs:tree-ne-2', kind: 'tree', x: 3.0, z: -8.6, radius: 0.85, height: 3.0 },
-    { id: 'obs:tree-sw-1', kind: 'tree', x: -8.6, z: 4.8, radius: 0.85, height: 3.2 },
-    { id: 'obs:tree-sw-2', kind: 'tree', x: -3.0, z: 8.6, radius: 0.85, height: 3.0 },
+    {
+      id: 'obs:tree-ne-1',
+      kind: 'tree',
+      x: 8.6,
+      z: -4.8,
+      radius: 0.76,
+      walkRadius: 0.56,
+      height: 3.2,
+    },
+    {
+      id: 'obs:tree-ne-2',
+      kind: 'tree',
+      x: 3.0,
+      z: -8.6,
+      radius: 0.76,
+      walkRadius: 0.56,
+      height: 3.0,
+    },
+    {
+      id: 'obs:tree-sw-1',
+      kind: 'tree',
+      x: -8.6,
+      z: 4.8,
+      radius: 0.76,
+      walkRadius: 0.56,
+      height: 3.2,
+    },
+    {
+      id: 'obs:tree-sw-2',
+      kind: 'tree',
+      x: -3.0,
+      z: 8.6,
+      radius: 0.76,
+      walkRadius: 0.56,
+      height: 3.0,
+    },
     { id: 'obs:pillar-high-ne', kind: 'pillar', x: 10.6, z: -10.2, radius: 0.82, height: 3.6 },
     { id: 'obs:pillar-high-sw', kind: 'pillar', x: -10.6, z: 10.2, radius: 0.82, height: 3.6 },
-    { id: 'obs:tree-nw', kind: 'tree', x: -2.2, z: -6.8, radius: 0.82, height: 3.1 },
-    { id: 'obs:tree-se', kind: 'tree', x: 2.2, z: 6.8, radius: 0.82, height: 3.1 },
+    {
+      id: 'obs:tree-nw',
+      kind: 'tree',
+      x: -2.2,
+      z: -6.8,
+      radius: 0.74,
+      walkRadius: 0.54,
+      height: 3.1,
+    },
+    {
+      id: 'obs:tree-se',
+      kind: 'tree',
+      x: 2.2,
+      z: 6.8,
+      radius: 0.74,
+      walkRadius: 0.54,
+      height: 3.1,
+    },
   ];
 }
 
@@ -273,27 +335,46 @@ export function buildElevationArenaMap(
     lodHysteresis: 1.5,
   });
 
-  const splatTex = renderer.uploadTexture(buildTerracedSplatTexture(heightmap));
-  const pomHeightTex = renderer.uploadTexture(buildArenaParallaxHeightTexture());
+  // Phase 7 (ADR-0025): 4-layer Height-Blended Dota 2 Terrain Material + Triplanar Cliffs + Biome-Masked POM
+  const { weightMap, biomeTintMap } = buildTerrainSplatAndBiomeMaps(heightmap);
+  const weightTex = renderer.uploadTexture(weightMap);
+  const biomeTintTex = renderer.uploadTexture(biomeTintMap);
+  const terrainAtlases = createTerrainAtlasTextures(
+    'arena:terrain-atlas',
+    ['moss-grass', 'packed-dirt', 'stone-flagstone', 'cliff-rock'],
+    256,
+  );
+  const albedoAtlasTex = renderer.uploadTexture(terrainAtlases.albedoAtlas);
+  const nhAtlasTex = renderer.uploadTexture(terrainAtlases.normalHeightAtlas);
+
   const terrainMat = new Material({
     id: 'mat:arena-terrain',
     shadingModel: 'pbr',
     baseColor: { r: 1, g: 1, b: 1, a: 1 },
-    baseColorTexture: splatTex,
+    baseColorTexture: biomeTintTex,
     metallic: 0.04,
-    roughness: 0.86,
+    roughness: 0.88,
     wetness: DOTA2_MOBA_PRESET.terrain.wetness,
     wetPuddleScale: DOTA2_MOBA_PRESET.terrain.wetPuddleScale,
     ssrIntensity: DOTA2_MOBA_PRESET.terrain.ssrIntensity,
-    parallax: createParallaxParams({
-      heightTexture: pomHeightTex,
-      uvScale: ARENA_POM_UV_SCALE,
-      scale: DEFAULT_ARENA_POM_SCALE,
-      steps: 20,
-      selfShadowStrength: 0.72,
-      cavityStrength: 0.44,
-      normalStrength: 2.5,
-      displaceBaseUv: true,
+    terrainSplat: createTerrainSplatParams({
+      weightMap: weightTex,
+      albedoAtlas: albedoAtlasTex,
+      normalHeightAtlas: nhAtlasTex,
+      layerTileScales: [11, 12, 15, 9],
+      layerPomWeights: [0.0, 0.2, 1.0, 0.35],
+      layerNormalScales: [0.75, 1.05, 1.5, 1.45],
+      heightBlendContrast: 0.16,
+      triplanarCliffLayer: 3,
+      triplanarScale: 0.44,
+      cliffSlopeRange: [0.66, 0.88],
+      macroVariationStrength: 0.24,
+      macroScale: 0.085,
+      biomeTintStrength: 0.86,
+      pomScale: DEFAULT_ARENA_POM_SCALE,
+      pomSteps: 18,
+      pomSelfShadow: 0.68,
+      pomCavity: 0.44,
     }),
     castShadow: true,
     receiveShadow: true,
@@ -425,21 +506,62 @@ export function buildElevationArenaMap(
   });
   renderer.uploadMesh(riverSlabMesh);
   renderer.uploadMesh(riverRockMesh);
+  // Reusable Procedural PBR textures for river stones, carved obelisks & tree bark (ADR-0025)
+  const flagstoneSet = createProceduralPbrTextures('arena:pbr-flagstone', 'stone-flagstone', 256);
+  const flagstoneAlbedo = renderer.uploadTexture(flagstoneSet.albedo);
+  const flagstoneNormal = renderer.uploadTexture(flagstoneSet.normal);
+  const flagstoneMr = renderer.uploadTexture(flagstoneSet.metallicRoughness);
+
+  const cliffSet = createProceduralPbrTextures('arena:pbr-cliff', 'cliff-rock', 256);
+  const cliffAlbedo = renderer.uploadTexture(cliffSet.albedo);
+  const cliffNormal = renderer.uploadTexture(cliffSet.normal);
+  const cliffMr = renderer.uploadTexture(cliffSet.metallicRoughness);
+
+  const barkSet = createProceduralPbrTextures('arena:pbr-bark', 'weathered-wood', 256);
+  const barkAlbedo = renderer.uploadTexture(barkSet.albedo);
+  const barkNormal = renderer.uploadTexture(barkSet.normal);
+  const barkMr = renderer.uploadTexture(barkSet.metallicRoughness);
+
+  const foliageSet = createProceduralPbrTextures('arena:pbr-foliage', 'moss-grass', 256);
+  const foliageAlbedo = renderer.uploadTexture(foliageSet.albedo);
+  const foliageNormal = renderer.uploadTexture(foliageSet.normal);
+
   const riverStoneMat = new Material({
     id: 'mat:arena-river-stone',
     shadingModel: 'pbr',
-    baseColor: { r: 0.46, g: 0.42, b: 0.33, a: 1 },
-    metallic: 0.04,
-    roughness: 0.66,
+    baseColor: { r: 0.78, g: 0.74, b: 0.64, a: 1 },
+    baseColorTexture: flagstoneAlbedo,
+    normalTexture: flagstoneNormal,
+    normalScale: 1.25,
+    metallicRoughnessTexture: flagstoneMr,
+    metallic: 0.06,
+    roughness: 0.72,
+    stylized: createStylizedMaterialParams({
+      triplanarScale: 0.65,
+      clearcoat: 0.48,
+      clearcoatRoughness: 0.14,
+    }),
     castShadow: false,
     receiveShadow: true,
   });
   const riverMossRockMat = new Material({
     id: 'mat:arena-river-moss-rock',
     shadingModel: 'pbr',
-    baseColor: { r: 0.36, g: 0.48, b: 0.4, a: 1 },
+    baseColor: { r: 0.74, g: 0.88, b: 0.78, a: 1 },
+    baseColorTexture: cliffAlbedo,
+    normalTexture: cliffNormal,
+    normalScale: 1.35,
+    metallicRoughnessTexture: cliffMr,
     metallic: 0.04,
-    roughness: 0.84,
+    roughness: 0.86,
+    stylized: createStylizedMaterialParams({
+      triplanarScale: 0.85,
+      gradientStrength: 0.55,
+      gradientMinY: -0.42,
+      gradientMaxY: 0.42,
+      gradientBottomColor: { r: 0.52, g: 0.62, b: 0.58, a: 1 },
+      gradientTopColor: { r: 1.12, g: 1.18, b: 1.04, a: 1 },
+    }),
     castShadow: true,
     receiveShadow: true,
   });
@@ -535,32 +657,75 @@ export function buildElevationArenaMap(
   const pillarMat = new Material({
     id: 'mat:arena-pillar',
     shadingModel: 'pbr',
-    baseColor: { r: 0.56, g: 0.6, b: 0.68, a: 1 },
-    metallic: 0.14,
-    roughness: 0.68,
+    baseColor: { r: 0.92, g: 0.92, b: 0.94, a: 1 },
+    baseColorTexture: cliffAlbedo,
+    normalTexture: cliffNormal,
+    normalScale: 1.45,
+    metallicRoughnessTexture: cliffMr,
+    metallic: 0.1,
+    roughness: 0.84,
+    stylized: createStylizedMaterialParams({
+      triplanarScale: 0.46,
+      gradientStrength: 0.68,
+      gradientMinY: -1.6,
+      gradientMaxY: 1.6,
+      gradientBottomColor: { r: 0.54, g: 0.64, b: 0.56, a: 1 },
+      gradientTopColor: { r: 1.18, g: 1.15, b: 1.08, a: 1 },
+      rimColor: { r: 0.72, g: 0.84, b: 0.96, a: 1 },
+      rimIntensity: 0.24,
+      rimPower: 3.6,
+      rimSkyBias: 0.75,
+    }),
     castShadow: true,
     receiveShadow: true,
   });
   const trunkMat = new Material({
     id: 'mat:arena-trunk',
     shadingModel: 'pbr',
-    baseColor: { r: 0.34, g: 0.22, b: 0.14, a: 1 },
+    baseColor: { r: 0.86, g: 0.78, b: 0.72, a: 1 },
+    baseColorTexture: barkAlbedo,
+    normalTexture: barkNormal,
+    normalScale: 1.4,
+    metallicRoughnessTexture: barkMr,
     metallic: 0.0,
-    roughness: 0.9,
+    roughness: 0.92,
+    stylized: createStylizedMaterialParams({
+      triplanarScale: 0.72,
+      gradientStrength: 0.55,
+      gradientMinY: -0.7,
+      gradientMaxY: 0.7,
+      gradientBottomColor: { r: 0.54, g: 0.52, b: 0.48, a: 1 },
+      gradientTopColor: { r: 1.12, g: 1.06, b: 0.98, a: 1 },
+    }),
     castShadow: true,
     receiveShadow: true,
   });
   const crownMat = new Material({
     id: 'mat:arena-crown',
     shadingModel: 'pbr',
-    baseColor: { r: 0.17, g: 0.52, b: 0.26, a: 1 },
-    metallic: 0.02,
-    roughness: 0.78,
+    baseColor: { r: 0.48, g: 0.72, b: 0.44, a: 1 },
+    baseColorTexture: foliageAlbedo,
+    normalTexture: foliageNormal,
+    normalScale: 1.5,
+    metallic: 0.0,
+    roughness: 0.88,
     subsurface: createSubsurfaceParams({
-      strength: 0.95,
-      color: { r: 0.42, g: 0.96, b: 0.28, a: 1 },
-      power: 3.1,
+      strength: 0.38,
+      color: { r: 0.38, g: 0.78, b: 0.24, a: 1 },
+      power: 3.2,
       distortion: 0.45,
+    }),
+    stylized: createStylizedMaterialParams({
+      triplanarScale: 0.95,
+      gradientStrength: 0.72,
+      gradientMinY: -0.95,
+      gradientMaxY: 0.95,
+      gradientBottomColor: { r: 0.44, g: 0.52, b: 0.54, a: 1 },
+      gradientTopColor: { r: 1.14, g: 1.12, b: 0.88, a: 1 },
+      rimColor: { r: 0.42, g: 0.76, b: 0.38, a: 1 },
+      rimIntensity: 0.22,
+      rimPower: 3.4,
+      rimSkyBias: 0.82,
     }),
     castShadow: true,
     receiveShadow: true,
@@ -685,10 +850,46 @@ export function buildElevationArenaMap(
 
   const scratchNormal = new Vector3();
 
+  // O(1) uniform spatial grid (18x18 buckets of 2m x 2m) keeping walkability & LOS queries fast with 100+ forest trees
+  const bucketCols = 18;
+  const bucketCellSize = worldSize / bucketCols;
+  const invBucketCell = 1 / bucketCellSize;
+  const obstacleBuckets: ArenaObstacle[][] = Array.from(
+    { length: bucketCols * bucketCols },
+    () => [],
+  );
+
+  const insertObstacleToGrid = (obs: ArenaObstacle): void => {
+    const spanR = Math.max(obs.radius, (obs.walkRadius ?? obs.radius) + 0.45);
+    const minBx = clamp(Math.floor((obs.x - spanR - origin) * invBucketCell), 0, bucketCols - 1);
+    const maxBx = clamp(Math.floor((obs.x + spanR - origin) * invBucketCell), 0, bucketCols - 1);
+    const minBz = clamp(Math.floor((obs.z - spanR - origin) * invBucketCell), 0, bucketCols - 1);
+    const maxBz = clamp(Math.floor((obs.z + spanR - origin) * invBucketCell), 0, bucketCols - 1);
+    for (let bz = minBz; bz <= maxBz; bz++) {
+      for (let bx = minBx; bx <= maxBx; bx++) {
+        obstacleBuckets[bz * bucketCols + bx]?.push(obs);
+      }
+    }
+  };
+  for (const obs of obstacles) insertObstacleToGrid(obs);
+
+  const registerObstacles = (extra: readonly ArenaObstacle[]): void => {
+    for (let i = 0; i < extra.length; i++) {
+      const obs = extra[i];
+      if (!obs) continue;
+      obstacles.push(obs);
+      insertObstacleToGrid(obs);
+    }
+  };
+
   const extraHeightAt = (wx: number, wz: number): number => {
+    const bx = clamp(Math.floor((wx - origin) * invBucketCell), 0, bucketCols - 1);
+    const bz = clamp(Math.floor((wz - origin) * invBucketCell), 0, bucketCols - 1);
+    const list = obstacleBuckets[bz * bucketCols + bx];
+    if (!list || list.length === 0) return 0;
     let extra = 0;
-    for (let i = 0; i < obstacles.length; i++) {
-      const o = obstacles[i];
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i];
       if (!o) continue;
       const dx = wx - o.x;
       const dz = wz - o.z;
@@ -702,13 +903,18 @@ export function buildElevationArenaMap(
   const isWalkable = (wx: number, wz: number): boolean => {
     const limit = worldSize * 0.5 - 1.6;
     if (Math.abs(wx) > limit || Math.abs(wz) > limit) return false;
-    for (let i = 0; i < obstacles.length; i++) {
-      const o = obstacles[i];
-      if (!o) continue;
-      const dx = wx - o.x;
-      const dz = wz - o.z;
-      const minR = o.radius + 0.42;
-      if (dx * dx + dz * dz < minR * minR) return false;
+    const bx = clamp(Math.floor((wx - origin) * invBucketCell), 0, bucketCols - 1);
+    const bz = clamp(Math.floor((wz - origin) * invBucketCell), 0, bucketCols - 1);
+    const list = obstacleBuckets[bz * bucketCols + bx];
+    if (list) {
+      for (let i = 0; i < list.length; i++) {
+        const o = list[i];
+        if (!o) continue;
+        const dx = wx - o.x;
+        const dz = wz - o.z;
+        const minR = (o.walkRadius ?? o.radius) + 0.42;
+        if (dx * dx + dz * dz < minR * minR) return false;
+      }
     }
     heightmap.getNormalAt(wx, wz, scratchNormal);
     return scratchNormal.y >= 0.72;
@@ -784,6 +990,7 @@ export function buildElevationArenaMap(
     terrain,
     terrainMaterial: terrainMat,
     obstacles,
+    registerObstacles,
     worldSize,
     riverWaterY,
     waterMaterial: waterMat,

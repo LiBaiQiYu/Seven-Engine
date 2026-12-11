@@ -1,5 +1,5 @@
 import { createModuleToken } from '@ure/core';
-import type { Vec3Like } from '@ure/math';
+import type { Vec3Like, Vector3 } from '@ure/math';
 
 export type AudioPlaybackState = 'stopped' | 'playing' | 'paused';
 
@@ -43,6 +43,7 @@ export interface AudioSourceOptions {
 export interface IAudioSource {
   readonly id: string;
   readonly clipId: string;
+  readonly position: Vector3;
   readonly state: AudioPlaybackState;
   readonly effectiveGain: number;
   readonly effectivePan: number;

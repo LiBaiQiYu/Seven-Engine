@@ -3,6 +3,7 @@ import { DebugDrawBuffer } from '@ure/debug';
 import { type EcsWorld, type EntityId, defineComponent } from '@ure/ecs';
 import { createBoxGeometry, createCylinderGeometry, createSphereGeometry } from '@ure/geometry';
 import { type Vec3Like, Vector3, clamp } from '@ure/math';
+import type { NavigationSystem, RvoAgentInput } from '@ure/nav';
 import type { ParticleSystem } from '@ure/particles';
 import {
   type IPhysicsWorld,
@@ -16,12 +17,45 @@ import {
   type PointLightData,
   createHologramParams,
   createPointLight,
+  createProceduralPbrTextures,
+  createStylizedMaterialParams,
 } from '@ure/renderer-core';
 import type { Scene, SceneNode } from '@ure/scene';
 import { checkHeightmapLineOfSight } from '@ure/terrain';
 import type { ArenaMapData } from './arena-map';
 import type { BlackHolePullSample } from './black-hole-ability';
 import type { ArenaVisionSystem, MinimapUnitMarker, WardVisionEntry } from './vision-system';
+
+export type CombatDamageKind = 'physical' | 'fire' | 'ice' | 'lightning' | 'void' | 'buff';
+
+export interface CombatFeedbackEvent {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly text: string;
+  readonly kind: CombatDamageKind;
+  readonly critical?: boolean | undefined;
+}
+
+export interface EnemyHudSnapshot {
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly trailHp: number;
+  readonly visible: boolean;
+  readonly trapped: boolean;
+}
+
+export interface WardHudSnapshot {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly remaining: number;
+  readonly maxDuration: number;
+}
 
 interface EnemyPatrolData {
   readonly name: string;
@@ -34,6 +68,13 @@ interface EnemyPatrolData {
   x: number;
   y: number;
   z: number;
+  vx: number;
+  vz: number;
+  hp: number;
+  readonly maxHp: number;
+  trailHp: number;
+  respawnTimer: number;
+  trapped: boolean;
   visible: boolean;
   readonly node: SceneNode;
 }
@@ -42,6 +83,7 @@ interface OrbData {
   readonly body: RigidBody;
   readonly node: SceneNode;
   ttl: number;
+  hitOnce: boolean;
 }
 
 interface WardEntityData {
@@ -49,6 +91,8 @@ interface WardEntityData {
   readonly y: number;
   readonly z: number;
   readonly radius: number;
+  remaining: number;
+  readonly maxDuration: number;
   readonly node: SceneNode;
   readonly light: PointLightData;
 }
@@ -60,6 +104,7 @@ const WardComp = defineComponent<WardEntityData>('arena.ward');
 const COLOR_LOS_CLEAR = { r: 0.22, g: 0.96, b: 0.48, a: 1 };
 const COLOR_LOS_BLOCKED = { r: 1.0, g: 0.28, b: 0.28, a: 1 };
 const COLOR_LOS_HIT = { r: 1.0, g: 0.72, b: 0.18, a: 1 };
+const COLOR_NAV_PATH = { r: 0.24, g: 0.92, b: 1.0, a: 1 };
 
 /**
  * ECS + Physics (`HeightfieldShape` + Trigger Rune + Bouncing Shock-Orbs) + High-Ground Enemy
@@ -88,11 +133,16 @@ export class ArenaEntityCoordinator {
 
   private readonly enemyMarkers: MinimapUnitMarker[] = [];
   private readonly visibleEnemyPositions: Vec3Like[] = [];
+  private readonly enemyHudSnapshots: EnemyHudSnapshot[] = [];
+  private readonly wardHudSnapshots: WardHudSnapshot[] = [];
   private readonly wardEntries: WardVisionEntry[] = [];
+  private readonly rvoAgentsScratch: RvoAgentInput[] = [];
+  private readonly rvoOutScratch = new Float32Array(32);
   private orbCounter = 0;
   private wardCounter = 0;
   private onBannerMessage: ((msg: string) => void) | null = null;
   private onOrbImpact: ((x: number, z: number) => void) | null = null;
+  private onCombatEvent: ((ev: CombatFeedbackEvent) => void) | null = null;
 
   public constructor(
     world: EcsWorld,
@@ -105,6 +155,7 @@ export class ArenaEntityCoordinator {
     materials: Map<string, Material>,
     onBannerMessage?: (msg: string) => void,
     onOrbImpact?: (x: number, z: number) => void,
+    onCombatEvent?: (ev: CombatFeedbackEvent) => void,
   ) {
     this.world = world;
     this.scene = scene;
@@ -115,6 +166,7 @@ export class ArenaEntityCoordinator {
     this.materials = materials;
     this.onBannerMessage = onBannerMessage ?? null;
     this.onOrbImpact = onOrbImpact ?? null;
+    this.onCombatEvent = onCombatEvent ?? null;
 
     // 1. Exact Terrain HeightfieldCollider in @ure/physics (zero coupling to @ure/terrain)
     const hm = map.heightmap;
@@ -228,6 +280,14 @@ export class ArenaEntityCoordinator {
             this.spawnBurst(0, runeY + 0.3, 0, 48);
             this.sfxChime.stop();
             this.sfxChime.play();
+            this.onCombatEvent?.({
+              x: 0,
+              y: runeY + 0.9,
+              z: 0,
+              text: '+高空视野 5.5s',
+              kind: 'buff',
+              critical: true,
+            });
             this.onBannerMessage?.('✨ 拾取河道神符：获得 5.5 秒高空无遮挡视野！');
           }
         }
@@ -289,15 +349,43 @@ export class ArenaEntityCoordinator {
     this.renderer.uploadMesh(wardStem);
     this.renderer.uploadMesh(wardOrb);
 
+    const metalSet = createProceduralPbrTextures('arena:enemy-metal', 'forged-metal', 128);
+    const metalAlbedo = this.renderer.uploadTexture(metalSet.albedo);
+    const metalNormal = this.renderer.uploadTexture(metalSet.normal);
+    const metalMr = this.renderer.uploadTexture(metalSet.metallicRoughness);
+
+    const bronzeSet = createProceduralPbrTextures('arena:ward-bronze', 'oxidized-bronze', 128);
+    const bronzeAlbedo = this.renderer.uploadTexture(bronzeSet.albedo);
+    const bronzeNormal = this.renderer.uploadTexture(bronzeSet.normal);
+    const bronzeMr = this.renderer.uploadTexture(bronzeSet.metallicRoughness);
+
     this.materials.set(
       'mat:arena-enemy-armor',
       new Material({
         id: 'mat:arena-enemy-armor',
         shadingModel: 'pbr',
-        baseColor: { r: 0.85, g: 0.16, b: 0.24, a: 1 },
-        emissiveColor: { r: 0.24, g: 0.03, b: 0.06, a: 1 },
-        metallic: 0.42,
-        roughness: 0.38,
+        baseColor: { r: 0.68, g: 0.11, b: 0.14, a: 1 },
+        baseColorTexture: metalAlbedo,
+        normalTexture: metalNormal,
+        normalScale: 1.25,
+        metallicRoughnessTexture: metalMr,
+        emissiveColor: { r: 0.1, g: 0.015, b: 0.02, a: 1 },
+        metallic: 0.62,
+        roughness: 0.42,
+        stylized: createStylizedMaterialParams({
+          triplanarScale: 1.2,
+          gradientStrength: 0.62,
+          gradientMinY: -0.58,
+          gradientMaxY: 0.58,
+          gradientBottomColor: { r: 0.54, g: 0.56, b: 0.64, a: 1 },
+          gradientTopColor: { r: 1.15, g: 1.08, b: 1.02, a: 1 },
+          rimColor: { r: 1.0, g: 0.3, b: 0.22, a: 1 },
+          rimIntensity: 0.68,
+          rimPower: 2.8,
+          rimSkyBias: 0.58,
+          highlightColor: { r: 1.0, g: 0.36, b: 0.18, a: 1 },
+          highlightIntensity: 0,
+        }),
       }),
     );
     this.materials.set(
@@ -309,6 +397,13 @@ export class ArenaEntityCoordinator {
         emissiveColor: { r: 0.95, g: 0.35, b: 0.12, a: 1 },
         metallic: 0.2,
         roughness: 0.25,
+        stylized: createStylizedMaterialParams({
+          rimColor: { r: 1.0, g: 0.45, b: 0.22, a: 1 },
+          rimIntensity: 0.85,
+          rimPower: 2.4,
+          highlightColor: { r: 1.0, g: 0.42, b: 0.18, a: 1 },
+          highlightIntensity: 0,
+        }),
       }),
     );
     this.materials.set(
@@ -327,10 +422,22 @@ export class ArenaEntityCoordinator {
       new Material({
         id: 'mat:arena-ward-gold',
         shadingModel: 'pbr',
-        baseColor: { r: 1.0, g: 0.82, b: 0.28, a: 1 },
-        emissiveColor: { r: 0.85, g: 0.62, b: 0.14, a: 1 },
-        metallic: 0.55,
-        roughness: 0.28,
+        baseColor: { r: 1.0, g: 0.88, b: 0.48, a: 1 },
+        baseColorTexture: bronzeAlbedo,
+        normalTexture: bronzeNormal,
+        normalScale: 1.2,
+        metallicRoughnessTexture: bronzeMr,
+        emissiveColor: { r: 0.68, g: 0.48, b: 0.12, a: 1 },
+        metallic: 0.72,
+        roughness: 0.36,
+        stylized: createStylizedMaterialParams({
+          triplanarScale: 1.3,
+          clearcoat: 0.4,
+          clearcoatRoughness: 0.16,
+          rimColor: { r: 1.0, g: 0.88, b: 0.42, a: 1 },
+          rimIntensity: 0.62,
+          rimPower: 2.8,
+        }),
       }),
     );
   }
@@ -390,6 +497,13 @@ export class ArenaEntityCoordinator {
         x: ax,
         y,
         z: az,
+        vx: 0,
+        vz: 0,
+        hp: 1000,
+        maxHp: 1000,
+        trailHp: 1000,
+        respawnTimer: 0,
+        trapped: false,
         visible: false,
         node: root,
       });
@@ -437,7 +551,7 @@ export class ArenaEntityCoordinator {
       8.5,
       `ward-light-${id}`,
     );
-    if (this.renderer.environment.pointLights.length < 4) {
+    if (this.renderer.environment.pointLights.length < 32) {
       this.renderer.environment.pointLights.push(light);
     }
 
@@ -447,13 +561,23 @@ export class ArenaEntityCoordinator {
       y,
       z,
       radius: 9.8,
+      remaining: 90,
+      maxDuration: 90,
       node: root,
       light,
     });
 
     this.spawnBurst(x, y + 1.0, z, 28);
+    this.sfxChime.position.set(x, y + 1.0, z);
     this.sfxChime.stop();
     this.sfxChime.play();
+    this.onCombatEvent?.({
+      x,
+      y: y + 1.5,
+      z,
+      text: '👁 守卫就位',
+      kind: 'buff',
+    });
     this.onBannerMessage?.(`👁 已在 ${this.map.classifyElevation(y)} 放置侦查守卫`);
   }
 
@@ -502,10 +626,91 @@ export class ArenaEntityCoordinator {
     node.transform.setPosition(startX, startY, startZ);
 
     const e = this.world.createEntity();
-    this.world.setComponent(e, OrbComp, { body, node, ttl: 4.5 });
+    this.world.setComponent(e, OrbComp, { body, node, ttl: 4.5, hitOnce: false });
     this.spawnBurst(startX, startY, startZ, 22);
+    this.sfxImpact.position.set(startX, startY, startZ);
     this.sfxImpact.stop();
     this.sfxImpact.play();
+  }
+
+  /** Apply tactical AoE/skill damage to alive enemies within `radius` and emit floating combat numbers. */
+  public applyAreaDamage(
+    cx: number,
+    cz: number,
+    radius: number,
+    amount: number,
+    kind: CombatDamageKind,
+    statusTag?: string,
+  ): number {
+    let hitCount = 0;
+    const rSq = radius * radius;
+    this.world.forEach1(EnemyComp, (_entity, enemy) => {
+      if (enemy.respawnTimer > 0) return;
+      const dx = enemy.x - cx;
+      const dz = enemy.z - cz;
+      if (dx * dx + dz * dz > rSq) return;
+      hitCount++;
+      const dealt = Math.round(amount);
+      enemy.hp = Math.max(0, enemy.hp - dealt);
+      const killed = enemy.hp <= 0;
+      if (killed) {
+        enemy.respawnTimer = 6.0;
+        enemy.node.setVisible(false);
+        this.spawnBurst(enemy.x, enemy.y + 0.9, enemy.z, 34);
+      }
+      if (enemy.visible || killed) {
+        const suffix = killed ? ' 击杀!' : statusTag ? ` ${statusTag}` : '';
+        this.onCombatEvent?.({
+          x: enemy.x,
+          y: enemy.y + 1.95,
+          z: enemy.z,
+          text: `-${dealt}${suffix}`,
+          kind,
+          critical: killed || dealt >= 240,
+        });
+      }
+    });
+    return hitCount;
+  }
+
+  /** Compute RVO crowd-avoidance velocities for hero (index 0) and alive enemy units. */
+  public solveCrowdRvo(
+    nav: NavigationSystem,
+    heroPos: Vec3Like,
+    heroVel: { readonly x: number; readonly z: number },
+    heroPrefVel: { readonly x: number; readonly z: number },
+  ): { readonly vx: number; readonly vz: number } {
+    this.rvoAgentsScratch.length = 0;
+    this.rvoAgentsScratch.push({
+      id: 'hero',
+      x: heroPos.x,
+      z: heroPos.z,
+      vx: heroVel.x,
+      vz: heroVel.z,
+      prefVx: heroPrefVel.x,
+      prefVz: heroPrefVel.z,
+      radius: 0.56,
+      maxSpeed: 5.4,
+    });
+    this.world.forEach1(EnemyComp, (_entity, enemy) => {
+      if (enemy.respawnTimer > 0) return;
+      this.rvoAgentsScratch.push({
+        id: enemy.name,
+        x: enemy.x,
+        z: enemy.z,
+        vx: enemy.vx,
+        vz: enemy.vz,
+        prefVx: enemy.vx,
+        prefVz: enemy.vz,
+        radius: 0.54,
+        maxSpeed: 3.6,
+      });
+    });
+    nav.crowdSolver.computeVelocities(this.rvoAgentsScratch, this.rvoOutScratch);
+    return {
+      vx: this.rvoOutScratch[0] ?? heroPrefVel.x,
+      vz: this.rvoOutScratch[1] ?? heroPrefVel.z,
+    };
   }
 
   public update(
@@ -514,6 +719,7 @@ export class ArenaEntityCoordinator {
     vision: ArenaVisionSystem,
     debugEnabled: boolean,
     sampleGravityPull?: (x: number, z: number) => BlackHolePullSample | null,
+    heroPath?: readonly { readonly x: number; readonly z: number }[],
   ): {
     readonly visibleEnemies: number;
     readonly totalEnemies: number;
@@ -543,13 +749,32 @@ export class ArenaEntityCoordinator {
 
     this.enemyMarkers.length = 0;
     this.visibleEnemyPositions.length = 0;
+    this.enemyHudSnapshots.length = 0;
     let visibleEnemies = 0;
     let totalEnemies = 0;
     const arenaLimit = this.map.worldSize * 0.5 - 1.4;
     this.world.forEach1(EnemyComp, (_entity, enemy) => {
       totalEnemies++;
+      if (enemy.respawnTimer > 0) {
+        enemy.respawnTimer -= dt;
+        enemy.visible = false;
+        enemy.node.setVisible(false);
+        if (enemy.respawnTimer <= 0) {
+          enemy.hp = enemy.maxHp;
+          enemy.trailHp = enemy.maxHp;
+          enemy.x = enemy.ax;
+          enemy.z = enemy.az;
+          enemy.phase = 0;
+          enemy.trapped = false;
+        }
+        return;
+      }
+
+      const prevX = enemy.x;
+      const prevZ = enemy.z;
       const pull = sampleGravityPull?.(enemy.x, enemy.z) ?? null;
-      if (!pull?.immobilized) {
+      enemy.trapped = Boolean(pull?.immobilized);
+      if (!enemy.trapped) {
         // Steer naturally toward patrol waypoint so gravitational pull genuinely displaces enemies
         enemy.phase += dt * enemy.speed;
         const t = 0.5 - 0.5 * Math.cos(enemy.phase);
@@ -567,12 +792,28 @@ export class ArenaEntityCoordinator {
       if (pull) {
         enemy.x = clamp(enemy.x + pull.pullX * dt, -arenaLimit, arenaLimit);
         enemy.z = clamp(enemy.z + pull.pullZ * dt, -arenaLimit, arenaLimit);
+        if (enemy.trapped) {
+          // Gentle continuous gravity crush DoT inside the Black Hole bind core
+          enemy.hp = Math.max(1, enemy.hp - 55 * dt);
+        }
       }
+      enemy.vx = dt > 1e-4 ? (enemy.x - prevX) / dt : 0;
+      enemy.vz = dt > 1e-4 ? (enemy.z - prevZ) / dt : 0;
       enemy.y = this.map.heightmap.getHeightAt(enemy.x, enemy.z);
+
+      // Slow regen out of combat + smooth white delayed-damage trailing HP bar
+      if (!enemy.trapped && enemy.hp < enemy.maxHp) {
+        enemy.hp = Math.min(enemy.maxHp, enemy.hp + 12 * dt);
+      }
+      if (enemy.trailHp > enemy.hp) {
+        enemy.trailHp = Math.max(enemy.hp, enemy.trailHp - 280 * dt);
+      } else {
+        enemy.trailHp = enemy.hp;
+      }
 
       enemy.visible = vision.isPointVisible(enemy.x, enemy.z, 0.28);
       enemy.node.setVisible(enemy.visible);
-      const liftY = pull?.immobilized
+      const liftY = enemy.trapped
         ? 0.34 + Math.sin(this.simTime * 11 + enemy.x) * 0.08
         : Math.abs(Math.sin(this.simTime * 5)) * 0.08;
       enemy.node.transform.setPosition(enemy.x, enemy.y + liftY, enemy.z);
@@ -580,13 +821,35 @@ export class ArenaEntityCoordinator {
         visibleEnemies++;
         this.visibleEnemyPositions.push({ x: enemy.x, y: enemy.y, z: enemy.z });
       }
+      this.enemyHudSnapshots.push({
+        name: enemy.name,
+        x: enemy.x,
+        y: enemy.y + liftY,
+        z: enemy.z,
+        hp: enemy.hp,
+        maxHp: enemy.maxHp,
+        trailHp: enemy.trailHp,
+        visible: enemy.visible,
+        trapped: enemy.trapped,
+      });
       this.enemyMarkers.push({ x: enemy.x, z: enemy.z, visible: enemy.visible });
     });
 
     const expiredOrbs: EntityId[] = [];
     this.world.forEach1(OrbComp, (entity, orb) => {
       orb.ttl -= dt;
-      orb.node.transform.setPosition(orb.body.position.x, orb.body.position.y, orb.body.position.z);
+      const ox = orb.body.position.x;
+      const oy = orb.body.position.y;
+      const oz = orb.body.position.z;
+      orb.node.transform.setPosition(ox, oy, oz);
+      if (!orb.hitOnce) {
+        const hits = this.applyAreaDamage(ox, oz, 1.35, 165, 'physical');
+        if (hits > 0) {
+          orb.hitOnce = true;
+          this.spawnBurst(ox, oy, oz, 22);
+          this.onOrbImpact?.(ox, oz);
+        }
+      }
       if (orb.ttl <= 0) {
         this.scene.destroyNode(orb.node);
         this.physics.removeBody(orb.body.id);
@@ -596,16 +859,35 @@ export class ArenaEntityCoordinator {
     for (const e of expiredOrbs) this.world.destroyEntity(e);
 
     this.wardEntries.length = 0;
-    this.world.forEach1(WardComp, (_entity, ward) => {
+    this.wardHudSnapshots.length = 0;
+    const expiredWards: EntityId[] = [];
+    this.world.forEach1(WardComp, (entity, ward) => {
+      ward.remaining -= dt;
+      if (ward.remaining <= 0) {
+        this.scene.destroyNode(ward.node);
+        const idx = this.renderer.environment.pointLights.indexOf(ward.light);
+        if (idx >= 0) this.renderer.environment.pointLights.splice(idx, 1);
+        expiredWards.push(entity);
+        return;
+      }
       const bob = Math.sin(this.simTime * 3.8 + ward.x) * 0.08;
       ward.node.transform.setPosition(ward.x, ward.y + bob, ward.z);
       this.wardEntries.push({ x: ward.x, z: ward.z, radius: ward.radius });
+      this.wardHudSnapshots.push({
+        x: ward.x,
+        y: ward.y + bob,
+        z: ward.z,
+        remaining: ward.remaining,
+        maxDuration: ward.maxDuration,
+      });
     });
+    for (const e of expiredWards) this.world.destroyEntity(e);
 
     this.debugLines.clear();
     if (debugEnabled) {
       const eyeY = heroPos.y + 0.9;
       this.world.forEach1(EnemyComp, (_entity, enemy) => {
+        if (enemy.respawnTimer > 0) return;
         const tgtY = enemy.y + 0.85;
         const los = checkHeightmapLineOfSight(
           this.map.heightmap,
@@ -639,9 +921,37 @@ export class ArenaEntityCoordinator {
           );
         }
       });
+
+      // Draw live @ure/nav smoothed A* path polyline when Debug mode is enabled
+      if (heroPath && heroPath.length > 0) {
+        let px = heroPos.x;
+        let pz = heroPos.z;
+        let py = heroPos.y + 0.22;
+        for (let i = 0; i < heroPath.length; i++) {
+          const wp = heroPath[i];
+          if (!wp) continue;
+          const wy = this.map.heightmap.getHeightAt(wp.x, wp.z) + 0.22;
+          this.debugLines.drawLine(
+            { x: px, y: py, z: pz },
+            { x: wp.x, y: wy, z: wp.z },
+            COLOR_NAV_PATH,
+          );
+          px = wp.x;
+          py = wy;
+          pz = wp.z;
+        }
+      }
     }
 
     return { visibleEnemies, totalEnemies, wardCount: this.wardEntries.length };
+  }
+
+  public getEnemyHudSnapshots(): readonly EnemyHudSnapshot[] {
+    return this.enemyHudSnapshots;
+  }
+
+  public getWardHudSnapshots(): readonly WardHudSnapshot[] {
+    return this.wardHudSnapshots;
   }
 
   public get isRuneActive(): boolean {
@@ -658,6 +968,74 @@ export class ArenaEntityCoordinator {
 
   public getEnemyMarkers(): readonly MinimapUnitMarker[] {
     return this.enemyMarkers;
+  }
+
+  public findVisibleEnemyAt(
+    worldX: number,
+    worldZ: number,
+    pickRadius: number = 1.35,
+  ): {
+    readonly name: string;
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+  } | null {
+    let best: {
+      readonly name: string;
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+    } | null = null;
+    let bestDist = pickRadius;
+    this.world.forEach1(EnemyComp, (_entity, enemy) => {
+      if (!enemy.visible) return;
+      const d = Math.hypot(enemy.x - worldX, enemy.z - worldZ);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = { name: enemy.name, x: enemy.x, y: enemy.y, z: enemy.z };
+      }
+    });
+    return best;
+  }
+
+  public getVisibleEnemyByName(name: string | null): {
+    readonly name: string;
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+  } | null {
+    if (!name) return null;
+    let found: {
+      readonly name: string;
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+    } | null = null;
+    this.world.forEach1(EnemyComp, (_entity, enemy) => {
+      if (enemy.visible && enemy.name === name) {
+        found = { name: enemy.name, x: enemy.x, y: enemy.y, z: enemy.z };
+      }
+    });
+    return found;
+  }
+
+  /** Update interactive crimson Fresnel hover highlight on enemy units near the ray hit point. */
+  public updateHoverHighlight(
+    worldX: number | null,
+    worldZ: number | null,
+  ): {
+    readonly name: string;
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+  } | null {
+    const hovered =
+      worldX !== null && worldZ !== null ? this.findVisibleEnemyAt(worldX, worldZ, 1.3) : null;
+    const armor = this.materials.get('mat:arena-enemy-armor')?.stylized;
+    const visor = this.materials.get('mat:arena-enemy-visor')?.stylized;
+    if (armor) armor.highlightIntensity = hovered ? 1.55 : 0;
+    if (visor) visor.highlightIntensity = hovered ? 1.35 : 0;
+    return hovered;
   }
 
   private spawnBurst(x: number, y: number, z: number, count: number): void {

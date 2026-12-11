@@ -1,5 +1,7 @@
 import { LIGHT_PROBE_GI_CHUNK } from './gi-shader-chunk';
+import { LIGHTS_UBO_CHUNK } from './gl-lights-ubo';
 import { PARALLAX_OCCLUSION_CHUNK } from './parallax-chunk';
+import { STYLIZED_PBR_CHUNK } from './stylized-pbr-chunk';
 import {
   NORMAL_PERTURB_CHUNK,
   OCT_NORMAL_CHUNK,
@@ -20,12 +22,12 @@ import { SURFACE_FX_CHUNK } from './surface-fx-chunk';
 export const PBR_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 
-#define MAX_POINT_LIGHTS 4
-
 in vec3 v_worldPos;
 in vec3 v_worldNormal;
 in vec2 v_uv;
 in vec4 v_shadowCoord;
+in float v_localY;
+in vec4 v_instanceColor;
 
 uniform vec4 u_baseColor;
 uniform vec3 u_emissive;
@@ -58,12 +60,6 @@ uniform vec3 u_sunDir;
 uniform vec3 u_sunColor;
 uniform float u_sunIntensity;
 
-uniform int u_pointLightCount;
-uniform vec3 u_pointLightPos[MAX_POINT_LIGHTS];
-uniform vec3 u_pointLightColor[MAX_POINT_LIGHTS];
-uniform float u_pointLightIntensity[MAX_POINT_LIGHTS];
-uniform float u_pointLightRange[MAX_POINT_LIGHTS];
-
 uniform int u_shadowEnabled;
 uniform float u_shadowBias;
 uniform float u_shadowNormalBias;
@@ -92,7 +88,9 @@ ${PBR_BRDF_CHUNK}
 ${WORLD_OVERLAY_CHUNK}
 ${LIGHT_PROBE_GI_CHUNK}
 ${SURFACE_FX_CHUNK}
+${LIGHTS_UBO_CHUNK}
 ${PARALLAX_OCCLUSION_CHUNK}
+${STYLIZED_PBR_CHUNK}
 ${OUTPUT_ENCODING_CHUNK}
 void main() {
   float dissolveEdge = 0.0;
@@ -108,20 +106,39 @@ void main() {
   vec3 sunL = normalize(u_sunDir);
   float wetMask = evaluateWetPuddleMask(v_worldPos, geomN, u_wetness, u_wetPuddleScale);
 
-  PomResult pom = evaluateParallaxOcclusion(v_worldPos, geomN, v_uv, V, sunL, wetMask);
+  bool useTriplanar = u_stylizedTriplanarScale > 0.001;
+  PomResult pom = PomResult(v_uv, geomN, 1.0, 1.0, 1.0);
+  if (!useTriplanar) {
+    pom = evaluateParallaxOcclusion(v_worldPos, geomN, v_uv, V, sunL, wetMask);
+  }
   vec2 uv = pom.uv;
 
-  vec4 texColor = u_hasBaseColorMap == 1 ? texture(u_baseColorMap, uv) : vec4(1.0);
-  vec3 texLinear = u_hasBaseColorMap == 1 ? pow(texColor.rgb, vec3(2.2)) : vec3(1.0);
-  vec4 albedo = vec4(u_baseColor.rgb * texLinear, u_baseColor.a * texColor.a);
+  vec4 albedo;
+  if (u_hasBaseColorMap == 1) {
+    if (useTriplanar) {
+      vec4 tri = sampleTriplanarSrgb(u_baseColorMap, v_worldPos, geomN, u_stylizedTriplanarScale);
+      albedo = vec4(u_baseColor.rgb * tri.rgb, u_baseColor.a * tri.a);
+    } else {
+      vec4 texColor = texture(u_baseColorMap, uv);
+      albedo = vec4(u_baseColor.rgb * pow(texColor.rgb, vec3(2.2)), u_baseColor.a * texColor.a);
+    }
+  } else {
+    albedo = u_baseColor;
+  }
+  albedo *= v_instanceColor;
+  albedo.rgb = applyStylizedVerticalGradient(albedo.rgb, v_localY);
   if (u_alphaCutoff > 0.0 && albedo.a < u_alphaCutoff) {
     discard;
   }
 
   vec3 N = pom.detailNormal;
   if (u_hasNormalMap == 1) {
-    vec3 mapN = texture(u_normalMap, uv).xyz;
-    N = perturbNormal(N, v_worldPos, uv, mapN, u_normalScale);
+    if (useTriplanar) {
+      N = perturbTriplanarNormal(u_normalMap, v_worldPos, geomN, u_stylizedTriplanarScale, u_normalScale);
+    } else {
+      vec3 mapN = texture(u_normalMap, uv).xyz;
+      N = perturbNormal(N, v_worldPos, uv, mapN, u_normalScale);
+    }
   }
   if (u_debugViewMode == 1) {
     outColor = vec4(N * 0.5 + 0.5, albedo.a);
@@ -139,7 +156,9 @@ void main() {
   float metallic = u_metallic;
   float roughness = u_roughness;
   if (u_hasMetallicRoughnessMap == 1) {
-    vec4 mr = texture(u_metallicRoughnessMap, uv);
+    vec4 mr = useTriplanar
+      ? sampleTriplanarLinear(u_metallicRoughnessMap, v_worldPos, geomN, u_stylizedTriplanarScale)
+      : texture(u_metallicRoughnessMap, uv);
     roughness *= mr.g;
     metallic *= mr.b;
   }
@@ -162,31 +181,35 @@ void main() {
 
   float ao = pom.cavityAo;
   if (u_hasOcclusionMap == 1) {
-    ao *= mix(1.0, texture(u_occlusionMap, uv).r, u_occlusionStrength);
+    float occVal = useTriplanar
+      ? sampleTriplanarLinear(u_occlusionMap, v_worldPos, geomN, u_stylizedTriplanarScale).r
+      : texture(u_occlusionMap, uv).r;
+    ao *= mix(1.0, occVal, u_occlusionStrength);
   }
 
   vec3 F0 = mix(vec3(mix(0.04, 0.075, wetMask)), albedo.rgb, metallic);
 
-  float sunNdotL = max(dot(N, sunL), 0.0);
+  float geomNdotL = max(dot(geomN, sunL), 0.0);
   float shadow = 1.0;
   if (u_shadowEnabled == 1) {
     if (u_csmCascadeCount > 1) {
       float viewZ = -dot(vec4(v_worldPos, 1.0), u_viewRow2);
-      vec3 biasedPos = v_worldPos + N * u_shadowNormalBias;
       shadow = sampleCsmShadow(
         u_shadowMap,
-        biasedPos,
+        v_worldPos,
+        geomN,
+        u_shadowNormalBias,
         viewZ,
         u_csmMatrices,
         u_csmSplits,
         u_csmCascadeCount,
         u_csmBlendFraction,
         u_shadowBias,
-        sunNdotL,
+        geomNdotL,
         u_shadowPcf
       );
     } else {
-      shadow = sampleDirectionalShadow(u_shadowMap, v_shadowCoord, u_shadowBias, sunNdotL, u_shadowPcf);
+      shadow = sampleDirectionalShadow(u_shadowMap, v_shadowCoord, u_shadowBias, geomNdotL, u_shadowPcf);
     }
   }
   shadow *= evaluateWorldCloudShadow(v_worldPos, sunL) * pom.selfShadow;
@@ -203,24 +226,8 @@ void main() {
     F0
   );
   Lo += evaluateSubsurfaceBounce(N, V, sunL, sunRadiance, albedo.rgb);
-
-  for (int i = 0; i < MAX_POINT_LIGHTS; i++) {
-    if (i >= u_pointLightCount) break;
-    vec3 toLight = u_pointLightPos[i] - v_worldPos;
-    float distSq = dot(toLight, toLight);
-    float dist = sqrt(max(distSq, 0.0001));
-    float range = max(u_pointLightRange[i], 0.001);
-    if (dist < range) {
-      float ratio = dist / range;
-      float r2 = ratio * ratio;
-      float window = clamp(1.0 - r2 * r2, 0.0, 1.0);
-      float atten = (window * window) / (distSq + 1.0);
-      vec3 radiance = u_pointLightColor[i] * (u_pointLightIntensity[i] * atten);
-      vec3 ptL = toLight / dist;
-      Lo += evaluateDirectPbr(N, V, ptL, radiance, albedo.rgb, metallic, roughness, F0);
-      Lo += evaluateSubsurfaceBounce(N, V, ptL, radiance, albedo.rgb);
-    }
-  }
+  Lo += evaluateClearcoatDirect(N, V, sunL, sunRadiance);
+  Lo += evaluateDynamicLights(v_worldPos, N, V, albedo.rgb, metallic, roughness, F0, true);
 
   vec3 ambient = vec3(0.0);
   if (u_giEnabled == 1) {
@@ -263,6 +270,9 @@ void main() {
       ao
     );
   }
+
+  ambient += evaluateClearcoatIbl(N, V, u_ambientSky, u_ambientGround, u_iblIntensity, ao);
+  Lo += evaluateStylizedRimAndHighlight(N, V);
 
   vec3 emissiveTex = u_hasEmissiveMap == 1 ? pow(texture(u_emissiveMap, uv).rgb, vec3(2.2)) : vec3(1.0);
   vec3 emissiveTerm = u_emissive * emissiveTex + u_dissolveEdgeColor * (u_dissolveEdgeIntensity * dissolveEdge * dissolveEdge);

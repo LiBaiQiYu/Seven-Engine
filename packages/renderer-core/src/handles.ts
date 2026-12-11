@@ -80,6 +80,16 @@ export interface PostProcessConfig {
   dofFocusRange?: number | undefined;
   /** Maximum bokeh blur radius in pixels `[1, 14]` (default `6`). */
   dofMaxBlur?: number | undefined;
+  /** Primary 3D Color Grading LUT (packed `size² × size` 2D strip, ADR-0026). */
+  lutTextureA?: TextureHandle | null | undefined;
+  /** Optional secondary 3D Color Grading LUT for zero-upload GPU crossfade (e.g. Day -> Night). */
+  lutTextureB?: TextureHandle | null | undefined;
+  /** Smooth crossfade factor `[0, 1]` between `lutTextureA` (`0`) and `lutTextureB` (`1`). */
+  lutBlend?: number | undefined;
+  /** Color grading LUT blend intensity `[0, 1]` (default `1.0`). */
+  lutIntensity?: number | undefined;
+  /** LUT cube dimension (`16` = `256×16` strip, default `16`). */
+  lutSize?: number | undefined;
 }
 
 /** Packed stride per GPU billboard instance (`[px, py, pz, size, r, g, b, a, rot, frame, sx, sy]`). */

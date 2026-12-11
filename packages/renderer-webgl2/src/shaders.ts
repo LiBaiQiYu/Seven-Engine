@@ -40,6 +40,8 @@ out vec3 v_worldPos;
 out vec3 v_worldNormal;
 out vec2 v_uv;
 out vec4 v_shadowCoord;
+out float v_localY;
+out vec4 v_instanceColor;
 ${FOLIAGE_WIND_VERTEX_CHUNK}
 void main() {
   vec4 localPos = vec4(a_position, 1.0);
@@ -60,6 +62,8 @@ void main() {
     worldPos.xyz += computeFoliageWindOffset(localPos.xyz, worldPos.xyz, u_model[3].xyz);
   }
   v_worldPos = worldPos.xyz;
+  v_localY = localPos.y;
+  v_instanceColor = vec4(1.0);
   vec3 wn = normalize(u_normalMatrix * localNorm);
   v_worldNormal = wn;
   v_uv = a_texcoord * u_uvScale + u_uvOffset;

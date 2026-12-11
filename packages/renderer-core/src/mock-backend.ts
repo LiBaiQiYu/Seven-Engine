@@ -16,6 +16,8 @@ import type {
   DrawDecalsCommand,
   DrawInstancedBillboardsCommand,
   DrawInstancedGrassCommand,
+  DrawInstancedMeshCommand,
+  DrawInstancedShadowCommand,
   DrawPrimitiveCommand,
   DrawRibbonsCommand,
   DrawShadowCasterCommand,
@@ -71,6 +73,8 @@ export class MockRenderBackend implements IRenderBackend {
   public recordedDebugLineVertices = 0;
   public recordedDecalCount = 0;
   public recordedGrassBlades = 0;
+  public recordedInstancedMeshes = 0;
+  public recordedInstancedShadows = 0;
   public recordedRibbonVertices = 0;
   public meshVertexUpdates = 0;
   public skyPassesExecuted = 0;
@@ -89,6 +93,8 @@ export class MockRenderBackend implements IRenderBackend {
   public postProcessHadSsr = false;
   public postProcessHadVolumetric = false;
   public postProcessHadContactShadows = false;
+  public postProcessHadGtao = false;
+  public postProcessHadLut = false;
   public postProcessHadTaa = false;
   public postProcessHadDof = false;
   public lastSceneTargetColorAttachments = 1;
@@ -324,6 +330,16 @@ export class MockRenderBackend implements IRenderBackend {
     this.recordedDecalCount += command.decals.length;
   }
 
+  public drawInstancedShadowCasters(command: DrawInstancedShadowCommand): void {
+    if (this._contextLost) return;
+    this.recordedInstancedShadows += command.batch.instanceCount;
+  }
+
+  public drawInstancedMesh(command: DrawInstancedMeshCommand): void {
+    if (this._contextLost) return;
+    this.recordedInstancedMeshes += command.batch.instanceCount;
+  }
+
   public drawInstancedGrass(command: DrawInstancedGrassCommand): void {
     if (this._contextLost) return;
     this.recordedGrassBlades += command.batch.instanceCount;
@@ -356,6 +372,8 @@ export class MockRenderBackend implements IRenderBackend {
     this.postProcessHadSsr = Boolean(ssr);
     this.postProcessHadVolumetric = Boolean(volumetric && volumetric.config.enabled);
     this.postProcessHadContactShadows = Boolean(volumetric && volumetric.contactShadowsEnabled);
+    this.postProcessHadGtao = Boolean(volumetric && volumetric.environment.gtao.enabled);
+    this.postProcessHadLut = Boolean(config.lutTextureA && (config.lutIntensity ?? 1) > 0.001);
     this.postProcessHadTaa = Boolean(taa && taa.config.enabled);
     this.postProcessHadDof = Boolean(config.dofEnabled);
     this.lastPostProcessDistortion = distortion ?? null;

@@ -11,6 +11,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@ure/math': resolve(rootDir, 'packages/math/src/index.ts'),
+      '@ure/nav': resolve(rootDir, 'packages/nav/src/index.ts'),
       '@ure/core': resolve(rootDir, 'packages/core/src/index.ts'),
       '@ure/ecs': resolve(rootDir, 'packages/ecs/src/index.ts'),
       '@ure/geometry': resolve(rootDir, 'packages/geometry/src/index.ts'),

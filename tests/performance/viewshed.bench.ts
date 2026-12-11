@@ -7,7 +7,12 @@ import {
   Skeleton,
   SkeletonInstance,
 } from '@ure/animation';
-import { Heightmap, HeightmapViewshedSolver, type ViewshedObserver } from '@ure/terrain';
+import {
+  Heightmap,
+  HeightmapViewshedSolver,
+  type ViewshedObserver,
+  type ViewshedOccluder,
+} from '@ure/terrain';
 
 function buildArenaHeightmap(): Heightmap {
   const n = 65;
@@ -30,8 +35,19 @@ function buildArenaHeightmap(): Heightmap {
 }
 
 const hm = buildArenaHeightmap();
+const forestOccluders: ViewshedOccluder[] = Array.from({ length: 84 }, (_, i) => {
+  const ang = (i / 84) * Math.PI * 2;
+  const ring = i % 2 === 0 ? 11.5 : 14.2;
+  return { x: Math.cos(ang) * ring, z: Math.sin(ang) * ring, radius: 0.68, height: 3.3 };
+});
 const solver64 = new HeightmapViewshedSolver(hm, { gridWidth: 64, gridHeight: 64 });
 const solver80 = new HeightmapViewshedSolver(hm, { gridWidth: 80, gridHeight: 80 });
+const solver128Forest = new HeightmapViewshedSolver(hm, {
+  gridWidth: 128,
+  gridHeight: 128,
+  polarRays: 360,
+  occluders: forestOccluders,
+});
 const observersSingle: ViewshedObserver[] = [
   { x: -1.4, z: 1.4, radius: 9.2, eyeHeight: 0.9, maxElevationGain: 1.05 },
 ];
@@ -79,6 +95,10 @@ describe('Viewshed & AnimationStateMachine Performance Benchmarks', () => {
 
   bench('HeightmapViewshedSolver 80x80 (1 hero + 3 wards)', () => {
     solver80.evaluate(observersMulti);
+  });
+
+  bench('HeightmapViewshedSolver 128x128 Polar (84 forest trees, 1 hero + 3 wards)', () => {
+    solver128Forest.evaluate(observersMulti);
   });
 
   bench('AnimationStateMachine.update (1,000 ticks steady state)', () => {

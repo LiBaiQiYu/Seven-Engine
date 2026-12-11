@@ -22,16 +22,16 @@ import {
   resetPerFrameStats,
 } from './render-backend';
 import {
-  DebugRenderPass,
   OpaqueRenderPass,
   ParticleRenderPass,
-  PostProcessRenderPass,
   type RenderPass,
   ShadowRenderPass,
   SkyRenderPass,
   TransparentRenderPass,
 } from './render-pass';
+import { DebugRenderPass, PostProcessRenderPass } from './postprocess-pass';
 import type { DecalDesc } from './decal';
+import type { InstancedMeshBatch } from './instanced-mesh';
 import type { GrassBatch } from './wind-grass';
 import { DecalRenderPass } from './decal-pass';
 import { DistortionRenderPass } from './distortion-pass';
@@ -216,6 +216,7 @@ export class ForwardRenderer {
     decals: readonly DecalDesc[] = [],
     grassBatches: readonly GrassBatch[] = [],
     ribbonBatches: readonly RibbonBatch[] = [],
+    instancedMeshBatches: readonly InstancedMeshBatch[] = [],
   ): Readonly<FrameRenderStats> {
     const startMs = nowMs();
     resetPerFrameStats(this._stats);
@@ -253,6 +254,7 @@ export class ForwardRenderer {
     const postEnabled = this.environment.postProcess.enabled && (postPass?.enabled ?? false);
     const needSurfaceMrt =
       this.environment.ssr.enabled ||
+      this.environment.gtao.enabled ||
       Boolean(this.environment.shadows.contactShadowsEnabled) ||
       decals.length > 0;
     const sceneColorAttachments = needSurfaceMrt ? 2 : 1;
@@ -345,6 +347,7 @@ export class ForwardRenderer {
       billboardBatches,
       ribbonBatches,
       grassBatches,
+      instancedMeshBatches,
       debugLines,
     };
 

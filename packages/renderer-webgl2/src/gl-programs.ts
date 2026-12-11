@@ -12,8 +12,18 @@ import {
 } from './distortion-shader';
 import { HIZ_COPY_FRAGMENT_SHADER, HIZ_DOWNSAMPLE_FRAGMENT_SHADER } from './gl-hiz-pyramid';
 import { GRASS_FRAGMENT_SHADER, GRASS_VERTEX_SHADER } from './grass-shader';
+import {
+  GTAO_BLUR_FRAGMENT_SHADER,
+  GTAO_COMPOSITE_FRAGMENT_SHADER,
+  GTAO_FRAGMENT_SHADER,
+} from './gtao-shaders';
+import { bindLightsUboBlock } from './gl-lights-ubo';
 import { type GlTextureRecord, createGlTexture, destroyGlTexture } from './gl-resources';
 import { type CompiledGlProgram, compileGlProgram } from './gl-utils';
+import {
+  INSTANCED_MESH_VERTEX_SHADER,
+  INSTANCED_SHADOW_VERTEX_SHADER,
+} from './instanced-mesh-shader';
 import { BILLBOARD_FX_FRAGMENT_SHADER, BILLBOARD_FX_VERTEX_SHADER } from './particle-fx-shader';
 import { RIBBON_FRAGMENT_SHADER, RIBBON_VERTEX_SHADER } from './ribbon-shader';
 import {
@@ -38,6 +48,7 @@ import {
 } from './ssr-resolve-shaders';
 import { SSR_TRACE_FRAGMENT_SHADER } from './ssr-trace-shader';
 import { DOF_BOKEH_FRAGMENT_SHADER, TAA_RESOLVE_FRAGMENT_SHADER } from './taa-dof-shaders';
+import { TERRAIN_SPLAT_FRAGMENT_SHADER } from './terrain-splat-shader';
 import { UNDERWATER_POST_FRAGMENT_SHADER } from './underwater-shader';
 import {
   VOLUMETRIC_BLUR_FRAGMENT_SHADER,
@@ -56,6 +67,9 @@ export interface GlBuiltInResources {
   readonly unlitProgram: CompiledGlProgram;
   readonly litProgram: CompiledGlProgram;
   readonly pbrProgram: CompiledGlProgram;
+  readonly instancedPbrProgram: CompiledGlProgram;
+  readonly instancedShadowProgram: CompiledGlProgram;
+  readonly terrainSplatProgram: CompiledGlProgram;
   readonly depthPrePassProgram: CompiledGlProgram;
   readonly refractionProgram: CompiledGlProgram;
   readonly waterProgram: CompiledGlProgram;
@@ -85,6 +99,9 @@ export interface GlBuiltInResources {
   readonly taaResolveProgram: CompiledGlProgram;
   readonly dofBokehProgram: CompiledGlProgram;
   readonly grassProgram: CompiledGlProgram;
+  readonly gtaoProgram: CompiledGlProgram;
+  readonly gtaoBlurProgram: CompiledGlProgram;
+  readonly gtaoCompositeProgram: CompiledGlProgram;
   readonly fullscreenVao: WebGLVertexArrayObject | null;
   readonly fallbackWhiteTex: GlTextureRecord;
 }
@@ -103,6 +120,27 @@ export function createBuiltInResources(gl: WebGL2RenderingContext): GlBuiltInRes
     LIT_BASIC_FRAGMENT_SHADER,
   );
   const pbrProgram = compileGlProgram(gl, 'ure.pbr', SHARED_VERTEX_SHADER, PBR_FRAGMENT_SHADER);
+  const instancedPbrProgram = compileGlProgram(
+    gl,
+    'ure.pbr-instanced',
+    INSTANCED_MESH_VERTEX_SHADER,
+    PBR_FRAGMENT_SHADER,
+  );
+  const instancedShadowProgram = compileGlProgram(
+    gl,
+    'ure.shadow-instanced',
+    INSTANCED_SHADOW_VERTEX_SHADER,
+    SHADOW_DEPTH_FRAGMENT_SHADER,
+  );
+  const terrainSplatProgram = compileGlProgram(
+    gl,
+    'ure.terrain-splat',
+    SHARED_VERTEX_SHADER,
+    TERRAIN_SPLAT_FRAGMENT_SHADER,
+  );
+  bindLightsUboBlock(gl, pbrProgram.program);
+  bindLightsUboBlock(gl, instancedPbrProgram.program);
+  bindLightsUboBlock(gl, terrainSplatProgram.program);
   const depthPrePassProgram = compileGlProgram(
     gl,
     'ure.depth-prepass',
@@ -272,6 +310,24 @@ export function createBuiltInResources(gl: WebGL2RenderingContext): GlBuiltInRes
     GRASS_VERTEX_SHADER,
     GRASS_FRAGMENT_SHADER,
   );
+  const gtaoProgram = compileGlProgram(
+    gl,
+    'ure.gtao',
+    POSTPROCESS_VERTEX_SHADER,
+    GTAO_FRAGMENT_SHADER,
+  );
+  const gtaoBlurProgram = compileGlProgram(
+    gl,
+    'ure.gtao-blur',
+    POSTPROCESS_VERTEX_SHADER,
+    GTAO_BLUR_FRAGMENT_SHADER,
+  );
+  const gtaoCompositeProgram = compileGlProgram(
+    gl,
+    'ure.gtao-composite',
+    POSTPROCESS_VERTEX_SHADER,
+    GTAO_COMPOSITE_FRAGMENT_SHADER,
+  );
   const fullscreenVao = gl.createVertexArray();
   const fallbackWhiteTex = createGlTexture(gl, {
     id: '__ure_fallback_white__',
@@ -290,6 +346,9 @@ export function createBuiltInResources(gl: WebGL2RenderingContext): GlBuiltInRes
     unlitProgram,
     litProgram,
     pbrProgram,
+    instancedPbrProgram,
+    instancedShadowProgram,
+    terrainSplatProgram,
     depthPrePassProgram,
     refractionProgram,
     waterProgram,
@@ -319,6 +378,9 @@ export function createBuiltInResources(gl: WebGL2RenderingContext): GlBuiltInRes
     dofBokehProgram,
     grassProgram,
     ribbonProgram,
+    gtaoProgram,
+    gtaoBlurProgram,
+    gtaoCompositeProgram,
     fullscreenVao,
     fallbackWhiteTex,
   };
@@ -330,6 +392,9 @@ export function disposeBuiltInResources(gl: WebGL2RenderingContext, res: GlBuilt
   gl.deleteProgram(res.unlitProgram.program);
   gl.deleteProgram(res.litProgram.program);
   gl.deleteProgram(res.pbrProgram.program);
+  gl.deleteProgram(res.instancedPbrProgram.program);
+  gl.deleteProgram(res.instancedShadowProgram.program);
+  gl.deleteProgram(res.terrainSplatProgram.program);
   gl.deleteProgram(res.depthPrePassProgram.program);
   gl.deleteProgram(res.refractionProgram.program);
   gl.deleteProgram(res.waterProgram.program);
@@ -359,4 +424,7 @@ export function disposeBuiltInResources(gl: WebGL2RenderingContext, res: GlBuilt
   gl.deleteProgram(res.taaResolveProgram.program);
   gl.deleteProgram(res.dofBokehProgram.program);
   gl.deleteProgram(res.grassProgram.program);
+  gl.deleteProgram(res.gtaoProgram.program);
+  gl.deleteProgram(res.gtaoBlurProgram.program);
+  gl.deleteProgram(res.gtaoCompositeProgram.program);
 }

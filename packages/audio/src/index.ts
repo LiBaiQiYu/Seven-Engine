@@ -1,4 +1,16 @@
 export {
+  type ProceduralSoundPreset,
+  WebAudioBackend,
+  type WebAudioBackendOptions,
+  type WebAudioBufferLike,
+  type WebAudioBufferSourceLike,
+  type WebAudioContextLike,
+  type WebAudioGainNodeLike,
+  type WebAudioNodeLike,
+  type WebAudioParamLike,
+  type WebAudioStereoPannerLike,
+} from './web-audio-backend';
+export {
   AudioListener,
   AudioModule,
   AudioSource,

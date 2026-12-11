@@ -9,6 +9,7 @@
     { "path": "./packages/camera" },
     { "path": "./packages/input" },
     { "path": "./packages/physics" },
+    { "path": "./packages/nav" },
     { "path": "./packages/animation" },
     { "path": "./packages/terrain" },
     { "path": "./packages/water" },

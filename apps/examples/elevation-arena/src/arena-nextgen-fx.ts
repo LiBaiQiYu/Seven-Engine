@@ -305,22 +305,45 @@ export class ArenaNextGenFxController {
     heroPos: Vec3Like,
     heroYaw: number,
     enemyPositions: readonly Vec3Like[],
+    aimTarget?: { readonly x: number; readonly z: number } | null,
   ): { readonly targetX: number; readonly targetZ: number; readonly lockedEnemy: boolean } {
     let bestTarget: Vec3Like | null = null;
-    let bestDistSq = 13.5 * 13.5;
-    for (const e of enemyPositions) {
-      const dx = e.x - heroPos.x;
-      const dz = e.z - heroPos.z;
-      const dSq = dx * dx + dz * dz;
-      if (dSq < bestDistSq) {
-        bestDistSq = dSq;
-        bestTarget = e;
+    if (aimTarget) {
+      // Snap to an enemy near the clicked cursor point (Dota 2 / LoL forgiving unit-lock radius)
+      let bestCursorDistSq = 2.6 * 2.6;
+      for (const e of enemyPositions) {
+        const dx = e.x - aimTarget.x;
+        const dz = e.z - aimTarget.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestCursorDistSq) {
+          bestCursorDistSq = dSq;
+          bestTarget = e;
+        }
+      }
+    } else {
+      let bestDistSq = 13.5 * 13.5;
+      for (const e of enemyPositions) {
+        const dx = e.x - heroPos.x;
+        const dz = e.z - heroPos.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestTarget = e;
+        }
       }
     }
 
     const lim = this.map.worldSize * 0.5 - 2.0;
-    const tx = bestTarget ? bestTarget.x : clamp(heroPos.x + Math.sin(heroYaw) * 5.8, -lim, lim);
-    const tz = bestTarget ? bestTarget.z : clamp(heroPos.z + Math.cos(heroYaw) * 5.8, -lim, lim);
+    const tx = bestTarget
+      ? bestTarget.x
+      : aimTarget
+        ? clamp(aimTarget.x, -lim, lim)
+        : clamp(heroPos.x + Math.sin(heroYaw) * 5.8, -lim, lim);
+    const tz = bestTarget
+      ? bestTarget.z
+      : aimTarget
+        ? clamp(aimTarget.z, -lim, lim)
+        : clamp(heroPos.z + Math.cos(heroYaw) * 5.8, -lim, lim);
     const groundY = this.map.heightmap.getHeightAt(tx, tz);
     const ty = bestTarget ? bestTarget.y + 0.95 : groundY + 0.85;
 

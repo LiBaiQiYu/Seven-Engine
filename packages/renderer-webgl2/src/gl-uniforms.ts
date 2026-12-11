@@ -1,7 +1,6 @@
 import {
   type DebugViewMode,
   type DrawPrimitiveCommand,
-  MAX_FORWARD_POINT_LIGHTS,
   MAX_GPU_SKIN_JOINTS,
   type PostProcessConfig,
   type ToneMappingMode,
@@ -16,10 +15,6 @@ import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
 export class UniformUploadScratch {
   public readonly identityMat4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   public readonly invViewProjection = new Float32Array(16);
-  public readonly pointPos = new Float32Array(MAX_FORWARD_POINT_LIGHTS * 3);
-  public readonly pointColor = new Float32Array(MAX_FORWARD_POINT_LIGHTS * 3);
-  public readonly pointIntensity = new Float32Array(MAX_FORWARD_POINT_LIGHTS);
-  public readonly pointRange = new Float32Array(MAX_FORWARD_POINT_LIGHTS);
 }
 
 export function debugViewModeToInt(mode: DebugViewMode | undefined): number {
@@ -77,10 +72,23 @@ export function uploadSkinningUniforms(
  * Upload per-draw transform, material, PBR textures, directional + point lights, shadow map,
  * GPU skinning matrices, and output-encoding uniforms for WebGL2 (ADR-0001, ADR-0006, ADR-0007).
  */
+export interface DrawUniformInput {
+  readonly material: DrawPrimitiveCommand['material'];
+  readonly environment: DrawPrimitiveCommand['environment'];
+  readonly camera: DrawPrimitiveCommand['camera'];
+  readonly shadowMap: DrawPrimitiveCommand['shadowMap'];
+  readonly lightViewProjection: DrawPrimitiveCommand['lightViewProjection'];
+  readonly csm?: DrawPrimitiveCommand['csm'];
+  readonly applyOutputEncoding: boolean;
+  readonly jointMatrices?: DrawPrimitiveCommand['jointMatrices'];
+  readonly modelMatrix?: { readonly elements: Float32Array } | undefined;
+  readonly normalMatrix?: { readonly elements: Float32Array } | undefined;
+}
+
 export function uploadDrawUniforms(
   gl: WebGL2RenderingContext,
   prog: CompiledGlProgram,
-  cmd: DrawPrimitiveCommand,
+  cmd: DrawUniformInput,
   primHasSkinning: boolean,
   textures: ReadonlyMap<string, GlTextureRecord>,
   shadowRecord: GlShadowMapRecord | null,
@@ -95,21 +103,25 @@ export function uploadDrawUniforms(
 
   uploadSkinningUniforms(gl, prog, primHasSkinning, cmd.jointMatrices);
 
-  gl.uniformMatrix4fv(
-    getCachedUniformLocation(gl, prog, 'u_model'),
-    false,
-    cmd.modelMatrix.elements,
-  );
+  if (cmd.modelMatrix) {
+    gl.uniformMatrix4fv(
+      getCachedUniformLocation(gl, prog, 'u_model'),
+      false,
+      cmd.modelMatrix.elements,
+    );
+  }
   gl.uniformMatrix4fv(
     getCachedUniformLocation(gl, prog, 'u_viewProjection'),
     false,
     cmd.camera.viewProjectionMatrix.elements,
   );
-  gl.uniformMatrix3fv(
-    getCachedUniformLocation(gl, prog, 'u_normalMatrix'),
-    false,
-    cmd.normalMatrix.elements,
-  );
+  if (cmd.normalMatrix) {
+    gl.uniformMatrix3fv(
+      getCachedUniformLocation(gl, prog, 'u_normalMatrix'),
+      false,
+      cmd.normalMatrix.elements,
+    );
+  }
   gl.uniformMatrix4fv(
     getCachedUniformLocation(gl, prog, 'u_lightViewProjection'),
     false,
@@ -291,33 +303,6 @@ export function uploadDrawUniforms(
 
   const aoTex = mat.occlusionTexture ? (textures.get(mat.occlusionTexture.id) ?? null) : null;
   bindTextureSlot(gl, prog, 3, 'u_occlusionMap', 'u_hasOcclusionMap', aoTex, fallbackWhite);
-
-  let activePoints = 0;
-  for (let i = 0; i < env.pointLights.length && activePoints < MAX_FORWARD_POINT_LIGHTS; i++) {
-    const light = env.pointLights[i];
-    if (!light || light.enabled === false || light.intensity <= 0) continue;
-    const base = activePoints * 3;
-    scratch.pointPos[base] = light.position.x;
-    scratch.pointPos[base + 1] = light.position.y;
-    scratch.pointPos[base + 2] = light.position.z;
-    scratch.pointColor[base] = light.color.r;
-    scratch.pointColor[base + 1] = light.color.g;
-    scratch.pointColor[base + 2] = light.color.b;
-    scratch.pointIntensity[activePoints] = light.intensity;
-    scratch.pointRange[activePoints] = light.range;
-    activePoints++;
-  }
-
-  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_pointLightCount'), activePoints);
-  if (activePoints > 0) {
-    gl.uniform3fv(getCachedUniformLocation(gl, prog, 'u_pointLightPos'), scratch.pointPos);
-    gl.uniform3fv(getCachedUniformLocation(gl, prog, 'u_pointLightColor'), scratch.pointColor);
-    gl.uniform1fv(
-      getCachedUniformLocation(gl, prog, 'u_pointLightIntensity'),
-      scratch.pointIntensity,
-    );
-    gl.uniform1fv(getCachedUniformLocation(gl, prog, 'u_pointLightRange'), scratch.pointRange);
-  }
 }
 
 export function uploadPostProcessUniforms(
@@ -328,10 +313,19 @@ export function uploadPostProcessUniforms(
   fullW: number = 1,
   fullH: number = 1,
   sharpenStrength: number = 0,
+  hasLutA: boolean = false,
+  hasLutB: boolean = false,
 ): void {
   const loc = (n: string) => getCachedUniformLocation(gl, prog, n);
   gl.uniform1i(loc('u_sceneColor'), 0);
   gl.uniform1i(loc('u_bloomMap'), 1);
+  gl.uniform1i(loc('u_lutA'), 2);
+  gl.uniform1i(loc('u_lutB'), 3);
+  gl.uniform1i(loc('u_hasLutA'), hasLutA ? 1 : 0);
+  gl.uniform1i(loc('u_hasLutB'), hasLutB ? 1 : 0);
+  gl.uniform1f(loc('u_lutBlend'), config.lutBlend ?? 0);
+  gl.uniform1f(loc('u_lutIntensity'), config.lutIntensity ?? 1);
+  gl.uniform1f(loc('u_lutSize'), config.lutSize ?? 16);
   gl.uniform1i(loc('u_bloomEnabled'), bloomActive ? 1 : 0);
   gl.uniform1f(loc('u_bloomIntensity'), config.bloomIntensity);
   gl.uniform1i(loc('u_toneMappingMode'), toneMappingToInt(config.toneMapping));

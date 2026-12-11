@@ -9,6 +9,7 @@ import type {
   RibbonBatch,
   ShadowMapHandle,
 } from './handles';
+import type { InstancedMeshBatch } from './instanced-mesh';
 import type { RenderEnvironment } from './lighting';
 import type {
   FrameRenderStats,
@@ -57,6 +58,7 @@ export interface RenderPassContext {
   readonly billboardBatches: readonly InstancedBillboardBatch[];
   readonly ribbonBatches: readonly RibbonBatch[];
   readonly grassBatches: readonly GrassBatch[];
+  readonly instancedMeshBatches: readonly InstancedMeshBatch[];
   readonly debugLines: DebugLinesBatch | null;
 }
 
@@ -81,6 +83,7 @@ export class ShadowRenderPass implements RenderPass {
 
     const cascadeCount = csm && csm.cascadeCount > 1 ? csm.cascadeCount : 1;
     const items = queue.opaqueItems;
+    const instanced = ctx.instancedMeshBatches;
     for (let c = 0; c < cascadeCount; c++) {
       const vpMat = csm && cascadeCount > 1 ? csm.cascadeMatrices[c] : lightViewProjection;
       if (!vpMat) continue;
@@ -100,6 +103,21 @@ export class ShadowRenderPass implements RenderPass {
             lightViewProjection: vpMat,
             jointMatrices: item.jointMatrices,
             material: item.material,
+            environment,
+          });
+          stats.shadowDrawCalls++;
+          stats.drawCalls++;
+        }
+      }
+      if (backend.drawInstancedShadowCasters && instanced.length > 0) {
+        for (let i = 0; i < instanced.length; i++) {
+          const batch = instanced[i];
+          if (!batch || batch.instanceCount <= 0) continue;
+          const casts = batch.castShadow ?? batch.material.castShadow;
+          if (!casts) continue;
+          backend.drawInstancedShadowCasters({
+            batch,
+            lightViewProjection: vpMat,
             environment,
           });
           stats.shadowDrawCalls++;
@@ -185,8 +203,31 @@ export class OpaqueRenderPass implements RenderPass {
       csm,
       applyOutputEncodingInMainPass,
       grassBatches,
+      instancedMeshBatches,
       stats,
     } = ctx;
+    if (backend.drawInstancedMesh && instancedMeshBatches.length > 0) {
+      for (let i = 0; i < instancedMeshBatches.length; i++) {
+        const batch = instancedMeshBatches[i];
+        if (!batch || batch.instanceCount <= 0) continue;
+        backend.setPipelineState(batch.material.getPipelineState());
+        backend.drawInstancedMesh({
+          batch,
+          camera,
+          environment,
+          shadowMap: batch.material.receiveShadow ? shadowMap : null,
+          lightViewProjection: batch.material.receiveShadow ? lightViewProjection : null,
+          csm: batch.material.receiveShadow ? csm : null,
+          applyOutputEncoding: applyOutputEncodingInMainPass,
+        });
+        stats.instancedMeshCalls++;
+        stats.instancedMeshInstances += batch.instanceCount;
+        stats.opaqueCalls++;
+        stats.drawCalls++;
+        stats.triangles += batch.mesh.triangleCount * batch.instanceCount;
+        stats.vertices += batch.mesh.vertexCount * batch.instanceCount;
+      }
+    }
     if (!backend.drawInstancedGrass || grassBatches.length === 0) return;
     for (let i = 0; i < grassBatches.length; i++) {
       const batch = grassBatches[i];
@@ -332,107 +373,5 @@ export class ParticleRenderPass implements RenderPass {
         stats.vertices += batch.vertexCount;
       }
     }
-  }
-}
-
-/** 3D debug wireframe overlay pass (colliders, AABBs, contacts, rays, frustums). */
-export class DebugRenderPass implements RenderPass {
-  public readonly name = 'debug';
-  public readonly inputs = ['scene-depth'] as const;
-  public readonly outputs = ['scene-color'] as const;
-  public enabled = true;
-
-  public execute(ctx: RenderPassContext): void {
-    const { backend, camera, environment, applyOutputEncodingInMainPass, debugLines, stats } = ctx;
-    if (!debugLines || debugLines.vertexCount < 2) return;
-    backend.drawDebugLines({
-      batch: debugLines,
-      camera,
-      environment,
-      applyOutputEncoding: applyOutputEncodingInMainPass,
-    });
-    stats.drawCalls++;
-    stats.vertices += debugLines.vertexCount;
-  }
-}
-
-/** Fullscreen post-processing pass (HDR Bloom, Tone Mapping, FXAA, Color Grading, Vignette & Gamma). */
-export class PostProcessRenderPass implements RenderPass {
-  public readonly name = 'postprocess';
-  public readonly inputs = ['scene-color'] as const;
-  public readonly outputs = ['backbuffer'] as const;
-  public enabled = true;
-
-  public execute(ctx: RenderPassContext): void {
-    const {
-      backend,
-      unjitteredCamera,
-      jitterNdcX,
-      jitterNdcY,
-      taaFrameIndex,
-      sceneTarget,
-      viewport,
-      environment,
-      activeDistortion,
-      shadowMap,
-      lightViewProjection,
-      csm,
-      stats,
-    } = ctx;
-    if (!sceneTarget || !environment.postProcess.enabled) return;
-    const underwater =
-      environment.underwater.enabled && environment.underwater.submersion > 0.001
-        ? {
-            config: environment.underwater,
-            camera: unjitteredCamera,
-            sun: environment.sun,
-            sky: environment.sky,
-          }
-        : null;
-    const ssr = environment.ssr.enabled
-      ? {
-          config: environment.ssr,
-          camera: unjitteredCamera,
-          environment,
-        }
-      : null;
-    const contactEnabled = Boolean(environment.shadows.contactShadowsEnabled);
-    const volumetric =
-      environment.volumetricFog.enabled || contactEnabled
-        ? {
-            config: environment.volumetricFog,
-            camera: unjitteredCamera,
-            environment,
-            shadowMap,
-            lightViewProjection,
-            csm,
-            contactShadowsEnabled: contactEnabled,
-            contactShadowLength: environment.shadows.contactShadowLength ?? 0.42,
-            contactShadowIntensity: environment.shadows.contactShadowIntensity ?? 0.55,
-          }
-        : null;
-    const needTaaInput = environment.taa.enabled || Boolean(environment.postProcess.dofEnabled);
-    const taa = needTaaInput
-      ? {
-          config: environment.taa,
-          unjitteredCamera,
-          jitterNdcX,
-          jitterNdcY,
-          frameIndex: taaFrameIndex,
-        }
-      : null;
-    backend.renderPostProcess(
-      sceneTarget,
-      viewport,
-      environment.postProcess,
-      activeDistortion,
-      underwater,
-      ssr,
-      volumetric,
-      taa,
-    );
-    stats.drawCalls++;
-    stats.postProcessActive = true;
-    stats.taaActive = environment.taa.enabled;
   }
 }

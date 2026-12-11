@@ -60,6 +60,7 @@ export {
   type AmbientLightData,
   type DirectionalLightData,
   type IShadowProjectionStrategy,
+  MAX_FORWARD_LIGHTS,
   MAX_FORWARD_POINT_LIGHTS,
   type PointLightData,
   type RenderEnvironment,
@@ -67,6 +68,7 @@ export {
   type ShadowConfig,
   type ShadowTechnique,
   type SkyConfig,
+  type SpotLightData,
   type WorldOverlayConfig,
   computeDirectionalShadowMatrix,
   computeShadowCascadeSplits,
@@ -75,6 +77,7 @@ export {
   createDefaultSkyConfig,
   createDefaultWorldOverlayConfig,
   createPointLight,
+  createSpotLight,
 } from './lighting';
 
 export {
@@ -82,6 +85,8 @@ export {
   type DrawDecalsCommand,
   type DrawInstancedBillboardsCommand,
   type DrawInstancedGrassCommand,
+  type DrawInstancedMeshCommand,
+  type DrawInstancedShadowCommand,
   type DrawPrimitiveCommand,
   type DrawRibbonsCommand,
   type DrawShadowCasterCommand,
@@ -103,16 +108,29 @@ export {
 export { type QueuedRenderItem, RenderQueue, type RenderSubmissionItem } from './render-queue';
 
 export {
-  DebugRenderPass,
   OpaqueRenderPass,
   ParticleRenderPass,
-  PostProcessRenderPass,
   type RenderPass,
   type RenderPassContext,
   ShadowRenderPass,
   SkyRenderPass,
   TransparentRenderPass,
 } from './render-pass';
+export { DebugRenderPass, PostProcessRenderPass } from './postprocess-pass';
+export {
+  type InstancedMeshBatch,
+  MESH_INSTANCE_FLOATS,
+  packMeshInstance,
+  packMeshInstanceTRS,
+} from './instanced-mesh';
+export {
+  COLOR_LUT_SIZE,
+  type ColorGradingLutPreset,
+  type DayNightAtmosphereSample,
+  applyDayNightToEnvironment,
+  createColorGradingLutDesc,
+  evaluateDayNightCycle,
+} from './color-grading-lut';
 export {
   RenderGraph,
   type RenderGraphHazard,
@@ -199,6 +217,29 @@ export {
   createDefaultWaterMaterialParams,
 } from './water-params';
 
+export {
+  type GtaoConfig,
+  type GtaoDebugView,
+  type StylizedMaterialParams,
+  type StylizedMaterialParamsOptions,
+  type TerrainSplatParams,
+  type TerrainSplatParamsOptions,
+  createDefaultGtaoConfig,
+  createStylizedMaterialParams,
+  createTerrainSplatParams,
+} from './material-stylized';
+export {
+  type ProceduralMaterialPreset,
+  type ProceduralPbrTextureSet,
+  type ProceduralSurfaceSample,
+  createProceduralPbrTextures,
+  evaluateProceduralMaterialSample,
+  getPresetNormalStrength,
+} from './procedural-materials';
+export {
+  type TerrainAtlasTextureSet,
+  createTerrainAtlasTextures,
+} from './procedural-terrain-atlases';
 export { createBevelNormalMapDesc, createCheckerTextureDesc } from './procedural-textures';
 export {
   type FoliageWindParams,

@@ -18,12 +18,14 @@ import {
   BILLBOARD_INSTANCE_FLOATS,
   DEBUG_LINE_FLOATS,
   ForwardRenderer,
+  MESH_INSTANCE_FLOATS,
   Material,
   RENDERER_TOKEN,
   RIBBON_VERTEX_FLOATS,
   type RenderCameraView,
   RendererModule,
   bakeIrradianceVolume,
+  createColorGradingLutDesc,
   createDissolveParams,
   createFoliageWindParams,
   createHologramParams,
@@ -31,7 +33,13 @@ import {
   createLocalFogVolume,
   createParallaxParams,
   createPointLight,
+  createProceduralPbrTextures,
+  createSpotLight,
+  createStylizedMaterialParams,
   createSubsurfaceParams,
+  createTerrainAtlasTextures,
+  createTerrainSplatParams,
+  packMeshInstanceTRS,
 } from '@ure/renderer-core';
 import {
   TF_PARTICLE_STRIDE_FLOATS,
@@ -65,6 +73,7 @@ interface GlSpyMetrics {
   colorMaskHistory: boolean[];
   uniform3fvCount: number;
   matrixTransposeFlags: boolean[];
+  shaderSources: string[];
 }
 
 function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetrics } {
@@ -93,6 +102,7 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     colorMaskHistory: [],
     uniform3fvCount: 0,
     matrixTransposeFlags: [],
+    shaderSources: [],
   };
 
   const glStub = {
@@ -102,6 +112,8 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     LINK_STATUS: 0x8b82,
     ARRAY_BUFFER: 0x8892,
     ELEMENT_ARRAY_BUFFER: 0x8893,
+    UNIFORM_BUFFER: 0x8a11,
+    INVALID_INDEX: 0xffffffff,
     TRANSFORM_FEEDBACK_BUFFER: 0x8c8e,
     TRANSFORM_FEEDBACK: 0x8e22,
     INTERLEAVED_ATTRIBS: 0x8c8c,
@@ -121,6 +133,9 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     TEXTURE_2D: 0x0de1,
     TEXTURE0: 0x84c0,
     TEXTURE1: 0x84c1,
+    TEXTURE2: 0x84c2,
+    TEXTURE3: 0x84c3,
+    TEXTURE4: 0x84c4,
     TEXTURE5: 0x84c5,
     UNPACK_ALIGNMENT: 0x0cf5,
     RGBA8: 0x8058,
@@ -208,7 +223,9 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
       spy.liveShaders.add(obj);
       return obj;
     },
-    shaderSource: () => {},
+    shaderSource: (_s: object, src: string) => {
+      spy.shaderSources.push(src);
+    },
     compileShader: () => {},
     getShaderParameter: () => true,
     getShaderInfoLog: () => '',
@@ -228,6 +245,8 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
       spy.livePrograms.delete(p);
     },
     getUniformLocation: (_prog: object, name: string) => ({ name }),
+    getUniformBlockIndex: () => 0,
+    uniformBlockBinding: () => {},
     useProgram: () => {},
 
     createVertexArray: () => {
@@ -257,6 +276,7 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     enableVertexAttribArray: () => {},
     vertexAttribPointer: () => {},
     vertexAttribDivisor: () => {},
+    disableVertexAttribArray: () => {},
     transformFeedbackVaryings: () => {},
     createTransformFeedback: () => {
       const obj = {};
@@ -438,7 +458,7 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     expect(caps.hasBackend('webgl2')).toBe(true);
     expect(caps.getLimit('webgl2', 'maxTextureSize')).toBe(8192);
     expect(spy.liveShaders.size).toBe(0);
-    expect(spy.livePrograms.size).toBe(32); // 31 prior + Camera-Facing HDR Ribbon program
+    expect(spy.livePrograms.size).toBe(38); // 36 prior + Instanced PBR & Instanced Shadow programs
 
     const renderer = new ForwardRenderer(backend);
     const box = renderer.uploadMesh(createBoxGeometry());
@@ -490,7 +510,7 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     expect(spy.drawElementsInstancedCalls).toBe(1); // 1 GPU-instanced draw for 32 particles
     expect(spy.drawArraysCalls).toBe(7); // 1 sky + 1 debug lines + 3 bloom + 1 composite + 1 fxaa
     expect(spy.colorMaskHistory).toEqual([false, true]);
-    expect(spy.uniform3fvCount).toBeGreaterThanOrEqual(4);
+    expect(spy.bufferSubDataCalls).toBeGreaterThanOrEqual(1); // LightsBlock UBO uploaded once per frame
     expect(spy.matrixTransposeFlags.every((flag) => flag === false)).toBe(true);
     renderer.environment.debugViewMode = 'none';
 
@@ -585,8 +605,8 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     ]);
 
     const handle = renderer.uploadMesh(skinnedMesh);
-    // 3 mesh buffers (VBO + skinVBO + IBO) + 4 billboard buffers + 1 debug-line VBO + 2 decal cube + 1 ribbon VBO
-    expect(spy.liveBuffers.size).toBe(11);
+    // 3 mesh buffers (VBO + skinVBO + IBO) + 4 billboard buffers + 1 debug-line VBO + 2 decal cube + 1 ribbon VBO + 1 Lights UBO
+    expect(spy.liveBuffers.size).toBe(12);
 
     const jointMats = new Float32Array(32);
     jointMats.set(new Matrix4().identity().elements, 0);
@@ -1495,6 +1515,338 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     expect(spy.liveTextures.size).toBe(0);
     expect(spy.livePrograms.size).toBe(0);
     expect(spy.liveVaos.size).toBe(0);
+    expect(spy.liveBuffers.size).toBe(0);
+  });
+
+  it('executes Phase 7 4-layer Terrain Splat, Stylized Triplanar/Rim PBR, and Half-Res Bilateral GTAO with context recovery and zero leaks', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const { canvas, emit } = createFakeCanvas(gl);
+    const backend = new WebGL2Backend({ canvas });
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+
+    const atlases = createTerrainAtlasTextures(
+      'gl-p7-atlas',
+      ['moss-grass', 'packed-dirt', 'stone-flagstone', 'cliff-rock'],
+      32,
+    );
+    const weightTex = renderer.createCheckerTexture('gl-p7-weights', 16, 4);
+    const albedoAtlas = renderer.uploadTexture(atlases.albedoAtlas);
+    const nhAtlas = renderer.uploadTexture(atlases.normalHeightAtlas);
+
+    const pbrSet = createProceduralPbrTextures('gl-p7-cliff', 'cliff-rock', 32);
+    const pbrAlbedo = renderer.uploadTexture(pbrSet.albedo);
+    const pbrNorm = renderer.uploadTexture(pbrSet.normal);
+    const pbrMr = renderer.uploadTexture(pbrSet.metallicRoughness);
+
+    const terrainMat = new Material({
+      id: 'gl-p7-terrain',
+      shadingModel: 'pbr',
+      terrainSplat: createTerrainSplatParams({
+        weightMap: weightTex,
+        albedoAtlas,
+        normalHeightAtlas: nhAtlas,
+        pomScale: 0.06,
+        pomSteps: 12,
+      }),
+    });
+    const pillarMat = new Material({
+      id: 'gl-p7-pillar',
+      shadingModel: 'pbr',
+      baseColorTexture: pbrAlbedo,
+      normalTexture: pbrNorm,
+      metallicRoughnessTexture: pbrMr,
+      stylized: createStylizedMaterialParams({
+        triplanarScale: 0.45,
+        gradientStrength: 0.65,
+        rimIntensity: 0.75,
+        highlightIntensity: 1.2,
+        clearcoat: 0.35,
+      }),
+    });
+
+    const mesh = renderer.uploadMesh(createBoxGeometry({ id: 'gl-p7-box' }));
+    renderer.environment.gtao.enabled = true;
+    renderer.environment.gtao.radius = 1.4;
+    renderer.environment.gtao.intensity = 0.85;
+    renderer.environment.volumetricFog.enabled = false;
+    renderer.environment.ssr.enabled = false;
+
+    const vp = computeViewportMetrics(
+      { logicalWidth: 640, logicalHeight: 400, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+
+    const arraysBefore = spy.drawArraysCalls;
+    const stats = renderer.renderFrame(createCameraView(), vp, [
+      { mesh, material: terrainMat, worldMatrix: new Matrix4() },
+      { mesh, material: pillarMat, worldMatrix: new Matrix4() },
+    ]);
+
+    expect(stats.opaqueCalls).toBe(2);
+    expect(stats.postProcessActive).toBe(true);
+    // Half-res GTAO (1) + Blur H/V (2) + Full-res Composite (1) + Bloom + Final Composite + FXAA
+    expect(spy.drawArraysCalls - arraysBefore).toBeGreaterThanOrEqual(6);
+
+    // Verify clean WebGL context loss & restoration with GTAO pipeline
+    let prevented = false;
+    emit('webglcontextlost', {
+      preventDefault: () => {
+        prevented = true;
+      },
+    } as unknown as Event);
+    spy.livePrograms.clear();
+    spy.liveVaos.clear();
+    spy.liveBuffers.clear();
+    spy.liveTextures.clear();
+    spy.liveFramebuffers.clear();
+    spy.liveRenderbuffers.clear();
+    expect(prevented).toBe(true);
+    expect(backend.isContextLost).toBe(true);
+    emit('webglcontextrestored', {} as Event);
+    expect(backend.isContextLost).toBe(false);
+    renderer.renderFrame(createCameraView(), vp, [
+      { mesh, material: terrainMat, worldMatrix: new Matrix4() },
+      { mesh, material: pillarMat, worldMatrix: new Matrix4() },
+    ]);
+
+    renderer.dispose();
+    backend.dispose();
+    expect(spy.liveFramebuffers.size).toBe(0);
+    expect(spy.liveTextures.size).toBe(0);
+    expect(spy.livePrograms.size).toBe(0);
+    expect(spy.liveVaos.size).toBe(0);
+    expect(spy.liveBuffers.size).toBe(0);
+  });
+
+  it('executes Phase 8 32-light UBO (Point + Spot), Dual 3D LUT crossfade, and Generic GPU Instanced Mesh + CSM Shadows with zero leaks', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const { canvas, emit } = createFakeCanvas(gl);
+    const backend = new WebGL2Backend({ canvas });
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+
+    // Register 34 point lights + 4 spotlights (38 > 32) to test camera-proximity UBO prioritization
+    for (let i = 0; i < 34; i++) {
+      renderer.environment.pointLights.push(
+        createPointLight(
+          { x: i - 17, y: 2, z: (i % 5) - 2 },
+          { r: 1, g: 0.7, b: 0.3, a: 1 },
+          6,
+          12,
+        ),
+      );
+    }
+    for (let i = 0; i < 4; i++) {
+      renderer.environment.spotLights.push(
+        createSpotLight(
+          { x: i * 4 - 6, y: 6, z: 0 },
+          { x: 0, y: -1, z: 0 },
+          { r: 0.3, g: 0.85, b: 1.0, a: 1 },
+          14,
+          14,
+          0.25,
+          0.55,
+        ),
+      );
+    }
+
+    // Upload dual 3D LUT strips (`dota-day` -> `dota-night`)
+    const lutDay = renderer.uploadTexture(createColorGradingLutDesc('gl-p8-day', 'dota-day'));
+    const lutNight = renderer.uploadTexture(createColorGradingLutDesc('gl-p8-night', 'dota-night'));
+    renderer.environment.postProcess.lutTextureA = lutDay;
+    renderer.environment.postProcess.lutTextureB = lutNight;
+    renderer.environment.postProcess.lutBlend = 0.65;
+    renderer.environment.postProcess.lutIntensity = 0.9;
+
+    // Build a 48-instance GPU mesh batch with version caching
+    const treeMesh = renderer.uploadMesh(createBoxGeometry({ id: 'gl-p8-tree' }));
+    const treeMat = new Material({
+      id: 'gl-p8-tree-mat',
+      shadingModel: 'pbr',
+      foliageWind: createFoliageWindParams({ trunkStrength: 0.12 }),
+    });
+    const instData = new Float32Array(48 * MESH_INSTANCE_FLOATS);
+    for (let i = 0; i < 48; i++) {
+      packMeshInstanceTRS(instData, i, { x: i * 0.5 - 12, y: 0, z: -4 }, i * 0.3, 1, 1.4, 1);
+    }
+    const batch = {
+      id: 'gl-p8-grove',
+      mesh: treeMesh,
+      material: treeMat,
+      instanceData: instData,
+      instanceCount: 48,
+      castShadow: true,
+      version: 1,
+    };
+
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+    const instBefore = spy.drawElementsInstancedCalls;
+    const stats1 = renderer.renderFrame(
+      createCameraView(),
+      vp,
+      [],
+      undefined,
+      0xffffffff,
+      [],
+      null,
+      [],
+      [],
+      [],
+      [batch],
+    );
+    expect(stats1.instancedMeshCalls).toBe(1);
+    expect(stats1.instancedMeshInstances).toBe(48);
+    expect(stats1.shadowDrawCalls).toBeGreaterThanOrEqual(1);
+    expect(spy.drawElementsInstancedCalls - instBefore).toBeGreaterThanOrEqual(2); // shadow + main
+
+    // Frame 2 with unchanged batch.version should skip instance bufferSubData upload (only Lights UBO uploads once)
+    const subDataBefore = spy.bufferSubDataCalls;
+    renderer.renderFrame(
+      createCameraView(),
+      vp,
+      [],
+      undefined,
+      0xffffffff,
+      [],
+      null,
+      [],
+      [],
+      [],
+      [batch],
+    );
+    expect(spy.bufferSubDataCalls - subDataBefore).toBe(1);
+
+    // Context lost & restored recovery for Lights UBO + Instanced Mesh cache
+    emit('webglcontextlost', { preventDefault: () => {} } as unknown as Event);
+    spy.livePrograms.clear();
+    spy.liveVaos.clear();
+    spy.liveBuffers.clear();
+    spy.liveTextures.clear();
+    spy.liveFramebuffers.clear();
+    spy.liveRenderbuffers.clear();
+    emit('webglcontextrestored', {} as Event);
+    renderer.renderFrame(
+      createCameraView(),
+      vp,
+      [],
+      undefined,
+      0xffffffff,
+      [],
+      null,
+      [],
+      [],
+      [],
+      [batch],
+    );
+
+    renderer.dispose();
+    backend.dispose();
+    expect(spy.liveFramebuffers.size).toBe(0);
+    expect(spy.liveTextures.size).toBe(0);
+    expect(spy.livePrograms.size).toBe(0);
+    expect(spy.liveVaos.size).toBe(0);
+    expect(spy.liveBuffers.size).toBe(0);
+  });
+
+  it('uses scale-invariant cotangent frames and binary-search POM refinement with zero distance-underflow cutoffs', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const { canvas } = createFakeCanvas(gl);
+    const caps = new CapabilityRegistry();
+    const backend = new WebGL2Backend({ canvas });
+    backend.initialize(caps);
+
+    const cotangentShaders = spy.shaderSources.filter((src) => src.includes('dp2perp'));
+    expect(cotangentShaders.length).toBeGreaterThanOrEqual(3);
+    for (const src of cotangentShaders) {
+      expect(src).not.toMatch(/maxLen\s*[<>]\s*1e-10/);
+      expect(src).toContain('scaleP');
+      expect(src).toContain('scaleUv');
+    }
+
+    const terrainPomShader = spy.shaderSources.find((src) => src.includes('evaluateTerrainPom('));
+    expect(terrainPomShader).toBeDefined();
+    expect(terrainPomShader).toContain('midUv');
+    expect(terrainPomShader).toContain('lodFade');
+
+    backend.dispose();
+    expect(spy.livePrograms.size).toBe(0);
+  });
+
+  it('supports MOBA tactical decals (move-click, target-ring, skillshot-line) and organic quintic vision edges', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const { canvas } = createFakeCanvas(gl);
+    const caps = new CapabilityRegistry();
+    const backend = new WebGL2Backend({ canvas });
+    backend.initialize(caps);
+    const renderer = new ForwardRenderer(backend);
+
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.balanced,
+    );
+    backend.resize(vp.physicalWidth, vp.physicalHeight);
+
+    const box = renderer.uploadMesh(createBoxGeometry());
+    const mat = new Material({ id: 'mat-tactical-floor', shadingModel: 'pbr' });
+    const drawsBefore = spy.drawElementsCalls;
+
+    renderer.renderFrame(
+      createCameraView(),
+      vp,
+      [{ mesh: box, material: mat, worldMatrix: new Matrix4() }],
+      undefined,
+      0xffffffff,
+      [],
+      null,
+      [
+        {
+          id: 'tactical-move',
+          position: { x: 0, y: 0, z: 0 },
+          size: { x: 1.8, y: 2, z: 1.8 },
+          pattern: 'move-click',
+          phase: 0.35,
+          opacity: 0.95,
+        },
+        {
+          id: 'tactical-ring',
+          position: { x: 2, y: 0, z: 0 },
+          size: { x: 4, y: 2, z: 4 },
+          pattern: 'target-ring',
+          phase: 1.2,
+          opacity: 0.85,
+        },
+        {
+          id: 'tactical-line',
+          position: { x: 0, y: 0, z: 3 },
+          size: { x: 1.2, y: 2, z: 6 },
+          pattern: 'skillshot-line',
+          phase: 0.8,
+          opacity: 0.85,
+        },
+      ],
+    );
+
+    expect(spy.drawElementsCalls - drawsBefore).toBeGreaterThanOrEqual(4);
+
+    const decalFrag = spy.shaderSources.find((src) => src.includes('u_pattern == 7'));
+    expect(decalFrag).toBeDefined();
+    expect(decalFrag).toContain('u_pattern == 8');
+    expect(decalFrag).toContain('chevrons');
+
+    const overlayShaders = spy.shaderSources.filter((src) => src.includes('applyWorldOverlay('));
+    expect(overlayShaders.length).toBeGreaterThanOrEqual(4);
+    for (const src of overlayShaders) {
+      expect(src).toContain('smoothUv');
+      expect(src).toContain('frontierVeil');
+    }
+
+    renderer.dispose();
+    backend.dispose();
+    expect(spy.livePrograms.size).toBe(0);
     expect(spy.liveBuffers.size).toBe(0);
   });
 });

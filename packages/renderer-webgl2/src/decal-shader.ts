@@ -175,7 +175,7 @@ void main() {
     alphaMask = clamp(ring1 + ring2 + rays * 0.55, 0.0, 1.0);
     emissiveMask = alphaMask;
     surfaceMask = ring1 * 0.5;
-  } else {
+  } else if (u_pattern == 6) {
     // Pattern 6: Dendritic Glacial Frost & Cracked Ice Sheet (ADR-0024)
     float n = decalFbm(p * 3.8 + vec2(2.1, -1.7));
     float hexAng = abs(mod(ang + 3.14159, 1.0472) - 0.5236);
@@ -188,6 +188,82 @@ void main() {
     alphaMask = clamp(iceSheet * 0.86 + spokes * 0.45, 0.0, 0.96);
     emissiveMask = clamp(spokes * 0.75 + frostRim * 0.85 + subVeins * 0.42, 0.0, 1.0);
     surfaceMask = iceSheet * 0.85;
+  } else if (u_pattern == 7) {
+    // Pattern 7: MOBA Right-Click Move Confirmation (4 converging diagonal double-chevrons + crisp ripple)
+    float t = clamp(u_phase, 0.0, 1.0);
+    float ease = 1.0 - pow(1.0 - t, 3.0);
+    float aa = max(fwidth(r), 0.01);
+    vec2 ap = abs(p);
+    float diagU = (ap.x + ap.y) * 0.70710678;
+    float diagV = abs(ap.x - ap.y) * 0.70710678;
+
+    float tipR = mix(0.72, 0.16, ease);
+    float armSpan1 = 0.22;
+    float dWing1 = length(vec2(abs((diagU - tipR) - clamp(diagV, 0.0, armSpan1) * 0.92), max(0.0, diagV - armSpan1)));
+    float chev1 = 1.0 - smoothstep(0.028, 0.044 + aa, dWing1);
+
+    float armSpan2 = 0.14;
+    float dWing2 = length(vec2(abs((diagU - (tipR + 0.17)) - clamp(diagV, 0.0, armSpan2) * 0.92), max(0.0, diagV - armSpan2)));
+    float chev2 = (1.0 - smoothstep(0.018, 0.032 + aa, dWing2)) * (1.0 - t * 0.65) * 0.78;
+
+    float ringR = mix(0.14, 0.94, ease);
+    float ripple = (1.0 - smoothstep(0.014, 0.030 + aa, abs(r - ringR))) * (1.0 - t) * 0.92;
+    float diamond = (1.0 - smoothstep(0.075, 0.115 + aa, ap.x + ap.y)) * (1.0 - smoothstep(0.06, 0.52, t));
+
+    float fade = 1.0 - smoothstep(0.70, 1.0, t);
+    float sig = clamp((chev1 + chev2 + ripple + diamond) * fade, 0.0, 1.0);
+    alphaMask = sig;
+    emissiveMask = sig * (1.28 - t * 0.32);
+    surfaceMask = 0.0;
+  } else if (u_pattern == 8) {
+    // Pattern 8: Tactical Selection Ring / Cast Range Boundary / AoE Ground Indicator (constant crisp pixel width)
+    float fw = max(fwidth(r), 0.0025);
+    float ringW = clamp(fw * 1.45, 0.004, 0.022);
+    float outerRing = 1.0 - smoothstep(ringW * 0.55, ringW * 1.45, abs(r - 0.96));
+    float rimGlow = exp(-pow((r - 0.96) / max(ringW * 2.8, 0.012), 2.0)) * 0.26;
+    float segWave = smoothstep(0.18, 0.44, sin(ang * 32.0 + u_phase * 1.0));
+    float innerOffset = max(ringW * 3.8, 0.026);
+    float innerDash = (1.0 - smoothstep(ringW * 0.4, ringW * 1.15, abs(r - (0.96 - innerOffset)))) * segWave * 0.52;
+    // Cardinal brackets & center crosshair appear on focused unit/AoE rings (u_color.a >= 0.05), omitted on wide range rings
+    float focusMask = smoothstep(0.035, 0.06, u_color.a);
+    float cardAng = abs(sin(ang * 2.0));
+    float brackets = (1.0 - smoothstep(0.014, 0.032, cardAng)) *
+      smoothstep(0.82, 0.85, r) * (1.0 - smoothstep(0.95, 0.97, r)) * 0.78 * focusMask;
+    float fillDisc = (1.0 - smoothstep(0.94, 0.965, r)) * mix(0.24, 1.0, smoothstep(0.2, 0.94, r)) * u_color.a;
+    float showCross = smoothstep(0.10, 0.14, u_color.a);
+    float crossRing = (1.0 - smoothstep(ringW * 0.5, ringW * 1.35, abs(r - 0.095))) * showCross * 0.78;
+    float crossDot = (1.0 - smoothstep(ringW * 0.9, ringW * 1.8, r)) * showCross * 0.88;
+    float crisp = clamp(outerRing + innerDash + brackets + crossRing + crossDot, 0.0, 1.0);
+    alphaMask = clamp(max(crisp, max(rimGlow, fillDisc)), 0.0, 1.0);
+    emissiveMask = clamp(crisp * 1.0 + rimGlow * 0.48 + fillDisc * 0.45, 0.0, 1.0);
+    surfaceMask = 0.0;
+  } else {
+    // Pattern 9: Directional Skillshot Line Indicator (crisp pixel-width rails + flowing forward chevrons + arrowhead)
+    float ax = abs(p.x);
+    float ay = p.y;
+    float fwX = max(fwidth(ax), 0.008);
+    float fwY = max(fwidth(ay), 0.0035);
+    float railW = clamp(fwX * 1.5, 0.018, 0.055);
+    float barW = clamp(fwY * 1.5, 0.006, 0.022);
+    float inHead = smoothstep(0.72, 0.75, ay);
+    float headT = clamp((ay - 0.73) / 0.25, 0.0, 1.0);
+    float halfW = mix(0.54, (1.0 - headT) * 0.92, inHead);
+    float inside = (1.0 - smoothstep(halfW - fwX, halfW + fwX, ax)) *
+      smoothstep(-0.98, -0.90, ay) * (1.0 - smoothstep(0.96, 1.0, ay));
+    float sideRails = (1.0 - smoothstep(railW * 0.5, railW * 1.45, abs(ax - halfW))) *
+      smoothstep(-0.96, -0.90, ay) * (1.0 - smoothstep(0.97, 1.0, ay));
+    float baseBar = (1.0 - smoothstep(barW * 0.5, barW * 1.5, abs(ay + 0.94))) *
+      (1.0 - smoothstep(0.52, 0.58, ax)) * 0.68;
+    float headShoulder = (1.0 - smoothstep(barW * 0.5, barW * 1.5, abs(ay - 0.73))) *
+      smoothstep(0.50, 0.56, ax) * (1.0 - smoothstep(0.90, 0.96, ax));
+    float flow = fract((ay * 2.4 - ax * 0.34) - u_phase * 1.45);
+    float chevrons = smoothstep(0.74, 0.86, flow) * (1.0 - smoothstep(0.91, 0.97, flow)) *
+      inside * (1.0 - inHead) * 0.50;
+    float fillBody = inside * (0.14 + 0.14 * smoothstep(-0.95, 0.9, ay));
+    float crisp = clamp(sideRails + baseBar + headShoulder + chevrons, 0.0, 1.0);
+    alphaMask = clamp(max(crisp, fillBody), 0.0, 1.0);
+    emissiveMask = clamp(crisp * 1.0 + fillBody * 0.5, 0.0, 1.0);
+    surfaceMask = 0.0;
   }
 
   float finalAlpha = clamp(alphaMask * boxMask * u_opacity, 0.0, 1.0);

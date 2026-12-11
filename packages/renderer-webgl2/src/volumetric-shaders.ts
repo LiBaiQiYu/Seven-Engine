@@ -273,7 +273,7 @@ float evaluateContactShadow(vec3 worldPos, vec3 N, float linZ, vec3 sunL) {
   float distFade = 1.0 - smoothstep(24.0, 42.0, linZ);
   float facingFade = smoothstep(0.06, 0.28, ndotl);
   float stepLen = u_contactLength / 10.0;
-  vec3 startPos = worldPos + N * 0.018;
+  vec3 startPos = worldPos + vec3(0.0, 0.022, 0.0) + N * 0.015;
   float maxOcc = 0.0;
 
   for (int i = 1; i <= 10; i++) {

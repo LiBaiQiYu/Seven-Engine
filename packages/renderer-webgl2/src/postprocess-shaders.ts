@@ -92,9 +92,29 @@ uniform float u_filmGrain;
 uniform float u_grainTime;
 uniform float u_temperature;
 uniform float u_tint;
+uniform sampler2D u_lutA;
+uniform sampler2D u_lutB;
+uniform int u_hasLutA;
+uniform int u_hasLutB;
+uniform float u_lutBlend;
+uniform float u_lutIntensity;
+uniform float u_lutSize;
 
 out vec4 outColor;
 ${OUTPUT_ENCODING_CHUNK}
+vec3 sampleColorGradingLut(sampler2D lutTex, vec3 srgb, float lutSize) {
+  float n = max(lutSize, 2.0);
+  float maxIdx = n - 1.0;
+  float bScaled = clamp(srgb.b, 0.0, 1.0) * maxIdx;
+  float b0 = floor(bScaled);
+  float b1 = min(b0 + 1.0, maxIdx);
+  float bFrac = bScaled - b0;
+  float uInSlice = (clamp(srgb.r, 0.0, 1.0) * maxIdx + 0.5) / n;
+  float v = (clamp(srgb.g, 0.0, 1.0) * maxIdx + 0.5) / n;
+  vec2 uv0 = vec2((b0 + uInSlice) / n, v);
+  vec2 uv1 = vec2((b1 + uInSlice) / n, v);
+  return mix(texture(lutTex, uv0).rgb, texture(lutTex, uv1).rgb, bFrac);
+}
 float filmGrainHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -160,6 +180,17 @@ void main() {
   mapped *= clamp(vig, 0.25, 1.0);
 
   vec3 finalSrgb = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / max(u_gamma, 0.1)));
+
+  // Dual 3D Color Grading LUT lookup with smooth GPU Day/Dusk/Night crossfade (ADR-0026)
+  if (u_hasLutA == 1 && u_lutIntensity > 0.001) {
+    vec3 gradedA = sampleColorGradingLut(u_lutA, finalSrgb, u_lutSize);
+    vec3 graded = gradedA;
+    if (u_hasLutB == 1 && u_lutBlend > 0.001) {
+      vec3 gradedB = sampleColorGradingLut(u_lutB, finalSrgb, u_lutSize);
+      graded = mix(gradedA, gradedB, clamp(u_lutBlend, 0.0, 1.0));
+    }
+    finalSrgb = mix(finalSrgb, graded, clamp(u_lutIntensity, 0.0, 1.0));
+  }
 
   // Optional animated photographic film grain
   if (u_filmGrain > 0.001) {

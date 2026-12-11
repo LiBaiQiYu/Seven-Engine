@@ -8,6 +8,14 @@ import type {
   RenderPipelineState,
 } from './pipeline-state';
 import {
+  type StylizedMaterialParams,
+  type StylizedMaterialParamsOptions,
+  type TerrainSplatParams,
+  type TerrainSplatParamsOptions,
+  createStylizedMaterialParams,
+  createTerrainSplatParams,
+} from './material-stylized';
+import {
   type DissolveParams,
   type HologramParams,
   type ParallaxParams,
@@ -135,6 +143,10 @@ export interface MaterialOptions {
   readonly foliageWind?: Partial<FoliageWindParams> | undefined;
   /** Optional Steep Parallax Occlusion Mapping (POM) relief detail config (URE-TD-001 §11.2). */
   readonly parallax?: Partial<ParallaxParams> | undefined;
+  /** Optional Dota 2 / stylized unit & prop PBR extensions (gradient, rim, highlight, triplanar, clearcoat, ADR-0025). */
+  readonly stylized?: StylizedMaterialParamsOptions | undefined;
+  /** Optional 4-layer height-blended terrain splat & triplanar cliff config (ADR-0025). */
+  readonly terrainSplat?: TerrainSplatParamsOptions | undefined;
 }
 
 export class Material {
@@ -201,6 +213,8 @@ export class Material {
   public hologram: HologramParams | null;
   public foliageWind: FoliageWindParams | null;
   public parallax: ParallaxParams | null;
+  public stylized: StylizedMaterialParams | null;
+  public terrainSplat: TerrainSplatParams | null;
 
   public constructor(options: MaterialOptions) {
     this.id = options.id;
@@ -277,6 +291,19 @@ export class Material {
     this.hologram = options.hologram ? createHologramParams(options.hologram) : null;
     this.foliageWind = options.foliageWind ? createFoliageWindParams(options.foliageWind) : null;
     this.parallax = options.parallax ? createParallaxParams(options.parallax) : null;
+    this.stylized = options.stylized ? createStylizedMaterialParams(options.stylized) : null;
+    this.terrainSplat = options.terrainSplat
+      ? createTerrainSplatParams(options.terrainSplat)
+      : null;
+  }
+
+  public get isTerrainSplat(): boolean {
+    return Boolean(
+      this.terrainSplat &&
+      this.terrainSplat.weightMap &&
+      this.terrainSplat.albedoAtlas &&
+      this.terrainSplat.normalHeightAtlas,
+    );
   }
 
   public get isWater(): boolean {

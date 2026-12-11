@@ -38,5 +38,6 @@ export {
   type HeightmapViewshedOptions,
   HeightmapViewshedSolver,
   type ViewshedObserver,
+  type ViewshedOccluder,
   checkHeightmapLineOfSight,
 } from './visibility';

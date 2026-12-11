@@ -1,6 +1,7 @@
 import { type ColorLike, Matrix4, type Vec3Like, Vector3 } from '@ure/math';
 import type { DebugViewMode, PostProcessConfig, RefractionConfig, TextureHandle } from './handles';
 import { type LightProbeGiConfig, createDefaultLightProbeGiConfig } from './light-probes';
+import { type GtaoConfig, createDefaultGtaoConfig } from './material-stylized';
 import { type SsrConfig, createDefaultSsrConfig } from './ssr-config';
 import { type TaaConfig, createDefaultTaaConfig } from './taa-config';
 import { type VolumetricFogConfig, createDefaultVolumetricFogConfig } from './volumetric-config';
@@ -11,7 +12,10 @@ import { type WindConfig, createDefaultWindConfig } from './wind-grass';
  * Forward lighting, directional shadow configuration, and post-processing descriptors (URE-TD-001 §9.6–§9.8).
  */
 
-export const MAX_FORWARD_POINT_LIGHTS = 4;
+/** Maximum simultaneous dynamic point + spot lights in the Forward `LightsBlock` UBO (ADR-0026). */
+export const MAX_FORWARD_LIGHTS = 32;
+/** Backwards-compatible alias for `MAX_FORWARD_LIGHTS` (expanded from 4 -> 32 via WebGL2 UBO). */
+export const MAX_FORWARD_POINT_LIGHTS = MAX_FORWARD_LIGHTS;
 
 export interface DirectionalLightData {
   /** Direction FROM surface TOWARD light source (automatically normalized when shading). */
@@ -27,6 +31,22 @@ export interface PointLightData {
   readonly color: { r: number; g: number; b: number; a: number };
   intensity: number;
   range: number;
+  enabled?: boolean | undefined;
+}
+
+/** Dynamic conical spotlight sharing the 32-slot Forward `LightsBlock` UBO (ADR-0026). */
+export interface SpotLightData {
+  readonly id?: string | undefined;
+  readonly position: Vector3;
+  /** World-space light emission direction (normalized automatically when shading). */
+  readonly direction: Vector3;
+  readonly color: { r: number; g: number; b: number; a: number };
+  intensity: number;
+  range: number;
+  /** Full-brightness inner cone half-angle in radians (default `0.32`). */
+  innerConeAngle: number;
+  /** Zero-intensity outer cone half-angle in radians (default `0.62`). */
+  outerConeAngle: number;
   enabled?: boolean | undefined;
 }
 
@@ -134,11 +154,13 @@ export interface RenderEnvironment {
   readonly ambient: AmbientLightData;
   readonly sun: DirectionalLightData;
   readonly pointLights: PointLightData[];
+  readonly spotLights: SpotLightData[];
   readonly shadows: ShadowConfig;
   readonly sky: SkyConfig;
   readonly postProcess: PostProcessConfig;
   readonly refraction: RefractionConfig;
   readonly ssr: SsrConfig;
+  readonly gtao: GtaoConfig;
   readonly volumetricFog: VolumetricFogConfig;
   readonly taa: TaaConfig;
   readonly gi: LightProbeGiConfig;
@@ -163,6 +185,34 @@ export function createPointLight(
     color: { r: color.r, g: color.g, b: color.b, a: color.a },
     intensity,
     range: Math.max(0.1, range),
+    enabled: true,
+  };
+}
+
+export function createSpotLight(
+  position: Vec3Like,
+  direction: Vec3Like,
+  color: ColorLike,
+  intensity: number = 10,
+  range: number = 16,
+  innerConeAngle: number = 0.32,
+  outerConeAngle: number = 0.62,
+  id?: string,
+): SpotLightData {
+  const dir = new Vector3().copy(direction);
+  if (dir.lengthSq() > 1e-6) dir.normalize();
+  else dir.set(0, -1, 0);
+  const inner = Math.max(0.02, Math.min(Math.PI * 0.48, innerConeAngle));
+  const outer = Math.max(inner + 0.02, Math.min(Math.PI * 0.49, outerConeAngle));
+  return {
+    id,
+    position: new Vector3().copy(position),
+    direction: dir,
+    color: { r: color.r, g: color.g, b: color.b, a: color.a },
+    intensity,
+    range: Math.max(0.1, range),
+    innerConeAngle: inner,
+    outerConeAngle: outer,
     enabled: true,
   };
 }
@@ -243,6 +293,7 @@ export function createDefaultEnvironment(): RenderEnvironment {
       castShadow: true,
     },
     pointLights: [],
+    spotLights: [],
     shadows: {
       enabled: true,
       resolution: 1024,
@@ -266,6 +317,7 @@ export function createDefaultEnvironment(): RenderEnvironment {
     postProcess: createDefaultPostProcessConfig(),
     refraction: { enabled: true, quality: 'full', sceneColorPyramidEnabled: true },
     ssr: createDefaultSsrConfig(),
+    gtao: createDefaultGtaoConfig(),
     volumetricFog: createDefaultVolumetricFogConfig(),
     taa: createDefaultTaaConfig(),
     gi: createDefaultLightProbeGiConfig(),

@@ -1,7 +1,20 @@
 import { clamp, smoothstep } from '@ure/math';
 import type { Heightmap } from './heightmap';
+import { PolarViewshedWorkspace } from './viewshed-polar';
 
 export type ExtraHeightSampler = (worldX: number, worldZ: number) => number;
+
+/**
+ * Analytic cylindrical/circular vision blocker (tree trunk, stone pillar, tall rock, brush wall)
+ * stamped directly into the viewshed blocker field in `O(r^2)` with sub-cell anti-skip dilation.
+ */
+export interface ViewshedOccluder {
+  readonly id?: string | undefined;
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+  readonly height: number;
+}
 
 export interface HeightmapLosOptions {
   /** World-unit sampling interval along XZ segment (defaults to half a heightmap cell). */
@@ -51,12 +64,16 @@ export interface ViewshedObserver {
 export interface HeightmapViewshedOptions {
   readonly gridWidth?: number | undefined;
   readonly gridHeight?: number | undefined;
-  /** Vertical clearance tolerance during grid ray-march (default `0.08`). */
+  /** Vertical clearance tolerance during horizon sweep (default `0.08`). */
   readonly bias?: number | undefined;
-  /** Sub-cell marching density multiplier (default `1.25`). */
+  /** Sub-cell radial sampling multiplier (default `1.25`). */
   readonly marchDensity?: number | undefined;
+  /** Angular ray count for 2.5D Polar Horizon Shadowcasting (default `360`). */
+  readonly polarRays?: number | undefined;
   /** Optional external obstacle height callback baked into the blocker grid. */
   readonly extraHeightAt?: ExtraHeightSampler | undefined;
+  /** Optional analytic cylindrical occluders (forest trees, pillars, boulders) stamped into blocker grid. */
+  readonly occluders?: readonly ViewshedOccluder[] | undefined;
 }
 
 /**
@@ -104,9 +121,9 @@ export function checkHeightmapLineOfSight(
 }
 
 /**
- * Zero-allocation, pre-baked elevation & obstacle viewshed grid solver over a `Heightmap` (ADR-0013).
- * Computes smooth `[0, 1]` visibility values respecting distance falloff, high-ground elevation
- * cliffs, 3D terrain horizon occlusion, and external obstacle shadows.
+ * Zero-allocation, pre-baked elevation & complex-forest viewshed solver over a `Heightmap` (ADR-0013).
+ * Uses 2.5D Polar Horizon Shadowcasting (`O(rays * R)`) with analytic occluder stamping (forest trees,
+ * pillars, boulders) and cyclic angular penumbra smoothing for high-FPS MOBA Fog of War.
  */
 export class HeightmapViewshedSolver {
   public readonly heightmap: Heightmap;
@@ -117,17 +134,17 @@ export class HeightmapViewshedSolver {
 
   private readonly groundHeights: Float32Array;
   private readonly blockerHeights: Float32Array;
+  private readonly polar: PolarViewshedWorkspace;
   private readonly cellWorldX: number;
   private readonly cellWorldZ: number;
   private readonly bias: number;
-  private readonly marchDensity: number;
+  private maxWorldGroundHeight = 0;
 
   public constructor(heightmap: Heightmap, options: HeightmapViewshedOptions = {}) {
     this.heightmap = heightmap;
     this.gridWidth = Math.max(8, Math.round(options.gridWidth ?? 64));
     this.gridHeight = Math.max(8, Math.round(options.gridHeight ?? 64));
     this.bias = options.bias ?? 0.08;
-    this.marchDensity = Math.max(0.5, options.marchDensity ?? 1.25);
 
     const total = this.gridWidth * this.gridHeight;
     this.visibility = new Float32Array(total);
@@ -135,24 +152,81 @@ export class HeightmapViewshedSolver {
     this.blockerHeights = new Float32Array(total);
     this.cellWorldX = heightmap.worldWidth / this.gridWidth;
     this.cellWorldZ = heightmap.worldDepth / this.gridHeight;
+    const maxSteps = Math.max(64, Math.ceil(Math.max(this.gridWidth, this.gridHeight) * 1.4));
+    this.polar = new PolarViewshedWorkspace(options.polarRays ?? 360, maxSteps);
 
-    this.rebakeHeights(options.extraHeightAt);
+    this.rebakeHeights(options.extraHeightAt, options.occluders);
   }
 
-  /** Re-sample cached ground and optional obstacle blocker heights from the underlying heightmap. */
-  public rebakeHeights(extraHeightAt?: ExtraHeightSampler): void {
+  /**
+   * Re-sample cached ground and optional obstacle/forest blocker heights from the underlying heightmap.
+   * Supports both generic callbacks (`extraHeightAt`) and high-density analytic `occluders` lists.
+   */
+  public rebakeHeights(
+    extraHeightAt?: ExtraHeightSampler,
+    occluders?: readonly ViewshedOccluder[],
+  ): void {
     const hm = this.heightmap;
     const gw = this.gridWidth;
     const gh = this.gridHeight;
+    let maxGround = -Infinity;
     for (let gz = 0; gz < gh; gz++) {
       const wz = hm.originZ + (gz + 0.5) * this.cellWorldZ;
       const row = gz * gw;
       for (let gx = 0; gx < gw; gx++) {
         const wx = hm.originX + (gx + 0.5) * this.cellWorldX;
         const g = hm.getHeightAt(wx, wz);
+        if (g > maxGround) maxGround = g;
         const extra = extraHeightAt ? extraHeightAt(wx, wz) : 0;
         this.groundHeights[row + gx] = g;
         this.blockerHeights[row + gx] = g + Math.max(0, extra);
+      }
+    }
+    this.maxWorldGroundHeight = Number.isFinite(maxGround) ? maxGround : 0;
+
+    if (occluders && occluders.length > 0) {
+      this.stampOccluders(occluders);
+    }
+  }
+
+  /**
+   * Incrementally stamp cylindrical vision occluders (e.g. GPU-instanced forest groves or spawned walls)
+   * onto the blocker height field in `O(occluders * r^2)` with sub-cell dilation preventing thin-trunk leaks.
+   */
+  public stampOccluders(occluders: readonly ViewshedOccluder[]): void {
+    const hm = this.heightmap;
+    const gw = this.gridWidth;
+    const gh = this.gridHeight;
+    const invCellX = 1 / this.cellWorldX;
+    const invCellZ = 1 / this.cellWorldZ;
+    const subCellPad = Math.min(this.cellWorldX, this.cellWorldZ) * 0.25;
+
+    for (let i = 0; i < occluders.length; i++) {
+      const occ = occluders[i];
+      if (!occ || occ.radius <= 0 || occ.height <= 0) continue;
+      const effR = occ.radius + subCellPad;
+      const effRSq = effR * effR;
+      const minGx = Math.max(0, Math.floor((occ.x - effR - hm.originX) * invCellX));
+      const maxGx = Math.min(gw - 1, Math.ceil((occ.x + effR - hm.originX) * invCellX));
+      const minGz = Math.max(0, Math.floor((occ.z - effR - hm.originZ) * invCellZ));
+      const maxGz = Math.min(gh - 1, Math.ceil((occ.z + effR - hm.originZ) * invCellZ));
+
+      for (let gz = minGz; gz <= maxGz; gz++) {
+        const wz = hm.originZ + (gz + 0.5) * this.cellWorldZ;
+        const dz = wz - occ.z;
+        const dzSq = dz * dz;
+        const row = gz * gw;
+        for (let gx = minGx; gx <= maxGx; gx++) {
+          const wx = hm.originX + (gx + 0.5) * this.cellWorldX;
+          const dx = wx - occ.x;
+          if (dx * dx + dzSq <= effRSq) {
+            const idx = row + gx;
+            const topY = (this.groundHeights[idx] ?? 0) + occ.height;
+            if (topY > (this.blockerHeights[idx] ?? 0)) {
+              this.blockerHeights[idx] = topY;
+            }
+          }
+        }
       }
     }
   }
@@ -176,77 +250,60 @@ export class HeightmapViewshedSolver {
       if (!obs || obs.radius <= 0) continue;
 
       const radius = obs.radius;
-      const radiusSq = radius * radius;
       const softEdge = clamp(obs.softEdge ?? 1.25, 0.05, radius);
       const innerRadius = Math.max(0, radius - softEdge);
-      const eyeHeight = obs.eyeHeight ?? 0.85;
-      const targetHeight = obs.targetHeight ?? 0.35;
-      const maxGain = obs.maxElevationGain;
-      const elevBlend = Math.max(0.05, obs.elevationBlend ?? 0.35);
-      const flying = Boolean(obs.flying);
-      const tacticalDownhill = obs.tacticalDownhill ?? true;
 
-      const obsGround = hm.getHeightAt(obs.x, obs.z);
-      const eyeY = obsGround + eyeHeight;
-      const obsGx = (obs.x - hm.originX) * invCellX - 0.5;
-      const obsGz = (obs.z - hm.originZ) * invCellZ - 0.5;
+      if (obs.flying) {
+        const radiusSq = radius * radius;
+        const minGx = Math.max(0, Math.floor((obs.x - radius - hm.originX) * invCellX));
+        const maxGx = Math.min(gw - 1, Math.ceil((obs.x + radius - hm.originX) * invCellX));
+        const minGz = Math.max(0, Math.floor((obs.z - radius - hm.originZ) * invCellZ));
+        const maxGz = Math.min(gh - 1, Math.ceil((obs.z + radius - hm.originZ) * invCellZ));
 
-      const minGx = Math.max(0, Math.floor((obs.x - radius - hm.originX) * invCellX));
-      const maxGx = Math.min(gw - 1, Math.ceil((obs.x + radius - hm.originX) * invCellX));
-      const minGz = Math.max(0, Math.floor((obs.z - radius - hm.originZ) * invCellZ));
-      const maxGz = Math.min(gh - 1, Math.ceil((obs.z + radius - hm.originZ) * invCellZ));
-
-      for (let gz = minGz; gz <= maxGz; gz++) {
-        const wz = hm.originZ + (gz + 0.5) * this.cellWorldZ;
-        const dz = wz - obs.z;
-        const dzSq = dz * dz;
-        const row = gz * gw;
-
-        for (let gx = minGx; gx <= maxGx; gx++) {
-          const wx = hm.originX + (gx + 0.5) * this.cellWorldX;
-          const dx = wx - obs.x;
-          const distSq = dx * dx + dzSq;
-          if (distSq > radiusSq) continue;
-
-          const dist = Math.sqrt(distSq);
-          const radial = dist <= innerRadius ? 1 : 1 - smoothstep(innerRadius, radius, dist);
-          const cellIdx = row + gx;
-          if (radial <= (vis[cellIdx] ?? 0)) continue;
-
-          if (flying) {
-            vis[cellIdx] = radial;
-            continue;
-          }
-
-          const cellGround = this.groundHeights[cellIdx] ?? 0;
-          let elevFactor = 1;
-          if (maxGain !== undefined) {
-            const gain = cellGround - obsGround;
-            if (gain > maxGain + elevBlend) continue;
-            if (gain > maxGain) {
-              elevFactor = 1 - smoothstep(maxGain, maxGain + elevBlend, gain);
+        for (let gz = minGz; gz <= maxGz; gz++) {
+          const wz = hm.originZ + (gz + 0.5) * this.cellWorldZ;
+          const dz = wz - obs.z;
+          const dzSq = dz * dz;
+          const row = gz * gw;
+          for (let gx = minGx; gx <= maxGx; gx++) {
+            const wx = hm.originX + (gx + 0.5) * this.cellWorldX;
+            const dx = wx - obs.x;
+            const distSq = dx * dx + dzSq;
+            if (distSq > radiusSq) continue;
+            const dist = Math.sqrt(distSq);
+            const radial = dist <= innerRadius ? 1 : 1 - smoothstep(innerRadius, radius, dist);
+            const cellIdx = row + gx;
+            if (radial > (vis[cellIdx] ?? 0)) {
+              vis[cellIdx] = radial;
             }
           }
-
-          const candidate = radial * elevFactor;
-          if (candidate <= (vis[cellIdx] ?? 0)) continue;
-
-          const targetY = cellGround + targetHeight;
-          const minFloorY = tacticalDownhill ? obsGround + 0.15 : -Infinity;
-          const occluded = this.isGridSegmentOccluded(
-            obsGx,
-            eyeY,
-            obsGz,
-            gx,
-            targetY,
-            gz,
-            minFloorY,
-          );
-          if (!occluded) {
-            vis[cellIdx] = candidate;
-          }
         }
+        continue;
       }
+
+      this.polar.evaluateObserver({
+        obsX: obs.x,
+        obsZ: obs.z,
+        obsGround: hm.getHeightAt(obs.x, obs.z),
+        radius,
+        innerRadius,
+        eyeHeight: obs.eyeHeight ?? 0.85,
+        targetHeight: obs.targetHeight ?? 0.35,
+        maxElevationGain: obs.maxElevationGain,
+        elevationBlend: Math.max(0.05, obs.elevationBlend ?? 0.35),
+        tacticalDownhill: obs.tacticalDownhill ?? true,
+        bias: this.bias,
+        gridWidth: gw,
+        gridHeight: gh,
+        originX: hm.originX,
+        originZ: hm.originZ,
+        cellWorldX: this.cellWorldX,
+        cellWorldZ: this.cellWorldZ,
+        maxWorldGroundHeight: this.maxWorldGroundHeight,
+        groundHeights: this.groundHeights,
+        blockerHeights: this.blockerHeights,
+        outVisibility: vis,
+      });
     }
 
     return vis;
@@ -276,45 +333,5 @@ export class HeightmapViewshedSolver {
 
   public isVisible(worldX: number, worldZ: number, threshold: number = 0.25): boolean {
     return this.sampleVisibility(worldX, worldZ) >= threshold;
-  }
-
-  private isGridSegmentOccluded(
-    ax: number,
-    ay: number,
-    az: number,
-    bx: number,
-    by: number,
-    bz: number,
-    minFloorY: number,
-  ): boolean {
-    const dgx = bx - ax;
-    const dgz = bz - az;
-    const gridDist = Math.hypot(dgx, dgz);
-    if (gridDist < 1.15) return false;
-
-    const steps = Math.max(2, Math.ceil(gridDist * this.marchDensity));
-    const dy = by - ay;
-    const gw = this.gridWidth;
-    const gh = this.gridHeight;
-    const blockers = this.blockerHeights;
-
-    for (let s = 1; s < steps; s++) {
-      const t = s / steps;
-      const sx = clamp(ax + dgx * t, 0, gw - 1);
-      const sz = clamp(az + dgz * t, 0, gh - 1);
-      const ix = Math.round(sx);
-      const iz = Math.round(sz);
-      // Skip the endpoint cell itself so cliff faces and obstacles remain visible
-      if (ix === bx && iz === bz) continue;
-
-      const blockerY = blockers[iz * gw + ix] ?? 0;
-      const rayY = ay + dy * t;
-      const effectiveRayY = rayY > minFloorY ? rayY : minFloorY;
-      if (blockerY > effectiveRayY + this.bias) {
-        return true;
-      }
-    }
-
-    return false;
   }
 }

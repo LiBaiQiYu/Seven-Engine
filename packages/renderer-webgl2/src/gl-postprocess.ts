@@ -9,6 +9,7 @@ import type {
   PostProcessVolumetricInput,
 } from '@ure/renderer-core';
 import { GlBloomPass } from './gl-bloom-pass';
+import { GlGtaoPipeline } from './gl-gtao-pipeline';
 import type { GlBuiltInResources } from './gl-programs';
 import { GlSsrPipeline } from './gl-ssr-pipeline';
 import type { GlStateAndResources } from './gl-state';
@@ -24,6 +25,7 @@ import { GlVolumetricPipeline } from './gl-volumetric-pipeline';
  * -> Volumetric Fog/God Rays & Contact Shadows -> Half-Res HDR Bloom -> ACES -> FXAA 3.11.
  */
 export class GlPostProcessPipeline {
+  private readonly gtaoPipeline = new GlGtaoPipeline();
   private readonly ssrPipeline = new GlSsrPipeline();
   private readonly volumetricPipeline = new GlVolumetricPipeline();
   private readonly taaDofPipeline = new GlTaaDofPipeline();
@@ -93,8 +95,31 @@ export class GlPostProcessPipeline {
       }
     }
 
-    // 0b. Optional Hi-Z Temporal Screen-Space Reflections (before gravitational lensing so water reflections bend too!)
+    // 0a.5 Optional Half-Resolution Bilateral GTAO + Jimenez Multi-Bounce (before SSR, Fog, TAA & Bloom)
     const surfaceTex = src.colorTextures[1] ?? null;
+    const gtaoCfg = volumetric?.environment.gtao ?? ssr?.environment.gtao ?? null;
+    const gtaoCam = volumetric?.camera ?? ssr?.camera ?? taa?.unjitteredCamera ?? null;
+    if (gtaoCfg && gtaoCfg.enabled && surfaceTex && src.depthTexture && gtaoCam) {
+      const gtaoRes = this.gtaoPipeline.execute(
+        gl,
+        builtIn,
+        sceneColorTex,
+        surfaceTex,
+        src.depthTexture,
+        fullW,
+        fullH,
+        hasFloatColorBuffer,
+        gtaoCfg,
+        gtaoCam,
+        taa && taa.config.enabled ? taa.frameIndex % 16 : 0,
+      );
+      sceneColorTex = gtaoRes.texture;
+      store.renderTargetSwitches += gtaoRes.targetSwitches;
+      store.activeProgramId = null;
+      usedHdrA = false;
+    }
+
+    // 0b. Optional Hi-Z Temporal Screen-Space Reflections (before gravitational lensing so water reflections bend too!)
     if (ssr && ssr.config.enabled && surfaceTex && src.depthTexture) {
       sceneColorTex = this.ssrPipeline.execute(
         gl,
@@ -266,16 +291,36 @@ export class GlPostProcessPipeline {
     gl.bindTexture(gl.TEXTURE_2D, sceneColorTex);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, bloomTex ?? builtIn.fallbackWhiteTex.texture);
+    const lutARec = config.lutTextureA ? (store.textures.get(config.lutTextureA.id) ?? null) : null;
+    const lutBRec = config.lutTextureB ? (store.textures.get(config.lutTextureB.id) ?? null) : null;
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, lutARec?.texture ?? builtIn.fallbackWhiteTex.texture);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, lutBRec?.texture ?? builtIn.fallbackWhiteTex.texture);
     const sharpen =
       taaActive && taa && taa.config.debugView !== 'motion-vectors'
         ? taa.config.sharpenStrength
         : 0;
-    uploadPostProcessUniforms(gl, compProg, config, bloomTex !== null, fullW, fullH, sharpen);
+    uploadPostProcessUniforms(
+      gl,
+      compProg,
+      config,
+      bloomTex !== null,
+      fullW,
+      fullH,
+      sharpen,
+      lutARec !== null,
+      lutBRec !== null,
+    );
 
     gl.bindVertexArray(builtIn.fullscreenVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     // Unbind textures before next pass to avoid FBO feedback loop
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
@@ -305,6 +350,7 @@ export class GlPostProcessPipeline {
   }
 
   public clearWithoutDelete(): void {
+    this.gtaoPipeline.clearWithoutDelete();
     this.ssrPipeline.clearWithoutDelete();
     this.volumetricPipeline.clearWithoutDelete();
     this.taaDofPipeline.clearWithoutDelete();
@@ -315,6 +361,7 @@ export class GlPostProcessPipeline {
   }
 
   public dispose(gl: WebGL2RenderingContext | null): void {
+    this.gtaoPipeline.dispose(gl);
     this.ssrPipeline.dispose(gl);
     this.volumetricPipeline.dispose(gl);
     this.taaDofPipeline.dispose(gl);

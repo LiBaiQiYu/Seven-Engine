@@ -17,28 +17,29 @@
 
 > 规则：依赖必须严格单向，禁止循环依赖，禁止跨包深路径导入（只能从包根 `@ure/*` 导入）。
 
-| Package                | 路径                       | 允许依赖的内部包                                            | 禁止事项                                                          |
-| ---------------------- | -------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
-| `@ure/math`            | `packages/math`            | `[]`（零依赖底座）                                          | 禁止 DOM / WebGL2 / Node 专属 API                                 |
-| `@ure/core`            | `packages/core`            | `[]`（零第三方运行时依赖）                                  | 禁止 WebGL2 / Renderer / Physics 具体实现 / UI 框架               |
-| `@ure/ecs`             | `packages/ecs`             | `[@ure/math, @ure/core]`                                    | 禁止依赖 Scene / Renderer / Physics / DOM 与具体游戏业务          |
-| `@ure/geometry`        | `packages/geometry`        | `[@ure/math]`                                               | 禁止绑定材质/Shader/WebGL2/DOM                                    |
-| `@ure/scene`           | `packages/scene`           | `[@ure/math, @ure/core]`                                    | 禁止依赖 Renderer/Physics 具体实现与游戏业务规则                  |
-| `@ure/camera`          | `packages/camera`          | `[@ure/math, @ure/core]`                                    | 禁止直接依赖 DOM/Scene/Renderer                                   |
-| `@ure/input`           | `packages/input`           | `[@ure/math, @ure/core]`                                    | 禁止暴露 DOM 事件到核心模拟与业务，禁止依赖 Renderer              |
-| `@ure/physics`         | `packages/physics`         | `[@ure/math, @ure/core]`                                    | 禁止依赖 Scene / Renderer / Geometry / DOM；全管线接口化          |
-| `@ure/animation`       | `packages/animation`       | `[@ure/math, @ure/core]`                                    | 禁止依赖 Scene / Renderer / Assets / DOM；零分配姿态与蒙皮        |
-| `@ure/terrain`         | `packages/terrain`         | `[@ure/math, @ure/core, @ure/geometry]`                     | 禁止依赖 Scene / Renderer / Physics / DOM；精确高度与 LOD         |
-| `@ure/water`           | `packages/water`           | `[@ure/math, @ure/core, @ure/geometry]`                     | 禁止依赖 Scene / Renderer / Physics / DOM；Gerstner 与涟漪        |
-| `@ure/dynamics`        | `packages/dynamics`        | `[@ure/math, @ure/core, @ure/geometry]`                     | 禁止依赖 Scene / Renderer / Physics / DOM；风场、布料、草地、树木 |
-| `@ure/particles`       | `packages/particles`       | `[@ure/math, @ure/core]`                                    | 禁止依赖 Scene / Renderer / Physics / DOM；零 GC SoA 粒子         |
-| `@ure/audio`           | `packages/audio`           | `[@ure/math, @ure/core]`                                    | 禁止依赖 Renderer / Scene / DOM；可插拔空间音频后端               |
-| `@ure/debug`           | `packages/debug`           | `[@ure/math, @ure/core]`                                    | 禁止成为其他系统前置依赖，禁止依赖 Renderer / Physics 实现        |
-| `@ure/assets`          | `packages/assets`          | `[@ure/math, @ure/core, @ure/geometry]`                     | 禁止耦合 WebGL2/DOM，输出后端无关 CPU 资产数据                    |
-| `@ure/renderer-core`   | `packages/renderer-core`   | `[@ure/math, @ure/core, @ure/geometry]`                     | 禁止引用 WebGL2/WebGPU/DOM、Scene 或 Physics 实现                 |
-| `@ure/vfx`             | `packages/vfx`             | `[@ure/math, @ure/core, @ure/geometry, @ure/renderer-core]` | 禁止引用 WebGL2/DOM/Scene/Physics，纯数据可组合特效编排           |
-| `@ure/renderer-webgl2` | `packages/renderer-webgl2` | `[@ure/core, @ure/renderer-core]`                           | 唯一允许调用 WebGL2 API 的渲染后端，仅通过令牌暴露                |
-| `@ure/renderer-webgpu` | `packages/renderer-webgpu` | `[@ure/core, @ure/renderer-core]`                           | 唯一允许调用 WebGPU API 的渲染后端原型，仅通过令牌暴露            |
+| Package                | 路径                       | 允许依赖的内部包                                            | 禁止事项                                                            |
+| ---------------------- | -------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------- |
+| `@ure/math`            | `packages/math`            | `[]`（零依赖底座）                                          | 禁止 DOM / WebGL2 / Node 专属 API                                   |
+| `@ure/core`            | `packages/core`            | `[]`（零第三方运行时依赖）                                  | 禁止 WebGL2 / Renderer / Physics 具体实现 / UI 框架                 |
+| `@ure/ecs`             | `packages/ecs`             | `[@ure/math, @ure/core]`                                    | 禁止依赖 Scene / Renderer / Physics / DOM 与具体游戏业务            |
+| `@ure/geometry`        | `packages/geometry`        | `[@ure/math]`                                               | 禁止绑定材质/Shader/WebGL2/DOM                                      |
+| `@ure/scene`           | `packages/scene`           | `[@ure/math, @ure/core]`                                    | 禁止依赖 Renderer/Physics 具体实现与游戏业务规则                    |
+| `@ure/camera`          | `packages/camera`          | `[@ure/math, @ure/core]`                                    | 禁止直接依赖 DOM/Scene/Renderer                                     |
+| `@ure/input`           | `packages/input`           | `[@ure/math, @ure/core]`                                    | 禁止暴露 DOM 事件到核心模拟与业务，禁止依赖 Renderer                |
+| `@ure/physics`         | `packages/physics`         | `[@ure/math, @ure/core]`                                    | 禁止依赖 Scene / Renderer / Geometry / DOM；全管线接口化            |
+| `@ure/nav`             | `packages/nav`             | `[@ure/math, @ure/core]`                                    | 禁止依赖 Scene / Renderer / Terrain / Physics / DOM；零 GC 寻路避障 |
+| `@ure/animation`       | `packages/animation`       | `[@ure/math, @ure/core]`                                    | 禁止依赖 Scene / Renderer / Assets / DOM；零分配姿态与蒙皮          |
+| `@ure/terrain`         | `packages/terrain`         | `[@ure/math, @ure/core, @ure/geometry]`                     | 禁止依赖 Scene / Renderer / Physics / DOM；精确高度与 LOD           |
+| `@ure/water`           | `packages/water`           | `[@ure/math, @ure/core, @ure/geometry]`                     | 禁止依赖 Scene / Renderer / Physics / DOM；Gerstner 与涟漪          |
+| `@ure/dynamics`        | `packages/dynamics`        | `[@ure/math, @ure/core, @ure/geometry]`                     | 禁止依赖 Scene / Renderer / Physics / DOM；风场、布料、草地、树木   |
+| `@ure/particles`       | `packages/particles`       | `[@ure/math, @ure/core]`                                    | 禁止依赖 Scene / Renderer / Physics / DOM；零 GC SoA 粒子           |
+| `@ure/audio`           | `packages/audio`           | `[@ure/math, @ure/core]`                                    | 禁止依赖 Renderer / Scene / DOM；可插拔空间音频后端                 |
+| `@ure/debug`           | `packages/debug`           | `[@ure/math, @ure/core]`                                    | 禁止成为其他系统前置依赖，禁止依赖 Renderer / Physics 实现          |
+| `@ure/assets`          | `packages/assets`          | `[@ure/math, @ure/core, @ure/geometry]`                     | 禁止耦合 WebGL2/DOM，输出后端无关 CPU 资产数据                      |
+| `@ure/renderer-core`   | `packages/renderer-core`   | `[@ure/math, @ure/core, @ure/geometry]`                     | 禁止引用 WebGL2/WebGPU/DOM、Scene 或 Physics 实现                   |
+| `@ure/vfx`             | `packages/vfx`             | `[@ure/math, @ure/core, @ure/geometry, @ure/renderer-core]` | 禁止引用 WebGL2/DOM/Scene/Physics，纯数据可组合特效编排             |
+| `@ure/renderer-webgl2` | `packages/renderer-webgl2` | `[@ure/core, @ure/renderer-core]`                           | 唯一允许调用 WebGL2 API 的渲染后端，仅通过令牌暴露                  |
+| `@ure/renderer-webgpu` | `packages/renderer-webgpu` | `[@ure/core, @ure/renderer-core]`                           | 唯一允许调用 WebGPU API 的渲染后端原型，仅通过令牌暴露              |
 
 _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/check-architecture.mjs` 中的依赖白名单。)_
 
@@ -97,3 +98,6 @@ _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/chec
   - [ADR-0022](./docs/adr/0022-composable-vfx-subsystem-sss-dissolve-hologram-portals-and-clouds.md) — 可组合 VFX 子系统 `@ure/vfx`、次表面散射（SSS）、表面溶解/全息、空间传送门与程序化体积云（Phase 4）
   - [ADR-0023](./docs/adr/0023-natural-world-dynamics-grass-cloth-and-wind-trees.md) — 自然动态生态子系统 `@ure/dynamics`：统一风场、PBD 布料、GPU 实例化交互草地与三层级风动树木（Phase 5）
   - [ADR-0024](./docs/adr/0024-nextgen-particles-ribbons-and-elemental-vfx.md) — 次世代风格化粒子管线（Dual-Blend 侵蚀 / 3D 速度拉伸 / Curl Noise）、相机朝向 HDR 条带与冰/火/雷元素 VFX（Phase 6）
+  - [ADR-0025](./docs/adr/0025-dota2-terrain-splat-stylized-materials-and-gtao.md) — 四层高度混合地形材质、三平面悬崖投影、风格化单位/道具 PBR 与半分辨率双边 GTAO（Phase 7）
+  - [ADR-0026](./docs/adr/0026-dynamic-lights-ubo-lut-daynight-and-instanced-meshes.md) — 32 盏动态点/聚光灯 UBO、双 3D LUT 昼夜平滑调色与通用 GPU 实例化网格管线（Phase 8）
+  - [ADR-0027](./docs/adr/0027-navigation-world-hud-and-web-audio-backend.md) — 零 GC 寻路避障子系统 `@ure/nav`（A* / FlowField / RVO）、世界空间血条飘字与 Web Audio 空间音频后端（Phase 9）

@@ -47,6 +47,9 @@ importers:
       '@ure/math':
         specifier: workspace:*
         version: link:packages/math
+      '@ure/nav':
+        specifier: workspace:*
+        version: link:packages/nav
       '@ure/particles':
         specifier: workspace:*
         version: link:packages/particles
@@ -162,6 +165,9 @@ importers:
       '@ure/math':
         specifier: workspace:*
         version: link:../../../packages/math
+      '@ure/nav':
+        specifier: workspace:*
+        version: link:../../../packages/nav
       '@ure/particles':
         specifier: workspace:*
         version: link:../../../packages/particles
@@ -515,6 +521,15 @@ importers:
         version: link:../math
 
   packages/math: {}
+
+  packages/nav:
+    dependencies:
+      '@ure/core':
+        specifier: workspace:*
+        version: link:../core
+      '@ure/math':
+        specifier: workspace:*
+        version: link:../math
 
   packages/particles:
     dependencies:

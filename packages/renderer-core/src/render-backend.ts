@@ -15,6 +15,7 @@ import type {
   TextureDesc,
   TextureHandle,
 } from './handles';
+import type { InstancedMeshBatch } from './instanced-mesh';
 import type { DirectionalLightData, RenderEnvironment, SkyConfig } from './lighting';
 import type { Material } from './material';
 import type { ClearOptions, RenderPipelineState } from './pipeline-state';
@@ -192,6 +193,22 @@ export interface DrawInstancedGrassCommand {
   readonly applyOutputEncoding: boolean;
 }
 
+export interface DrawInstancedMeshCommand {
+  readonly batch: InstancedMeshBatch;
+  readonly camera: RenderCameraView;
+  readonly environment: RenderEnvironment;
+  readonly shadowMap: ShadowMapHandle | null;
+  readonly lightViewProjection: Matrix4 | null;
+  readonly csm?: CsmFrameData | null | undefined;
+  readonly applyOutputEncoding: boolean;
+}
+
+export interface DrawInstancedShadowCommand {
+  readonly batch: InstancedMeshBatch;
+  readonly lightViewProjection: Matrix4;
+  readonly environment: RenderEnvironment;
+}
+
 /** Per-pass CPU/GPU execution profile captured by `RenderGraph` with zero per-frame allocations (ADR-0019). */
 export interface PassProfileEntry {
   readonly name: string;
@@ -222,6 +239,8 @@ export interface FrameRenderStats {
   instancedBillboards: number;
   grassCalls: number;
   grassBlades: number;
+  instancedMeshCalls: number;
+  instancedMeshInstances: number;
   shadowResolution: number;
   shadowCascades: number;
   skyRendered: boolean;
@@ -264,6 +283,8 @@ export function createEmptyFrameStats(): FrameRenderStats {
     instancedBillboards: 0,
     grassCalls: 0,
     grassBlades: 0,
+    instancedMeshCalls: 0,
+    instancedMeshInstances: 0,
     shadowResolution: 0,
     shadowCascades: 0,
     skyRendered: false,
@@ -303,6 +324,8 @@ export function resetPerFrameStats(stats: FrameRenderStats): void {
   stats.instancedBillboards = 0;
   stats.grassCalls = 0;
   stats.grassBlades = 0;
+  stats.instancedMeshCalls = 0;
+  stats.instancedMeshInstances = 0;
   stats.submittedObjects = 0;
   stats.culledObjects = 0;
   stats.shadowResolution = 0;
@@ -350,6 +373,8 @@ export interface IRenderBackend {
 
   beginShadowPass(shadowMap: ShadowMapHandle, viewportRect?: ShadowViewportRect): void;
   drawShadowCaster(command: DrawShadowCasterCommand): void;
+  /** Optional GPU-instanced shadow caster batch draw (ADR-0026). */
+  drawInstancedShadowCasters?(command: DrawInstancedShadowCommand): void;
   endShadowPass(): void;
 
   beginFrame(viewport: ViewportMetrics, clear: ClearOptions): void;
@@ -365,6 +390,8 @@ export interface IRenderBackend {
   drawDecals?(command: DrawDecalsCommand): void;
   /** Optional GPU-instanced interactive grass meadow renderer (ADR-0023). */
   drawInstancedGrass?(command: DrawInstancedGrassCommand): void;
+  /** Optional generic GPU-instanced 3D mesh batch renderer (ADR-0026). */
+  drawInstancedMesh?(command: DrawInstancedMeshCommand): void;
   renderSky(command: DrawSkyCommand): void;
   renderPostProcess(
     sourceTarget: FramebufferHandle,

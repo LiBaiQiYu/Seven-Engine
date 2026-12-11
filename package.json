@@ -10,7 +10,7 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "clean": "node -e \"const fs=require('fs'); for (const p of ['math','core','ecs','geometry','scene','camera','input','physics','animation','terrain','water','dynamics','particles','audio','debug','assets','renderer-core','vfx','renderer-webgl2','renderer-webgpu']) { fs.rmSync('packages/'+p+'/dist',{recursive:true,force:true}); fs.rmSync('packages/'+p+'/tsconfig.tsbuildinfo',{force:true}); }\"",
+    "clean": "node -e \"const fs=require('fs'); for (const p of ['math','core','ecs','geometry','scene','camera','input','physics','nav','animation','terrain','water','dynamics','particles','audio','debug','assets','renderer-core','vfx','renderer-webgl2','renderer-webgpu']) { fs.rmSync('packages/'+p+'/dist',{recursive:true,force:true}); fs.rmSync('packages/'+p+'/tsconfig.tsbuildinfo',{force:true}); }\"",
     "playground": "pnpm --filter @ure/playground dev",
     "playground:build": "pnpm --filter @ure/playground build",
     "demo:arena": "pnpm --filter @ure/example-elevation-arena dev",
@@ -60,6 +60,7 @@
     "@ure/geometry": "workspace:*",
     "@ure/input": "workspace:*",
     "@ure/math": "workspace:*",
+    "@ure/nav": "workspace:*",
     "@ure/particles": "workspace:*",
     "@ure/physics": "workspace:*",
     "@ure/renderer-core": "workspace:*",

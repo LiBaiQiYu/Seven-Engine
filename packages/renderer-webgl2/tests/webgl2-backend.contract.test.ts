@@ -1844,6 +1844,12 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
       expect(src).toContain('frontierVeil');
     }
 
+    const waterFrag = spy.shaderSources.find((src) => src.includes('u_waterIor'));
+    if (waterFrag) {
+      expect(waterFrag).toContain('refract(-V, refractN, 1.0 / waterIor)');
+      expect(waterFrag).toContain('cosCrit');
+    }
+
     renderer.dispose();
     backend.dispose();
     expect(spy.livePrograms.size).toBe(0);

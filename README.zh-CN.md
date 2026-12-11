@@ -46,7 +46,44 @@
 
 > 以下所有截图均为 Seven-Engine 在 Chromium WebGL2 环境下实时渲染的未修饰原生画面。
 
-### 风格化 MOBA 战局、动态夜景、树林视野与世界空间 HUD（Phase 7–9）
+### 动态光影、全局光照、TAA 抗锯齿、特效工坊与布料草地生态（Phase 2–6）
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/atmosphere-sanctuary.png" alt="Sunlit Sanctuary：三级级联阴影 CSM、体积光柱、接触阴影与深度投影贴花" width="100%" />
+      <br />
+      <strong>三级级联阴影 CSM × 体积光柱 God Rays × 接触阴影 × 深度投影贴花</strong><br />
+      <sub>2×2 图集 CSM 软阴影 · 阴影耦合体积散射光束 · 局部雾体 · 符文/焦痕/裂纹/积水实时投射贴花 · 积水 SSR</sub><br />
+      <code>pnpm demo:atmosphere</code>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/gi-taa-gallery.png" alt="Cornell GI & TAA Gallery：108 探针 L2 球谐全局光照与 16× Halton TAA 时域抗锯齿" width="100%" />
+      <br />
+      <strong>108 探针 L2 球谐全局光照 GI × 16× Halton TAA + CAS 抗锯齿 × 散景景深</strong><br />
+      <sub>康奈尔画廊红绿间接溢色（支持实时重烘）· 运动向量与历史帧钳制 · 细金属栅格零闪烁抗锯齿 · Vogel 光学景深</sub><br />
+      <code>pnpm demo:gi</code>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/vfx-foundry.png" alt="VFX Foundry：奥术传送门、SSS 次表面散射、3D 溶解、全息投影、体积云与冰火雷元素特效" width="100%" />
+      <br />
+      <strong>可组合 <code>@ure/vfx</code> × SSS 玉石/琥珀 × 3D 溶解 × 全息投影 × 体积云</strong><br />
+      <sub>奥术旋涡传送门 · 21Hz 分形 HDR 电弧条带 · Curl-Noise 烈焰与极寒冰锥 · 次表面散射 · 射线步进程序化天空云层</sub><br />
+      <code>pnpm demo:vfx</code>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/nature-wind-meadow.png" alt="Wind & Meadow Sanctuary：2 万株 GPU 实例化交互草地、PBD 物理布料与三层级风动树木" width="100%" />
+      <br />
+      <strong>2 万株 GPU 实例化草地（1 DC）× PBD 物理布料模拟 × 三层级风动树木</strong><br />
+      <sub><code>@ure/dynamics</code> 统一风场 · 零 GC PBD 物理旗帜/帐篷布料碰撞 · 角色踏草交互弯曲 · 树干/枝干/树叶三层级风动</sub><br />
+      <code>pnpm demo:nature</code>
+    </td>
+  </tr>
+</table>
+
+### 风格化 MOBA 战局、程序化 PBR 纹理、动态夜景与世界空间 HUD（Phase 7–9）
 
 <table>
   <tr>
@@ -358,7 +395,7 @@ Seven-Engine/
 │   ├── adr/                        # 27 份架构决策记录（ADR-0001 ~ ADR-0027）
 │   ├── api/                        # 22 份模块公共 API 参考文档
 │   ├── performance/                # 8 份热路径性能微基准基线报告
-│   └── assets/                     # 品牌 Logo、海报与 11 张实机验证截图
+│   └── assets/                     # 品牌 Logo、海报与 15 张实机验证截图
 ├── tests/
 │   ├── integration/                # 跨系统端到端无头集成测试（覆盖 Phase 1–9）
 │   └── performance/                # Vitest Bench 性能回归基准套件

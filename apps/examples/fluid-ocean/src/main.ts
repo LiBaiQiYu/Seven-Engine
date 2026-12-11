@@ -100,6 +100,7 @@ async function bootstrap(): Promise<void> {
   const statFps = getEl<HTMLElement>('stat-fps');
   const statDepth = getEl<HTMLElement>('stat-depth');
   const statPreset = getEl<HTMLElement>('stat-preset');
+  const statSnell = getEl<HTMLElement>('stat-snell');
   const statusLine = getEl<HTMLElement>('status-line');
 
   const btnPresetCalm = getEl<HTMLButtonElement>('btn-preset-calm');
@@ -111,10 +112,18 @@ async function bootstrap(): Promise<void> {
   const btnCamUnder = getEl<HTMLButtonElement>('btn-cam-under');
   const btnSplash = getEl<HTMLButtonElement>('btn-splash');
 
-  const rangeChop = getEl<HTMLInputElement>('range-chop');
-  const valChop = getEl<HTMLElement>('val-chop');
+  const rangeIor = getEl<HTMLInputElement>('range-ior');
+  const valIor = getEl<HTMLElement>('val-ior');
+  const rangeRefract = getEl<HTMLInputElement>('range-refract');
+  const valRefract = getEl<HTMLElement>('val-refract');
+  const rangeDispersion = getEl<HTMLInputElement>('range-dispersion');
+  const valDispersion = getEl<HTMLElement>('val-dispersion');
   const rangeCaustics = getEl<HTMLInputElement>('range-caustics');
   const valCaustics = getEl<HTMLElement>('val-caustics');
+  const rangeCausticsScale = getEl<HTMLInputElement>('range-caustics-scale');
+  const valCausticsScale = getEl<HTMLElement>('val-caustics-scale');
+  const rangeChop = getEl<HTMLInputElement>('range-chop');
+  const valChop = getEl<HTMLElement>('val-chop');
   const rangeFoam = getEl<HTMLInputElement>('range-foam');
   const valFoam = getEl<HTMLElement>('val-foam');
   const rangeSun = getEl<HTMLInputElement>('range-sun');
@@ -341,18 +350,19 @@ async function bootstrap(): Promise<void> {
           water: {
             shallowColor: { r: 0.04, g: 0.38, b: 0.44, a: 1 },
             deepColor: { r: 0.008, g: 0.065, b: 0.16, a: 1 },
-            absorptionRgb: [0.54, 0.19, 0.095],
+            absorptionRgb: [0.42, 0.14, 0.075],
+            ior: 1.333,
             fresnelF0: 0.02,
             fresnelPower: 5.0,
-            refractionStrength: 0.34,
-            chromaticDispersion: 0.06,
+            refractionStrength: 0.85,
+            chromaticDispersion: 0.35,
             normalDetailScaleA: 0.62,
             normalDetailScaleB: 1.65,
             normalDetailStrength: 0.62,
             normalScrollA: [0.16, 0.09],
             normalScrollB: [-0.12, 0.18],
-            causticsScale: 0.68,
-            causticsIntensity: 1.15,
+            causticsScale: 0.85,
+            causticsIntensity: 1.3,
             causticsSpeed: 0.95,
             causticsDepthFade: 0.28,
             foamCrestThreshold: 0.48,
@@ -504,6 +514,7 @@ async function bootstrap(): Promise<void> {
           uw.submersion = submersionSmooth;
           uw.time = simTime;
           uw.causticsIntensity = waterMat.water.causticsIntensity * 1.1;
+          uw.causticsScale = waterMat.water.causticsScale * 0.85;
 
           hudAccum += safeDt;
           const invDt = Math.max(1e-4, safeDt);
@@ -516,6 +527,20 @@ async function bootstrap(): Promise<void> {
               submersionDepth > 0
                 ? `水下 -${submersionDepth.toFixed(2)}m`
                 : `水上 +${(-submersionDepth).toFixed(2)}m`;
+            // Live Snell's law incidence -> refraction angle readout (n1 * sin(theta1) = n2 * sin(theta2))
+            const n2 = Math.max(1.001, waterMat.water.ior);
+            const theta1Rad = clamp(Math.PI * 0.5 - Math.abs(camPitch), 0, Math.PI * 0.495);
+            const theta1Deg = Math.round((theta1Rad * 180) / Math.PI);
+            if (submersionDepth > 0) {
+              const sinAir = Math.sin(theta1Rad) * n2;
+              statSnell.textContent =
+                sinAir >= 1
+                  ? `${theta1Deg}° → 全内反射`
+                  : `${theta1Deg}° → ${Math.round((Math.asin(sinAir) * 180) / Math.PI)}°`;
+            } else {
+              const theta2Deg = Math.round((Math.asin(Math.sin(theta1Rad) / n2) * 180) / Math.PI);
+              statSnell.textContent = `${theta1Deg}° → ${theta2Deg}°`;
+            }
           }
         }
       },
@@ -735,15 +760,41 @@ async function bootstrap(): Promise<void> {
   );
   btnSplash.addEventListener('click', triggerSplashVolley);
 
-  rangeChop.addEventListener('input', () => {
-    const v = Number(rangeChop.value);
-    if (waterSurface) waterSurface.chopScale = v;
-    valChop.textContent = `${v.toFixed(2)}×`;
+  const formatIorLabel = (n: number): string => {
+    if (n <= 1.03) return `${n.toFixed(2)} (空气)`;
+    if (Math.abs(n - 1.33) <= 0.03) return `${n.toFixed(2)} (水)`;
+    if (n >= 1.48 && n <= 1.56) return `${n.toFixed(2)} (玻璃)`;
+    return `${n.toFixed(2)} (高折)`;
+  };
+  rangeIor.addEventListener('input', () => {
+    const v = Number(rangeIor.value);
+    if (waterMat?.water) waterMat.water.ior = v;
+    valIor.textContent = formatIorLabel(v);
+  });
+  rangeRefract.addEventListener('input', () => {
+    const v = Number(rangeRefract.value);
+    if (waterMat?.water) waterMat.water.refractionStrength = v;
+    valRefract.textContent = v.toFixed(2);
+  });
+  rangeDispersion.addEventListener('input', () => {
+    const v = Number(rangeDispersion.value);
+    if (waterMat?.water) waterMat.water.chromaticDispersion = v;
+    valDispersion.textContent = v.toFixed(2);
   });
   rangeCaustics.addEventListener('input', () => {
     const v = Number(rangeCaustics.value);
     if (waterMat?.water) waterMat.water.causticsIntensity = v;
     valCaustics.textContent = v.toFixed(2);
+  });
+  rangeCausticsScale.addEventListener('input', () => {
+    const v = Number(rangeCausticsScale.value);
+    if (waterMat?.water) waterMat.water.causticsScale = v;
+    valCausticsScale.textContent = `${v.toFixed(2)}×`;
+  });
+  rangeChop.addEventListener('input', () => {
+    const v = Number(rangeChop.value);
+    if (waterSurface) waterSurface.chopScale = v;
+    valChop.textContent = `${v.toFixed(2)}×`;
   });
   rangeFoam.addEventListener('input', () => {
     const v = Number(rangeFoam.value);

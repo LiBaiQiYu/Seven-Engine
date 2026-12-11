@@ -132,6 +132,7 @@ export function uploadWaterUniforms(
     w.absorptionRgb[1],
     w.absorptionRgb[2],
   );
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_waterIor'), w.ior);
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_fresnelF0'), w.fresnelF0);
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_fresnelPower'), w.fresnelPower);
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_refractionStrength'), w.refractionStrength);

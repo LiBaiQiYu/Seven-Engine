@@ -46,7 +46,44 @@ Built with TypeScript Strict Mode and WebGL2 (with an integrated WebGPU prototyp
 
 > All screenshots below are unretouched native frames rendered in real time by Seven-Engine under Chromium WebGL2.
 
-### Stylized MOBA Arena, Dynamic Night Lighting, Forest Vision & World HUD (Phases 7–9)
+### Lighting, Shadows, Global Illumination, TAA, VFX & Natural Dynamics (Phases 2–6)
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/atmosphere-sanctuary.png" alt="Sunlit Sanctuary: 3-Cascade CSM, Volumetric God Rays, Contact Shadows & Box Decals" width="100%" />
+      <br />
+      <strong>3-Cascade CSM × Volumetric God Rays × Contact Shadows × Depth Decals</strong><br />
+      <sub>2×2 Atlas Cascaded Shadow Maps · Shadow-Coupled Scattering Beams · Local Fog Volumes · Projected Rune/Crack/Puddle Decals · Wet SSR</sub><br />
+      <code>pnpm demo:atmosphere</code>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/gi-taa-gallery.png" alt="Cornell GI & TAA Gallery: 108-Probe L2 SH Global Illumination & 16x Halton TAA" width="100%" />
+      <br />
+      <strong>108-Probe L2 SH Global Illumination × 16× Halton TAA + CAS × Bokeh DOF</strong><br />
+      <sub>Real-Time Indirect Color-Bleed GI (Dynamic Rebake) · Sub-Pixel Motion Vectors &amp; History Clamping · Thin-Bar Anti-Aliasing · Vogel-Disk DOF</sub><br />
+      <code>pnpm demo:gi</code>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/vfx-foundry.png" alt="VFX Foundry: Arcane Portal, SSS Jade/Amber, 3D Dissolve, Hologram, Volumetric Clouds & Elemental VFX" width="100%" />
+      <br />
+      <strong>Composable <code>@ure/vfx</code> × SSS Jade/Amber × 3D Dissolve × Hologram × Clouds</strong><br />
+      <sub>Arcane Swirl Portal · 21Hz Fractal HDR Lightning Ribbons · Curl-Noise Fire &amp; Ice Shards · Subsurface Scattering · Ray-Marched Sky Clouds</sub><br />
+      <code>pnpm demo:vfx</code>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/nature-wind-meadow.png" alt="Wind & Meadow Sanctuary: 20,000 GPU-Instanced Grass, PBD Cloth Simulation & 3-Tier Wind Trees" width="100%" />
+      <br />
+      <strong>20,000 GPU-Instanced Grass (1 DC) × PBD Cloth Simulation × 3-Tier Wind Trees</strong><br />
+      <sub>Unified <code>@ure/dynamics</code> Wind Field · Zero-GC PBD Cloth Flags &amp; Canopies · Interactive Grass Trampling · Hierarchical Wind-Bending Trees</sub><br />
+      <code>pnpm demo:nature</code>
+    </td>
+  </tr>
+</table>
+
+### Stylized MOBA Arena, Procedural PBR Textures, Night LUT & Tactical HUD (Phases 7–9)
 
 <table>
   <tr>
@@ -358,7 +395,7 @@ Seven-Engine/
 │   ├── adr/                        # 27 Architecture Decision Records (ADR-0001 ~ ADR-0027)
 │   ├── api/                        # 22 public module API reference guides
 │   ├── performance/                # 8 hot-path micro-benchmark baseline reports
-│   └── assets/                     # Branding logo, hero banner, and 11 native runtime screenshots
+│   └── assets/                     # Branding logo, hero banner, and 15 native runtime screenshots
 ├── tests/
 │   ├── integration/                # Cross-system end-to-end headless integration tests (Phases 1–9)
 │   └── performance/                # Vitest Bench performance regression suites

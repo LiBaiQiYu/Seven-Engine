@@ -47,6 +47,7 @@ uniform float u_waterTime;
 uniform vec3 u_shallowColor;
 uniform vec3 u_deepColor;
 uniform vec3 u_absorptionRgb;
+uniform float u_waterIor;
 uniform float u_fresnelF0;
 uniform float u_fresnelPower;
 uniform float u_refractionStrength;
@@ -141,12 +142,15 @@ void main() {
     }
   }
 
-  // 2. Underwater Underside View (!gl_FrontFacing): Snell's Window (48.6 deg) + Total Internal Reflection
+  // 2. Underwater Underside View (!gl_FrontFacing): Physical Snell's Window (theta_c = asin(1/IOR)) + TIR
+  float waterIor = max(u_waterIor, 1.001);
   if (!gl_FrontFacing) {
     vec3 Nu = -N;
     float cosTheta = clamp(dot(Nu, V), 0.0, 1.0);
-    float snellMask = smoothstep(0.54, 0.74, cosTheta);
-    vec3 refractedAirDir = normalize(refract(-V, Nu, 1.333));
+    float sinCritSq = 1.0 / (waterIor * waterIor);
+    float cosCrit = sqrt(max(1.0 - sinCritSq, 0.0));
+    float snellMask = smoothstep(max(cosCrit - 0.10, 0.0), min(cosCrit + 0.09, 0.999), cosTheta);
+    vec3 refractedAirDir = normalize(refract(-V, Nu, waterIor));
     if (length(refractedAirDir) < 0.01) refractedAirDir = normalize(vec3(V.x * 0.3, 1.0, V.z * 0.3));
     vec3 windowSky = sampleSkyReflection(vec3(refractedAirDir.x, abs(refractedAirDir.y), refractedAirDir.z), L);
     windowSky *= vec3(0.76, 0.96, 1.05);
@@ -155,7 +159,7 @@ void main() {
     float tirRipple = 0.65 + 0.35 * clamp(dot(Nu, vec3(0.0, -1.0, 0.0)), 0.0, 1.0);
     vec3 tirColor = mix(u_deepColor * 0.85, u_shallowColor * 0.5, tirRipple * clamp(1.0 - abs(Runder.y), 0.0, 1.0));
     vec3 underCol = mix(tirColor, windowSky, snellMask);
-    float ringEdge = exp(-pow((cosTheta - 0.64) * 14.0, 2.0)) * 0.38;
+    float ringEdge = exp(-pow((cosTheta - cosCrit) * 14.0, 2.0)) * 0.38;
     underCol += u_shallowColor * ringEdge;
 
     if (u_applyOutputEncoding == 1) {
@@ -166,10 +170,12 @@ void main() {
     return;
   }
 
-  // 3. Above-Water Physical Liquid Shading
+  // 3. Above-Water Physical Liquid Shading (IOR-coupled Schlick Fresnel)
   float NdotV = clamp(dot(N, V), 0.0, 1.0);
   float NdotL = max(dot(N, L), 0.0);
-  float fresnel = clamp(u_fresnelF0 + (1.0 - u_fresnelF0) * pow(1.0 - NdotV, max(u_fresnelPower, 1.0)), 0.0, 1.0);
+  float iorF0 = pow((waterIor - 1.0) / (waterIor + 1.0), 2.0);
+  float effF0 = mix(u_fresnelF0, iorF0, 0.85);
+  float fresnel = clamp(effF0 + (1.0 - effF0) * pow(1.0 - NdotV, max(u_fresnelPower, 1.0)), 0.0, 1.0);
 
   // Sky + volumetric cloud reflection & crisp GGX micro-facet diamond sun glitter
   vec3 reflectCol = sampleSkyReflection(reflect(-V, N), L);
@@ -205,15 +211,21 @@ void main() {
       rawVertDepth = max(v_worldPos.y - rawSeabed.y, 0.0);
     }
 
-    // Depth- & distance-scaled Snell refraction driven by fine liquid ripples (zero pillar jelly bend!)
-    float depthScale = smoothstep(0.025, 0.32, rawVertDepth) * clamp(rawVertDepth / 1.35, 0.0, 1.0);
-    float distAtten = clamp(8.5 / max(fragLinear, 3.0), 0.22, 1.0);
-    vec3 refractDeltaN =
-      (macroN - vec3(0.0, 1.0, 0.0)) * 0.32 +
-      (detailN - vec3(0.0, 1.0, 0.0)) * 0.88 +
-      vec3(rippleSlope.x, 0.0, rippleSlope.y) * 0.42;
-    vec3 deltaView = (u_viewMatrix * vec4(refractDeltaN, 0.0)).xyz;
-    vec2 refractOffset = -deltaView.xy * (0.044 * u_refractionStrength) * depthScale * distAtten;
+    // True Snell's Law (n1*sin(theta1) = n2*sin(theta2)) viewing-angle + wave-slope refraction:
+    // - Straight down (theta1 -> 0): macro deflection -> 0, only wave slope bends light
+    // - Oblique grazing angles (theta1 -> 80 deg): refracted ray T bends sharply toward -N,
+    //   producing realistic angle- & depth-dependent submerged bending & apparent foreshortening
+    float depthScale = smoothstep(0.02, 0.28, rawVertDepth) * clamp(rawVertDepth / 1.15, 0.0, 1.35);
+    float distAtten = clamp(10.5 / max(fragLinear, 3.0), 0.28, 1.25);
+    vec3 refractN = normalize(vec3(
+      macroN.x * 0.45 + detailN.x * 0.78 + rippleSlope.x * 0.48,
+      1.0,
+      macroN.z * 0.45 + detailN.z * 0.78 + rippleSlope.y * 0.48
+    ));
+    vec3 snellRay = refract(-V, refractN, 1.0 / waterIor);
+    vec3 rayDeflection = snellRay + V;
+    vec3 deltaView = (u_viewMatrix * vec4(rayDeflection, 0.0)).xyz;
+    vec2 refractOffset = deltaView.xy * (0.115 * u_refractionStrength) * depthScale * distAtten;
     vec2 uvG = clamp(screenUV + refractOffset, vec2(0.002), vec2(0.998));
 
     // Smooth 2-step foreground depth guard eliminates hard jelly halos around pillars & rocks
@@ -260,7 +272,7 @@ void main() {
 
     vec3 refractedScene;
     if (u_chromaticDispersion > 0.001) {
-      vec2 disp = refractOffset * (u_chromaticDispersion * 0.14);
+      vec2 disp = refractOffset * (u_chromaticDispersion * 0.36);
       vec2 uvR = clamp(uvG + disp, vec2(0.002), vec2(0.998));
       vec2 uvB = clamp(uvG - disp, vec2(0.002), vec2(0.998));
       if (u_hasSceneDepthCopy == 1) {

@@ -18,6 +18,8 @@ export interface WaterMaterialParams {
   readonly deepColor: { r: number; g: number; b: number; a: number };
   /** Wavelength-dependent RGB Beer-Lambert extinction coefficients `[R, G, B]` (1/m). */
   absorptionRgb: [number, number, number];
+  /** Liquid index of refraction (Snell's law `n2`, pure water = `1.333`, range `[1.0, 2.0]`). */
+  ior: number;
   /** Water normal-incidence Fresnel reflectance `F0` (physical water = `0.02`). */
   fresnelF0: number;
   /** Fresnel exponent (default `5.0` Schlick). */
@@ -121,6 +123,7 @@ export function createDefaultWaterMaterialParams(
     absorptionRgb: overrides?.absorptionRgb
       ? [overrides.absorptionRgb[0], overrides.absorptionRgb[1], overrides.absorptionRgb[2]]
       : [0.46, 0.16, 0.075],
+    ior: overrides?.ior ?? 1.333,
     fresnelF0: overrides?.fresnelF0 ?? 0.02,
     fresnelPower: overrides?.fresnelPower ?? 5.0,
     refractionStrength: overrides?.refractionStrength ?? 0.34,

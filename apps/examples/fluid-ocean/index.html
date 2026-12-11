@@ -32,8 +32,8 @@
             <strong id="stat-preset">热带海岸</strong>
           </div>
           <div class="stat-card">
-            <span class="stat-label">水体管线</span>
-            <strong id="stat-pipeline">液态水体 · CSM · TAA</strong>
+            <span class="stat-label">Snell 折射 (θ₁ → θ₂)</span>
+            <strong id="stat-snell">69° → 45°</strong>
           </div>
         </div>
 
@@ -45,18 +45,57 @@
 
         <div class="slider-row">
           <div class="slider-head">
-            <span>波浪陡度 (Gerstner Chop)</span>
-            <span id="val-chop">1.00×</span>
+            <span>液体折射率 (IOR / Snell)</span>
+            <span id="val-ior">1.33 (水)</span>
           </div>
-          <input id="range-chop" type="range" min="0.2" max="1.75" step="0.05" value="1.0" />
+          <input id="range-ior" type="range" min="1.0" max="1.75" step="0.01" value="1.33" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>内部折射幅度 (Refraction)</span>
+            <span id="val-refract">0.85</span>
+          </div>
+          <input id="range-refract" type="range" min="0" max="2.0" step="0.05" value="0.85" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>棱镜色散 (Dispersion)</span>
+            <span id="val-dispersion">0.35</span>
+          </div>
+          <input id="range-dispersion" type="range" min="0" max="1.0" step="0.02" value="0.35" />
         </div>
 
         <div class="slider-row">
           <div class="slider-head">
             <span>水底焦散强度 (Caustics)</span>
-            <span id="val-caustics">1.15</span>
+            <span id="val-caustics">1.30</span>
           </div>
-          <input id="range-caustics" type="range" min="0" max="2.4" step="0.05" value="1.15" />
+          <input id="range-caustics" type="range" min="0" max="2.4" step="0.05" value="1.3" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>焦散密度 (Caustics Density)</span>
+            <span id="val-caustics-scale">0.85×</span>
+          </div>
+          <input
+            id="range-caustics-scale"
+            type="range"
+            min="0.25"
+            max="2.2"
+            step="0.05"
+            value="0.85"
+          />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>波浪陡度 (Gerstner Chop)</span>
+            <span id="val-chop">1.00×</span>
+          </div>
+          <input id="range-chop" type="range" min="0.2" max="1.75" step="0.05" value="1.0" />
         </div>
 
         <div class="slider-row">

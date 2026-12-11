@@ -45,6 +45,8 @@ body {
   top: max(12px, env(safe-area-inset-top));
   left: max(12px, env(safe-area-inset-left));
   width: min(312px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
   background: var(--bg-panel);
   border: 1px solid var(--border-panel);
   border-radius: 12px;
@@ -86,10 +88,10 @@ body {
 }
 
 #hud-body {
-  margin-top: 10px;
+  margin-top: 9px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 7px;
 }
 
 #hud-top.collapsed #hud-body {

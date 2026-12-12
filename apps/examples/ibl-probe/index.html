@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>
+      URE · IBL Probe — 产品级展示台能力核对（对照 Babylon IBL Shadows Demo）· Made by DeepSeek
+    </title>
+  </head>
+  <body>
+    <canvas id="viewport"></canvas>
+
+    <!-- ---------------------------------------------------------- 左侧：参数 -->
+    <aside id="hud-params" aria-label="照明与材质参数">
+      <div class="hud-header">
+        <div>
+          <h1>URE · IBL Probe</h1>
+          <p class="subtitle">产品展示台 · 对照 Babylon IBL Shadows Demo</p>
+          <p class="credit">Made by DeepSeek</p>
+        </div>
+        <button id="btn-toggle-hud" type="button" title="折叠面板">−</button>
+      </div>
+
+      <div id="hud-body">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <span class="stat-label">FPS / 帧时</span>
+            <strong id="stat-fps">--</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Draw Call</span>
+            <strong id="stat-draws">--</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">三角形</span>
+            <strong id="stat-tris">--</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">GPU 帧时</span>
+            <strong id="stat-gpu">--</strong>
+          </div>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head"><span>太阳方位角</span><span id="val-azimuth">38°</span></div>
+          <input id="range-azimuth" type="range" min="0" max="360" step="1" value="38" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head"><span>太阳高度角</span><span id="val-elevation">42°</span></div>
+          <input id="range-elevation" type="range" min="6" max="86" step="1" value="42" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head"><span>太阳强度</span><span id="val-sun">2.60</span></div>
+          <input id="range-sun" type="range" min="0" max="6" step="0.05" value="2.6" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head"><span>环境光强度</span><span id="val-ambient">0.32</span></div>
+          <input id="range-ambient" type="range" min="0" max="1.4" step="0.02" value="0.32" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head"><span>IBL 高光强度</span><span id="val-ibl">1.05</span></div>
+          <input id="range-ibl" type="range" min="0" max="2.2" step="0.05" value="1.05" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head"><span>地面粗糙度</span><span id="val-ground">0.22</span></div>
+          <input id="range-ground" type="range" min="0.04" max="0.85" step="0.01" value="0.22" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head"><span>曝光</span><span id="val-exposure">1.05</span></div>
+          <input id="range-exposure" type="range" min="0.25" max="2.2" step="0.05" value="1.05" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head"><span>泛光强度</span><span id="val-bloom">0.42</span></div>
+          <input id="range-bloom" type="range" min="0" max="1.6" step="0.02" value="0.42" />
+        </div>
+
+        <div id="status-line" class="status-line">
+          左键拖拽环绕 · 滚轮推拉 · 点击右侧「能力核对」条目可关掉对应的替代方案做对照。
+        </div>
+      </div>
+    </aside>
+
+    <!-- ------------------------------------------------------ 右侧：能力核对 -->
+    <aside id="probe-panel" aria-label="引擎能力核对">
+      <div class="hud-header">
+        <div>
+          <h1>能力核对</h1>
+          <p class="subtitle">逐项对照参考 demo 的 7 个组成部分</p>
+        </div>
+        <button id="btn-toggle-probe" type="button" title="折叠面板">−</button>
+      </div>
+      <div id="probe-body">
+        <div id="probe-verdict" class="verdict">--</div>
+        <ul id="probe-list" class="probe-list"></ul>
+        <p class="probe-footnote">
+          状态判定基于「不修改引擎」前提：🟢 原生可开箱使用 · 🟡 用现有能力近似 · 🔴
+          引擎内无对应能力。
+        </p>
+      </div>
+    </aside>
+
+    <div id="mobile-note" hidden>
+      参考 demo 与本次探针都以桌面端为准（触屏设备可用双指，但 HUD 面板会拥挤）。
+    </div>
+
+    <div id="hint-pill">
+      拖拽环绕 · 滚轮缩放 · <kbd>S</kbd> 阴影 <kbd>C</kbd> 接触阴影 <kbd>G</kbd> GTAO
+      <kbd>R</kbd> SSR <kbd>T</kbd> TAA <kbd>F</kbd> 雾 <kbd>Q</kbd> 重置视角
+    </div>
+
+    <div id="action-bar" aria-label="特性开关">
+      <button id="btn-shadows" type="button" class="active-cyan"><kbd>S</kbd> 太阳阴影</button>
+      <button id="btn-contact" type="button" class="active-cyan"><kbd>C</kbd> 接触阴影</button>
+      <button id="btn-gtao" type="button" class="active-cyan"><kbd>G</kbd> GTAO</button>
+      <button id="btn-ssr" type="button" class="active-cyan"><kbd>R</kbd> SSR</button>
+      <button id="btn-taa" type="button" class="active-cyan"><kbd>T</kbd> TAA</button>
+      <button id="btn-fog" type="button" class="active-cyan"><kbd>F</kbd> 体积远雾</button>
+      <button id="btn-rotate" type="button"><kbd>自动</kbd> 环绕</button>
+      <button id="btn-reset" type="button"><kbd>Q</kbd> 重置</button>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

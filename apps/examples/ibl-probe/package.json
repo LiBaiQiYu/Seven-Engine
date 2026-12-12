@@ -1,0 +1,26 @@
+{
+  "name": "@ure/example-ibl-probe",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "URE IBL probe — capability check against Babylon's IBL Shadows demo (made by DeepSeek).",
+  "author": "DeepSeek",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5181",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4181"
+  },
+  "dependencies": {
+    "@ure/camera": "workspace:*",
+    "@ure/core": "workspace:*",
+    "@ure/geometry": "workspace:*",
+    "@ure/math": "workspace:*",
+    "@ure/renderer-core": "workspace:*",
+    "@ure/renderer-webgl2": "workspace:*",
+    "@ure/scene": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}

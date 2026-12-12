@@ -170,6 +170,13 @@ async function bootstrap(): Promise<void> {
   let pendingPanY = 0;
   let pendingZoom = 0;
 
+  // Embed mode (`?embed=1`, used as the landing page hero backdrop): pull the
+  // camera back for a wider establishing shot with more of the arena in frame.
+  if (document.documentElement.classList.contains('embed')) {
+    camController.distance = Math.min(camController.maxDistance, 23);
+    cameraLocked = false;
+  }
+
   let arenaMap: ArenaMapData | null = null;
   let vision: ArenaVisionSystem | null = null;
   let hero: ArenaHeroController | null = null;
@@ -217,6 +224,31 @@ async function bootstrap(): Promise<void> {
   let simTime = 0;
   let fpsSmooth = 60;
   let frameMsSmooth = 16.6;
+  let lastDrawCalls = 0;
+
+  // ---------------------------------------------------------------------------
+  // Live telemetry for the landing page hero (`?embed=1` inside an iframe).
+  // The parent page is cross-origin, so real numbers are pushed with postMessage
+  // instead of being scraped from the DOM.
+  // ---------------------------------------------------------------------------
+  const embedded = document.documentElement.classList.contains('embed');
+  const reportToParent = embedded && window.parent !== window;
+  let gpuLabelCache: string | null = null;
+  let telemetryAccum = 0;
+
+  const readGpuLabel = (): string => {
+    try {
+      const probe = document.createElement('canvas');
+      const gl = probe.getContext('webgl2');
+      if (!gl) return 'WebGL2';
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const raw = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : 'WebGL2';
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return raw;
+    } catch {
+      return 'WebGL2';
+    }
+  };
 
   engine
     .registerModule(new SceneModule('ElevationArenaScene'))
@@ -650,6 +682,26 @@ async function bootstrap(): Promise<void> {
           btnBlackHole.classList.toggle('active-violet', Boolean(blackHole?.isActive));
           btnHeatwave.classList.toggle('active-amber', Boolean(tacticalVfx?.isHeatwaveActive));
           btnLightning.classList.toggle('active-cyan', Boolean(nextGenFx?.hasActiveBeam));
+
+          if (reportToParent) {
+            telemetryAccum += 0.12;
+            if (telemetryAccum >= 0.5) {
+              telemetryAccum = 0;
+              gpuLabelCache ??= readGpuLabel();
+              window.parent.postMessage(
+                {
+                  type: 'ure:arena-stats',
+                  fps: Math.round(fpsSmooth),
+                  gpuMs: prof.avgGpuFrameMs,
+                  drawCalls: lastDrawCalls,
+                  gpu: gpuLabelCache,
+                  width: Math.round(window.innerWidth),
+                  height: Math.round(window.innerHeight),
+                },
+                '*',
+              );
+            }
+          }
         }
       },
       render: () => {
@@ -809,6 +861,7 @@ async function bootstrap(): Promise<void> {
           textureMemoryBytes: frameStats.textureMemoryBytes,
           passTimings: frameStats.passTimings,
         });
+        lastDrawCalls = frameStats.drawCalls;
       },
       dispose: () => {
         arenaMap?.terrain.dispose();

@@ -1,0 +1,19 @@
+# Cloudflare Pages headers for the landing site.
+# Images and fonts are content-stable -> long cache.
+# CSS/JS are not hashed -> always revalidate so a deploy takes effect immediately.
+
+/img/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=86400
+
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/*.css
+  Cache-Control: public, max-age=0, must-revalidate
+
+/*.js
+  Cache-Control: public, max-age=0, must-revalidate
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

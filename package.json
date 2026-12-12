@@ -37,6 +37,8 @@
     "demo:ibl": "pnpm --filter @ure/example-ibl-probe dev",
     "demo:ibl:build": "pnpm --filter @ure/example-ibl-probe build",
     "demo:ibl:preview": "pnpm --filter @ure/example-ibl-probe preview",
+    "demo:arena:deploy": "pnpm demo:arena:build && npx -y wrangler@4 pages deploy apps/examples/elevation-arena/dist --project-name ure-elevation-arena --branch main --commit-dirty=true",
+    "deploy:all": "node tools/deploy-cloudflare.mjs",
     "game:seven-world": "pnpm --filter @seven-world/game dev",
     "game:seven-world:build": "pnpm --filter @seven-world/game build",
     "game:seven-world:preview": "pnpm --filter @seven-world/game preview",

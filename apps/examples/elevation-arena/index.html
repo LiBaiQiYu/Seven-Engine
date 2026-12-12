@@ -4,6 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>URE · Elevation Arena（CSM · 球谐 GI · TAA · 体积云雾 · Hi-Z SSR · @ure/vfx）</title>
+    <script>
+      // `?embed=1` strips every HUD layer so the scene can be used as an
+      // ambient background (landing page hero) without any chrome.
+      if (new URLSearchParams(location.search).has('embed')) {
+        document.documentElement.classList.add('embed');
+      }
+    </script>
   </head>
   <body>
     <canvas id="viewport"></canvas>

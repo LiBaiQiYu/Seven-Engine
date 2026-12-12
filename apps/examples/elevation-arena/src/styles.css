@@ -343,3 +343,24 @@ body {
     display: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Embed mode (`?embed=1`) — scene only, no HUD chrome.
+   Used by the landing page hero as a live ambient background.
+   --------------------------------------------------------------------------- */
+html.embed #hud-top,
+html.embed #action-bar,
+html.embed #minimap-wrap,
+html.embed #hint-pill,
+html.embed #world-hud {
+  display: none !important;
+}
+
+html.embed,
+html.embed body {
+  background: #04060d;
+}
+
+html.embed #viewport {
+  cursor: default;
+}

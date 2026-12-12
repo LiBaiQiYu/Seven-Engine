@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>URE Engine — 浏览器中的实时渲染引擎</title>
+    <meta
+      name="description"
+      content="URE（Universal Realtime Engine）是一个在浏览器中运行的实时渲染引擎。光照、水体、植被与天气均实时计算，不使用视频或预渲染画面。提供九个可直接访问的场景。"
+    />
+    <meta name="theme-color" content="#0a0a0c" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="URE Engine — Build worlds. Render reality." />
+    <meta
+      property="og:description"
+      content="运行于浏览器的实时渲染引擎。光照、水体、植被与天气均实时计算。"
+    />
+    <meta property="og:image" content="img/scene-seven.webp" />
+    <link rel="icon" type="image/png" sizes="64x64" href="img/favicon-64.png" />
+    <link rel="apple-touch-icon" href="img/logo-192.png" />
+    <link
+      rel="preload"
+      href="fonts/sora-latin-wght-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="preload" href="fonts/wenkai-sc.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="styles.css?v=6" />
+  </head>
+  <body>
+    <div class="grain" aria-hidden="true"></div>
+    <div class="progress" aria-hidden="true"><i id="progress"></i></div>
+
+    <header class="masthead" id="masthead">
+      <a class="mark" href="#top" aria-label="URE Engine">
+        <img src="img/logo-192.png" alt="" width="26" height="26" />
+        <span class="mark-t"><b>URE</b><i>Engine</i></span>
+      </a>
+
+      <nav class="nav" aria-label="Sections">
+        <a href="#showcase"><span lang="en">Showcase</span><em lang="zh-CN">场景</em></a>
+        <a href="#engine"><span lang="en">Engine</span><em lang="zh-CN">引擎</em></a>
+        <a href="#structure"><span lang="en">Structure</span><em lang="zh-CN">结构</em></a>
+        <a href="#numbers"><span lang="en">Numbers</span><em lang="zh-CN">数字</em></a>
+      </nav>
+
+      <a
+        class="source"
+        href="https://github.com/LiBaiQiYu/Seven-Engine"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <span lang="en">Source</span><em lang="zh-CN">源码</em>
+        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9 9 3M4 3h5v5" /></svg>
+      </a>
+    </header>
+
+    <main id="top">
+      <!-- ================================ HERO ================================ -->
+      <section class="hero">
+        <div class="stage" aria-hidden="true">
+          <img class="plate" src="img/scene-seven.webp" alt="" fetchpriority="high" />
+          <img class="plate" src="img/scene-arena.webp" alt="" />
+          <img class="plate" src="img/scene-sanctuary.webp" alt="" />
+          <img class="plate" src="img/scene-ssr.webp" alt="" />
+        </div>
+        <div class="scrim" aria-hidden="true"></div>
+        <div class="frame" aria-hidden="true">
+          <span class="tick tl"></span><span class="tick tr"></span>
+          <span class="tick bl"></span><span class="tick br"></span>
+        </div>
+
+        <div class="hero-inner">
+          <p class="kicker">
+            <span class="k-n">01</span>
+            <span class="k-rule"></span>
+            <span class="k-t" lang="en">Universal Realtime Engine</span>
+          </p>
+
+          <h1 lang="en">
+            <span class="line"><span>Build worlds.</span></span>
+            <span class="line"><span class="hollow">Render reality.</span></span>
+          </h1>
+
+          <p class="hero-zh" lang="zh-CN">
+            <span>运行于浏览器的实时渲染引擎。</span>
+            <span>光照、水体、植被与天气均实时计算。</span>
+          </p>
+
+          <div class="acts">
+            <a class="btn btn-solid" href="#showcase" data-magnetic>
+              <span lang="en">View demos</span><em lang="zh-CN">查看演示</em>
+            </a>
+            <a
+              class="btn btn-line"
+              href="https://github.com/LiBaiQiYu/Seven-Engine"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-magnetic
+            >
+              <span lang="en">View source</span><em lang="zh-CN">查看源码</em>
+            </a>
+          </div>
+        </div>
+
+        <div class="hero-meta">
+          <dl>
+            <div>
+              <dt lang="zh-CN">场景</dt>
+              <dd>9</dd>
+            </div>
+            <div>
+              <dt lang="zh-CN">渲染后端</dt>
+              <dd>2</dd>
+            </div>
+            <div>
+              <dt lang="zh-CN">第三方依赖</dt>
+              <dd>0</dd>
+            </div>
+          </dl>
+          <p class="hero-cap" aria-hidden="true">
+            <span class="dot"></span><span lang="en">Live captures</span
+            ><em lang="zh-CN">真实截图</em>
+          </p>
+        </div>
+      </section>
+
+      <!-- ============================== SHOWCASE ============================== -->
+      <section class="showcase" id="showcase">
+        <div class="wrap">
+          <header class="sec-head">
+            <p class="kicker">
+              <span class="k-n">02</span><span class="k-rule"></span
+              ><span class="k-t" lang="en">Showcase</span><em class="k-zh" lang="zh-CN">场景</em>
+            </p>
+            <div class="sec-head-row">
+              <h2 lang="en">Nine scenes.<br /><span class="hollow">Rendered live.</span></h2>
+              <p class="sec-sub" lang="zh-CN">
+                九个可直接访问的场景，全部由浏览器实时渲染，不含视频，亦非预录画面。
+              </p>
+            </div>
+          </header>
+
+          <div class="tiles">
+            <a
+              class="tile"
+              href="https://ure-elevation-arena.pages.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <img
+                src="img/arena.webp"
+                alt="高阶竞技场：夜间岛屿场景，可见紫色传送门与火光"
+                fetchpriority="high"
+              />
+              <span class="tile-n">01</span>
+              <span class="tile-cap">
+                <b lang="en">Elevation Arena</b><em lang="zh-CN">高阶竞技场</em>
+              </span>
+              <span class="tile-go" aria-hidden="true">
+                <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
+              </span>
+            </a>
+
+            <a
+              class="tile"
+              href="https://ure-seven-world.pages.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <img src="img/seven-world.webp" alt="第七世界：河道上的石桥与对局中的英雄" loading="lazy" />
+              <span class="tile-n">02</span>
+              <span class="tile-cap">
+                <b lang="en">The Seven World</b><em lang="zh-CN">第七世界</em>
+              </span>
+              <span class="tile-go" aria-hidden="true">
+                <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
+              </span>
+            </a>
+
+            <a
+              class="tile"
+              href="https://ure-atmosphere-showcase.pages.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <img
+                src="img/atmosphere.webp"
+                alt="日光圣所：石柱间斜射的光束"
+                loading="lazy"
+              />
+              <span class="tile-n">03</span>
+              <span class="tile-cap">
+                <b lang="en">Sunlit Sanctuary</b><em lang="zh-CN">日光圣所</em>
+              </span>
+              <span class="tile-go" aria-hidden="true">
+                <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
+              </span>
+            </a>
+
+            <a
+              class="tile"
+              href="https://ure-ssr-showcase.pages.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <img src="img/ssr.webp" alt="镜面房间：湿滑地面的镜面反射" loading="lazy" />
+              <span class="tile-n">04</span>
+              <span class="tile-cap">
+                <b lang="en">Mirror Room</b><em lang="zh-CN">镜面房间</em>
+              </span>
+              <span class="tile-go" aria-hidden="true">
+                <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
+              </span>
+            </a>
+
+            <a
+              class="tile"
+              href="https://ure-gi-taa-showcase.pages.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <img src="img/gi-taa.webp" alt="间接光：红绿墙面之间的漫反射" loading="lazy" />
+              <span class="tile-n">05</span>
+              <span class="tile-cap">
+                <b lang="en">Bounce Light</b><em lang="zh-CN">间接光</em>
+              </span>
+              <span class="tile-go" aria-hidden="true">
+                <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
+              </span>
+            </a>
+
+            <a
+              class="tile"
+              href="https://ure-fluid-ocean.pages.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <img src="img/fluid-ocean.webp" alt="开阔水面：日光下的波浪与岸边泡沫" loading="lazy" />
+              <span class="tile-n">06</span>
+              <span class="tile-cap">
+                <b lang="en">Open Water</b><em lang="zh-CN">开阔水面</em>
+              </span>
+              <span class="tile-go" aria-hidden="true">
+                <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
+              </span>
+            </a>
+
+            <a
+              class="tile"
+              href="https://ure-nature-showcase.pages.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <img src="img/nature.webp" alt="风与草地：被风吹动的草地与树木" loading="lazy" />
+              <span class="tile-n">07</span>
+              <span class="tile-cap">
+                <b lang="en">Wind &amp; Grass</b><em lang="zh-CN">风与草地</em>
+              </span>
+              <span class="tile-go" aria-hidden="true">
+                <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
+              </span>
+            </a>
+
+            <a
+              class="tile"
+              href="https://ure-vfx-showcase.pages.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <img src="img/vfx.webp" alt="特效工坊：发光传送门与漂浮光点" loading="lazy" />
+              <span class="tile-n">08</span>
+              <span class="tile-cap">
+                <b lang="en">Special Effects</b><em lang="zh-CN">特效工坊</em>
+              </span>
+              <span class="tile-go" aria-hidden="true">
+                <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
+              </span>
+            </a>
+
+            <a
+              class="tile"
+              href="https://ure-playground.pages.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <img src="img/playground.webp" alt="实验台：压力测试与实时数据面板" loading="lazy" />
+              <span class="tile-n">09</span>
+              <span class="tile-cap">
+                <b lang="en">Playground</b><em lang="zh-CN">实验台</em>
+              </span>
+              <span class="tile-go" aria-hidden="true">
+                <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
+              </span>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================== ENGINE =============================== -->
+      <section class="engine" id="engine">
+        <div class="wrap">
+          <header class="sec-head">
+            <p class="kicker">
+              <span class="k-n">03</span><span class="k-rule"></span
+              ><span class="k-t" lang="en">Engine</span><em class="k-zh" lang="zh-CN">引擎</em>
+            </p>
+            <div class="sec-head-row">
+              <h2 lang="en">Light, water, wind.<br /><span class="hollow">All computed.</span></h2>
+              <p class="sec-sub" lang="zh-CN">
+                画面中的每一帧均由实时计算生成，而非预先绘制，因此可随时间与视角连续变化。
+              </p>
+            </div>
+          </header>
+
+          <ol class="promises">
+            <li>
+              <span class="pr-n">i</span>
+              <h3 lang="zh-CN">光影关系自动生成</h3>
+              <p class="pr-en" lang="en">Light is computed, not painted.</p>
+              <p class="pr-zh" lang="zh-CN">
+                日光投射阴影，墙角自然形成暗部，水面映出对岸的霓虹。无需逐盏布置灯光，遮挡与反射关系由引擎求解。
+              </p>
+            </li>
+            <li>
+              <span class="pr-n">ii</span>
+              <h3 lang="zh-CN">场景持续演化</h3>
+              <p class="pr-en" lang="en">The scene keeps evolving.</p>
+              <p class="pr-zh" lang="zh-CN">
+                风推动草地与树木，布料随之摆动，海面持续起伏，云层自行漂移。这些不是循环播放的动画，而是同一套风场驱动的连续模拟。
+              </p>
+            </li>
+            <li>
+              <span class="pr-n">iii</span>
+              <h3 lang="zh-CN">打开浏览器即可运行</h3>
+              <p class="pr-en" lang="en">Runs in the browser.</p>
+              <p class="pr-zh" lang="zh-CN">
+                无需下载或安装，通过链接直接访问。桌面与移动设备均可运行。
+              </p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- ============================= STRUCTURE ============================= -->
+      <section class="structure" id="structure">
+        <div class="wrap">
+          <header class="sec-head">
+            <p class="kicker">
+              <span class="k-n">04</span><span class="k-rule"></span
+              ><span class="k-t" lang="en">Structure</span><em class="k-zh" lang="zh-CN">结构</em>
+            </p>
+            <div class="sec-head-row">
+              <h2 lang="en">Five layers.<br /><span class="hollow">One direction.</span></h2>
+              <p class="sec-sub" lang="zh-CN">
+                对外只暴露一层接口，内部划分为五层。每一层仅依赖其正下方的一层，因此任一层均可整体替换，上层不受影响。
+              </p>
+            </div>
+          </header>
+
+          <div class="bands">
+            <div class="band">
+              <span class="band-n">5</span>
+              <span class="band-name"><b lang="zh-CN">应用</b><em lang="en">Apps</em></span>
+              <p lang="zh-CN">九个场景。用户所见画面由这一层调度。</p>
+            </div>
+            <div class="band">
+              <span class="band-n">4</span>
+              <span class="band-name"><b lang="zh-CN">渲染</b><em lang="en">Rendering</em></span>
+              <p lang="zh-CN">将三维场景绘制为图像：光照、阴影、反射与色彩。</p>
+            </div>
+            <div class="band">
+              <span class="band-n">3</span>
+              <span class="band-name"><b lang="zh-CN">世界</b><em lang="en">World</em></span>
+              <p lang="zh-CN">场景内容、物体位置与观察视角。</p>
+            </div>
+            <div class="band">
+              <span class="band-n">2</span>
+              <span class="band-name"><b lang="zh-CN">模拟</b><em lang="en">Simulation</em></span>
+              <p lang="zh-CN">运动、碰撞与寻路。</p>
+            </div>
+            <div class="band">
+              <span class="band-n">1</span>
+              <span class="band-name"><b lang="zh-CN">基础</b><em lang="en">Foundation</em></span>
+              <p lang="zh-CN">数学与内存管理，支撑以上四层。</p>
+            </div>
+            <div class="band-rail" aria-hidden="true">
+              <span class="rail-line"></span>
+              <span class="rail-label" lang="zh-CN">依赖仅向下</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== NUMBERS =============================== -->
+      <section class="numbers" id="numbers">
+        <div class="wrap">
+          <header class="sec-head">
+            <p class="kicker">
+              <span class="k-n">05</span><span class="k-rule"></span
+              ><span class="k-t" lang="en">Numbers</span><em class="k-zh" lang="zh-CN">数字</em>
+            </p>
+            <div class="sec-head-row">
+              <h2 lang="en">Measured,<br /><span class="hollow">not promised.</span></h2>
+              <p class="sec-sub" lang="zh-CN">
+                以下数据均来自实机测量，非标称值，可在浏览器中复核。
+              </p>
+            </div>
+          </header>
+
+          <div class="facts">
+            <div class="fact">
+              <b>1.4<span>ms</span></b>
+              <p lang="zh-CN">渲染一帧画面所需的 GPU 时间。以 60 帧为参照，单帧预算为 16.7 毫秒。</p>
+            </div>
+            <div class="fact">
+              <b>600<span>fps</span></b>
+              <p lang="zh-CN">解除垂直同步与帧率上限后的实测值。常规使用中，帧率由显示器刷新率决定。</p>
+            </div>
+            <div class="fact">
+              <b>0<span>依赖</span></b>
+              <p lang="zh-CN">引擎不引入任何第三方运行时依赖，全部实现自行维护。</p>
+            </div>
+          </div>
+
+          <p class="facts-note" lang="zh-CN">
+            测试环境：RTX 5060 显卡，窗口 1904×985，Chromium；被测场景为「高阶竞技场」。
+          </p>
+        </div>
+      </section>
+
+      <!-- ================================ CLOSE =============================== -->
+      <section class="close">
+        <div class="stage close-stage" aria-hidden="true">
+          <img src="img/scene-arena.webp" alt="" loading="lazy" />
+        </div>
+        <div class="close-veil" aria-hidden="true"></div>
+        <div class="wrap close-inner">
+          <p class="kicker">
+            <span class="k-t" lang="en">Open source</span><em class="k-zh" lang="zh-CN">开源</em>
+          </p>
+          <h2 lang="en">Read the source.<br /><span class="hollow">Then change it.</span></h2>
+          <p class="close-zh" lang="zh-CN">源码以 Apache-2.0 许可发布，可自由使用、修改与分发。</p>
+          <div class="acts">
+            <a
+              class="btn btn-solid"
+              href="https://github.com/LiBaiQiYu/Seven-Engine"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-magnetic
+            >
+              <span lang="en">View on GitHub</span><em lang="zh-CN">查看仓库</em>
+            </a>
+            <a class="btn btn-line" href="#top" data-magnetic>
+              <span lang="en">Back to top</span><em lang="zh-CN">回到顶部</em>
+            </a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap foot-inner">
+        <div class="foot-mark">
+          <img src="img/logo-192.png" alt="" width="30" height="30" />
+          <span class="mark-t"><b>URE</b><i>Engine</i></span>
+        </div>
+        <nav class="foot-nav" aria-label="Footer">
+          <a href="#showcase"><span lang="en">Showcase</span><em lang="zh-CN">场景</em></a>
+          <a href="#engine"><span lang="en">Engine</span><em lang="zh-CN">引擎</em></a>
+          <a href="#structure"><span lang="en">Structure</span><em lang="zh-CN">结构</em></a>
+          <a href="#numbers"><span lang="en">Numbers</span><em lang="zh-CN">数字</em></a>
+          <a
+            href="https://github.com/LiBaiQiYu/Seven-Engine"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span lang="en">GitHub</span><em lang="zh-CN">仓库</em>
+          </a>
+        </nav>
+        <p class="foot-legal" lang="zh-CN">
+          Universal Realtime Engine · Apache-2.0 · 部署于 Cloudflare · 字体 Sora、JetBrains Mono
+          与霞鹜文楷（均为 OFL-1.1）
+        </p>
+      </div>
+    </footer>
+
+    <script src="main.js?v=6" defer></script>
+  </body>
+</html>

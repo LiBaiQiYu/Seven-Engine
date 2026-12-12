@@ -73,6 +73,7 @@ _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/chec
 ## 5. 文档与规范索引
 
 - 总体技术架构：[docs/architecture/URE-TD-001.md](./docs/architecture/URE-TD-001.md)
+- 能力缺口与 WebGPU 路线（长期记忆，接手渲染任务先读）：[docs/architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md](./docs/architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md)
 - ADR 列表：[docs/adr/](./docs/adr/)
   - [ADR-0001](./docs/adr/0001-math-conventions.md) — 自研 Math 与空间/矩阵约定
   - [ADR-0002](./docs/adr/0002-monorepo-conventions.md) — Monorepo、命名空间与依赖规范

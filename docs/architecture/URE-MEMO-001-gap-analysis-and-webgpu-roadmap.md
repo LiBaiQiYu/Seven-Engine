@@ -1,0 +1,219 @@
+# URE-MEMO-001 · 能力缺口与 WebGPU 迭代路线
+
+> **用途**：长期记忆文档。新会话接手渲染/WebGPU 相关任务时，先读本文 + [AGENTS.md](../../AGENTS.md) + [URE-TD-001](./URE-TD-001.md)，不要重新做一遍缺口调研。
+>
+> **基线**：2026-12，22 个包 / 289 个源文件 / 约 49k LOC / 66 个测试文件（203 个测试）/ 28 篇 ADR / 无 CI。
+>
+> **状态标记**：`缺失` = 完全没有；`有壳` = 有契约或骨架、实现为空或单路径；`近似` = 用别的机制凑出观感；`原生` = 真正实现。
+
+---
+
+## 1. 参考基准（外部 demo）
+
+| demo                                | 内容                                                                            | 拆解                         |
+| ----------------------------------- | ------------------------------------------------------------------------------- | ---------------------------- |
+| `#MX2Z99#185` Particle Sun          | 3 个 additive 粒子系统叠出太阳 + NPE 节点图编辑器                               | 粒子部分可行，编辑器无对应物 |
+| `#H2BUJ1#20` Animated voxel shadows | `IblShadowsRenderPipeline`：体素化 + 体素追踪 + 屏幕空间阴影 + 每 2 帧更新      | 整条链缺失                   |
+| `#8R5SSE#587` IBL Shadows Demo      | 同上完整版：HDR cubemap 环境、天空盒地面投影、阴影 remanence 累积、debug passes | 整条链缺失                   |
+
+**仓库里已有探针**：[apps/examples/ibl-probe](../../apps/examples/ibl-probe/src/probe-panel.ts) 对 `#8R5SSE#587` 做过"零引擎改动"复现，自评 7 项参考特性 = 🟢 2 原生 / 🟡 2 近似 / 🔴 3 缺失。本文与该探针结论一致，**不要重复做归零尝试**。
+
+---
+
+## 2. 两个新 demo 暴露的缺失链
+
+Babylon 的两个 demo 是同一管线，真正卡住的是一条从资产到 GI 的完整链路：
+
+```
+.hdr / 6 面图  →  cubemap 纹理  →  GGX 预过滤 mip 链  →  BRDF LUT
+      ↓                                                    ↓
+ 3D 纹理体素化  →  体素追踪（方向遮蔽）  →  屏幕空间阴影  →  历史帧累积（remanence）
+      ↓                                                    ↓
+            材质侧 shader 注入（addShadowReceivingMaterial）
+```
+
+对照 URE 现状，这条链上**只有最后一格在"近似"层面存在**（GTAO 提供屏幕空间 AO，CSM 提供直射阴影），前面每一格都是断的：
+
+| 链路环节                               | 现状                                                | 状态           | 证据                                                      |
+| -------------------------------------- | --------------------------------------------------- | -------------- | --------------------------------------------------------- |
+| HDR 环境贴图（.hdr / RGBE）            | 无解析器                                            | 缺失           | `@ure/assets/src` 只有 glTF/KTX2                          |
+| cubemap 纹理                           | `IRenderBackend` 只有 2D 纹理，全仓无 `samplerCube` | 缺失           | [handles.ts](../../packages/renderer-core/src/handles.ts) |
+| 环境预过滤（GGX mip、irradiance 卷积） | 无；只有解析半球近似                                | 缺失           | ibl-probe `env` 行                                        |
+| BRDF LUT                               | 无                                                  | 缺失           | 同上                                                      |
+| 3D 纹理 + 体素化                       | 无 3D 纹理、无体素 pass                             | 缺失           | `TextureFormat` 仅 rgba8/rgb8/depth24                     |
+| 体素追踪 / CDF                         | 无                                                  | 缺失           | 同上                                                      |
+| 屏幕空间 IBL 可见性                    | 无；GTAO 只统计 AO 不追踪可见性                     | 近似           | ibl-probe `ssibl` 行                                      |
+| 阴影历史累积（remanence）              | 无；TAA 只做抗锯齿                                  | 缺失           | —                                                         |
+| 天空盒地面投影                         | 无 `BackgroundMaterial` 等价物                      | 近似           | ibl-probe `ground` 行                                     |
+| 材质 shader 注入                       | **无注入点**：33 个固定 program                     | 缺失（结构性） | `renderer-webgl2/src/gl-programs.ts`                      |
+| 反射可见性                             | Hi-Z + 时域 SSR 已可用（参考 demo 无此能力）        | 原生           | ADR-0018                                                  |
+
+**结论**：这两个 demo 不是"缺一个特性"，而是缺 **环境贴图体系 + 体素/计算型 GI + 材质可扩展性** 三块地基。其中"材质 shader 注入"是结构性障碍——现有每个新光照特性都必须改内建 shader，这决定了 WebGPU 迁移不能只做后端替换。
+
+---
+
+## 3. 缺口总表
+
+量级：`S` < 1 天，`M` 1–3 天，`L` > 3 天。
+
+### 3.1 渲染（P0，阻断类）
+
+| 缺口                            | 现状                                                        | 影响                               | 量级 |
+| ------------------------------- | ----------------------------------------------------------- | ---------------------------------- | ---- |
+| 无 MSAA                         | `FramebufferDesc` 无 samples；antialias 只作用于 backbuffer | 开后处理即失去硬件 AA              | M    |
+| 无压缩纹理上传                  | `TextureFormat` 仅 rgba8/rgb8/depth24；KTX2 只能转 RGBA8    | 显存 ×4，移动端 OOM                | M    |
+| 无各向异性过滤                  | 探测到 `EXT_texture_filter_anisotropic` 但从未使用          | 斜视地面糊                         | S    |
+| 无 sRGB 纹理格式                | 无 `SRGB8_ALPHA8`，shader 用 `pow(2.2)` 近似                | PBR 色偏                           | S    |
+| 无 cubemap / 3D 纹理 / 纹理数组 | 单一 2D 纹理契约                                            | 环境贴图、体素、LUT 阵列全部不可做 | M    |
+| 无材质 shader 注入              | 33 个固定 program，无插件点                                 | 每个新光照特性都要改核心           | L    |
+| 点光/聚光无阴影                 | `ShadowTechnique` 只有单图/CSM                              | 室内/夜景失真                      | L    |
+| 无 LOD / 遮挡剔除               | 只有 CPU AABB 视锥；`Scene` 每帧全树遍历                    | 大场景过绘制                       | L    |
+| HDR 仅 RGBA16F                  | 无 32F 回退                                                 | 长链精度不足                       | S    |
+
+### 3.2 渲染（P1，能力类）
+
+morph target、静态合批 / indirect draw、PBR 缺 sheen/anisotropy/iridescence/transmission、着色器变体与预编译、蒙皮 48 骨 uniform 上限（无 joint texture）、无 OIT、粒子整批在透明之后、bloom 单级、无 motion blur、WebGPU 后端空实现。
+
+### 3.3 模拟与玩法
+
+| 缺口                                                    | 现状                                                    | 量级 |
+| ------------------------------------------------------- | ------------------------------------------------------- | ---- |
+| 碰撞体只有 sphere/box/capsule/plane/heightfield，无 CCD | [colliders.ts](../../packages/physics/src/colliders.ts) | L    |
+| 只有 `DistanceConstraint`，无角色/车辆控制器            | —                                                       | L    |
+| 动画无混合树/IK/根运动/帧事件/morph                     | `AnimationPlayer` 仅 play/crossFadeTo                   | L    |
+| 导航只有栅格，无 NavMesh/off-mesh link                  | `nav-grid.ts`                                           | L    |
+| 地形无流式加载；编辑后 chunk 缓存不失效                 | `terrain-chunk.ts` 缓存 key 无 revision                 | M    |
+| 水面固定 4 波 Gerstner，无浮力适配器                    | `gerstner.ts`                                           | M    |
+| 粒子纯 CPU；transform-feedback 路径未进帧               | `gl-transform-feedback.ts` 仅测试引用                   | M    |
+| 物理单线程；`WorkerComputePool` 零引用                  | —                                                       | L    |
+
+### 3.4 平台与工程
+
+无 CI；`apps/*` 不在 typecheck 范围（根 `tsconfig.json` 只 references packages）；glTF 无 KHR 扩展/Draco/meshopt；无编辑器/HUD/typedoc；音频仅 StereoPanner；资产无取消/重试/内存上限；无覆盖率阈值；无 headless 渲染。
+
+### 3.5 延续项（粒子 demo）
+
+球壳发射、逐粒子各向异性 quad（shader 已支持，只差打包）、prewarm、粒子预设 JSON。均为 `S`，与 WebGPU 主线无关，可随时插入。
+
+---
+
+## 4. WebGPU 迭代路线
+
+> **已有计划，不要另立门户**：仓库内已有提交过的 [webgpu-primary-migration-plan.md](../development/webgpu-primary-migration-plan.md)（Stage 1–6，含工时与验收标准）。**排期以该文档为准**；本节只是"能力缺口"视角的垂直切片，两者大致对应：Phase 0 ↔ Stage 1，Phase 1 ↔ Stage 2，Phase 2 / 3 ↔ Stage 3–4，Phase 4 ↔ Stage 6。
+
+### 前置判断
+
+1. **不要先重写 WebGL2**。两后端并行是 ADR-0004/0011 的承诺，先补抽象再做第二实现。
+2. **先做后端口径一致化**，再做特性：现在 `setPipelineState` 在 WebGL2 里是"绑 program + 状态"，WebGPU 里是"绑 pipeline"，语义必须先在 `renderer-core` 收敛。
+3. **compute 是新能力，不是移植**。粒子、体素化、SSAO 都应该以 compute 为一等公民重新设计，而不是把 GLSL 逐行翻成 WGSL。
+
+### Phase 0 · 后端无关抽象（必须先做，约 1–2 周）
+
+- [ ] `TextureDesc` 增加 `dimension: '2d' | 'cube' | '3d'`、`mipLevels`、`usage`（sampled / storage / attachment）
+- [ ] `TextureFormat` 增加 `rgba16f`、`rgba32f`、`srgb8-alpha8`、`depth32f`、`bc7`、`astc`、`etc2`
+- [ ] 定义统一的 pipeline key：`{ shaderId, vertexLayout, blend, depthTest/depthWrite, targetFormats, sampleCount, topology }`
+- [ ] 定义 binding layout 描述符（group / binding / 类型），由 `renderer-core` 生成，WebGL2 侧映射为 uniform location，WebGPU 侧映射为 bind group layout
+- [ ] 统一 uniform 块布局（std140/std430 兼容），消除"逐 uniform 调用"假设
+- [ ] `IRenderBackend` 增加 `dispatch(compute)`、`drawIndexedIndirect`、`writeBuffer`
+- [ ] RenderGraph pass 显式声明读/写资源与 usage，用于推导 barrier / load-op / clear
+- [ ] 能力查询 `CapabilityRegistry` 增加 `compute`、`storageBuffers`、`indirectDraw`、`timestampQuery`、`float32Filterable`
+
+**验收**：同一个 render graph 在 mock backend 上跑通，且两个真实后端都只通过上述抽象出图。
+
+### Phase 1 · WebGPU 功能对等（主战场）
+
+- [ ] 真实 render pipeline 创建与缓存（`createRenderPipelineAsync` + 预热，对应 `KHR_parallel_shader_compile`）
+- [ ] bind group 与 uniform / storage buffer 真实绑定；`setPipelineState`、`clearTarget` 落地
+- [ ] sampler / 纹理（2D + sRGB）上传与绑定
+- [ ] 深度比较采样器（PCF 阴影）
+- [ ] MSAA（sampleCount + resolve）
+- [ ] 补齐缺失的 draw 命令：instanced mesh / grass / ribbons / instanced shadow casters / decals / sky / debug lines
+- [ ] 完整后处理链（当前只有全屏三角空实现）
+- [ ] `timestamp-query` 接入 `getGpuPassTimings`（含降级）
+- [ ] context lost / restored 后资源重建
+- [ ] WGSL 与 GLSL 共享 chunk（光照/编码/阴影采样），避免双份算法漂移
+
+**验收**：playground 的 PBR + CSM + 粒子 + postFX 在 WebGPU 下与 WebGL2 视觉一致（同一相机、同一帧，允许 ±1/255）。
+
+### Phase 2 · 资产与图像地基（解锁 IBL 链）
+
+- [ ] HDR 解析器（`.hdr` RGBE 至少，`.exr` 可选）
+- [ ] cubemap 纹理 + equirect → cubemap 转换
+- [ ] GGX 预过滤 mip 链 + irradiance 卷积 + BRDF LUT（离线烘焙进 KTX2 优先，运行时次之）
+- [ ] 压缩纹理上传（BC7 / ASTC / ETC2）+ 选型策略（按设备能力挑容器）
+- [ ] 天空盒地面投影（`BackgroundMaterial` 等价物）
+- [ ] 环境旋转与强度作为第一等参数进入 `RenderEnvironment`
+
+**验收**：`ibl-probe` 的 `hdr` 行从 🔴 转 🟢，金属反射里能看见实景。
+
+### Phase 3 · Compute（WebGPU 真正的增量）
+
+- [ ] compute pipeline + storage buffer + 原子操作基础设施
+- [ ] 体素化 pass（triplanar 写入 3D 纹理，atomicMax）
+- [ ] 体素追踪（方向遮蔽 + CDF 构建 + 空间模糊）
+- [ ] 屏幕空间阴影追踪 + 历史帧累积（remanence）
+- [ ] GPU 粒子（替代 CPU SoA 的逐帧打包）
+- [ ] GTAO / SSAO / bloom 下采样链迁 compute
+- [ ] 水体 / 地形 LOD 剔除迁 GPU（配合 Phase 4 的 indirect）
+
+**验收**：`ibl-probe` 的 `voxel` 与 `ssibl` 两行转 🟢；体素化在 6^3 分辨率下 ≤ 1.5ms（中端独显）。
+
+### Phase 4 · GPU 驱动渲染（长期）
+
+- [ ] indirect draw / multi-draw
+- [ ] GPU 视锥与遮挡剔除（Hi-Z 复用现有金字塔）
+- [ ] bindless / 纹理数组（材质表）
+- [ ] subgroups（可选，需能力探测）
+- [ ] 静态合批与网格合并工具
+
+**验收**：draw call 与物体数解耦；1 万实例场景 CPU 提交时间 < 2ms。
+
+---
+
+## 5. 明确非目标
+
+- 不做 WebGL1 降级。
+- 不为 WebGPU 单独维护一套算法：WGSL/GLSL 必须共享 chunk 或由同一 IR 生成。
+- 不把 `@ure/renderer-core` 变成 WebGPU 类型容器（保持零 GPU API 引用）。
+- 体素 GI 不做实时全动态（接受"每 N 帧更新 + 历史累积"）。
+- 不在本阶段做 GPU 骨骼（joint texture）与 OIT，除非有具体项目需求。
+
+## 6. 风险
+
+| 风险                 | 说明                                                                     | 应对                                                      |
+| -------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------- |
+| feature 可用性       | `timestamp-query`、`subgroups`、`float32-filterable` 在移动端/旧驱动缺失 | 全部走能力探测 + 明确降级路径                             |
+| 双后端测试成本       | 现有 203 个测试几乎都是 mock backend 或 CPU 逻辑                         | Phase 1 起补真实浏览器冒烟（Playwright），先只跑 3 个场景 |
+| shader 双写漂移      | GLSL 33 个 program / WGSL 3 个                                           | Phase 1 强制 chunk 共享 + 一致性测试                      |
+| Safari / 移动 WebGPU | 支持面窄于 Chromium                                                      | WebGL2 保留为默认后端，WebGPU 按能力启用                  |
+
+## 7. 变更纪律
+
+- 涉及后端边界、纹理契约、管线抽象的改动必须新增 `docs/adr/NNNN-*.md`。
+- 每次改动跑 `pnpm verify`；涉及热路径跑 `pnpm bench`。
+- 新增包/依赖边必须同步 AGENTS.md 的 DAG 表与 `tools/check-architecture.mjs`。
+
+## 8. 外部参照：Babylon.js 的双后端做法（已核实）
+
+Babylon 的"WebGL2 + WebGPU 兼容"不是一套代码两端跑，而是四件套叠加：
+
+- **引擎工厂回退链**：`EngineFactory.CreateAsync` → `WebGPUEngine.IsSupportedAsync` → `Engine`（WebGL2）→ `NullEngine`；三者共同继承 `AbstractEngine`，公共逻辑只写一次。
+- **编译产物抽象**：`IPipelineContext` 定义 `isAsync` / `isReady` / `setFloat` / `setMatrix` / `dispose` 等，WebGL 与 WebGPU 各有一份实现；材质只面向 `Effect` 与 context，从不直接碰 `WebGL2RenderingContext` 或 `GPUDevice`。
+- **双 shader 源**：`ShaderLanguage { GLSL, WGSL }`，`ShaderStore` 同时有 `ShadersStore` 与 `ShadersStoreWGSL`；关键 shader 直接写 WGSL，其余走转译。
+- **shader 改写 + 转译管线**（最值得看的一段）：`WebGPUShaderProcessorGLSL` 先把 GLSL **改写成 Vulkan 风格 GLSL**——给 sampler 补 `layout(set = N, binding = M)`、把 `sampler2D` 拆成 `texture2D` + `sampler` 再用 `#define name textureSampler(...)` 还原、把散装 uniform 自动打包进合成的 `LeftOver` UBO、`gl_FragColor → glFragColor`、`gl_InstanceID → gl_InstanceIndex`、Y 翻转与 z 由 `[-1,1]` 转 `[0,1]`、`dFdy` 取反；随后 glslang 编成 SPIR-V，再由 **twgsl**（Google Tint 的 WASM 封装，CDN 上的 `twgsl.js` / `twgsl.wasm`）转成 WGSL。转译的坑也留在代码里：`DisableUniformityAnalysis` 会往生成代码前插 `diagnostic(off, derivative_uniformity)`（`BABYLON.WebGPUTintWASM.DisableUniformityAnalysis = true` 就是这个）。
+- **绑定组布局自动推导**：`_addTextureBindingDescription` / `_addSamplerBindingDescription` / `_addBufferBindingDescription` 在改写 shader 的同时收集 texture/sampler/buffer 的 set+binding 与 stage visibility，`_preCreateBindGroupEntries` 预建 entry——即 bind group layout 由 shader 源码反射得到，而非手写。
+- **能力门控**：`engine.getCaps()`、`isWebGPU`、feature 级静态 `IsSupported`（如 `IblShadowsRenderPipeline.IsSupported`）——不支持就整条管线不创建，而不是运行期崩。
+- **材质注入点**：`MaterialPluginBase` 提供 `getCustomCode(shaderType, shaderLanguage)` / `getUniforms(shaderLanguage)` / `prepareDefines` / `bindForSubMesh(UniformBuffer)` / `isCompatible(shaderLanguage)`；IBL 阴影"让所有 PBR 材质接收阴影"就是靠插件注入，而不是改引擎 shader。
+- **资源统一**：`RenderTargetWrapper` 把 2D / cube / 3D / array 渲染目标统一，`UniformBuffer` 统一 std140 打包；`ComputeShader` / `StorageBuffer` 是 WebGPU-only 且走能力门控。
+
+**战略信号**：Babylon 另外分出了 **Babylon Lite**——WebGPU-only、classless、纯数据 + 函数、极度 tree-shakable，且用「同一场景两引擎渲染 + 像素 MAD 阈值（中位 0.05）在 CI 里做门禁」来保视觉一致。这等于官方承认"一套代码长期兼容两端"成本很高。
+
+**可借鉴（按本文路线归位）**：
+
+- Phase 0：抄 `IPipelineContext` 式「编译产物接口」；抄引擎工厂回退链；抄 `RenderTargetWrapper` 的维度 / usage 统一；抄 `UniformBuffer` 统一打包（替换逐 uniform 调 location）。
+- Phase 1：抄 `MaterialPluginBase` 注入点，解决"33 个固定 program"的结构性问题；但改进为「插件只声明语义注入点，语言由引擎生成」，不复制 Babylon 让插件按语言各写一份的负担。
+- Phase 1：把 twgsl 只当**迁移期工具**——用它将现有 33 个 GLSL program 转出 WGSL 做对等基线，不作为长期运行时依赖。
+- Phase 2–4：抄 feature 级 `IsSupported` + 能力位，补细粒度降级路径。
+- **最该抄的一条**：像素 parity 门禁（同一场景两后端各渲一帧，MAD 阈值 + 固定种子 + CI），这同时补上本仓库"无 CI / 无视觉回归"的空白。
+
+**不可照搬**：双份 shader 长期双维护（人力成本）、为兼容再养一条 WebGPU-only 引擎线、以及把插件兼容性做成"按语言各写一遍"的不对称设计。

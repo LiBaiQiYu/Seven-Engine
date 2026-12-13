@@ -37,8 +37,14 @@ function createStubWebGpu(): { device: GpuDeviceLike; context: GpuCanvasContextL
       createBuffer: (d): GpuBufferLike => ({ size: d.size, destroy: () => {} }),
       createTexture: (d) => makeTex(d.size.width, d.size.height),
       createShaderModule: (d) => ({ label: d.label }),
+      createSampler: () => ({}),
+      createRenderPipeline: () => ({ getBindGroupLayout: () => ({}) }),
+      createBindGroup: () => ({}),
       createCommandEncoder: () => ({
+        copyTextureToTexture: () => {},
         beginRenderPass: () => ({
+          setPipeline: () => {},
+          setBindGroup: () => {},
           setViewport: () => {},
           setVertexBuffer: () => {},
           setIndexBuffer: () => {},

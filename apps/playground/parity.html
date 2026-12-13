@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>URE · 双后端对照</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        background: #0b1018;
+        color: #e2eaf5;
+        font:
+          15px/1.6 system-ui,
+          sans-serif;
+      }
+      body {
+        max-width: 1320px;
+        margin: auto;
+        padding: 5vw;
+      }
+      h1 {
+        font-size: clamp(24px, 4vw, 40px);
+        margin: 8px 0;
+      }
+      header,
+      nav,
+      article > div {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+      }
+      header,
+      article > div {
+        justify-content: space-between;
+      }
+      small,
+      output {
+        font:
+          600 13px ui-monospace,
+          monospace;
+        color: #65e2c0;
+        letter-spacing: 0.06em;
+      }
+      p,
+      footer {
+        color: #a6b6cc;
+      }
+      nav {
+        margin: 24px 0;
+      }
+      a,
+      button {
+        background: #192333;
+        color: inherit;
+        border: 1px solid #354359;
+        padding: 7px 16px;
+        border-radius: 6px;
+        text-decoration: none;
+        font: inherit;
+        cursor: pointer;
+      }
+      a[aria-current],
+      a:hover,
+      button:hover {
+        background: #80eed0;
+        color: #091423;
+      }
+      main {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+        gap: 18px;
+      }
+      article {
+        min-width: 0;
+        border: 1px solid #303d50;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #111a28;
+      }
+      article > div,
+      article p {
+        padding: 14px 18px;
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16/10;
+        background: #080d16;
+      }
+      [data-state='fail'] output {
+        color: #ff927d;
+      }
+      footer {
+        margin-top: 20px;
+      }
+      label {
+        margin-right: 10px;
+        accent-color: #65e2c0;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <small>SEVEN ENGINE　/　RENDER LAB　04</small>
+        <h1>双后端画面对照</h1>
+      </div>
+      <button type="button">重新检测</button>
+    </header>
+    <p id="guide"></p>
+    <nav>
+      <a href="?mode=both">并排</a><a href="?mode=gl">WebGL2</a><a href="?mode=gpu">WebGPU</a>
+      <label><input id="mesh" type="checkbox" checked /> 三维网格</label>
+      <label id="optics-option"><input id="optics" type="checkbox" /> 折射与粒子</label>
+      <label id="decals-option" hidden><input id="decals" type="checkbox" /> 贴花与反射</label>
+      <span id="decals-controls" hidden>
+        <label><input id="ssr" type="checkbox" /> 反射场景</label>
+        <span id="ssr-controls" hidden>
+          <label><input id="reflect" type="checkbox" checked /> SSR</label>
+          <label><input id="only" type="checkbox" /> 独立反射</label>
+          <label><input id="accelerate" type="checkbox" checked /> Hi-Z 加速</label>
+          <label><input id="traceHalf" type="checkbox" /> 半分辨率</label>
+          <label><input id="gloss" type="checkbox" /> 粗糙表面</label>
+          <label><input id="rain" type="checkbox" /> 湿石板</label>
+          <label><input id="patchy" type="checkbox" checked /> 局部积水</label>
+          <label><input id="panMirror" type="checkbox" /> 移动相机</label> </span
+        ><span id="stamp-controls">
+          <label><input id="contact" type="checkbox" /> 接触阴影</label>
+          <label><input id="stampAo" type="checkbox" /> 环境遮蔽</label>
+          <label><input id="fog" type="checkbox" /> 体积雾</label>
+          <label><input id="fogOnly" type="checkbox" /> 仅散射</label>
+          <label><input id="localMist" type="checkbox" /> 局部雾</label>
+          <label><input id="analytic" type="checkbox" /> 解析雾</label>
+          <label><input id="fogShadow" type="checkbox" /> 阴影图</label>
+          <label><input id="fogCsm" type="checkbox" /> 级联阴影</label>
+          <label><input id="hiz" type="checkbox" /> Hi-Z 深度</label>
+          <label><input id="surface" type="checkbox" /> 表面调试</label>
+          <label><input id="wet" type="checkbox" checked /> 水洼湿度</label>
+          <label><input id="smooth" type="checkbox" checked /> 焦痕光滑度</label>
+          <label><input id="stampTexture" type="checkbox" checked /> 纹理</label>
+          <label><input id="marks" type="checkbox" checked /> 地表痕迹</label>
+          <label><input id="indicators" type="checkbox" checked /> 战术指示</label>
+          <label><input id="stepBlock" type="checkbox" checked /> 台阶与立柱</label>
+          <label><input id="decalTime" type="checkbox" /> 推进相位</label>
+          <label><input id="decalFade" type="checkbox" /> 淡出</label>
+          <label><input id="decalOrtho" type="checkbox" /> 正交视角</label></span
+        >
+      </span>
+      <label id="ocean-option" hidden><input id="ocean" type="checkbox" /> 动态海洋</label>
+      <span id="ocean-controls" hidden>
+        <label><input id="seaSurface" type="checkbox" /> 表面调试</label>
+        <label><input id="cascade" type="checkbox" /> 瀑布</label>
+        <label><input id="rapid" type="checkbox" /> 加速水流</label>
+        <label><input id="spray" type="checkbox" checked /> 瀑布泡沫</label>
+        <label><input id="veil" type="checkbox" /> 世界遮罩</label>
+        <label><input id="pulse" type="checkbox" /> 更新涟漪</label>
+        <label><input id="wake" type="checkbox" /> 柱边涟漪</label>
+        <label><input id="swell" type="checkbox" checked /> 波浪位移</label>
+        <label><input id="ripples" type="checkbox" checked /> 细节法线</label>
+        <label><input id="whitecaps" type="checkbox" checked /> 波峰泡沫</label>
+        <label><input id="shoreline" type="checkbox" checked /> 岸边泡沫</label>
+        <label><input id="caustics" type="checkbox" checked /> 焦散</label>
+        <label><input id="reflection" type="checkbox" checked /> 云层反射</label>
+        <label><input id="advance" type="checkbox" /> 推进时间</label>
+        <label><input id="dive" type="checkbox" /> 潜入水下</label>
+        <label><input id="submerged" type="checkbox" checked /> 水下合成</label>
+      </span>
+      <label id="effects-option" hidden><input id="effects" type="checkbox" /> 水面与护盾</label>
+      <span id="effects-controls" hidden>
+        <label><input id="pool" type="checkbox" checked /> 水面</label>
+        <label><input id="waves" type="checkbox" checked /> 波纹</label>
+        <label><input id="absorb" type="checkbox" checked /> 深度吸收</label>
+        <label><input id="foam" type="checkbox" checked /> 岸边泡沫</label>
+        <label><input id="portal" type="checkbox" /> 传送门</label>
+        <label><input id="portalRim" type="checkbox" /> 关闭光环</label>
+        <label><input id="portalWarp" type="checkbox" /> 增强旋涡</label>
+        <label><input id="shield" type="checkbox" checked /> 护盾</label>
+        <label><input id="seam" type="checkbox" checked /> 相交高亮</label>
+        <label><input id="heat" type="checkbox" checked /> 热浪</label>
+        <label><input id="shock" type="checkbox" checked /> 冲击波</label>
+        <label><input id="phase" type="checkbox" /> 推进相位</label>
+        <label><input id="reduced" type="checkbox" /> 半分辨率</label>
+      </span>
+      <span id="optics-controls" hidden>
+        <label><input id="glass" type="checkbox" checked /> 透明透镜</label>
+        <label><input id="frost" type="checkbox" /> 磨砂</label>
+        <label><input id="dispersion" type="checkbox" checked /> 色散</label>
+        <label><input id="ribbon" type="checkbox" /> HDR 条带</label>
+        <label><input id="beamHard" type="checkbox" /> 关闭条带淡出</label>
+        <label><input id="beamPulse" type="checkbox" /> 条带闪烁</label>
+        <label><input id="beamDim" type="checkbox" /> 减弱光芯</label>
+        <label><input id="beamAlpha" type="checkbox" /> Alpha 混合</label>
+        <label><input id="beamPremul" type="checkbox" /> 预乘混合</label>
+        <label><input id="beamBloom" type="checkbox" /> 条带辉光</label>
+        <label><input id="particleFx" type="checkbox" /> 元素粒子</label>
+        <label><input id="fxTime" type="checkbox" /> 推进时间</label>
+        <label><input id="fxAge" type="checkbox" /> 生命周期侵蚀</label>
+        <label><input id="fxStill" type="checkbox" /> 关闭速度</label>
+        <label><input id="fxStretch" type="checkbox" /> 增强拉伸</label>
+        <label><input id="fxAlpha" type="checkbox" /> 改用 Alpha</label>
+        <label><input id="fxUnlit" type="checkbox" /> 关闭阳光</label>
+        <label><input id="fxHard" type="checkbox" /> 关闭粒子淡出</label>
+        <label><input id="hideFire" type="checkbox" /> 隐藏火焰</label>
+        <label><input id="hideSmoke" type="checkbox" /> 隐藏烟雾</label>
+        <label><input id="hideSpark" type="checkbox" /> 隐藏火花</label>
+        <label><input id="hideFrost" type="checkbox" /> 隐藏冰霜</label>
+        <label><input id="hideElectric" type="checkbox" /> 隐藏电弧</label>
+        <label><input id="mist" type="checkbox" checked /> 雾粒子</label>
+        <label><input id="soft" type="checkbox" checked /> 深度淡出</label>
+        <label><input id="ortho" type="checkbox" /> 正交相机</label>
+        <label><input id="half" type="checkbox" /> 半分辨率折射</label>
+        <label><input id="fallback" type="checkbox" /> 无抓帧回退</label>
+      </span>
+      <span id="gi-controls"
+        ><label><input id="probes" type="checkbox" /> 探针 GI</label>
+        <label><input id="swapProbes" type="checkbox" /> 切换探针体</label>
+        <label><input id="rebake" type="checkbox" /> 重新烘焙</label>
+        <label><input id="skyOcclusion" type="checkbox" /> 天空遮蔽</label></span
+      >
+      <label id="terrain-option"><input id="terrain" type="checkbox" /> 地形</label>
+      <span id="terrain-controls" hidden>
+        <label><input id="fogMask" type="checkbox" /> 世界遮罩</label>
+        <label><input id="contrast" type="checkbox" checked /> 锐利高度混合</label>
+        <label><input id="cliffs" type="checkbox" checked /> 悬崖三平面投影</label>
+        <label><input id="normals" type="checkbox" checked /> 细节法线</label>
+        <label><input id="pom" type="checkbox" checked /> 视差遮蔽</label>
+        <label><input id="biome" type="checkbox" checked /> 分区着色</label>
+        <label><input id="mips" type="checkbox" checked /> 多级过滤</label>
+        <label><input id="horizon" type="checkbox" /> 远眺</label>
+        <label><input id="sky" type="checkbox" checked /> 天空</label>
+        <label><input id="clouds" type="checkbox" checked /> 体积云</label>
+        <label><input id="ambient" type="checkbox" checked /> 环境光</label>
+        <label><input id="post" type="checkbox" /> HDR 后处理</label>
+        <label><input id="dof" type="checkbox" /> 景深</label>
+        <label><input id="farFocus" type="checkbox" /> 远焦</label>
+        <label><input id="dofOrtho" type="checkbox" /> 正交景深</label>
+        <label><input id="taa" type="checkbox" /> TAA</label>
+        <label><input id="cas" type="checkbox" /> CAS 锐化</label>
+        <label><input id="motionVectors" type="checkbox" /> 运动矢量</label>
+        <label><input id="panTaa" type="checkbox" /> 平移相机</label>
+        <label><input id="terrainSurface" type="checkbox" /> 地形表面</label>
+        <label><input id="ao" type="checkbox" /> GTAO</label>
+        <span id="ao-controls" hidden>
+          <label><input id="aoOnly" type="checkbox" /> 仅遮蔽</label>
+          <label><input id="multibounce" type="checkbox" checked /> 多次反弹</label>
+          <label><input id="aoRadius" type="checkbox" checked /> 大半径</label>
+        </span>
+        <label><input id="bloom" type="checkbox" checked /> Bloom</label>
+        <label><input id="fxaa" type="checkbox" checked /> FXAA</label>
+        <label><input id="grade" type="checkbox" /> 冷暖 LUT</label>
+        <label><input id="lens" type="checkbox" /> 镜头效果</label>
+        <label><input id="reinhard" type="checkbox" /> Reinhard</label>
+      </span>
+      <span id="material-controls">
+        <label><input id="hologram" type="checkbox" /> 全息</label>
+        <label><input id="scanTime" type="checkbox" /> 推进相位</label>
+        <label><input id="denseScan" type="checkbox" /> 密集扫描</label>
+        <label><input id="dimHolo" type="checkbox" /> 降低强度</label>
+        <label><input id="pinkHolo" type="checkbox" /> 切换投影色</label>
+        <label><input id="behindBox" type="checkbox" /> 移至盒后</label>
+        <label><input id="frontOnly" type="checkbox" /> 仅正面</label>
+        <label><input id="dissolve" type="checkbox" /> 溶解</label>
+        <label><input id="edgeBloom" type="checkbox" /> 溶解辉光</label>
+        <label><input id="erode" type="checkbox" /> 加深溶解</label>
+        <label><input id="noEmbers" type="checkbox" /> 关闭边缘发光</label>
+        <label><input id="thinEdge" type="checkbox" /> 窄边缘</label>
+        <label><input id="fineNoise" type="checkbox" /> 细噪声</label>
+        <label><input id="gone" type="checkbox" /> 完全溶解</label>
+        <label><input id="casterOff" type="checkbox" /> 关闭溶解物投影</label>
+        <label><input id="texture" type="checkbox" checked /> 纹理</label>
+        <label><input id="lit" type="checkbox" checked /> PBR 光照</label>
+        <label><input id="polish" type="checkbox" checked /> 抛光铜球</label>
+        <label><input id="sss" type="checkbox" /> 次表面散射</label>
+        <label><input id="amber" type="checkbox" /> 琥珀色</label>
+        <label><input id="backPoint" type="checkbox" /> 背面点光</label>
+        <label><input id="backSpot" type="checkbox" /> 背面聚光</label>
+        <label><input id="tightScatter" type="checkbox" /> 聚焦透光</label>
+        <label><input id="bendLight" type="checkbox" /> 增强折射偏移</label>
+        <label><input id="weakScatter" type="checkbox" /> 降低散射</label>
+        <label><input id="gradient" type="checkbox" /> 高度渐变</label>
+        <label><input id="rim" type="checkbox" /> 轮廓光</label>
+        <label><input id="highlight" type="checkbox" /> 选中高亮</label>
+        <label><input id="coat" type="checkbox" /> 清漆</label>
+        <label><input id="meshPom" type="checkbox" /> 网格视差</label>
+        <label><input id="fixedUv" type="checkbox" /> 固定基色 UV</label>
+        <label><input id="noCavity" type="checkbox" /> 关闭凹槽遮蔽</label>
+        <label><input id="noMicroShadow" type="checkbox" /> 关闭微阴影</label>
+        <label><input id="flatRelief" type="checkbox" /> 关闭高度法线</label>
+        <label><input id="wetStone" type="checkbox" /> 湿润石面</label>
+        <label><input id="tiledRelief" type="checkbox" /> 平铺高度图</label>
+        <label><input id="propMaps" type="checkbox" /> 道具贴图</label>
+        <label><input id="triplanar" type="checkbox" /> 三平面投影</label>
+        <label><input id="relief" type="checkbox" /> 网格法线</label>
+        <label><input id="points" type="checkbox" checked /> 点光</label>
+        <label><input id="spot" type="checkbox" checked /> 聚光</label>
+        <label><input id="extra" type="checkbox" /> 追加 30 盏点光</label>
+        <label><input id="shadow" type="checkbox" checked /> 方向光阴影</label>
+        <label><input id="pcf" type="checkbox" checked /> PCF</label>
+        <label><input id="csm" type="checkbox" checked /> 级联阴影</label>
+      </span>
+      <span id="motion-controls">
+        <label><input id="shift" type="checkbox" /> 实例换位</label>
+        <label><input id="bend" type="checkbox" checked /> 关节弯曲</label>
+        <label><input id="batchShadow" type="checkbox" checked /> 实例投影</label>
+        <label><input id="skinShadow" type="checkbox" checked /> 蒙皮投影</label>
+      </span>
+      <span id="line-controls" hidden
+        ><label><input id="wire" type="checkbox" checked /> 线框</label
+        ><label><input id="depth" type="checkbox" checked /> 深度测试</label></span
+      >
+    </nav>
+    <main></main>
+    <p id="difference" role="status"></p>
+    <footer>
+      按画布尺寸重新采样。网格场景检查 18 个材质采样点，线框场景检查 4 个角标和中心线框。
+    </footer>
+    <script type="module" src="/src/parity.ts"></script>
+  </body>
+</html>

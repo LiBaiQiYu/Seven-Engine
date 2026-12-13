@@ -1,0 +1,95 @@
+import { WGSL_NOISE } from './wgsl-common';
+import { WGSL_TERRAIN_POM } from './wgsl-terrain-pom';
+export const WGSL_TERRAIN = /* wgsl */ `
+${WGSL_TERRAIN_POM}
+${WGSL_NOISE}
+
+fn heightWeights(raw:vec4f,heights:vec4f)->vec4f{
+  let mask=step(vec4f(0.002),raw);
+  let score=mix(vec4f(-2),raw+heights,mask);
+  let peak=max(max(score.x,score.y),max(score.z,score.w));
+  let w=max(score-(peak-max(u.blend.x,0.02)),vec4f(0))*mask;
+  let sum=dot(w,vec4f(1));
+  if(sum>1e-5){return w/sum;}
+  return raw;
+}
+fn shade_terrain(input:VertexOut,front:bool)->SurfaceOut{
+  let geom=normalize(select(-input.normal,input.normal,front));
+  let view=u.camera.xyz-input.world;
+  let v=normalize(view);
+  // Match GL's upward screen derivative before building the cotangent frame.
+  let dx=dpdx(input.uv);
+  let dy=-dpdy(input.uv);
+  let x=dpdx(input.world);
+  let y=-dpdy(input.world);
+  let frame=cotangentFrame(geom,x,y,dx,dy);
+  let weights=textureSample(mrMap,mrSampler,input.uv);
+  let sum=dot(weights,vec4f(1));
+  let raw=select(vec4f(1,0,0,0),weights/max(sum,0.0001),sum>0.0001);
+  let cliff=1.0-smoothstep(u.slope.x,u.slope.y,geom.y);
+  let mask=select(0.0,saturate(dot(raw,u.relief)*(1.0-cliff)),any(frame[0]!=vec3f(0))||any(frame[1]!=vec3f(0)));
+  let pom=traceTerrain(raw,input.uv,dx,dy,frame,v,mask);
+  var colors:array<vec3f,4>;
+  var nh:array<vec4f,4>;
+  var heights:vec4f;
+  for(var i=0u;i<4u;i++){
+    nh[i]=vec4f(0.5,0.5,0.85,0);
+    if(raw[i]>0.002){
+      let t=tile(i,input.uv+pom.shift*u.relief[i],dx,dy,u.tiles[i]);
+      colors[i]=pigment(t);
+      nh[i]=detail(t);
+      heights[i]=nh[i].a;
+    }
+  }
+  let w=heightWeights(raw,heights);
+  var albedo=vec3f(0);
+  var rough=0.0;
+  var tn=vec2f(0);
+  for(var i=0u;i<4u;i++){
+    albedo+=colors[i]*w[i];
+    rough+=nh[i].b*w[i];
+    tn+=(nh[i].rg*2.0-1.0)*u.normalScale[i]*w[i];
+  }
+  var n=normalize(frame*vec3f(tn,sqrt(max(1.0-dot(tn,tn),0.05))));
+  if(cliff>0.002){
+    let axis=pow(abs(geom.xz),vec2f(4));
+    let k=axis/max(axis.x+axis.y,0.0001);
+    let tx=tile(u32(u.blend.y),input.world.zy,x.zy,y.zy,u.blend.z);
+    let tz=tile(u32(u.blend.y),input.world.xy,x.xy,y.xy,u.blend.z);
+    let a=detail(tx);
+    let b=detail(tz);
+    let ax=(a.rg*2.0-1.0)*u.normalScale.a;
+    let az=(b.rg*2.0-1.0)*u.normalScale.a;
+    let rock=normalize((geom+vec3f(0,ax.yx))*k.x+(geom+vec3f(az,0))*k.y);
+    let h=a.a*k.x+b.a*k.y;
+    let f=smoothstep(0.08,0.88,cliff+(h-0.5)*0.28*cliff);
+    albedo=mix(albedo,pigment(tx)*k.x+pigment(tz)*k.y,f);
+    rough=mix(rough,a.b*k.x+b.b*k.y,f);
+    n=normalize(mix(n,rock,f));
+  }
+  if(u.slope.w>0.001){
+    let tint=textureSampleGrad(baseMap,baseSampler,input.uv,dx,dy).rgb;
+    albedo*=mix(vec3f(1),clamp(tint*2.0,vec3f(0.25),vec3f(1.75)),u.slope.w);
+  }
+  if(u.blend.w>0.001){
+    let p=input.world.xz*u.slope.z;
+    let b=noise2(p*2.4+vec2f(7.3,-5.1));
+    let value=(noise2(p)*0.65+b*0.35)*2.0-1.0;
+    let tint=mix(vec3f(0.94,0.99,1.05),vec3f(1.06,1.01,0.92),b);
+    albedo*=(1.0+value*u.blend.w)*mix(vec3f(1),tint,u.blend.w*1.15);
+  }
+  if(pom.strength>0.001){
+    albedo*=mix(1.0,mix(0.88,1.05,pom.height),pom.strength);
+    rough=mix(rough,mix(min(rough+0.08,1.0),max(rough-0.06,0.16),pom.height),pom.strength);
+  }
+  if(u.encoding.w==1.0){return SurfaceOut(vec4f(n*0.5+0.5,1),neutralSurface);}
+  if(u.encoding.w==2.0){
+    let z=saturate(length(view)/max(u.camera.w,1.0));
+    return SurfaceOut(vec4f(vec3f(1.0-log(1.0+z*24.0)/log(25.0)),1),neutralSurface);
+  }
+  rough=clamp(rough*(0.45+u.params.y*0.65),0.06,1.0);
+  let color=shade(input.world,input.normal,n,v,albedo*u.base.rgb,saturate(u.params.x),rough,pom.ao,geom,pom.shadow,0.0);
+  let reflectivity=select(saturate(mix(0.05,0.92,saturate(u.params.x))*min(u.transition.z,1.5)),0.0,u.transition.z<=0.001);
+  return SurfaceOut(vec4f(encode(applyWorldOverlay(color+u.emission.rgb,input.world)),u.base.a),packSurface(n,rough,reflectivity));
+}
+`;

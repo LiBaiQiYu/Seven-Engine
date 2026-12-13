@@ -16,4 +16,5 @@ export {
 } from './gpu-types';
 export { WGSL_DEBUG_LINE_SHADER, WGSL_PBR_SHADER, WGSL_SHADOW_DEPTH_SHADER } from './wgsl-shaders';
 export { WebGPUBackend, type WebGPUBackendOptions } from './webgpu-backend';
+export { openWebGpuSession } from './browser-session';
 export { WebGPUBackendModule } from './webgpu-module';

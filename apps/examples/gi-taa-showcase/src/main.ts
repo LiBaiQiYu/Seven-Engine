@@ -5,12 +5,13 @@ import { DEBUG_TOKEN, DebugModule } from '@ure/debug';
 import { DEG_TO_RAD, Vector3, clamp } from '@ure/math';
 import {
   type Material,
+  RENDER_BACKEND_TOKEN,
   RENDERER_TOKEN,
   type RenderSubmissionItem,
   RendererModule,
   createPointLight,
 } from '@ure/renderer-core';
-import { WebGL2BackendModule } from '@ure/renderer-webgl2';
+import { exampleBackend } from '../../example-backend';
 import { SCENE_TOKEN, SceneModule, type SceneNode } from '@ure/scene';
 import { type GallerySceneData, buildCornellGalleryScene } from './gallery-scene';
 
@@ -74,7 +75,7 @@ function measureViewport(canvas: HTMLCanvasElement): ViewportInput {
 }
 
 async function bootstrap(): Promise<void> {
-  const canvas = getEl<HTMLCanvasElement>('viewport');
+  const initialCanvas = getEl<HTMLCanvasElement>('viewport');
   const statFps = getEl<HTMLElement>('stat-fps');
   const statGi = getEl<HTMLElement>('stat-gi');
   const statTaa = getEl<HTMLElement>('stat-taa');
@@ -115,7 +116,7 @@ async function bootstrap(): Promise<void> {
     btnToggleHud.textContent = hudTop.classList.contains('collapsed') ? '+' : '−';
   });
 
-  const initialVp = measureViewport(canvas);
+  const initialVp = measureViewport(initialCanvas);
   const engine = new Engine({
     config: {
       logLevel: LogLevel.Warn,
@@ -151,13 +152,20 @@ async function bootstrap(): Promise<void> {
 
   engine
     .registerModule(new SceneModule())
-    .registerModule(new WebGL2BackendModule({ canvas }))
+    .registerModule(
+      exampleBackend(
+        initialCanvas,
+        getEl('backend'),
+        new URLSearchParams(location.search).get('backend') === 'webgpu',
+      ),
+    )
     .registerModule(new RendererModule())
     .registerModule(new DebugModule())
     .registerModule({
       name: 'gi-taa-showcase-app',
-      requires: [SCENE_TOKEN, RENDERER_TOKEN, DEBUG_TOKEN],
+      requires: [SCENE_TOKEN, RENDERER_TOKEN, DEBUG_TOKEN, RENDER_BACKEND_TOKEN],
       initialize: (ctx) => {
+        camera.setClipDepth(ctx.resolve(RENDER_BACKEND_TOKEN).clipDepth);
         const scene = ctx.resolve(SCENE_TOKEN);
         const renderer = ctx.resolve(RENDERER_TOKEN);
         const env = renderer.environment;
@@ -330,6 +338,7 @@ async function bootstrap(): Promise<void> {
     });
 
   await engine.initialize();
+  const canvas = getEl<HTMLCanvasElement>('viewport');
   const renderer = engine.resolve(RENDERER_TOKEN);
   const env = renderer.environment;
 

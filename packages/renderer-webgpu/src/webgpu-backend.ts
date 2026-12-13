@@ -3,7 +3,10 @@ import type {
   ClearOptions,
   DrawDebugLinesCommand,
   DrawDecalsCommand,
+  DrawRibbonsCommand,
   DrawInstancedBillboardsCommand,
+  DrawInstancedMeshCommand,
+  DrawInstancedShadowCommand,
   DrawPrimitiveCommand,
   DrawShadowCasterCommand,
   DrawSkyCommand,
@@ -26,15 +29,21 @@ import type {
   TextureHandle,
 } from '@ure/renderer-core';
 import {
-  GPU_BUFFER_USAGE,
-  type GpuBufferLike,
   type GpuCanvasContextLike,
-  type GpuCommandEncoderLike,
+  GPU_TEXTURE_USAGE,
   type GpuDeviceLike,
   type GpuRenderPassEncoderLike,
   type GpuShaderModuleLike,
 } from './gpu-types';
-import { WebGpuResourceStore } from './webgpu-resources';
+import { MainFrame } from './main-frame';
+import { BillboardPass } from './billboard-pass';
+import { VertexStreams } from './vertex-streams';
+import { PostPass } from './post-pass';
+import { SkyPass } from './sky-pass';
+import { ShadowPass } from './shadow-pass';
+import { MeshPass } from './mesh-pass';
+import { DebugLines } from './debug-lines';
+import { WebGpuResourceStore, type WebGpuFramebufferRecord } from './webgpu-resources';
 import { WGSL_DEBUG_LINE_SHADER, WGSL_PBR_SHADER, WGSL_SHADOW_DEPTH_SHADER } from './wgsl-shaders';
 
 export interface WebGPUBackendOptions {
@@ -56,10 +65,18 @@ export class WebGPUBackend implements IRenderBackend {
   private readonly format: string;
   private readonly store = new WebGpuResourceStore();
   private readonly shaderModules: GpuShaderModuleLike[] = [];
-  private frameUniformBuffer: GpuBufferLike | null = null;
+  private post: PostPass | null = null;
+  private sky: SkyPass | null = null;
+  private lines: DebugLines | null = null;
+  private streams: VertexStreams | null = null;
+  private shadows: ShadowPass | null = null;
+  private meshPass: MeshPass | null = null;
 
-  private activeEncoder: GpuCommandEncoderLike | null = null;
-  private activePass: GpuRenderPassEncoderLike | null = null;
+  private frame: MainFrame | null = null;
+  private particles: BillboardPass | null = null;
+  private get activePass(): GpuRenderPassEncoderLike | null {
+    return this.frame?.pass ?? null;
+  }
   private boundFramebufferId: string | null = null;
 
   private readonly lostListeners = new Set<() => void>();
@@ -87,7 +104,12 @@ export class WebGPUBackend implements IRenderBackend {
 
   public initialize(capabilities: CapabilityRegistry): void {
     const device = this.requireDevice();
-    this.context?.configure({ device, format: this.format, alphaMode: 'opaque' });
+    this.context?.configure({
+      device,
+      format: this.format,
+      usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.TEXTURE_BINDING,
+      alphaMode: 'opaque',
+    });
 
     capabilities.registerBackend(this.backendId, {
       instancing: true,
@@ -98,21 +120,31 @@ export class WebGPUBackend implements IRenderBackend {
       clipDepth: this.clipDepth,
     });
 
+    this.prepareDevice(device);
+  }
+  private prepareDevice(device: GpuDeviceLike): void {
+    this.frame = new MainFrame(device, this.context, this.store);
+    this.particles = new BillboardPass(device, this.store);
     this.shaderModules.length = 0;
-    this.shaderModules.push(
-      device.createShaderModule({ label: 'ure.wgsl.pbr', code: WGSL_PBR_SHADER }),
-      device.createShaderModule({ label: 'ure.wgsl.shadow', code: WGSL_SHADOW_DEPTH_SHADER }),
-      device.createShaderModule({ label: 'ure.wgsl.debug-lines', code: WGSL_DEBUG_LINE_SHADER }),
-    );
-    this.frameUniformBuffer = device.createBuffer({
-      label: 'ure.frame-uniforms',
-      size: 256,
-      usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
+    const shader = device.createShaderModule({
+      label: 'ure.wgsl.debug-lines',
+      code: WGSL_DEBUG_LINE_SHADER,
     });
+    this.sky = new SkyPass(device);
+    this.lines = new DebugLines(device, shader);
+    const meshShader = device.createShaderModule({ label: 'ure.wgsl.pbr', code: WGSL_PBR_SHADER });
+    this.streams = new VertexStreams(device);
+    this.meshPass = new MeshPass(device, meshShader, this.store, this.streams);
+    const shadow = device.createShaderModule({
+      label: 'ure.wgsl.shadow',
+      code: WGSL_SHADOW_DEPTH_SHADER,
+    });
+    this.shadows = new ShadowPass(device, shadow, this.store, this.streams);
+    this.shaderModules.push(meshShader, shadow, shader);
 
     if (device.lost) {
       void device.lost.then(() => {
-        if (!this.disposed) this.simulateDeviceLost();
+        if (!this.disposed && device === this.device) this.simulateDeviceLost();
       });
     }
   }
@@ -149,7 +181,7 @@ export class WebGPUBackend implements IRenderBackend {
     dst: FramebufferHandle,
     opt?: FramebufferCopyOptions,
   ): void {
-    if (!this._contextLost && this.store.copyFramebuffer(src, dst, opt)) {
+    if (!this._contextLost && this.frame?.copy(src, dst, opt)) {
       this.submittedFramebufferCopies++;
     }
   }
@@ -164,44 +196,13 @@ export class WebGPUBackend implements IRenderBackend {
   }
 
   public beginShadowPass(shadowMap: ShadowMapHandle, viewportRect?: ShadowViewportRect): void {
-    if (!this.device || this._contextLost) return;
-    const tex = this.store.shadowMaps.get(shadowMap.id);
-    if (!tex) return;
-    this.activeEncoder = this.device.createCommandEncoder({ label: 'ure.shadow-pass' });
-    this.activePass = this.activeEncoder.beginRenderPass({
-      colorAttachments: [],
-      depthStencilAttachment: {
-        view: tex.createView(),
-        depthClearValue: 1,
-        depthLoadOp: viewportRect?.clear === false ? 'load' : 'clear',
-        depthStoreOp: 'store',
-      },
-    });
-    if (viewportRect) {
-      this.activePass.setViewport?.(
-        viewportRect.x,
-        viewportRect.y,
-        viewportRect.width,
-        viewportRect.height,
-        0,
-        1,
-      );
-    }
+    this.shadows?.begin(shadowMap, viewportRect);
   }
-
   public drawShadowCaster(command: DrawShadowCasterCommand): void {
-    if (!this.activePass || this._contextLost) return;
-    if (this.store.drawPrimitive(this.activePass, command.mesh.id, command.primitiveIndex)) {
-      this.submittedShadowCalls++;
-    }
+    if (this.shadows?.draw(command)) this.submittedShadowCalls++;
   }
-
   public endShadowPass(): void {
-    if (!this.device || !this.activeEncoder || !this.activePass) return;
-    this.activePass.end();
-    this.device.queue.submit([this.activeEncoder.finish()]);
-    this.activePass = null;
-    this.activeEncoder = null;
+    this.shadows?.end();
   }
 
   public beginFrame(viewport: ViewportMetrics, clear: ClearOptions): void {
@@ -213,109 +214,123 @@ export class WebGPUBackend implements IRenderBackend {
     const colorTex = fbo ? fbo.colorTexture : (this.context?.getCurrentTexture() ?? null);
     const depthTex = fbo ? fbo.depthTexture : this.store.getBackbufferDepth();
     if (!colorTex) return;
-
-    this.activeEncoder = this.device.createCommandEncoder({ label: 'ure.main-frame' });
-    const c = clear.color ?? { r: 0, g: 0, b: 0, a: 1 };
-    this.activePass = this.activeEncoder.beginRenderPass({
-      colorAttachments: [
-        {
-          view: colorTex.createView(),
-          clearValue: { r: c.r, g: c.g, b: c.b, a: c.a },
-          loadOp: clear.clearColor ? 'clear' : 'load',
-          storeOp: 'store',
-        },
-      ],
-      depthStencilAttachment: depthTex
-        ? {
-            view: depthTex.createView(),
-            depthClearValue: clear.depth ?? 1,
-            depthLoadOp: clear.clearDepth ? 'clear' : 'load',
-            depthStoreOp: 'store',
-          }
-        : undefined,
-    });
-    this.activePass.setViewport?.(0, 0, viewport.physicalWidth, viewport.physicalHeight, 0, 1);
+    this.selectTarget(fbo, true);
+    this.frame?.begin(
+      colorTex,
+      depthTex,
+      viewport.physicalWidth,
+      viewport.physicalHeight,
+      clear,
+      fbo?.surfaceView ?? null,
+    );
   }
-
+  private selectTarget(target: WebGpuFramebufferRecord | null | undefined, reset: boolean) {
+    const format = target ? 'rgba16float' : this.format;
+    const depth = target ? !!target.depthView : !!this.store.getBackbufferDepth();
+    const mrt = !!target?.surfaceView;
+    this.meshPass?.setTarget(format, depth, mrt, reset);
+    this.sky?.begin(format, depth, mrt);
+    this.lines?.begin(format, depth, mrt, reset);
+    this.particles?.begin(format, depth, mrt, reset);
+  }
   public bindFramebuffer(target: FramebufferHandle | null): void {
     const nextId = target ? target.id : null;
     if (nextId !== this.boundFramebufferId) {
+      this.frame?.bind(target);
+      const attachment = target ? this.store.framebuffers.get(target.id) : null;
+      this.selectTarget(attachment, false);
       this.renderTargetSwitches++;
     }
     this.boundFramebufferId = nextId;
   }
-  public clearTarget(_clear: ClearOptions): void {}
-  public setPipelineState(_state: RenderPipelineState): void {}
+  public clearTarget(clear: ClearOptions): void {
+    this.frame?.clear(clear);
+  }
+  public setPipelineState(state: RenderPipelineState): void {
+    if (this.meshPass) this.meshPass.state = state;
+  }
 
   public drawMeshPrimitive(command: DrawPrimitiveCommand): void {
     if (!this.activePass || this._contextLost) return;
-    if (this.store.drawPrimitive(this.activePass, command.mesh.id, command.primitiveIndex)) {
+    if (this.meshPass?.draw(this.activePass, command)) {
       this.submittedDrawCalls++;
     }
   }
 
+  public drawInstancedMesh(command: DrawInstancedMeshCommand): void {
+    if (this.activePass && this.meshPass?.draw(this.activePass, command))
+      this.submittedInstancedCalls++;
+  }
+  public drawInstancedShadowCasters(command: DrawInstancedShadowCommand): void {
+    if (this.shadows?.draw(command)) this.submittedShadowCalls++;
+  }
+
   public drawInstancedBillboards(command: DrawInstancedBillboardsCommand): void {
     if (!this.activePass || this._contextLost || command.batch.instanceCount <= 0) return;
-    this.activePass.draw(6, command.batch.instanceCount);
-    this.submittedInstancedCalls++;
+    if (this.particles?.draw(this.activePass, command)) this.submittedInstancedCalls++;
+  }
+
+  public drawRibbons(command: DrawRibbonsCommand): void {
+    if (!this.activePass || this._contextLost) return;
+    if (this.particles?.draw(this.activePass, command)) this.submittedDrawCalls++;
   }
 
   public drawDebugLines(command: DrawDebugLinesCommand): void {
     if (!this.device || !this.activePass || this._contextLost || command.batch.vertexCount < 2) {
       return;
     }
-    this.store.drawDebugLines(
-      this.device,
-      this.activePass,
-      command.batch.vertices,
-      command.batch.vertexCount,
-    );
-    this.submittedDebugLineVertices += command.batch.vertexCount;
+    if (this.lines?.draw(this.activePass, command))
+      this.submittedDebugLineVertices += command.batch.vertexCount;
   }
 
   public drawDecals(command: DrawDecalsCommand): void {
-    if (!this.activePass || this._contextLost || command.decals.length === 0) return;
-    for (let i = 0; i < command.decals.length; i++) {
-      this.activePass.draw(36, 1);
-      this.submittedDecalCalls++;
-    }
+    if (this._contextLost || this.boundFramebufferId === command.sceneDepthCopy.id) return;
+    const pass = this.activePass;
+    if (pass && this.meshPass) this.submittedDecalCalls += this.meshPass.drawDecals(pass, command);
   }
 
-  public renderSky(_command: DrawSkyCommand): void {
+  public renderSky(command: DrawSkyCommand): void {
     if (!this.activePass || this._contextLost) return;
-    this.activePass.draw(3, 1);
+    this.sky?.draw(this.activePass, command);
   }
 
   public renderPostProcess(
-    _sourceTarget: FramebufferHandle,
-    _viewport: ViewportMetrics,
-    _config: PostProcessConfig,
-    _distortion?: PostProcessDistortionInput | null,
-    _underwater?: PostProcessUnderwaterInput | null,
-    _ssr?: PostProcessSsrInput | null,
-    _volumetric?: PostProcessVolumetricInput | null,
-    _taa?: PostProcessTaaInput | null,
+    sourceTarget: FramebufferHandle,
+    viewport: ViewportMetrics,
+    config: PostProcessConfig,
+    distortion?: PostProcessDistortionInput | null,
+    underwater?: PostProcessUnderwaterInput | null,
+    ssr?: PostProcessSsrInput | null,
+    volumetric?: PostProcessVolumetricInput | null,
+    taa?: PostProcessTaaInput | null,
   ): void {
     if (!this.device || this._contextLost || !this.context) return;
-    this.endFrame();
-    const enc = this.device.createCommandEncoder({ label: 'ure.postprocess' });
-    const pass = enc.beginRenderPass({
-      colorAttachments: [
-        { view: this.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' },
-      ],
-    });
-    pass.draw(3, 1);
-    pass.end();
-    this.device.queue.submit([enc.finish()]);
+    this.finishMainPass();
+    const source = this.store.framebuffers.get(sourceTarget.id);
+    if (!source) return;
+    this.post ??= new PostPass(this.device, this.format, this.store);
+    this.renderTargetSwitches += this.post.draw(
+      source.colorTexture,
+      this.context.getCurrentTexture().createView(),
+      viewport.physicalWidth,
+      viewport.physicalHeight,
+      config,
+      distortion,
+      underwater,
+      source.depthView,
+      source.surfaceTexture,
+      ssr,
+      volumetric,
+      taa,
+    );
   }
 
   public endFrame(): void {
+    this.finishMainPass();
     this.renderTargetSwitches = 0;
-    if (!this.device || !this.activeEncoder || !this.activePass) return;
-    this.activePass.end();
-    this.device.queue.submit([this.activeEncoder.finish()]);
-    this.activePass = null;
-    this.activeEncoder = null;
+  }
+  private finishMainPass() {
+    if (this.frame?.finish()) this.streams?.endFrame();
   }
   public getRenderTargetSwitchCount(): number {
     return this.renderTargetSwitches;
@@ -332,6 +347,7 @@ export class WebGPUBackend implements IRenderBackend {
   public simulateDeviceLost(): void {
     if (this._contextLost) return;
     this._contextLost = true;
+    this.store.disposeAll();
     this.resetInternalState();
     for (const fn of this.lostListeners) fn();
   }
@@ -340,12 +356,13 @@ export class WebGPUBackend implements IRenderBackend {
     if (!this._contextLost || this.disposed) return;
     this.device = nextDevice;
     this._contextLost = false;
-    this.context?.configure({ device: nextDevice, format: this.format, alphaMode: 'opaque' });
-    this.frameUniformBuffer = nextDevice.createBuffer({
-      label: 'ure.frame-uniforms',
-      size: 256,
-      usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
+    this.context?.configure({
+      device: nextDevice,
+      format: this.format,
+      usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.TEXTURE_BINDING,
+      alphaMode: 'opaque',
     });
+    this.prepareDevice(nextDevice);
     for (const fn of this.restoredListeners) fn();
   }
 
@@ -354,7 +371,6 @@ export class WebGPUBackend implements IRenderBackend {
     this.disposed = true;
     if (!this._contextLost) {
       this.store.disposeAll();
-      this.frameUniformBuffer?.destroy();
     }
     this.resetInternalState();
     this.lostListeners.clear();
@@ -363,10 +379,23 @@ export class WebGPUBackend implements IRenderBackend {
   }
 
   private resetInternalState(): void {
-    this.store.clearTables();
-    this.frameUniformBuffer = null;
-    this.activePass = null;
-    this.activeEncoder = null;
+    this.post?.dispose();
+    this.post = null;
+    this.sky?.dispose();
+    this.sky = null;
+    this.lines?.dispose();
+    this.lines = null;
+    this.shaderModules.length = 0;
+    this.boundFramebufferId = null;
+    this.streams?.dispose();
+    this.streams = null;
+    this.shadows?.dispose();
+    this.shadows = null;
+    this.meshPass?.dispose();
+    this.meshPass = null;
+    this.frame = null;
+    this.particles?.dispose();
+    this.particles = null;
   }
 
   private requireDevice(): GpuDeviceLike {

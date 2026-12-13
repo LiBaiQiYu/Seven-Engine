@@ -26,7 +26,7 @@ While URE already supports GPU-instanced billboards (`@ure/particles` + `GlBillb
    - Extend `blendMode` with `'premultiplied'` (Dual-Blend `gl.ONE, gl.ONE_MINUS_SRC_ALPHA`) and add procedural `shadingMode: 'standard' | 'fire' | 'smoke' | 'spark' | 'frost' | 'electric'` supporting UV-scrolled FBM alpha erosion, blackbody HDR ramps, hexagonal frost symmetry, and directional sun hemisphere lighting on smoke/mist.
    - Add zero-GC analytic 3D Curl Noise turbulence (`curlNoiseStrength`, `curlNoiseFrequency`, `curlNoiseSpeed`) inside `@ure/particles`.
 2. **Backend-Agnostic Camera-Facing Ribbon Pipeline (`RibbonBatch` / `GlRibbonRenderer`)**:
-   - Introduce `RibbonBatch` (`RIBBON_VERTEX_FLOATS = 12`: `[px, py, pz, tx, ty, tz, signedHalfWidth, u, r, g, b, a]`) submitted through `ForwardRenderer` and drawn by `GlRibbonRenderer` in WebGL2 (`gl.TRIANGLES`, depth-softened against `sceneDepthCopy`, premultiplied/additive HDR core with hot inner filament feeding Bloom).
+   - Introduce `RibbonBatch` (`RIBBON_VERTEX_FLOATS = 12`: `[px, py, pz, signedHalfWidth, tx, ty, tz, u, r, g, b, a]`) submitted through `ForwardRenderer` and drawn by `GlRibbonRenderer` in WebGL2 (`gl.TRIANGLES`, depth-softened against `sceneDepthCopy`, premultiplied/additive HDR core with hot inner filament feeding Bloom).
 3. **Frost Ground Decal (`DecalPattern = 'frost'`)**:
    - Extend `DecalPattern` with `'frost'` (pattern `6`): 6-fold dendritic ice crystals, cracked frozen veins, and glossy low-roughness ice sheen integrated into `GlDecalRenderer`.
 4. **Elemental Recipes & 3D Shard Tracks (`@ure/vfx`)**:

@@ -7,11 +7,12 @@ import {
   type InstancedBillboardBatch,
   Material,
   RENDERER_TOKEN,
+  RENDER_BACKEND_TOKEN,
   type RenderSubmissionItem,
   RendererModule,
   type TextureDesc,
 } from '@ure/renderer-core';
-import { WebGL2BackendModule } from '@ure/renderer-webgl2';
+import { exampleBackend } from '../../example-backend';
 import { SCENE_TOKEN, SceneModule, type SceneNode } from '@ure/scene';
 import {
   type WaterPresetName,
@@ -96,7 +97,7 @@ function measureViewport(canvas: HTMLCanvasElement): ViewportInput {
 }
 
 async function bootstrap(): Promise<void> {
-  const canvas = getEl<HTMLCanvasElement>('viewport');
+  const initialCanvas = getEl<HTMLCanvasElement>('viewport');
   const statFps = getEl<HTMLElement>('stat-fps');
   const statDepth = getEl<HTMLElement>('stat-depth');
   const statPreset = getEl<HTMLElement>('stat-preset');
@@ -133,7 +134,7 @@ async function bootstrap(): Promise<void> {
     (cb) => window.requestAnimationFrame(cb),
     (id) => window.cancelAnimationFrame(id),
   );
-  const initialVp = measureViewport(canvas);
+  const initialVp = measureViewport(initialCanvas);
 
   const engine = new Engine({
     config: {
@@ -202,16 +203,24 @@ async function bootstrap(): Promise<void> {
   engine
     .registerModule(new SceneModule())
     .registerModule(new ParticleModule())
-    .registerModule(new WebGL2BackendModule({ canvas }))
+    .registerModule(
+      exampleBackend(
+        initialCanvas,
+        getEl<HTMLElement>('backend'),
+        new URLSearchParams(location.search).get('backend') === 'webgpu',
+      ),
+    )
     .registerModule(new RendererModule())
     .registerModule({
       name: 'fluid-ocean-app',
-      requires: [SCENE_TOKEN, PARTICLES_TOKEN, RENDERER_TOKEN],
+      requires: [SCENE_TOKEN, PARTICLES_TOKEN, RENDERER_TOKEN, RENDER_BACKEND_TOKEN],
       initialize: (ctx) => {
         const scene = ctx.resolve(SCENE_TOKEN);
         const particles = ctx.resolve(PARTICLES_TOKEN);
         const renderer = ctx.resolve(RENDERER_TOKEN);
 
+        const backend = ctx.resolve(RENDER_BACKEND_TOKEN);
+        camera.setClipDepth(backend.clipDepth);
         const isCompact = initialVp.logicalWidth < 768;
 
         // Phase 4: Procedural atmospheric sky + drifting volumetric cumulus clouds (reflected on water)
@@ -609,6 +618,10 @@ async function bootstrap(): Promise<void> {
     });
 
   await engine.initialize();
+  const canvas = getEl<HTMLCanvasElement>('viewport');
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) engine.dispose();
+  });
 
   const applyCameraPreset = (mode: 'vista' | 'shore' | 'underwater'): void => {
     const p = CAMERA_PRESETS[mode];

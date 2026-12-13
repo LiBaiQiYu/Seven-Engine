@@ -5,12 +5,13 @@ import { DEG_TO_RAD, Vector3, clamp } from '@ure/math';
 import {
   type Material,
   RENDERER_TOKEN,
+  RENDER_BACKEND_TOKEN,
   type RenderSubmissionItem,
   RendererModule,
   type SsrDebugView,
   createPointLight,
 } from '@ure/renderer-core';
-import { WebGL2BackendModule } from '@ure/renderer-webgl2';
+import { exampleBackend } from '../../example-backend';
 import { SCENE_TOKEN, SceneModule, type SceneNode } from '@ure/scene';
 import { type SsrCourtyardData, buildSsrCourtyardScene } from './courtyard-scene';
 
@@ -69,7 +70,7 @@ function measureViewport(canvas: HTMLCanvasElement): ViewportInput {
 }
 
 async function bootstrap(): Promise<void> {
-  const canvas = getEl<HTMLCanvasElement>('viewport');
+  const initialCanvas = getEl<HTMLCanvasElement>('viewport');
   const statFps = getEl<HTMLElement>('stat-fps');
   const statMode = getEl<HTMLElement>('stat-mode');
   const statView = getEl<HTMLElement>('stat-view');
@@ -101,7 +102,7 @@ async function bootstrap(): Promise<void> {
     (cb) => window.requestAnimationFrame(cb),
     (id) => window.cancelAnimationFrame(id),
   );
-  const initialVp = measureViewport(canvas);
+  const initialVp = measureViewport(initialCanvas);
 
   const engine = new Engine({
     config: {
@@ -145,14 +146,21 @@ async function bootstrap(): Promise<void> {
 
   engine
     .registerModule(new SceneModule())
-    .registerModule(new WebGL2BackendModule({ canvas }))
+    .registerModule(
+      exampleBackend(
+        initialCanvas,
+        getEl('backend'),
+        new URLSearchParams(location.search).get('backend') === 'webgpu',
+      ),
+    )
     .registerModule(new RendererModule())
     .registerModule({
       name: 'ssr-showcase-app',
-      requires: [SCENE_TOKEN, RENDERER_TOKEN],
+      requires: [SCENE_TOKEN, RENDERER_TOKEN, RENDER_BACKEND_TOKEN],
       initialize: (ctx) => {
         const scene = ctx.resolve(SCENE_TOKEN);
         const renderer = ctx.resolve(RENDERER_TOKEN);
+        camera.setClipDepth(ctx.resolve(RENDER_BACKEND_TOKEN).clipDepth);
 
         // Moody cyberpunk twilight sky so HDR neon reflections shine vividly
         renderer.environment.sky.enabled = true;
@@ -215,6 +223,8 @@ async function bootstrap(): Promise<void> {
         renderer.environment.refraction.quality = 'full';
 
         // Enable Hi-Z Accelerated Temporal SSR!
+        renderer.environment.gtao.enabled =
+          new URLSearchParams(location.search).get('gtao') === '1';
         renderer.environment.ssr.enabled = true;
         renderer.environment.ssr.halfResolution = initialVp.logicalWidth < 768;
         renderer.environment.ssr.hiZEnabled = true;
@@ -293,6 +303,7 @@ async function bootstrap(): Promise<void> {
     });
 
   await engine.initialize();
+  const canvas = getEl<HTMLCanvasElement>('viewport');
 
   const renderer = engine.resolve(RENDERER_TOKEN);
   const ssr = renderer.environment.ssr;
@@ -363,7 +374,7 @@ async function bootstrap(): Promise<void> {
     ssr.hiZEnabled = !ssr.hiZEnabled;
     syncHudState();
     statusLine.textContent = ssr.hiZEnabled
-      ? '⚡ Hi-Z 保守深度金字塔加速步进已开启：大跨度空白区域快速跃迁 + 4 步二分精炼。'
+      ? '⚡ Hi-Z 保守深度金字塔加速步进已开启：大跨度空白区域快速跃迁 + 5 步二分精炼。'
       : '📏 已切换为逐像素线性屏幕空间步进对照模式。';
   };
 

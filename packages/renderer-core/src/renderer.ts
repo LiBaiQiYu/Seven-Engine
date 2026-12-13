@@ -248,6 +248,7 @@ export class ForwardRenderer {
       camera,
       this.environment,
       activeShadowMap !== null,
+      this.backend.clipDepth,
     );
 
     const postPass = this.getPass('postprocess');
@@ -272,6 +273,7 @@ export class ForwardRenderer {
       this.environment,
       this.queue,
       billboardBatches,
+      this.backend.drawRibbons ? ribbonBatches : undefined,
       activeSceneTarget !== null,
       this.getPass('water')?.enabled ?? false,
       this.getPass('refraction')?.enabled ?? false,

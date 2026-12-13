@@ -1,5 +1,5 @@
+import { computeColorPyramidMaxMip } from '@ure/renderer-core';
 import type {
-  FramebufferCopyOptions,
   FramebufferDesc,
   FramebufferHandle,
   GpuMeshDesc,
@@ -15,9 +15,14 @@ import {
   type GpuDeviceLike,
   type GpuRenderPassEncoderLike,
   type GpuTextureLike,
+  type GpuTextureViewLike,
 } from './gpu-types';
 
+import { Mipmaps } from './mipmaps';
+import { meshLayout } from './mesh-pipeline';
+import { MeshTexture } from './mesh-texture';
 export interface WebGpuPrimitiveRecord {
+  readonly layout: ReturnType<typeof meshLayout>;
   readonly vertexBuffer: GpuBufferLike;
   readonly skinBuffer: GpuBufferLike | null;
   readonly indexBuffer: GpuBufferLike | null;
@@ -36,6 +41,11 @@ export interface WebGpuFramebufferRecord {
   readonly width: number;
   readonly height: number;
   readonly colorTexture: GpuTextureLike;
+  readonly surfaceTexture: GpuTextureLike | null;
+  readonly surfaceView: GpuTextureViewLike | null;
+  readonly colorView: GpuTextureViewLike;
+  readonly depthView: GpuTextureViewLike | null;
+  readonly levels: number;
   readonly depthTexture: GpuTextureLike | null;
 }
 
@@ -46,20 +56,17 @@ export function align4(byteLength: number): number {
 /**
  * Owns WebGPU GPU buffer and texture allocations for meshes, textures, framebuffers, and shadow maps.
  */
-export interface WebGpuTextureRecord {
-  readonly texture: GpuTextureLike;
-  readonly width: number;
-  readonly height: number;
-  readonly bytesPerPixel: number;
-}
 
 export class WebGpuResourceStore {
+  private mipmaps: Mipmaps | null = null;
   public readonly meshes = new Map<string, WebGpuMeshRecord>();
-  public readonly textures = new Map<string, WebGpuTextureRecord>();
+  public readonly textures = new Map<string, MeshTexture>();
   public readonly framebuffers = new Map<string, WebGpuFramebufferRecord>();
-  public readonly shadowMaps = new Map<string, GpuTextureLike>();
-  private debugLineBuffer: GpuBufferLike | null = null;
-  private debugLineCapacityBytes = 0;
+  public readonly shadowMaps = new Map<
+    string,
+    { texture: GpuTextureLike; view: GpuTextureViewLike }
+  >();
+
   private depthTarget: GpuTextureLike | null = null;
 
   public createMesh(device: GpuDeviceLike, desc: GpuMeshDesc): MeshHandle {
@@ -96,10 +103,16 @@ export class WebGpuResourceStore {
           size: align4(p.indices.byteLength),
           usage: GPU_BUFFER_USAGE.INDEX | GPU_BUFFER_USAGE.COPY_DST,
         });
-        device.queue.writeBuffer(ib, 0, p.indices);
+        if (p.indices.byteLength % 4 === 0) device.queue.writeBuffer(ib, 0, p.indices);
+        else {
+          const padded = new Uint16Array(indexCount + 1);
+          padded.set(p.indices);
+          device.queue.writeBuffer(ib, 0, padded);
+        }
       }
 
       prims.push({
+        layout: meshLayout(p),
         vertexBuffer: vb,
         skinBuffer: skinBuf,
         indexBuffer: ib,
@@ -132,39 +145,18 @@ export class WebGpuResourceStore {
   }
 
   public createTexture(device: GpuDeviceLike, desc: TextureDesc): TextureHandle {
-    const bpp = desc.format === 'rgb8' ? 3 : 4;
-    const tex = device.createTexture({
-      label: desc.id,
-      size: { width: Math.max(1, desc.width), height: Math.max(1, desc.height) },
-      format: desc.format === 'depth24' ? 'depth24plus' : 'rgba8unorm',
-      usage: GPU_TEXTURE_USAGE.TEXTURE_BINDING | GPU_TEXTURE_USAGE.COPY_DST,
-    });
-    if (desc.data) {
-      device.queue.writeTexture(
-        { texture: tex },
-        desc.data,
-        { bytesPerRow: desc.width * bpp, rowsPerImage: desc.height },
-        { width: desc.width, height: desc.height },
-      );
-    }
-    this.textures.set(desc.id, {
-      texture: tex,
-      width: desc.width,
-      height: desc.height,
-      bytesPerPixel: bpp,
-    });
+    const generator =
+      desc.generateMipmaps && desc.format !== 'depth24' && Math.max(desc.width, desc.height) > 1
+        ? (this.mipmaps ??= new Mipmaps(device))
+        : null;
+    const texture = new MeshTexture(device, desc, generator);
+    this.textures.get(desc.id)?.texture.destroy();
+    this.textures.set(desc.id, texture);
     return { id: desc.id, width: desc.width, height: desc.height };
   }
 
   public updateTexture(device: GpuDeviceLike, handle: TextureHandle, data: Uint8Array): void {
-    const rec = this.textures.get(handle.id);
-    if (!rec) return;
-    device.queue.writeTexture(
-      { texture: rec.texture },
-      data,
-      { bytesPerRow: rec.width * rec.bytesPerPixel, rowsPerImage: rec.height },
-      { width: rec.width, height: rec.height },
-    );
+    this.textures.get(handle.id)?.upload(device, data);
   }
 
   public destroyTexture(handle: TextureHandle): void {
@@ -181,7 +173,7 @@ export class WebGpuResourceStore {
       label: 'ure.backbuffer.depth',
       size: { width: w, height: h },
       format: 'depth24plus',
-      usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT,
+      usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.COPY_SRC,
     });
     return this.depthTarget;
   }
@@ -193,7 +185,9 @@ export class WebGpuResourceStore {
   public createFramebuffer(device: GpuDeviceLike, desc: FramebufferDesc): FramebufferHandle {
     const w = Math.max(1, desc.width);
     const h = Math.max(1, desc.height);
+    const levels = desc.generateColorMipmaps ? 1 + computeColorPyramidMaxMip(w, h) : 1;
     const colorTexture = device.createTexture({
+      mipLevelCount: levels,
       label: `${desc.id}:color`,
       size: { width: w, height: h },
       format: 'rgba16float',
@@ -205,34 +199,44 @@ export class WebGpuResourceStore {
             label: `${desc.id}:depth`,
             size: { width: w, height: h },
             format: 'depth24plus',
-            usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT,
+            usage:
+              GPU_TEXTURE_USAGE.RENDER_ATTACHMENT |
+              GPU_TEXTURE_USAGE.TEXTURE_BINDING |
+              GPU_TEXTURE_USAGE.COPY_SRC |
+              GPU_TEXTURE_USAGE.COPY_DST,
           })
         : null;
+    const surfaceTexture =
+      (desc.colorAttachments ?? 1) > 1
+        ? device.createTexture({
+            label: desc.id + ':surface',
+            size: { width: w, height: h },
+            format: 'rgba16float',
+            usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.TEXTURE_BINDING,
+          })
+        : null;
+    if (this.framebuffers.has(desc.id))
+      this.destroyFramebuffer({ id: desc.id, width: w, height: h });
     this.framebuffers.set(desc.id, {
+      surfaceTexture,
+      surfaceView: surfaceTexture?.createView() ?? null,
       id: desc.id,
       width: w,
       height: h,
       colorTexture,
+      levels,
+      colorView: colorTexture.createView(),
+      depthView: depthTexture?.createView() ?? null,
       depthTexture,
     });
     return { id: desc.id, width: w, height: h };
-  }
-
-  public copyFramebuffer(
-    source: FramebufferHandle | null,
-    destination: FramebufferHandle,
-    _options?: FramebufferCopyOptions,
-  ): boolean {
-    const dst = this.framebuffers.get(destination.id);
-    if (!dst) return false;
-    if (source && !this.framebuffers.has(source.id)) return false;
-    return true;
   }
 
   public destroyFramebuffer(handle: FramebufferHandle): void {
     const rec = this.framebuffers.get(handle.id);
     if (!rec) return;
     rec.colorTexture.destroy();
+    rec.surfaceTexture?.destroy();
     rec.depthTexture?.destroy();
     this.framebuffers.delete(handle.id);
   }
@@ -245,12 +249,13 @@ export class WebGpuResourceStore {
       format: 'depth24plus',
       usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.TEXTURE_BINDING,
     });
-    this.shadowMaps.set(id, tex);
+    this.shadowMaps.get(id)?.texture.destroy();
+    this.shadowMaps.set(id, { texture: tex, view: tex.createView() });
     return { id, resolution: res };
   }
 
   public destroyShadowMap(handle: ShadowMapHandle): void {
-    this.shadowMaps.get(handle.id)?.destroy();
+    this.shadowMaps.get(handle.id)?.texture.destroy();
     this.shadowMaps.delete(handle.id);
   }
 
@@ -258,38 +263,18 @@ export class WebGpuResourceStore {
     pass: GpuRenderPassEncoderLike,
     meshId: string,
     primitiveIndex: number,
+    instanceCount = 1,
   ): boolean {
     const prim = this.meshes.get(meshId)?.primitives[primitiveIndex];
     if (!prim) return false;
     pass.setVertexBuffer(0, prim.vertexBuffer);
     if (prim.indexBuffer) {
       pass.setIndexBuffer(prim.indexBuffer, prim.indexFormat);
-      pass.drawIndexed(prim.indexCount, 1);
+      pass.drawIndexed(prim.indexCount, instanceCount);
     } else {
-      pass.draw(prim.vertexCount, 1);
+      pass.draw(prim.vertexCount, instanceCount);
     }
     return true;
-  }
-
-  public drawDebugLines(
-    device: GpuDeviceLike,
-    pass: GpuRenderPassEncoderLike,
-    vertices: Float32Array,
-    vertexCount: number,
-  ): void {
-    const byteSize = align4(vertexCount * 7 * 4);
-    if (!this.debugLineBuffer || byteSize > this.debugLineCapacityBytes) {
-      this.debugLineBuffer?.destroy();
-      this.debugLineCapacityBytes = Math.max(byteSize, this.debugLineCapacityBytes * 2);
-      this.debugLineBuffer = device.createBuffer({
-        label: 'ure.debug-lines',
-        size: this.debugLineCapacityBytes,
-        usage: GPU_BUFFER_USAGE.VERTEX | GPU_BUFFER_USAGE.COPY_DST,
-      });
-    }
-    device.queue.writeBuffer(this.debugLineBuffer, 0, vertices.subarray(0, vertexCount * 7));
-    pass.setVertexBuffer(0, this.debugLineBuffer);
-    pass.draw(vertexCount, 1);
   }
 
   public disposeAll(): void {
@@ -303,21 +288,22 @@ export class WebGpuResourceStore {
     for (const rec of this.textures.values()) rec.texture.destroy();
     for (const fb of this.framebuffers.values()) {
       fb.colorTexture.destroy();
+      fb.surfaceTexture?.destroy();
       fb.depthTexture?.destroy();
     }
-    for (const sm of this.shadowMaps.values()) sm.destroy();
-    this.debugLineBuffer?.destroy();
+    for (const sm of this.shadowMaps.values()) sm.texture.destroy();
+
     this.depthTarget?.destroy();
     this.clearTables();
   }
 
   public clearTables(): void {
+    this.mipmaps = null;
     this.meshes.clear();
     this.textures.clear();
     this.framebuffers.clear();
     this.shadowMaps.clear();
-    this.debugLineBuffer = null;
-    this.debugLineCapacityBytes = 0;
+
     this.depthTarget = null;
   }
 }

@@ -16,6 +16,7 @@ export default defineConfig({
       '@ure/scene': resolve(rootDir, 'packages/scene/src/index.ts'),
       '@ure/camera': resolve(rootDir, 'packages/camera/src/index.ts'),
       '@ure/water': resolve(rootDir, 'packages/water/src/index.ts'),
+      '@ure/renderer-webgpu': resolve(rootDir, 'packages/renderer-webgpu/src/index.ts'),
       '@ure/renderer-core': resolve(rootDir, 'packages/renderer-core/src/index.ts'),
       '@ure/renderer-webgl2': resolve(rootDir, 'packages/renderer-webgl2/src/index.ts'),
     },

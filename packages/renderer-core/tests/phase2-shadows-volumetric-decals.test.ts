@@ -39,6 +39,26 @@ function createTestCamera(yawRad = 0): RenderCameraView {
 }
 
 describe('@ure/renderer-core Phase 2 (CSM, Contact Shadows, Volumetric Fog, Decals)', () => {
+  it('fits equivalent shadow cascades for both clip depth conventions', () => {
+    const env = createDefaultEnvironment();
+    const solve = (depth: 'zero-to-one' | 'minus-one-to-one') => {
+      const camera = {
+        near: 1,
+        far: 32,
+        viewProjectionMatrix: new Matrix4().orthographic(-6, 6, -3, 3, 1, 32, depth),
+      };
+      return computeCascadeShadowMatrices(
+        camera,
+        env.sun.direction,
+        env.shadows,
+        createCsmFrameData(),
+        depth,
+      );
+    };
+    const gl = solve('minus-one-to-one'),
+      gpu = solve('zero-to-one');
+    for (let i = 0; i < 48; i++) expect(gpu.matrices[i]).toBeCloseTo(gl.matrices[i] ?? 0, 4);
+  });
   it('computes 2x2 CSM atlas viewports and monotonically increasing cascade splits', () => {
     const single = getCascadeAtlasViewport(0, 2048, 1);
     expect(single).toEqual({ x: 0, y: 0, width: 2048, height: 2048, clear: true });

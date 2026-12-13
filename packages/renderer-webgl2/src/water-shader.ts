@@ -105,6 +105,14 @@ ${WATER_NOISE_AND_CAUSTICS_CHUNK}
 ${WORLD_OVERLAY_CHUNK}
 ${OUTPUT_ENCODING_CHUNK}
 
+// Resolve nearest-depth ties in top-left framebuffer coordinates.
+float waterDepthAt(vec2 uv) {
+  vec2 size = vec2(textureSize(u_sceneDepthCopy, 0));
+  vec2 pixel = floor(vec2(uv.x, 1.0 - uv.y) * size * 256.0 + 0.5) / 256.0;
+  ivec2 coord = ivec2(clamp(pixel, vec2(0.0), size - 1.0));
+  return texelFetch(u_sceneDepthCopy, ivec2(coord.x, int(size.y) - 1 - coord.y), 0).r;
+}
+
 vec3 sampleSkyReflection(vec3 dir, vec3 sunDir) {
   vec3 rDir = normalize(vec3(dir.x, max(dir.y, 0.02), dir.z));
   float h = clamp(rDir.y, 0.0, 1.0);
@@ -166,8 +174,9 @@ void main() {
     float sinCritSq = 1.0 / (waterIor * waterIor);
     float cosCrit = sqrt(max(1.0 - sinCritSq, 0.0));
     float snellMask = smoothstep(max(cosCrit - 0.10, 0.0), min(cosCrit + 0.09, 0.999), cosTheta);
-    vec3 refractedAirDir = normalize(refract(-V, Nu, waterIor));
-    if (length(refractedAirDir) < 0.01) refractedAirDir = normalize(vec3(V.x * 0.3, 1.0, V.z * 0.3));
+    // Total internal reflection returns zero. Choose a finite direction before normalization.
+    vec3 air = refract(-V, Nu, waterIor);
+    vec3 refractedAirDir = normalize(length(air) < 0.01 ? vec3(V.x * 0.3, 1.0, V.z * 0.3) : air);
     vec3 windowSky = sampleSkyReflection(vec3(refractedAirDir.x, abs(refractedAirDir.y), refractedAirDir.z), L);
     windowSky *= vec3(0.76, 0.96, 1.05);
 
@@ -175,7 +184,7 @@ void main() {
     float tirRipple = 0.65 + 0.35 * clamp(dot(Nu, vec3(0.0, -1.0, 0.0)), 0.0, 1.0);
     vec3 tirColor = mix(u_deepColor * 0.85, u_shallowColor * 0.5, tirRipple * clamp(1.0 - abs(Runder.y), 0.0, 1.0));
     vec3 underCol = mix(tirColor, windowSky, snellMask);
-    float ringEdge = exp(-pow((cosTheta - cosCrit) * 14.0, 2.0)) * 0.38;
+    float ringEdge = exp(-pow(abs(cosTheta - cosCrit) * 14.0, 2.0)) * 0.38;
     underCol += u_shallowColor * ringEdge;
 
     if (u_applyOutputEncoding == 1) {
@@ -215,7 +224,7 @@ void main() {
   if (u_hasSceneColorCopy == 1) {
     vec2 screenUV = gl_FragCoord.xy / max(u_viewportSize, vec2(1.0));
     rawBg = texture(u_sceneColorCopy, screenUV).rgb;
-    float rawDepth = u_hasSceneDepthCopy == 1 ? texture(u_sceneDepthCopy, screenUV).r : 1.0;
+    float rawDepth = u_hasSceneDepthCopy == 1 ? waterDepthAt(screenUV) : 1.0;
     float bgLinear = u_hasSceneDepthCopy == 1
       ? linearizeSceneDepth(rawDepth, u_cameraNearFar, u_isOrtho)
       : 10.0;
@@ -247,11 +256,11 @@ void main() {
     // Smooth 2-step foreground depth guard eliminates hard jelly halos around pillars & rocks
     float sampleDepth = rawDepth;
     if (u_hasSceneDepthCopy == 1) {
-      float refrDepth = texture(u_sceneDepthCopy, uvG).r;
+      float refrDepth = waterDepthAt(uvG);
       if (refrDepth < gl_FragCoord.z - 0.0004) {
         refractOffset *= 0.35;
         uvG = clamp(screenUV + refractOffset, vec2(0.002), vec2(0.998));
-        refrDepth = texture(u_sceneDepthCopy, uvG).r;
+        refrDepth = waterDepthAt(uvG);
         if (refrDepth < gl_FragCoord.z - 0.0004) {
           uvG = screenUV;
           refractOffset = vec2(0.0);
@@ -292,8 +301,8 @@ void main() {
       vec2 uvR = clamp(uvG + disp, vec2(0.002), vec2(0.998));
       vec2 uvB = clamp(uvG - disp, vec2(0.002), vec2(0.998));
       if (u_hasSceneDepthCopy == 1) {
-        if (texture(u_sceneDepthCopy, uvR).r < gl_FragCoord.z - 0.0004) uvR = uvG;
-        if (texture(u_sceneDepthCopy, uvB).r < gl_FragCoord.z - 0.0004) uvB = uvG;
+        if (waterDepthAt(uvR) < gl_FragCoord.z - 0.0004) uvR = uvG;
+        if (waterDepthAt(uvB) < gl_FragCoord.z - 0.0004) uvB = uvG;
       }
       refractedScene = vec3(
         textureLod(u_sceneColorCopy, uvR, turbidityLod).r,

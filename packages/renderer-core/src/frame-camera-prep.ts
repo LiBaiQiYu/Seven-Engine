@@ -1,5 +1,5 @@
 import type { ViewportMetrics } from '@ure/core';
-import { Matrix4 } from '@ure/math';
+import { type ClipSpaceDepth, Matrix4 } from '@ure/math';
 import { type CsmFrameData, computeCascadeShadowMatrices, createCsmFrameData } from './csm';
 import { type RenderEnvironment, computeDirectionalShadowMatrix } from './lighting';
 import type { RenderCameraView } from './render-backend';
@@ -33,6 +33,7 @@ export class FrameCameraShadowPrep {
     camera: RenderCameraView,
     environment: RenderEnvironment,
     hasShadowMap: boolean,
+    clipDepth: ClipSpaceDepth,
   ): ResolvedFrameShadows {
     if (!hasShadowMap) return { csm: null, lightViewProjection: null };
     const useCsm =
@@ -43,6 +44,7 @@ export class FrameCameraShadowPrep {
           environment.sun.direction,
           environment.shadows,
           this.scratchCsm,
+          clipDepth,
         )
       : null;
     const lightViewProjection =

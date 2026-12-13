@@ -163,7 +163,7 @@ uniform sampler2D u_sceneColor;
 uniform sampler2D u_sceneSurface;
 uniform sampler2D u_sceneDepth;
 uniform sampler2D u_ssrResolved;
-uniform sampler2D u_hiZDepth;
+uniform highp sampler2D u_hiZDepth;
 
 uniform mat4 u_invViewProjection;
 uniform vec3 u_cameraPos;
@@ -189,8 +189,11 @@ void main() {
   }
   if (u_debugView == 2) {
     // Visualized Hi-Z Depth Pyramid (4 tiled mip levels: 0, 1, 2, 3)
-    int mip = v_uv.x < 0.5 ? (v_uv.y > 0.5 ? 0 : 2) : (v_uv.y > 0.5 ? 1 : 3);
-    vec2 subUv = fract(v_uv * 2.0);
+    // Split at exact pixel centers, including the center row of odd viewports.
+    ivec2 size = textureSize(u_sceneColor, 0);
+    ivec2 pixel = ivec2(gl_FragCoord.xy) * 2 + 1;
+    int mip = (pixel.x < size.x ? 0 : 1) + (pixel.y > size.y ? 0 : 2);
+    vec2 subUv = vec2(pixel % size) / vec2(size);
     vec4 hv = textureLod(u_hiZDepth, subUv, float(mip));
     float d = u_hiZIsFloat == 1 ? hv.r : (hv.r + hv.g / 255.0);
     float lin = linearizeSceneDepth(d, u_cameraNearFar, u_isOrtho);

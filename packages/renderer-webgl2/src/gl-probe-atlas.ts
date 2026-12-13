@@ -6,12 +6,12 @@ import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
  * Lazy-synced WebGL2 2D Light Probe Spherical Harmonics Atlas (ADR-0021).
  *
  * Allocates one compact `RGBA8` `TEXTURE_2D` (`gridX * 4` × `gridY * gridZ`) and re-uploads
- * in-place via `texSubImage2D` ONLY when `volume.version` increments (zero per-frame uploads
+ * in-place via `texSubImage2D` when the volume changes or its version increments (zero per-frame uploads
  * on static lighting, < 0.1 ms dynamic re-bake updates).
  */
 export class GlLightProbeAtlas {
   private texture: WebGLTexture | null = null;
-  private cachedId = '';
+  private source: IrradianceVolume | null = null;
   private cachedWidth = 0;
   private cachedHeight = 0;
   private cachedVersion = -1;
@@ -25,8 +25,9 @@ export class GlLightProbeAtlas {
     const active = gi.enabled && gi.volume !== null;
     gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_giEnabled'), active ? 1 : 0);
 
-    const tex = active && gi.volume ? this.syncTexture(gl, gi.volume) : null;
+    // syncTexture binds during upload. Preserve the preceding material's AO slot.
     gl.activeTexture(gl.TEXTURE0 + 10);
+    const tex = active && gi.volume ? this.syncTexture(gl, gi.volume) : null;
     gl.bindTexture(gl.TEXTURE_2D, tex ?? fallbackWhite.texture);
     gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_giAtlas'), 10);
 
@@ -50,7 +51,7 @@ export class GlLightProbeAtlas {
 
   public clearWithoutDelete(): void {
     this.texture = null;
-    this.cachedId = '';
+    this.source = null;
     this.cachedWidth = 0;
     this.cachedHeight = 0;
     this.cachedVersion = -1;
@@ -90,14 +91,14 @@ export class GlLightProbeAtlas {
         gl.UNSIGNED_BYTE,
         volume.atlasData,
       );
-      this.cachedId = volume.id;
+      this.source = volume;
       this.cachedWidth = volume.atlasWidth;
       this.cachedHeight = volume.atlasHeight;
       this.cachedVersion = volume.version;
       return this.texture;
     }
 
-    if (this.cachedId !== volume.id || this.cachedVersion !== volume.version) {
+    if (this.source !== volume || this.cachedVersion !== volume.version) {
       gl.bindTexture(gl.TEXTURE_2D, this.texture);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.texSubImage2D(
@@ -111,7 +112,7 @@ export class GlLightProbeAtlas {
         gl.UNSIGNED_BYTE,
         volume.atlasData,
       );
-      this.cachedId = volume.id;
+      this.source = volume;
       this.cachedVersion = volume.version;
     }
 

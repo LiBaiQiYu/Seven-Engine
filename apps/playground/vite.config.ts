@@ -18,6 +18,7 @@ export default defineConfig({
       '@ure/input': resolve(rootDir, 'packages/input/src/index.ts'),
       '@ure/physics': resolve(rootDir, 'packages/physics/src/index.ts'),
       '@ure/animation': resolve(rootDir, 'packages/animation/src/index.ts'),
+      '@ure/water': resolve(rootDir, 'packages/water/src/index.ts'),
       '@ure/terrain': resolve(rootDir, 'packages/terrain/src/index.ts'),
       '@ure/particles': resolve(rootDir, 'packages/particles/src/index.ts'),
       '@ure/audio': resolve(rootDir, 'packages/audio/src/index.ts'),
@@ -35,6 +36,9 @@ export default defineConfig({
   },
   build: {
     outDir: resolve(appDir, 'dist'),
+    rollupOptions: {
+      input: { main: resolve(appDir, 'index.html'), parity: resolve(appDir, 'parity.html') },
+    },
     emptyOutDir: true,
     target: 'es2022',
   },

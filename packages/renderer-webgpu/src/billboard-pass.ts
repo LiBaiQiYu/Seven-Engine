@@ -1,0 +1,291 @@
+import { color, put } from './uniform-helpers';
+import { WGSL_RIBBON } from './wgsl-ribbon';
+import {
+  RIBBON_VERTEX_FLOATS,
+  type DrawRibbonsCommand,
+  BILLBOARD_INSTANCE_FLOATS,
+  type DrawInstancedBillboardsCommand,
+} from '@ure/renderer-core';
+import {
+  GPU_BUFFER_USAGE,
+  GPU_TEXTURE_USAGE,
+  type GpuDeviceLike,
+  type GpuBufferLike,
+  type GpuRenderPassEncoderLike,
+  type GpuTextureViewLike,
+  type GpuTextureLike,
+  type GpuShaderModuleLike,
+} from './gpu-types';
+import type { WebGpuResourceStore } from './webgpu-resources';
+import { MeshTexture } from './mesh-texture';
+import { WGSL_BILLBOARD } from './wgsl-billboard';
+type Pipeline = ReturnType<GpuDeviceLike['createRenderPipeline']>;
+const modes = { standard: 0, fire: 1, smoke: 2, spark: 3, frost: 4, electric: 5 } as const;
+interface Slot {
+  velocity: GpuBufferLike | undefined;
+  instances: GpuBufferLike;
+  uniform: GpuBufferLike;
+  pipeline: Pipeline;
+  texture: MeshTexture | null;
+  depth: GpuTextureViewLike;
+  group: object;
+}
+
+export class BillboardPass {
+  private readonly slots: Slot[] = [];
+  private readonly pipelines = new Map<string, Map<number, Pipeline>>();
+  private readonly data = new Float32Array(56);
+  private readonly ribbonData = new Float32Array(32);
+  private ribbonShader?: GpuShaderModuleLike;
+  private shader?: GpuShaderModuleLike;
+  private white?: MeshTexture;
+  private dummy?: GpuTextureLike;
+  private dummyView?: GpuTextureViewLike;
+  private cursor = 0;
+  private format = '';
+  private depth = false;
+  public constructor(
+    private readonly device: GpuDeviceLike,
+    private readonly store: WebGpuResourceStore,
+  ) {}
+  private mrt = false;
+  public begin(format: string, depth: boolean, mrt: boolean, reset: boolean) {
+    this.mrt = mrt;
+    if (reset) this.cursor = 0;
+    this.format = format;
+    this.depth = depth;
+  }
+  private resolve(
+    mode: DrawInstancedBillboardsCommand['batch']['blendMode'],
+    ribbon: boolean,
+    stretched: boolean,
+  ) {
+    const key =
+      (stretched ? 32 : 0) +
+      (ribbon ? 16 : 0) +
+      (this.mrt ? 8 : 0) +
+      (this.depth ? 4 : 0) +
+      (mode === 'alpha' ? 1 : mode === 'premultiplied' ? 2 : 0);
+    let cache = this.pipelines.get(this.format);
+    if (!cache) {
+      cache = new Map();
+      this.pipelines.set(this.format, cache);
+    }
+    const found = cache.get(key);
+    if (found) return found;
+    const module = ribbon
+      ? (this.ribbonShader ??= this.device.createShaderModule({
+          label: 'ure.wgsl.ribbon',
+          code: WGSL_RIBBON,
+        }))
+      : (this.shader ??= this.device.createShaderModule({
+          label: 'ure.wgsl.billboard',
+          code: WGSL_BILLBOARD,
+        }));
+    const component = {
+      srcFactor: mode === 'premultiplied' ? 'one' : 'src-alpha',
+      dstFactor: mode === 'alpha' || mode === 'premultiplied' ? 'one-minus-src-alpha' : 'one',
+    } as const;
+    const pipeline = this.device.createRenderPipeline({
+      layout: 'auto',
+      vertex: {
+        module,
+        entryPoint: ribbon ? 'vs_ribbon' : stretched ? 'vs_stretched' : 'vs_billboard',
+        buffers: [
+          {
+            arrayStride: (ribbon ? RIBBON_VERTEX_FLOATS : BILLBOARD_INSTANCE_FLOATS) * 4,
+            stepMode: ribbon ? 'vertex' : 'instance',
+            attributes: [0, 1, 2].map((i) => ({
+              format: 'float32x4',
+              offset: i * 16,
+              shaderLocation: i,
+            })),
+          },
+          ...(stretched
+            ? [
+                {
+                  arrayStride: 12,
+                  stepMode: 'instance' as const,
+                  attributes: [{ format: 'float32x3', offset: 0, shaderLocation: 3 }],
+                },
+              ]
+            : []),
+        ],
+      },
+      fragment: {
+        module,
+        entryPoint: ribbon ? 'fs_ribbon' : 'fs_billboard',
+        targets: [
+          { format: this.format, blend: { color: component, alpha: component } },
+          ...(this.mrt ? [{ format: 'rgba16float', writeMask: 0 }] : []),
+        ],
+      },
+      primitive: { topology: 'triangle-list' },
+      ...(this.depth
+        ? {
+            depthStencil: {
+              format: 'depth24plus',
+              depthCompare: 'less' as const,
+              depthWriteEnabled: false,
+            },
+          }
+        : {}),
+    });
+    cache.set(key, pipeline);
+    return pipeline;
+  }
+  public draw(
+    pass: GpuRenderPassEncoderLike,
+    cmd: DrawInstancedBillboardsCommand | DrawRibbonsCommand,
+  ) {
+    const { batch, camera, environment } = cmd;
+    const ribbon = 'vertices' in batch;
+    const n = ribbon ? batch.vertexCount : batch.instanceCount;
+    const stream = ribbon ? batch.vertices : batch.instanceData;
+    const count = n * (ribbon ? RIBBON_VERTEX_FLOATS : BILLBOARD_INSTANCE_FLOATS);
+    if (!Number.isInteger(n) || n < (ribbon ? 3 : 1) || count > stream.length) return false;
+    const velocity =
+      !ribbon && batch.velocityData && batch.velocityData.length >= n * 3
+        ? batch.velocityData
+        : null;
+    const pipeline = this.resolve(batch.blendMode, ribbon, !!velocity);
+    const texture = ribbon
+      ? null
+      : ((batch.texture && this.store.textures.get(batch.texture.id)) ??
+        (this.white ??= new MeshTexture(this.device, {
+          id: 'ure.white-sprite',
+          width: 1,
+          height: 1,
+          data: new Uint8Array([255, 255, 255, 255]),
+        })));
+    const copy =
+      cmd.sceneDepthCopy && this.store.framebuffers.get(cmd.sceneDepthCopy.id)?.depthView;
+    if (!copy && !this.dummyView) {
+      this.dummy = this.device.createTexture({
+        size: { width: 1, height: 1 },
+        format: 'depth24plus',
+        usage: GPU_TEXTURE_USAGE.TEXTURE_BINDING,
+      });
+      this.dummyView = this.dummy.createView();
+    }
+    const depth = copy ?? this.dummyView;
+    if (!depth) return false;
+    let slot = this.slots[this.cursor];
+    let instances = slot?.instances;
+    if (!instances || instances.size < count * 4) {
+      instances?.destroy();
+      instances = this.device.createBuffer({
+        size: Math.max(count * 4, (instances?.size ?? 0) * 2),
+        usage: GPU_BUFFER_USAGE.COPY_DST | GPU_BUFFER_USAGE.VERTEX,
+      });
+    }
+    if (!slot || slot.pipeline !== pipeline || slot.texture !== texture || slot.depth !== depth) {
+      const uniform =
+        slot?.uniform ??
+        this.device.createBuffer({
+          size: this.data.byteLength,
+          usage: GPU_BUFFER_USAGE.COPY_DST | GPU_BUFFER_USAGE.UNIFORM,
+        });
+      const group = this.device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: uniform } },
+          ...(texture
+            ? [
+                { binding: 1, resource: texture.view },
+                { binding: 2, resource: texture.sampler },
+              ]
+            : []),
+          { binding: 3, resource: depth },
+        ],
+      });
+      slot = { velocity: slot?.velocity, uniform, instances, pipeline, texture, depth, group };
+      this.slots[this.cursor] = slot;
+    }
+    slot.instances = instances;
+    this.cursor++;
+    let upload = ribbon ? 32 : 36;
+    const d = ribbon ? this.ribbonData : this.data,
+      v = camera.viewMatrix.elements,
+      post = environment.postProcess;
+    d.set(camera.viewProjectionMatrix.elements);
+    if (ribbon) {
+      d[16] = camera.worldPosition.x;
+      d[17] = camera.worldPosition.y;
+      d[18] = camera.worldPosition.z;
+      d[19] = batch.coreSharpness ?? 5.5;
+      d[20] = batch.coreIntensity ?? 3.2;
+      d[21] = batch.time ?? 0;
+      d[22] = Number(batch.blendMode === 'premultiplied');
+      d[23] = 0;
+    } else {
+      for (let i = 0; i < 3; i++) {
+        d[16 + i] = v[i * 4] ?? 0;
+        d[20 + i] = v[i * 4 + 1] ?? 0;
+      }
+      d[19] = Math.max(batch.tilesX ?? 1, 1);
+      d[23] = Math.max(batch.tilesY ?? 1, 1);
+      const mode = modes[batch.shadingMode ?? 'standard'];
+      put(
+        d,
+        32,
+        mode,
+        batch.time ?? 0,
+        Number(batch.blendMode === 'premultiplied'),
+        batch.stretchFactor ?? 0.18,
+      );
+      if (mode === 1 || mode === 2 || mode === 4) {
+        const { sun, ambient } = environment;
+        const scale = sun.intensity * 0.55;
+        put(d, 36, v[2] ?? 0, v[6] ?? 0, v[10] ?? 0, 0);
+        put(d, 40, sun.direction.x, sun.direction.y, sun.direction.z, 0);
+        put(d, 44, sun.color.r * scale, sun.color.g * scale, sun.color.b * scale, 0);
+        color(d, 48, ambient.skyColor, 0);
+        color(d, 52, ambient.groundColor, 0);
+        upload = 56;
+      }
+    }
+    d[24] = camera.near;
+    d[25] = camera.far;
+    d[26] = Math.abs((camera.projectionMatrix.elements[15] ?? 0) - 1) < 1e-4 ? 1 : 0;
+    d[27] = copy ? (batch.softFadeDistance ?? 0) : 0;
+    d[28] = !cmd.applyOutputEncoding
+      ? -1
+      : post.toneMapping === 'aces'
+        ? 2
+        : post.toneMapping === 'reinhard'
+          ? 1
+          : 0;
+    d[29] = post.exposure;
+    d[30] = post.gamma;
+    this.device.queue.writeBuffer(slot.uniform, 0, d, 0, upload);
+    this.device.queue.writeBuffer(instances, 0, stream, 0, count);
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, slot.group);
+    pass.setVertexBuffer(0, instances);
+    if (velocity) {
+      if (!slot.velocity || slot.velocity.size < n * 12) {
+        const size = Math.max(n * 12, (slot.velocity?.size ?? 0) * 2);
+        slot.velocity?.destroy();
+        slot.velocity = this.device.createBuffer({
+          size,
+          usage: GPU_BUFFER_USAGE.COPY_DST | GPU_BUFFER_USAGE.VERTEX,
+        });
+      }
+      this.device.queue.writeBuffer(slot.velocity, 0, velocity, 0, n * 3);
+      pass.setVertexBuffer(1, slot.velocity);
+    }
+    if (ribbon) pass.draw(n);
+    else pass.draw(6, n);
+    return true;
+  }
+  public dispose() {
+    for (const slot of this.slots) {
+      slot.velocity?.destroy();
+      slot.instances.destroy();
+      slot.uniform.destroy();
+    }
+    this.dummy?.destroy();
+    this.white?.texture.destroy();
+  }
+}

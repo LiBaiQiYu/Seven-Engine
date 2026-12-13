@@ -8,3 +8,61 @@ Universal Realtime Engine (URE) 的 **WebGPU 图形后端原型**（M7 可行性
 - 原生采用 WebGPU `zero-to-one` 裁剪深度约定（[ADR-0001](../../docs/adr/0001-math-conventions.md)）。
 - 内置 WGSL 着色器源码（PBR、Shadow Depth、Debug Lines）与严格最小 WebGPU 接口契约，零第三方运行时依赖。
 - 提供浏览器运行时探测 `probeWebGPUSupport()` 与无头确定性契约测试。
+
+## 浏览器验收
+
+打开 `parity.html?scene=particles` 对照火焰、烟雾、火花、冰霜与电弧。切换生命周期、速度拉伸、时间、光照和混合，检查粒子与立柱的软交界。详见 [ADR-0057](../../docs/adr/0057-webgpu-particle-fx.md)。
+
+打开 `parity.html?scene=ribbon` 对照 HDR 条带。切换条带淡出、闪烁、光芯、混合、辉光和正交相机，检查右侧立柱前后的交界与遮挡。详见 [ADR-0056](../../docs/adr/0056-webgpu-ribbons.md)。
+
+打开 `parity.html?scene=portal` 对照传送门。切换推进相位、关闭光环、增强旋涡与半分辨率抓帧，检查背景旋转及边缘渐隐。详见 [ADR-0055](../../docs/adr/0055-webgpu-portal.md)。
+
+打开 `parity.html?scene=hologram` 对照全息扫描、透明遮挡和双面混合。详见 [ADR-0054](../../docs/adr/0054-webgpu-hologram.md)。
+
+运行 `pnpm demo:parity` 打开对照页，或运行 `pnpm test:parity` 自动检查两个后端。默认显示网格与材质场景，取消“三维网格”切换至调试线。默认场景直接输出到画布，详见 [ADR-0029](../../docs/adr/0029-webgpu-parity-lab.md) 与 [ADR-0030](../../docs/adr/0030-webgpu-forward-mesh.md)。
+
+PBR 网格支持最多 32 盏点光源与聚光灯，以及方向光单图、PCF 和级联阴影。启用「追加 30 盏点光」并保留默认点光和聚光即可检查满载场景。详见 [ADR-0031](../../docs/adr/0031-webgpu-lights-and-shadows.md)。
+
+切换「实例换位」和「关节弯曲」检查主画面与投影是否同步。实例批次和四权重蒙皮共用主画面与阴影的顶点变换，详见 [ADR-0032](../../docs/adr/0032-webgpu-instancing-and-skinning.md)。
+
+勾选「地形」或打开 `parity.html?scene=terrain`，可以对比四层高度混合、悬崖三平面投影、细节法线、视差遮蔽和分区着色。多级过滤默认开启，可切换到基础层。详见 [ADR-0033](../../docs/adr/0033-webgpu-terrain.md)。
+
+在网格场景启用「网格法线」，或打开 `parity.html?scene=sky` 观察山脊、程序化太阳和体积云。环境光开关控制已有半球漫反射和解析 IBL。详见 [ADR-0034](../../docs/adr/0034-webgpu-sky-and-textures.md)。
+
+打开 `parity.html?scene=fog` 检查柱脚接触阴影、局部雾和光束。勾选「仅散射」后切换「阴影图」与「级联阴影」观察遮挡。勾选「解析雾」可对比零步高度雾。详见 [ADR-0046](../../docs/adr/0046-webgpu-contact-and-volumetric-fog.md)。
+
+打开 `parity.html?scene=gtao`，切换「仅遮蔽」「大半径」「多次反弹」与「地形表面」，观察山脊凹陷处的明暗与轮廓。运行 `pnpm demo:ssr` 后加 `?backend=webgpu&gtao=1` 检查与反射的组合。详见 [ADR-0045](../../docs/adr/0045-webgpu-gtao.md)。
+
+打开 `parity.html?scene=dissolve` 对照世界空间溶解。切换「加深溶解」「细噪声」「溶解辉光」查看边缘变化，在「完全溶解」后切换「关闭溶解物投影」检查残影。详见 [ADR-0053](../../docs/adr/0053-webgpu-dissolve.md)。
+
+打开 `parity.html?scene=sss` 查看次表面散射。分别开关「背面点光」「背面聚光」，对比玉石和琥珀色的透光、轮廓与阴影。详见 [ADR-0052](../../docs/adr/0052-webgpu-subsurface.md)。
+
+打开 `parity.html?scene=parallax` 对照普通网格视差遮蔽。切换「固定基色 UV」「网格法线」「平铺高度图」「湿润石面」查看组合效果。开启三平面投影时跳过网格视差。详见 [ADR-0051](../../docs/adr/0051-webgpu-mesh-parallax.md)。
+
+打开 `parity.html?scene=stylized` 对比高度渐变、轮廓光、选中高亮、清漆和三平面投影。开启「网格法线」可查看三平面法线，切换「探针 GI」与「重新烘焙」检查遮蔽贴图。详见 [ADR-0050](../../docs/adr/0050-webgpu-stylized-pbr.md)。
+
+打开 `parity.html?scene=gi` 对照光照探针。切换「地形」「切换探针体」「重新烘焙」和「天空遮蔽」查看间接光与镜面反射。运行 `pnpm demo:gi`，在示例地址加 `?backend=webgpu` 打开 WebGPU 画廊。默认及回退使用 WebGL2。运行 `pnpm test:gi` 检查双端与回退。详见 [ADR-0049](../../docs/adr/0049-webgpu-probe-gi.md)。
+
+打开 `parity.html?scene=dof` 对比景深。切换「远焦」观察清晰区域变化，切换「正交景深」检查正交投影，也可同时开启 TAA。详见 [ADR-0048](../../docs/adr/0048-webgpu-dof.md)。
+
+打开 `parity.html?scene=taa` 检查多帧累积与 CAS 锐化。勾选「运动矢量」后切换「平移相机」观察深度重投影。详见 [ADR-0047](../../docs/adr/0047-webgpu-taa.md)。
+
+打开 `parity.html?scene=post` 检查 HDR 合成、Bloom、FXAA、冷暖 LUT 和镜头效果。详见 [ADR-0035](../../docs/adr/0035-webgpu-hdr-postprocess.md)。
+
+打开 `parity.html?scene=optics` 对照透明透镜与标准 Billboard 粒子。左侧检查磨砂、色散和前景遮挡，右侧检查粒子与立柱相交处的深度淡出。关闭深度淡出后可测试半分辨率抓帧。透镜依赖离屏场景，关闭后处理或选用 fallback 时退回透明混合。详见 [ADR-0036](../../docs/adr/0036-webgpu-snapshots-refraction-particles.md)。
+
+打开 `parity.html?scene=effects` 检查平面水面、护盾、热浪和冲击波。切换「推进相位」可比较两组确定性波纹与扫描位置。全分辨率使用真实场景深度，半分辨率折射使用估计厚度并关闭依赖深度的对照开关。热浪与冲击波始终读取主场景深度。详见 [ADR-0037](../../docs/adr/0037-webgpu-optical-effects.md)。
+
+打开 `parity.html?scene=ocean` 检查 Gerstner 海面、柱边涟漪、云层反射与海床焦散。勾选「潜入水下」观察临界角附近的透光范围，再切换「水下合成」比较雾化和光束。详见 [ADR-0038](../../docs/adr/0038-webgpu-ocean.md) 与[迁移清单](../../docs/architecture/webgpu-progress.md)。
+
+打开 `parity.html?scene=ssr` 对照发光立柱的倒影。切换 SSR、独立反射、Hi-Z、半分辨率、粗糙表面和移动相机，检查追踪、双边滤波与历史帧合成。详见 [ADR-0043](../../docs/adr/0043-webgpu-temporal-ssr.md)。
+
+打开 `parity.html?scene=hiz` 查看四级最小深度，切换正交投影和台阶检查前景遮挡。该模式按需构建深度金字塔。详见 [ADR-0042](../../docs/adr/0042-webgpu-hiz.md)。
+
+打开 `parity.html?scene=decals` 对照十种贴花。切换「台阶与立柱」检查投影范围与遮挡，切换「推进相位」「淡出」检查动画和生命周期。打开 `parity.html?scene=surface` 切换水洼湿度与焦痕光滑度，或在海洋场景勾选「表面调试」。左半屏显示世界法线，右半屏的绿色表示光滑度，紫色表示反射权重。参见 [ADR-0041](../../docs/adr/0041-webgpu-surface-mrt.md)。详见 [ADR-0039](../../docs/adr/0039-webgpu-decals.md)。
+
+打开 `parity.html?scene=waterfall`，切换水流速度、泡沫和世界遮罩。勾选「柱边涟漪」后可以用「更新涟漪」检查同一纹理原地更新。地形场景也可单独切换遮罩。
+
+运行 `pnpm demo:ssr`，在示例地址加 `?backend=webgpu` 查看湿石板和动态倒影。按 1 至 4 切换合成、反射、深度和表面视图。`pnpm test:ssr` 验证示例后端选择、回退、动态反射、湿度和视口变化。`parity.html?scene=ssr` 的「湿石板」和「局部积水」可对照均匀湿润与程序化积水。详见 [ADR-0044](../../docs/adr/0044-webgpu-wet-surfaces-and-showcase.md)。
+
+运行 `pnpm demo:fluid` 后在示例地址加 `?backend=webgpu` 试用 WebGPU。默认使用 WebGL2。标题显示实际后端，WebGPU 初始化失败时回退到 WebGL2。运行 `pnpm test:fluid` 检查两种后端和两种回退情形。WebGPU 路径已启用 SSR，非紧凑布局同时开启接触阴影。两端均启用 TAA 与 CAS，GTAO 沿用默认关闭配置。详见 [ADR-0040](../../docs/adr/0040-webgpu-cascade-overlay-and-ocean.md)。

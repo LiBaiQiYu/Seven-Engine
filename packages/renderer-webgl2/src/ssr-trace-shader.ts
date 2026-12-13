@@ -14,8 +14,8 @@ in vec2 v_uv;
 
 uniform sampler2D u_sceneColor;
 uniform sampler2D u_sceneSurface;
-uniform sampler2D u_sceneDepth;
-uniform sampler2D u_hiZDepth;
+uniform highp sampler2D u_sceneDepth;
+uniform highp sampler2D u_hiZDepth;
 
 uniform mat4 u_viewMatrix;
 uniform mat4 u_projectionMatrix;
@@ -33,6 +33,7 @@ uniform float u_maxRoughness;
 uniform float u_edgeFade;
 uniform vec2 u_jitterOffset;
 uniform vec2 u_hiZBaseSize;
+uniform highp ivec2 u_traceSize;
 
 out vec4 outColor;
 ${OCT_NORMAL_CHUNK}
@@ -54,7 +55,10 @@ vec3 projectViewToUvz(vec3 pView) {
 }
 
 void main() {
-  float depth0 = texture(u_sceneDepth, v_uv).r;
+  // Half-resolution centers may land exactly on a depth texel boundary.
+  ivec2 size = textureSize(u_sceneDepth, 0);
+  highp ivec2 center = (ivec2(gl_FragCoord.xy) * 2 + 1) * size / (u_traceSize * 2);
+  float depth0 = texelFetch(u_sceneDepth, center, 0).r;
   vec4 surf = texture(u_sceneSurface, v_uv);
   float roughness = surf.b;
   float reflMask = surf.a;

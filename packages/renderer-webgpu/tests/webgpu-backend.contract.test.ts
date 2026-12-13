@@ -8,121 +8,23 @@ import {
   computeViewportMetrics,
 } from '@ure/core';
 import { createBoxGeometry } from '@ure/geometry';
-import { Frustum, Matrix4, Vector3, degToRad } from '@ure/math';
+import { Matrix3, Frustum, Matrix4, Vector3, degToRad } from '@ure/math';
 import {
   BILLBOARD_INSTANCE_FLOATS,
   DEBUG_LINE_FLOATS,
+  meshToGpuMeshDesc,
+  createDefaultEnvironment,
+  createPointLight,
+  createSpotLight,
   ForwardRenderer,
   Material,
   RENDERER_TOKEN,
   type RenderCameraView,
   RendererModule,
 } from '@ure/renderer-core';
-import {
-  type GpuBufferLike,
-  type GpuCanvasContextLike,
-  type GpuDeviceLike,
-  type GpuTextureLike,
-  WebGPUBackend,
-  WebGPUBackendModule,
-  probeWebGPUSupport,
-} from '@ure/renderer-webgpu';
+import { WebGPUBackend, WebGPUBackendModule, probeWebGPUSupport } from '@ure/renderer-webgpu';
 
-interface WebGpuSpy {
-  liveBuffers: Set<GpuBufferLike>;
-  liveTextures: Set<GpuTextureLike>;
-  shaderModules: string[];
-  submittedCmdBuffers: number;
-  drawCalls: number;
-  drawIndexedCalls: number;
-  configuredCount: number;
-  writeTextureCalls: number;
-}
-
-function createMockWebGpuDevice(): {
-  device: GpuDeviceLike;
-  context: GpuCanvasContextLike;
-  spy: WebGpuSpy;
-} {
-  const spy: WebGpuSpy = {
-    liveBuffers: new Set(),
-    liveTextures: new Set(),
-    shaderModules: [],
-    submittedCmdBuffers: 0,
-    drawCalls: 0,
-    drawIndexedCalls: 0,
-    configuredCount: 0,
-    writeTextureCalls: 0,
-  };
-
-  const makeTexture = (width: number, height: number, tracked: boolean): GpuTextureLike => {
-    const tex: GpuTextureLike = {
-      width,
-      height,
-      createView: () => ({}),
-      destroy: () => {
-        if (tracked) spy.liveTextures.delete(tex);
-      },
-    };
-    if (tracked) spy.liveTextures.add(tex);
-    return tex;
-  };
-
-  const swapChainTex = makeTexture(800, 600, false);
-
-  const device: GpuDeviceLike = {
-    limits: { maxTextureDimension2D: 8192, maxColorAttachments: 8, maxVertexBuffers: 8 },
-    queue: {
-      writeBuffer: () => {},
-      writeTexture: () => {
-        spy.writeTextureCalls++;
-      },
-      submit: (cmds) => {
-        spy.submittedCmdBuffers += cmds.length;
-      },
-    },
-    createBuffer: (desc) => {
-      const buf: GpuBufferLike = {
-        size: desc.size,
-        destroy: () => {
-          spy.liveBuffers.delete(buf);
-        },
-      };
-      spy.liveBuffers.add(buf);
-      return buf;
-    },
-    createTexture: (desc) => makeTexture(desc.size.width, desc.size.height, true),
-    createShaderModule: (desc) => {
-      spy.shaderModules.push(desc.label ?? 'unnamed');
-      return { label: desc.label };
-    },
-    createCommandEncoder: () => ({
-      beginRenderPass: () => ({
-        setViewport: () => {},
-        setVertexBuffer: () => {},
-        setIndexBuffer: () => {},
-        draw: () => {
-          spy.drawCalls++;
-        },
-        drawIndexed: () => {
-          spy.drawIndexedCalls++;
-        },
-        end: () => {},
-      }),
-      finish: () => ({}),
-    }),
-    destroy: () => {},
-  };
-
-  const context: GpuCanvasContextLike = {
-    configure: () => {
-      spy.configuredCount++;
-    },
-    getCurrentTexture: () => swapChainTex,
-  };
-
-  return { device, context, spy };
-}
+import { createMockWebGpuDevice } from './mock-device';
 
 function createZeroToOneCamera(): RenderCameraView {
   const pos = new Vector3(0, 2, 6);
@@ -141,6 +43,182 @@ function createZeroToOneCamera(): RenderCameraView {
 }
 
 describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks', () => {
+  it('binds a cached line pipeline, isolates batches and rebuilds after device loss', () => {
+    const { device, context, spy } = createMockWebGpuDevice();
+    const backend = new WebGPUBackend({ device, context });
+    backend.initialize(new CapabilityRegistry());
+    const viewport = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.balanced,
+    );
+    const draw = () => {
+      backend.beginFrame(viewport, { clearColor: true, clearDepth: true });
+      for (const depthTest of [true, true, false]) {
+        backend.drawDebugLines({
+          batch: { vertices: new Float32Array(14), vertexCount: 2, depthTest },
+          camera: createZeroToOneCamera(),
+          environment: createDefaultEnvironment(),
+          applyOutputEncoding: false,
+        });
+      }
+      backend.endFrame();
+    };
+    draw();
+    expect(spy.lines).toEqual([
+      'line-list bgra8unorm less-equal',
+      'pipeline',
+      'group',
+      'pipeline',
+      'group',
+      'line-list bgra8unorm always',
+      'pipeline',
+      'group',
+    ]);
+    const buffers = [...spy.liveBuffers];
+    expect(buffers.length).toBeGreaterThanOrEqual(6);
+    draw();
+    expect([...spy.liveBuffers]).toEqual(buffers);
+    expect(spy.lines.filter((s) => s.startsWith('line-list'))).toHaveLength(2);
+    backend.simulateDeviceLost();
+    expect(spy.liveBuffers.size).toBe(0);
+    expect(spy.liveTextures.size).toBe(0);
+    const next = createMockWebGpuDevice();
+    backend.restoreWithDevice(next.device);
+    draw();
+    expect(next.spy.drawCalls).toBe(3);
+    expect(next.spy.lines).toContain('line-list bgra8unorm always');
+    backend.dispose();
+    expect(next.spy.liveBuffers.size).toBe(0);
+  });
+  it('uploads aligned triangle indices, expands RGB and reuses PBR bindings across frames', () => {
+    const { device, context, spy } = createMockWebGpuDevice();
+    const backend = new WebGPUBackend({ device, context });
+    backend.initialize(new CapabilityRegistry());
+    const viewport = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.balanced,
+    );
+    const pixels: number[][] = [];
+    device.queue.writeTexture = (_dest, data, layout) => {
+      expect(layout.bytesPerRow).toBe(4);
+      if (data instanceof Uint8Array) pixels.push(Array.from(data));
+    };
+    const texture = backend.createTexture({
+      id: 'rgb',
+      width: 1,
+      height: 1,
+      format: 'rgb8',
+      data: new Uint8Array([1, 2, 3]),
+    });
+    backend.updateTexture(texture, new Uint8Array([4, 5, 6]));
+    expect(pixels).toEqual([
+      [1, 2, 3, 255],
+      [4, 5, 6, 255],
+    ]);
+    const sizes: number[] = [];
+    device.queue.writeBuffer = (_buf, _offset, data) => {
+      sizes.push(data.byteLength);
+    };
+    const first = meshToGpuMeshDesc(createBoxGeometry()).primitives[0];
+    if (!first) throw new Error('Missing primitive');
+    const mesh = backend.createMesh({
+      id: 'triangle',
+      primitives: [{ ...first, indices: new Uint16Array([0, 1, 2]), triangleCount: 1 }],
+    });
+    expect(sizes[1]).toBe(8);
+    let groups = 0;
+    device.createBindGroup = () => {
+      groups++;
+      return {};
+    };
+    const material = new Material({ id: 'test', baseColorTexture: texture });
+    const camera = createZeroToOneCamera();
+    const environment = createDefaultEnvironment();
+    const draw = () => {
+      backend.beginFrame(viewport, { clearColor: true, clearDepth: true });
+      backend.setPipelineState(material.getPipelineState());
+      backend.drawMeshPrimitive({
+        mesh,
+        primitiveIndex: 0,
+        material,
+        camera,
+        environment,
+        modelMatrix: new Matrix4(),
+        normalMatrix: new Matrix3(),
+        shadowMap: null,
+        lightViewProjection: null,
+        applyOutputEncoding: true,
+      });
+      backend.endFrame();
+    };
+    draw();
+    expect(groups).toBeGreaterThan(0);
+    const firstGroups = groups;
+    draw();
+    expect(groups).toBe(firstGroups);
+    expect(spy.lines.filter((s) => s.startsWith('triangle-list'))).toHaveLength(1);
+    backend.destroyTexture(texture);
+    draw();
+    expect(groups).toBeGreaterThan(firstGroups);
+    material.cullMode = 'front';
+    draw();
+    expect(spy.lines.filter((s) => s.startsWith('triangle-list'))).toHaveLength(2);
+    expect(spy.drawIndexedCalls).toBe(4);
+    backend.dispose();
+    expect(spy.liveBuffers.size + spy.liveTextures.size).toBe(0);
+  });
+
+  it('selects the strongest 32 lights, uploads once per frame and draws four atlas tiles', () => {
+    const { device, context, spy } = createMockWebGpuDevice();
+    const frames: Float32Array[] = [];
+    const loads: string[] = [];
+    const encoder = device.createCommandEncoder;
+    device.createCommandEncoder = () => {
+      const enc = encoder();
+      const begin = enc.beginRenderPass;
+      enc.beginRenderPass = (desc) => {
+        if (!desc.colorAttachments.length)
+          loads.push(desc.depthStencilAttachment?.depthLoadOp ?? '');
+        return begin(desc);
+      };
+      return enc;
+    };
+    device.queue.writeBuffer = (_b, _offset, data) => {
+      if (data instanceof Float32Array && data.length === 528) frames.push(data.slice());
+    };
+    const backend = new WebGPUBackend({ device, context });
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend),
+      env = renderer.environment;
+    env.postProcess.enabled = false;
+    env.sky.enabled = false;
+    env.shadows.technique = 'csm';
+    env.shadows.cascadeCount = 4;
+    for (let i = 0; i < 33; i++)
+      env.pointLights.push(createPointLight(Vector3.ZERO, env.sun.color, i + 1, 5));
+    env.spotLights.push(createSpotLight(Vector3.ZERO, Vector3.UP, env.sun.color, 100, 5));
+    const mesh = renderer.uploadMesh(createBoxGeometry()),
+      material = new Material({ id: 'test' });
+    const item = { mesh, material, worldMatrix: new Matrix4() };
+    const viewport = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.balanced,
+    );
+    renderer.renderFrame(createZeroToOneCamera(), viewport, [item, item]);
+    expect(loads).toEqual(['clear', 'load', 'load', 'load']);
+    expect(backend.submittedShadowCalls).toBe(8);
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.[0]).toBe(32);
+    expect(frames[0]?.[135]).toBe(100);
+    expect(frames[0]?.[259]).toBe(3);
+    env.pointLights.length = 0;
+    env.spotLights.length = 0;
+    renderer.renderFrame(createZeroToOneCamera(), viewport, [item]);
+    expect(frames[1]?.[0]).toBe(0);
+    renderer.dispose();
+    backend.dispose();
+    expect(spy.liveBuffers.size + spy.liveTextures.size).toBe(0);
+  });
   it('executes full ForwardRenderer pipeline with zero-to-one clip depth, recovers device lost, and frees 100% of resources', () => {
     const { device, context, spy } = createMockWebGpuDevice();
     const caps = new CapabilityRegistry();
@@ -152,7 +230,7 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
     expect(caps.hasBackend('webgpu')).toBe(true);
     expect(caps.getValue('webgpu', 'shadingLanguage')).toBe('wgsl');
     expect(caps.getLimit('webgpu', 'maxTextureSize')).toBe(8192);
-    expect(spy.shaderModules).toEqual(['ure.wgsl.pbr', 'ure.wgsl.shadow', 'ure.wgsl.debug-lines']);
+    expect(spy.shaderModules).toEqual(['ure.wgsl.debug-lines', 'ure.wgsl.pbr', 'ure.wgsl.shadow']);
     expect(spy.configuredCount).toBe(1);
 
     const renderer = new ForwardRenderer(backend);
@@ -165,7 +243,24 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
     );
     expect(spy.writeTextureCalls).toBe(writesBefore + 1);
     expect(spy.liveTextures.size).toBe(liveTexBefore);
-    const mat = new Material({ id: 'wgpu-pbr', shadingModel: 'pbr', baseColorTexture: tex });
+    const mat = new Material({
+      id: 'wgpu-pbr',
+      shadingModel: 'pbr',
+      baseColorTexture: tex,
+      normalTexture: renderer.createNormalMapTexture('relief', 16),
+    });
+    const drawsBefore = spy.drawCalls,
+      submitsBefore = spy.submittedCmdBuffers;
+    const fragments: string[] = [];
+    const create = device.createRenderPipeline;
+    device.createRenderPipeline = (d) => {
+      if (d.fragment) fragments.push(d.fragment.entryPoint);
+      if (d.fragment?.entryPoint === 'fs_sky') {
+        expect(d.depthStencil?.depthWriteEnabled).toBe(false);
+        expect(d.depthStencil?.depthCompare).toBe('less-equal');
+      }
+      return create(d);
+    };
 
     const vp = computeViewportMetrics(
       { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
@@ -194,6 +289,7 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
       [
         {
           id: 'sparks',
+          softFadeDistance: 0.5,
           instanceData: new Float32Array(16 * BILLBOARD_INSTANCE_FLOATS),
           instanceCount: 16,
         },
@@ -213,8 +309,24 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
     expect(backend.submittedInstancedCalls).toBe(1);
     expect(backend.submittedDebugLineVertices).toBe(4);
     expect(spy.drawIndexedCalls).toBe(4); // 1 shadow + 1 opaque + 1 depth pre-pass + 1 refraction
-    expect(spy.drawCalls).toBe(4); // 1 sky + 1 instanced + 1 debug lines + 1 postprocess
-    expect(spy.submittedCmdBuffers).toBe(3); // shadow + main + postprocess
+    expect(fragments).toEqual(
+      expect.arrayContaining([
+        'fs_normal',
+        'fs_lens',
+        'fs_billboard',
+        'fs_mip',
+        'fs_sky',
+        'fs_extract',
+        'fs_horizontal',
+        'fs_vertical',
+        'fs_composite',
+        'fs_fxaa',
+      ]),
+    );
+    expect(spy.depthCopies).toBe(1);
+    expect(stats.sceneColorPyramidMips).toBe(5);
+    expect(spy.drawCalls - drawsBefore).toBe(14); // 8 scene/post draws, HDR blit and five mip levels
+    expect(spy.submittedCmdBuffers - submitsBefore).toBe(3); // shadow + main + postprocess
 
     // Simulate WebGPU device lost & restore with a fresh device
     backend.simulateDeviceLost();

@@ -1,0 +1,240 @@
+import { WGSL_DISSOLVE } from './wgsl-dissolve';
+import { WGSL_PARALLAX } from './wgsl-parallax';
+import { WGSL_STYLIZED } from './wgsl-stylized';
+import { WGSL_PROBES } from './wgsl-probes';
+import { WGSL_WETNESS } from './wgsl-wetness';
+import { WGSL_SURFACE, surfaceEntries } from './wgsl-surface';
+import { OVERLAY_FIELDS, wgslOverlay } from './world-overlay';
+import { WGSL_DISTORTION } from './wgsl-distortion';
+import { WGSL_LENS } from './wgsl-lens';
+import { WGSL_ENCODING, WGSL_FRAME } from './wgsl-common';
+import { WGSL_TERRAIN } from './wgsl-terrain';
+import { WGSL_VERTEX_STREAMS } from './wgsl-vertex';
+import { WGSL_LIGHTING } from './wgsl-lighting';
+/** Direct GGX and analytic environment lighting matching ADR-0006. */
+export const WGSL_PBR_SHADER = /* wgsl */ `
+${WGSL_VERTEX_STREAMS}
+struct Uniforms {
+  vp: mat4x4f,
+  model: mat4x4f,
+  normal: mat3x3f,
+  camera: vec4f,
+  sun: vec4f,
+  light: vec4f,
+  sky: vec4f,
+  ground: vec4f,
+  base: vec4f,
+  params: vec4f,
+  emission: vec4f,
+  encoding: vec4f,
+  lightVP:array<mat4x4f,4>,
+  shadow:vec4f,
+  splits:vec4f,
+  viewRow:vec4f,
+  transition:vec4f,
+  uvTransform:vec4f,
+  tiles:vec4f, relief:vec4f, normalScale:vec4f,
+  blend:vec4f, slope:vec4f, pom:vec4f,
+  ${OVERLAY_FIELDS}
+  parallax:vec4f, detail:vec4f,
+  scatter:vec4f, scatterShape:vec4f,
+  edgeColor:vec4f, dissolve:vec4f,
+  hologram:vec4f, scanParams:vec4f,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var baseMap: texture_2d<f32>;
+@group(0) @binding(2) var baseSampler: sampler;
+@group(0) @binding(3) var mrMap: texture_2d<f32>;
+@group(0) @binding(4) var mrSampler: sampler;
+@group(0) @binding(5) var aoMap: texture_2d<f32>;
+@group(0) @binding(6) var aoSampler: sampler;
+@group(0) @binding(7) var emissionMap: texture_2d<f32>;
+@group(0) @binding(8) var emissionSampler: sampler;
+
+struct VertexOut {
+  @builtin(position) clip: vec4f,
+  @location(0) world: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) uv: vec2f,
+  @location(3) tint:vec4f,
+  @location(4) localY:f32,
+}
+
+@vertex fn vs_main(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f)->VertexOut {
+  let world=u.model*vec4f(position,1);
+  return VertexOut(u.vp*world,world.xyz,normalize(u.normal*normal),uv*u.uvTransform.xy+u.uvTransform.zw,vec4f(1),position.y);
+}
+@vertex fn vs_skinned(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,s:Skin)->VertexOut{
+  let skin=skinMatrix(s);
+  let local=skin*vec4f(position,1);
+  let world=u.model*local;
+  let n=u.normal*(skin*vec4f(normal,0)).xyz;
+  return VertexOut(u.vp*world,world.xyz,normalize(n),uv*u.uvTransform.xy+u.uvTransform.zw,vec4f(1),local.y);
+}
+@vertex fn vs_instanced(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,i:Instance)->VertexOut{
+  let world=instanceModel(i)*vec4f(position,1);
+  let m=mat3x3f(i.a.xyz,i.b.xyz,i.c.xyz);
+  let scaleSq=vec3f(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));
+  let n=normalize(m*(normal/max(scaleSq,vec3f(1e-6))));
+  return VertexOut(u.vp*world,world.xyz,n,uv*u.uvTransform.xy+u.uvTransform.zw,i.tint,position.y);
+}
+
+fn geometry(x:f32,k:f32)->f32{
+  return x/max(x*(1.0-k)+k,0.0001);
+}
+
+${WGSL_WETNESS}
+${WGSL_LIGHTING}
+${WGSL_PROBES}
+fn brdf(n:vec3f,v:vec3f,l:vec3f,base:vec3f,metal:f32,r:f32,radiance:vec3f,f0:vec3f)->vec3f{
+  let nv=max(dot(n,v),0.001);
+  let nl=max(dot(n,l),0.0);
+  var direct=vec3f(0);
+  if(nl>0.0){
+    let h=normalize(v+l);
+    let nh=max(dot(n,h),0.0);
+    let a2=max(r*r*r*r,0.0001);
+    let denom=nh*nh*(a2-1.0)+1.0;
+    let d=a2/max(3.14159265*denom*denom,0.0001);
+    let k=(r+1.0)*(r+1.0)/8.0;
+    let g=geometry(nv,k)*geometry(nl,k);
+    let f=f0+(1.0-f0)*pow(saturate(1.0-dot(h,v)),5.0);
+    let spec=d*g*f/max(4.0*nv*nl,0.001);
+    let diffuse=(1.0-f)*(1.0-metal)*base/3.14159265;
+    direct=(diffuse+spec)*radiance*nl;
+  }
+  return direct;
+}
+
+fn shade(pos:vec3f,interpolated:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32,r:f32,ao:f32,geom:vec3f,microShadow:f32,wet:f32)->vec3f{
+  let l=normalize(u.sun.xyz);
+  let nv=max(dot(n,v),0.001);
+  let f0=mix(vec3f(mix(0.04,0.075,wet)),base,metal);
+  let sun=u.light.rgb*u.sun.w*microShadow*visibility(pos,select(geom,interpolated,u.shadow.x==1.0),max(dot(geom,l),0.0));
+  let direct=brdf(n,v,l,base,metal,r,sun,f0)+subsurface(n,v,l,sun,base)+dynamicLights(pos,n,v,base,metal,r,f0);
+  let fresnel=f0+(max(vec3f(1.0-r),f0)-f0)*pow(saturate(1.0-nv),5.0);
+  var irradiance=mix(u.ground.rgb,u.sky.rgb,n.y*0.5+0.5)*u.sky.w;
+  var specScale=u.ground.w;
+  if(lights.grid.w>0.5){
+    let gi=probeGi(pos,n);
+    irradiance=gi.rgb;
+    specScale*=gi.a;
+  }
+  let indirect=(1.0-fresnel)*(1.0-metal)*base*irradiance;
+  let reflected=reflect(-v,n);
+  let hemi=smoothstep(-0.35-r*0.45,0.45+r*0.45,reflected.y);
+  let glow=mix(u.ground.rgb,u.sky.rgb,0.65)*1.15;
+  let band=exp(-abs(reflected.y)*(5.5-r*3.5));
+  let env=mix(mix(u.ground.rgb*0.75,u.sky.rgb*1.2,hemi),glow,band*(1.0-r*0.65)*0.45);
+  let glint=pow(max(dot(reflected,l),0.0),mix(96.0,4.0,r*r))*(1.0-r*0.85)*0.65;
+  let specular=fresnel*(env+u.light.rgb*glint)*specScale*mix(1.0,0.32,r*r);
+  var result=direct+(indirect+specular)*ao;
+  if((u32(u.transition.w)&1u)!=0u){result+=styleLight(n,v,l,sun,ao);}
+  return result;
+}
+
+${WGSL_SURFACE}
+${surfaceEntries('main')}
+${surfaceEntries('normal')}
+${surfaceEntries('terrain')}
+${surfaceEntries('lens')}
+${WGSL_ENCODING}
+${wgslOverlay('u.light.w')}
+${WGSL_FRAME}
+@group(0) @binding(11) var normalMap:texture_2d<f32>;
+@group(0) @binding(12) var normalSampler:sampler;
+
+${WGSL_DISSOLVE}
+${WGSL_STYLIZED}
+${WGSL_PARALLAX}
+fn shade_main(input:VertexOut,front:bool)->SurfaceOut{
+  let n=normalize(select(-input.normal,input.normal,front));
+  let hit=meshHit(input,n);
+  return surface(input,n,hit.normal,hit);
+}
+fn shade_normal(input:VertexOut,front:bool)->SurfaceOut{
+  let geom=normalize(select(-input.normal,input.normal,front));
+  let hit=meshHit(input,geom);
+  if(u.tiles.z>0.001){
+    return surface(input,geom,projectedNormal(input.world*u.tiles.z,geom),hit);
+  }
+  let frame=cotangentFrame(hit.normal,dpdx(input.world),-dpdy(input.world),dpdx(hit.uv),-dpdy(hit.uv));
+  let mapN=textureSample(normalMap,normalSampler,hit.uv).xyz*2.0-1.0;
+  var n=hit.normal;
+  if(any(frame[0]!=vec3f(0)) || any(frame[1]!=vec3f(0))){
+    n=normalize(frame*vec3f(mapN.xy*u.transition.y,mapN.z));
+  }
+  return surface(input,geom,n,hit);
+}
+fn surface(input:VertexOut,geom:vec3f,n:vec3f,hit:MeshHit)->SurfaceOut{
+  var tex:vec4f;
+  var mr:vec4f;
+  var occ:f32;
+  if(u.tiles.z>0.001){
+    let w=projectionWeights(geom);
+    let p=input.world*u.tiles.z;
+    tex=projectedBase(p,w);
+    mr=projectedData(mrMap,mrSampler,p,w);
+    occ=projectedData(aoMap,aoSampler,p,w).r;
+  }else{
+    tex=linearBase(textureSample(baseMap,baseSampler,hit.uv));
+    mr=textureSample(mrMap,mrSampler,hit.uv);
+    occ=textureSample(aoMap,aoSampler,hit.uv).r;
+  }
+  let ao=hit.ao*mix(1.0,occ,u.params.z);
+  var emissive=u.emission.rgb*pow(textureSample(emissionMap,emissionSampler,hit.uv).rgb,vec3f(2.2));
+  if((u32(u.transition.w)&8u)!=0u){
+    let distanceToEdge=dissolveDistance(input.world,u.dissolve.xy);
+    if(distanceToEdge<0.0){discard;}
+    let edge=1.0-smoothstep(0.0,max(u.dissolve.z,0.005),distanceToEdge);
+    emissive+=u.edgeColor.rgb*(u.edgeColor.a*edge*edge);
+  }
+  let alpha=u.base.a*tex.a*input.tint.a;
+  if(alpha<u.params.w){discard;}
+  var albedo=u.base.rgb*input.tint.rgb*tex.rgb;
+  if(u.tiles.w>0.001){albedo*=gradientTint(input.localY);}
+  if(u.emission.w>0.5){return SurfaceOut(vec4f(encode(albedo+emissive),alpha),neutralSurface);}
+  let view=u.camera.xyz-input.world;
+  if(u.encoding.w==1.0){return SurfaceOut(vec4f(n*0.5+0.5,alpha),neutralSurface);}
+  if(u.encoding.w==2.0){
+    let z=saturate(length(view)/max(u.camera.w,1.0));
+    return SurfaceOut(vec4f(vec3f(1.0-log(1.0+z*24.0)/log(25.0)),alpha),neutralSurface);
+  }
+  let wet=hit.wet;
+  let metal=saturate(mr.b*u.params.x);
+  var rough=mr.g*u.params.y;
+  if((u32(u.transition.w)&2u)!=0u){
+    rough=mix(min(rough+0.14,1.0),max(rough-0.1,0.08),hit.height);
+    albedo*=mix(0.84,1.06,hit.height);
+  }
+  rough=clamp(rough,0.04,1.0);
+  var shadedNormal=n;
+  var base=albedo;
+  if(wet>0.001){
+    base*=mix(1.0,0.54,wet*(1.0-metal));
+    rough=mix(rough,0.042,smoothstep(0.18,0.88,wet));
+    shadedNormal=normalize(mix(n,vec3f(0,1,0),smoothstep(0.5,0.9,wet)*0.85));
+  }
+  let color=shade(input.world,input.normal,shadedNormal,normalize(view),base,metal,rough,ao,geom,hit.shadow,wet);
+  let reflectivity=max(mix(0.06,0.96,metal),wet*0.42);
+  let mask=select(saturate(reflectivity*min(u.transition.z,1.5)),0.0,
+    u.transition.z<=0.001||dot(emissive,vec3f(0.3,0.59,0.11))>0.65);
+  var rgb=applyWorldOverlay(color+emissive,input.world);
+  var outAlpha=alpha;
+  if((u32(u.transition.w)&16u)!=0u){
+    let phase=u.scanParams.y;
+    let rim=pow(1.0-saturate(dot(shadedNormal,normalize(view))),2.2);
+    let scan=0.5+0.5*sin(input.world.y*u.scanParams.x-phase*7.5);
+    let band=0.72+0.28*sin(input.world.y*4.2+phase*2.2);
+    let flicker=0.92+0.08*sin(phase*29.0);
+    let projection=u.hologram.rgb*((0.38+2.15*rim+0.58*pow(scan,3.0))*band*flicker);
+    rgb=mix(rgb,projection,u.hologram.a);
+    outAlpha=mix(alpha,clamp(0.24+rim*0.68+scan*0.16,0.18,0.96),u.hologram.a);
+  }
+  return SurfaceOut(vec4f(encode(rgb),outAlpha),
+    packSurface(shadedNormal,rough,mask));
+}
+${WGSL_TERRAIN}
+${WGSL_LENS}
+${WGSL_DISTORTION}
+`;

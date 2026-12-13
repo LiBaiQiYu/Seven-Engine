@@ -1,0 +1,154 @@
+import {
+  MAX_GPU_SKIN_JOINTS,
+  MESH_INSTANCE_FLOATS,
+  type InstancedMeshBatch,
+} from '@ure/renderer-core';
+import {
+  GPU_BUFFER_USAGE,
+  type GpuBufferLike,
+  type GpuDeviceLike,
+  type GpuRenderPassEncoderLike,
+} from './gpu-types';
+import type { Pipeline } from './mesh-pipeline';
+
+interface InstanceSlot {
+  buffer: GpuBufferLike;
+  data: Float32Array;
+  version: number | undefined;
+  count: number;
+  id: string;
+  frame: number;
+}
+interface PaletteSlot {
+  buffer: GpuBufferLike;
+  groups: Map<Pipeline, object>;
+  frame: number;
+  source: Float32Array | null;
+  count: number;
+}
+
+/** A frame starts with its first shadow or color draw and ends after main submission. */
+export class VertexStreams {
+  private frame = 0;
+  private paletteCount = 0;
+  private readonly zeroTail = new Float32Array(MAX_GPU_SKIN_JOINTS * 16);
+  private readonly palettes: PaletteSlot[] = [];
+  private readonly byPose = new WeakMap<Float32Array, PaletteSlot>();
+  private readonly instances = new Map<string, InstanceSlot>();
+  private readonly batches: InstanceSlot[] = [];
+  public constructor(private readonly device: GpuDeviceLike) {}
+
+  public bindInstances(pass: GpuRenderPassEncoderLike, batch: InstancedMeshBatch) {
+    const { id, instanceCount: count, instanceData: data, version } = batch;
+    const floats = count * MESH_INSTANCE_FLOATS;
+    if (!Number.isSafeInteger(count) || count <= 0 || floats > data.length)
+      throw new RangeError('Invalid instance count or transform buffer');
+    let slot = this.instances.get(id);
+    if (slot && slot.frame === this.frame) {
+      if (slot.data !== data || slot.version !== version || slot.count !== count)
+        throw new Error('Instance batch changed during frame: ' + id);
+    } else {
+      if (!slot) {
+        slot = { id, buffer: this.createInstances(floats * 4), data, version, count: 0, frame: -1 };
+        this.batches.push(slot);
+        this.instances.set(id, slot);
+      }
+      if (slot.buffer.size < floats * 4) {
+        slot.buffer.destroy();
+        slot.buffer = this.createInstances(floats * 4);
+        slot.count = 0;
+      }
+      if (
+        version === undefined ||
+        slot.version !== version ||
+        slot.data !== data ||
+        count > slot.count
+      ) {
+        this.device.queue.writeBuffer(slot.buffer, 0, data, 0, floats);
+      }
+      slot.version = version;
+      slot.data = data;
+      slot.count = count;
+      slot.frame = this.frame;
+    }
+    pass.setVertexBuffer(1, slot.buffer);
+  }
+
+  private createInstances(size: number) {
+    return this.device.createBuffer({
+      label: 'ure.instances',
+      size,
+      usage: GPU_BUFFER_USAGE.COPY_DST | GPU_BUFFER_USAGE.VERTEX,
+    });
+  }
+
+  public bindSkin(
+    pass: GpuRenderPassEncoderLike,
+    pipeline: Pipeline,
+    vertices: GpuBufferLike,
+    pose: Float32Array,
+  ) {
+    let slot = this.byPose.get(pose);
+    if (!slot || slot.frame !== this.frame || slot.source !== pose) {
+      slot = this.palettes[this.paletteCount++];
+      if (!slot) {
+        const buffer = this.device.createBuffer({
+          label: 'ure.joints',
+          size: MAX_GPU_SKIN_JOINTS * 64,
+          usage: GPU_BUFFER_USAGE.COPY_DST | GPU_BUFFER_USAGE.UNIFORM,
+        });
+        slot = { buffer, groups: new Map(), frame: this.frame, source: pose, count: 0 };
+        this.palettes.push(slot);
+      }
+      slot.frame = this.frame;
+      slot.source = pose;
+      this.byPose.set(pose, slot);
+      const count = Math.min(MAX_GPU_SKIN_JOINTS, Math.floor(pose.length / 16));
+      this.device.queue.writeBuffer(slot.buffer, 0, pose, 0, count * 16);
+      // A smaller rig can reuse a slot previously occupied by a larger skeleton.
+      if (slot.count > count)
+        this.device.queue.writeBuffer(
+          slot.buffer,
+          count * 64,
+          this.zeroTail,
+          0,
+          (slot.count - count) * 16,
+        );
+      slot.count = count;
+    }
+    let group = slot.groups.get(pipeline);
+    if (!group) {
+      group = this.device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(1),
+        entries: [{ binding: 0, resource: { buffer: slot.buffer } }],
+      });
+      slot.groups.set(pipeline, group);
+    }
+    pass.setVertexBuffer(1, vertices);
+    pass.setBindGroup(1, group);
+  }
+
+  public endFrame() {
+    for (let i = this.batches.length - 1; i >= 0; i--) {
+      const slot = this.batches[i];
+      if (!slot || slot.frame === this.frame) continue;
+      this.instances.delete(slot.id);
+      slot.buffer.destroy();
+      const last = this.batches.pop();
+      if (last && last !== slot) this.batches[i] = last;
+    }
+    for (let i = 0; i < this.paletteCount; i++) {
+      const slot = this.palettes[i];
+      if (slot) slot.source = null;
+    }
+    this.paletteCount = 0;
+    this.frame++;
+  }
+
+  public dispose() {
+    for (const slot of this.batches) slot.buffer.destroy();
+    for (const slot of this.palettes) slot.buffer.destroy();
+    this.instances.clear();
+    this.batches.length = this.palettes.length = 0;
+  }
+}

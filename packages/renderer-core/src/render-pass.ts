@@ -18,7 +18,7 @@ import type {
   RenderCameraView,
 } from './render-backend';
 import type { QueuedRenderItem, RenderQueue } from './render-queue';
-import type { ScreenSpaceDataPipeline } from './screen-space-data';
+import { needsSoftDepth, type ScreenSpaceDataPipeline } from './screen-space-data';
 import type { GrassBatch } from './wind-grass';
 
 /**
@@ -301,25 +301,10 @@ export class ParticleRenderPass implements RenderPass {
       stats,
     } = ctx;
 
-    let anySoftBatch = false;
-    for (let i = 0; i < billboardBatches.length; i++) {
-      const b = billboardBatches[i];
-      if (b && b.instanceCount > 0 && (b.softFadeDistance ?? 0) > 0.001) {
-        anySoftBatch = true;
-        break;
-      }
-    }
-    if (!anySoftBatch) {
-      for (let i = 0; i < ribbonBatches.length; i++) {
-        const r = ribbonBatches[i];
-        if (r && r.vertexCount >= 3 && (r.softFadeDistance ?? 0) > 0.001) {
-          anySoftBatch = true;
-          break;
-        }
-      }
-    }
-
-    const depthSnap = anySoftBatch
+    const depthSnap = needsSoftDepth(
+      billboardBatches,
+      backend.drawRibbons ? ribbonBatches : undefined,
+    )
       ? screenSpace.acquireColorSnapshot({ needColor: false, needDepth: true })
       : null;
     if (depthSnap?.hasDepthCopy) {

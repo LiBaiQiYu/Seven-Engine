@@ -1,0 +1,187 @@
+import type { DrawDecalsCommand, DecalPattern } from '@ure/renderer-core';
+import {
+  GPU_BUFFER_USAGE,
+  type GpuBufferLike,
+  type GpuDeviceLike,
+  type GpuRenderPassEncoderLike,
+  type GpuTextureViewLike,
+} from './gpu-types';
+import type { Pipeline } from './mesh-pipeline';
+import type { MeshTexture } from './mesh-texture';
+import type { WebGpuResourceStore } from './webgpu-resources';
+import { InverseVP, color, put } from './uniform-helpers';
+import { WGSL_DECAL } from './wgsl-decal';
+
+const patterns: Readonly<Record<DecalPattern, number>> = {
+  texture: 0,
+  'rune-circle': 1,
+  scorch: 2,
+  crack: 3,
+  puddle: 4,
+  'impact-ring': 5,
+  frost: 6,
+  'move-click': 7,
+  'target-ring': 8,
+  'skillshot-line': 9,
+};
+interface Slot {
+  buffer: GpuBufferLike;
+  depth: GpuTextureViewLike;
+  map: MeshTexture;
+  pipeline: Pipeline;
+  group: object;
+}
+export class DecalPass {
+  private readonly data = new Float32Array(100);
+  private readonly inverse = new InverseVP();
+  private readonly slots: Slot[] = [];
+  private readonly pipelines = new Map<string, Map<number, Pipeline>>();
+  private readonly constant = { r: 0, g: 0, b: 0, a: 0 };
+  private readonly shader;
+  private cursor = 0;
+  public constructor(
+    private readonly device: GpuDeviceLike,
+    private readonly store: WebGpuResourceStore,
+    private readonly white: MeshTexture,
+  ) {
+    this.shader = device.createShaderModule({ label: 'ure.wgsl.decal', code: WGSL_DECAL });
+  }
+  public begin() {
+    this.cursor = 0;
+  }
+  private resolve(format: string, depth: boolean, mrt: boolean, mask: number) {
+    let cache = this.pipelines.get(format);
+    if (!cache) {
+      cache = new Map();
+      this.pipelines.set(format, cache);
+    }
+    const key = mask | (depth ? 16 : 0) | (mrt ? 32 : 0);
+    let pipeline = cache.get(key);
+    if (!pipeline) {
+      const module = this.shader;
+      pipeline = this.device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vs_decal', buffers: [] },
+        fragment: {
+          module,
+          entryPoint: mrt ? 'fs_decal_mrt' : 'fs_decal',
+          targets: [
+            {
+              format,
+              blend: {
+                color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
+                alpha: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
+              },
+            },
+            ...(mrt
+              ? [
+                  {
+                    format: 'rgba16float',
+                    writeMask: mask,
+                    blend: {
+                      color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
+                      alpha: { srcFactor: 'constant', dstFactor: 'one-minus-src-alpha' },
+                    },
+                  } as const,
+                ]
+              : []),
+          ],
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'front' },
+        ...(depth
+          ? {
+              depthStencil: {
+                format: 'depth24plus',
+                depthWriteEnabled: false,
+                depthCompare: 'always',
+              },
+            }
+          : {}),
+      });
+      cache.set(key, pipeline);
+    }
+    return pipeline;
+  }
+  public draw(
+    pass: GpuRenderPassEncoderLike,
+    cmd: DrawDecalsCommand,
+    depth: GpuTextureViewLike,
+    format: string,
+    hasDepth: boolean,
+    mrt: boolean,
+  ) {
+    const d = this.data,
+      { sun, ambient, postProcess: post } = cmd.environment;
+    d.set(cmd.camera.viewProjectionMatrix.elements);
+    this.inverse.write(d, 16, cmd.camera);
+    put(d, 76, sun.direction.x, sun.direction.y, sun.direction.z, sun.intensity);
+    color(d, 80, sun.color, 0);
+    color(d, 84, ambient.skyColor, ambient.intensity);
+    color(d, 88, ambient.groundColor, 0);
+    const mode = post.toneMapping === 'aces' ? 2 : post.toneMapping === 'reinhard' ? 1 : 0;
+    put(d, 92, cmd.applyOutputEncoding ? mode : -1, post.exposure, post.gamma, 0);
+    put(d, 96, cmd.viewportPhysicalWidth, cmd.viewportPhysicalHeight, 0, 0);
+    const start = this.cursor;
+    for (let i = 0; i < cmd.decals.length; i++) {
+      const decal = cmd.decals[i];
+      if (!decal) continue;
+      const wet = mrt && decal.wetnessBoost > 0.01 && !!pass.setBlendConstant;
+      // Puddles replace normals. Other wet stamps preserve them. Dry stamps only affect B.
+      const mask = wet
+        ? decal.pattern === 'puddle'
+          ? 15
+          : 12
+        : mrt && decal.roughnessOverride >= 0
+          ? 4
+          : 0;
+      const pipeline = this.resolve(format, hasDepth, mrt, mask);
+      pass.setPipeline(pipeline);
+      if (wet) {
+        this.constant.a = decal.wetnessBoost;
+        pass.setBlendConstant?.(this.constant);
+      }
+      d[98] =
+        decal.roughnessOverride < 0 ? 0.055 : Math.max(0.04, Math.min(1, decal.roughnessOverride));
+      const m = decal.modelMatrix.elements;
+      d.set(m, 32);
+      d.set(decal.invModelMatrix.elements, 48);
+      color(d, 64, decal.color, decal.color.a);
+      color(d, 68, decal.emissiveColor, decal.emissiveIntensity);
+      put(d, 72, m[4] ?? 0, m[5] ?? 1, m[6] ?? 0, decal.opacity);
+      d[83] = patterns[decal.pattern];
+      d[91] = decal.angleFade;
+      d[95] = decal.phase;
+      const handle = decal.albedoTexture;
+      const map = (handle && this.store.textures.get(handle.id)) ?? this.white;
+      let slot = this.slots[this.cursor];
+      if (!slot || slot.depth !== depth || slot.map !== map || slot.pipeline !== pipeline) {
+        const buffer =
+          slot?.buffer ??
+          this.device.createBuffer({
+            size: d.byteLength,
+            usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
+          });
+        const group = this.device.createBindGroup({
+          layout: pipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer } },
+            { binding: 1, resource: depth },
+            { binding: 2, resource: map.view },
+            { binding: 3, resource: map.sampler },
+          ],
+        });
+        slot = { buffer, group, pipeline, depth, map };
+        this.slots[this.cursor] = slot;
+      }
+      this.cursor++;
+      this.device.queue.writeBuffer(slot.buffer, 0, d);
+      pass.setBindGroup(0, slot.group);
+      pass.draw(36, 1);
+    }
+    return this.cursor - start;
+  }
+  public dispose() {
+    for (const slot of this.slots) slot.buffer.destroy();
+    this.slots.length = 0;
+  }
+}

@@ -26,7 +26,8 @@
     "@ure/renderer-webgl2": "workspace:*",
     "@ure/renderer-webgpu": "workspace:*",
     "@ure/scene": "workspace:*",
-    "@ure/terrain": "workspace:*"
+    "@ure/terrain": "workspace:*",
+    "@ure/water": "workspace:*"
   },
   "devDependencies": {
     "vite": "^6.3.5"

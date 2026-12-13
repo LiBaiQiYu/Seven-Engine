@@ -16,6 +16,7 @@
     "@ure/geometry": "workspace:*",
     "@ure/math": "workspace:*",
     "@ure/renderer-core": "workspace:*",
+    "@ure/renderer-webgpu": "workspace:*",
     "@ure/renderer-webgl2": "workspace:*",
     "@ure/scene": "workspace:*"
   },

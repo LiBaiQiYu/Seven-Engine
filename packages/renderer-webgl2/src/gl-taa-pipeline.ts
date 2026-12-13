@@ -20,6 +20,7 @@ export class GlTaaDofPipeline {
 
   private readonly prevViewProjection = new Float32Array(16);
   private hasHistory = false;
+  private hasPreviousCamera = false;
   private writeB = false;
 
   public executeTaa(
@@ -33,7 +34,7 @@ export class GlTaaDofPipeline {
     input: PostProcessTaaInput,
   ): { readonly texture: WebGLTexture; readonly targetSwitches: number } {
     if (!builtIn.fullscreenVao || !input.config.enabled) {
-      this.hasHistory = false;
+      this.resetHistory();
       return { texture: sceneColorTex, targetSwitches: 0 };
     }
 
@@ -70,7 +71,7 @@ export class GlTaaDofPipeline {
     gl.uniformMatrix4fv(
       getCachedUniformLocation(gl, prog, 'u_prevViewProjection'),
       false,
-      this.prevViewProjection,
+      this.hasPreviousCamera ? this.prevViewProjection : cam.viewProjectionMatrix.elements,
     );
     gl.uniform2f(getCachedUniformLocation(gl, prog, 'u_texelSize'), 1 / fullW, 1 / fullH);
     gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_historyWeight'), input.config.historyWeight);
@@ -90,6 +91,7 @@ export class GlTaaDofPipeline {
 
     const outTex = writeHist.colorTextures[0] ?? sceneColorTex;
     this.prevViewProjection.set(cam.viewProjectionMatrix.elements);
+    this.hasPreviousCamera = true;
     // Do not accumulate diagnostic motion-vector colors into history
     this.hasHistory = input.config.debugView !== 'motion-vectors';
     this.writeB = !this.writeB;
@@ -160,6 +162,7 @@ export class GlTaaDofPipeline {
   }
 
   public resetHistory(): void {
+    this.hasPreviousCamera = false;
     this.hasHistory = false;
   }
 
@@ -167,7 +170,7 @@ export class GlTaaDofPipeline {
     this.historyA = null;
     this.historyB = null;
     this.dofTarget = null;
-    this.hasHistory = false;
+    this.resetHistory();
     this.writeB = false;
   }
 
@@ -198,6 +201,6 @@ export class GlTaaDofPipeline {
     });
     this.historyA = createGlFramebuffer(gl, desc('__ure_taa_hist_a__'), useHdr);
     this.historyB = createGlFramebuffer(gl, desc('__ure_taa_hist_b__'), useHdr);
-    this.hasHistory = false;
+    this.resetHistory();
   }
 }

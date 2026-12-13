@@ -1,4 +1,4 @@
-import { Matrix4, type Vec3Like, Vector3 } from '@ure/math';
+import { type ClipSpaceDepth, Matrix4, type Vec3Like, Vector3 } from '@ure/math';
 import { type ShadowConfig, computeShadowCascadeSplits } from './lighting';
 
 /** Minimal camera frustum contract needed by CSM solver (keeps module DAG acyclic). */
@@ -117,6 +117,7 @@ export function computeCascadeShadowMatrices(
   sunDirection: Vec3Like,
   shadows: ShadowConfig,
   out: CsmFrameData,
+  clipDepth: ClipSpaceDepth = 'minus-one-to-one',
 ): CsmFrameData {
   const count = Math.max(1, Math.min(MAX_SHADOW_CASCADES, Math.floor(shadows.cascadeCount ?? 3)));
   const camNear = Math.max(0.05, camera.near);
@@ -140,7 +141,7 @@ export function computeCascadeShadowMatrices(
     const nc = sNearCorners[i];
     const fc = sFarCorners[i];
     if (!xy || !nc || !fc) continue;
-    unprojectNdcCorner(sInvVP, xy[0], xy[1], -1, nc);
+    unprojectNdcCorner(sInvVP, xy[0], xy[1], clipDepth === 'zero-to-one' ? 0 : -1, nc);
     unprojectNdcCorner(sInvVP, xy[0], xy[1], 1, fc);
   }
 

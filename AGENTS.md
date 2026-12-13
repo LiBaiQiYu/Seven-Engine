@@ -103,3 +103,32 @@ _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/chec
   - [ADR-0026](./docs/adr/0026-dynamic-lights-ubo-lut-daynight-and-instanced-meshes.md) — 32 盏动态点/聚光灯 UBO、双 3D LUT 昼夜平滑调色与通用 GPU 实例化网格管线（Phase 8）
   - [ADR-0027](./docs/adr/0027-navigation-world-hud-and-web-audio-backend.md) — 零 GC 寻路避障子系统 `@ure/nav`（A* / FlowField / RVO）、世界空间血条飘字与 Web Audio 空间音频后端（Phase 9）
   - [ADR-0028](./docs/adr/0028-moba-tactical-input-and-interaction-framework.md) — 可复用 MOBA / RTS 语义输入与战术交互框架（上下文路由、鼠标点击拖拽/边缘滚屏、Attack-Move / Hold / Stop、可变技能施法模式与 Dota 2 / LoL 预设）
+  - [ADR-0029](./docs/adr/0029-webgpu-parity-lab.md) — 双后端画面对照与 WebGPU 调试线管线
+  - [ADR-0030](./docs/adr/0030-webgpu-forward-mesh.md) — WebGPU 静态网格与基础 PBR
+  - [ADR-0031](./docs/adr/0031-webgpu-lights-and-shadows.md) — WebGPU 动态光源、单图与级联方向光阴影
+  - [ADR-0032](./docs/adr/0032-webgpu-instancing-and-skinning.md) — WebGPU 实例化、蒙皮与投影
+  - [ADR-0033](./docs/adr/0033-webgpu-terrain.md) — WebGPU 四层地形、悬崖投影与视差遮蔽
+  - [ADR-0034](./docs/adr/0034-webgpu-sky-and-textures.md) — WebGPU 多级纹理、法线贴图、天空与体积云
+  - [ADR-0035](./docs/adr/0035-webgpu-hdr-postprocess.md) — WebGPU HDR 合成、Bloom、双 LUT 与 FXAA
+  - [ADR-0036](./docs/adr/0036-webgpu-snapshots-refraction-particles.md) — WebGPU 场景抓帧、透镜折射与软粒子
+  - [ADR-0037](./docs/adr/0037-webgpu-optical-effects.md) — WebGPU 平面水面、护盾、热浪与冲击波
+  - [ADR-0038](./docs/adr/0038-webgpu-ocean.md) — WebGPU 动态海洋与水下合成
+  - [ADR-0039](./docs/adr/0039-webgpu-decals.md) — WebGPU 深度投影贴花与战术指示
+  - [ADR-0040](./docs/adr/0040-webgpu-cascade-overlay-and-ocean.md) — WebGPU 瀑布、世界遮罩与海洋示例回退
+  - [ADR-0041](./docs/adr/0041-webgpu-surface-mrt.md) — WebGPU 表面附件与贴花混合
+  - [ADR-0042](./docs/adr/0042-webgpu-hiz.md) — WebGPU 保守深度金字塔与调试视图
+  - [ADR-0043](./docs/adr/0043-webgpu-temporal-ssr.md) — WebGPU 屏幕空间反射与时域合成
+  - [ADR-0044](./docs/adr/0044-webgpu-wet-surfaces-and-showcase.md) — WebGPU 湿润表面与反射示例
+  - [ADR-0045](./docs/adr/0045-webgpu-gtao.md) — WebGPU 半分辨率 GTAO 与双边滤波
+  - [ADR-0046](./docs/adr/0046-webgpu-contact-and-volumetric-fog.md) — WebGPU 接触阴影与体积雾
+  - [ADR-0047](./docs/adr/0047-webgpu-taa.md) — WebGPU 时域抗锯齿、相机运动矢量与 CAS 锐化
+  - [ADR-0048](./docs/adr/0048-webgpu-dof.md) — WebGPU 线性 HDR 景深
+  - [ADR-0049](./docs/adr/0049-webgpu-probe-gi.md) — WebGPU 球谐光照探针
+  - [ADR-0050](./docs/adr/0050-webgpu-stylized-pbr.md) — WebGPU 风格化 PBR 材质
+  - [ADR-0051](./docs/adr/0051-webgpu-mesh-parallax.md) — WebGPU 普通网格视差遮蔽
+  - [ADR-0052](./docs/adr/0052-webgpu-subsurface.md) — WebGPU 网格次表面散射
+  - [ADR-0053](./docs/adr/0053-webgpu-dissolve.md) — WebGPU 网格溶解和同步阴影
+  - [ADR-0054](./docs/adr/0054-webgpu-hologram.md) — WebGPU 网格全息投影
+  - [ADR-0055](./docs/adr/0055-webgpu-portal.md) — WebGPU 传送门折射
+  - [ADR-0056](./docs/adr/0056-webgpu-ribbons.md) — WebGPU 相机朝向 HDR 条带与共享深度
+  - [ADR-0057](./docs/adr/0057-webgpu-particle-fx.md) — WebGPU 速度拉伸与元素粒子

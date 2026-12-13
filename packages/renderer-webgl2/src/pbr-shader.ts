@@ -162,7 +162,7 @@ void main() {
     roughness *= mr.g;
     metallic *= mr.b;
   }
-  if (u_hasParallaxMap == 1 && u_parallaxScale > 0.0001) {
+  if (!useTriplanar && u_hasParallaxMap == 1 && u_parallaxScale > 0.0001) {
     // Recessed crevices stay slightly rougher while raised stone tops catch crisp highlights
     roughness = mix(min(roughness + 0.14, 1.0), max(roughness - 0.1, 0.08), pom.height);
     albedo.rgb *= mix(0.84, 1.06, pom.height);

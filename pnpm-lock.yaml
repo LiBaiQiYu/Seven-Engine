@@ -223,6 +223,9 @@ importers:
       '@ure/renderer-webgl2':
         specifier: workspace:*
         version: link:../../../packages/renderer-webgl2
+      '@ure/renderer-webgpu':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgpu
       '@ure/scene':
         specifier: workspace:*
         version: link:../../../packages/scene
@@ -260,6 +263,9 @@ importers:
       '@ure/renderer-webgl2':
         specifier: workspace:*
         version: link:../../../packages/renderer-webgl2
+      '@ure/renderer-webgpu':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgpu
       '@ure/scene':
         specifier: workspace:*
         version: link:../../../packages/scene
@@ -359,6 +365,9 @@ importers:
       '@ure/renderer-webgl2':
         specifier: workspace:*
         version: link:../../../packages/renderer-webgl2
+      '@ure/renderer-webgpu':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgpu
       '@ure/scene':
         specifier: workspace:*
         version: link:../../../packages/scene
@@ -457,6 +466,9 @@ importers:
       '@ure/terrain':
         specifier: workspace:*
         version: link:../../packages/terrain
+      '@ure/water':
+        specifier: workspace:*
+        version: link:../../packages/water
     devDependencies:
       vite:
         specifier: ^6.3.5

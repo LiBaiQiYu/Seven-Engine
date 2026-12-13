@@ -20,6 +20,7 @@ export default defineConfig({
       '@ure/water': resolve(rootDir, 'packages/water/src/index.ts'),
       '@ure/particles': resolve(rootDir, 'packages/particles/src/index.ts'),
       '@ure/renderer-core': resolve(rootDir, 'packages/renderer-core/src/index.ts'),
+      '@ure/renderer-webgpu': resolve(rootDir, 'packages/renderer-webgpu/src/index.ts'),
       '@ure/renderer-webgl2': resolve(rootDir, 'packages/renderer-webgl2/src/index.ts'),
     },
   },

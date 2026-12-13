@@ -12,11 +12,16 @@ export const GPU_BUFFER_USAGE = Object.freeze({
 });
 
 export const GPU_TEXTURE_USAGE = Object.freeze({
+  COPY_SRC: 0x01,
   COPY_DST: 0x02,
   TEXTURE_BINDING: 0x04,
   RENDER_ATTACHMENT: 0x10,
 });
 
+interface BlendComponent {
+  srcFactor: 'src-alpha' | 'one' | 'constant';
+  dstFactor: 'one-minus-src-alpha' | 'one';
+}
 export interface GpuBufferLike {
   readonly size: number;
   destroy(): void;
@@ -29,7 +34,7 @@ export interface GpuTextureViewLike {
 export interface GpuTextureLike {
   readonly width: number;
   readonly height: number;
-  createView(): GpuTextureViewLike;
+  createView(options?: { baseMipLevel: number; mipLevelCount: number }): GpuTextureViewLike;
   destroy(): void;
 }
 
@@ -37,7 +42,13 @@ export interface GpuShaderModuleLike {
   readonly label?: string | undefined;
 }
 
+interface PipelineLike {
+  getBindGroupLayout(index: number): object;
+}
 export interface GpuRenderPassEncoderLike {
+  setBlendConstant?(color: { r: number; g: number; b: number; a: number }): void;
+  setPipeline(pipeline: PipelineLike): void;
+  setBindGroup(index: number, group: object): void;
   setViewport?(
     x: number,
     y: number,
@@ -69,6 +80,11 @@ export interface GpuCommandBufferLike {
 }
 
 export interface GpuCommandEncoderLike {
+  copyTextureToTexture(
+    source: { texture: GpuTextureLike },
+    destination: { texture: GpuTextureLike },
+    size: { width: number; height: number },
+  ): void;
   beginRenderPass(descriptor: {
     readonly colorAttachments: readonly {
       readonly view: GpuTextureViewLike;
@@ -93,6 +109,8 @@ export interface GpuQueueLike {
     buffer: GpuBufferLike,
     bufferOffset: number,
     data: ArrayBufferView | ArrayBuffer,
+    dataOffset?: number,
+    size?: number,
   ): void;
   writeTexture(
     destination: { readonly texture: GpuTextureLike },
@@ -104,6 +122,47 @@ export interface GpuQueueLike {
 }
 
 export interface GpuDeviceLike {
+  createSampler(desc: {
+    mipmapFilter?: 'linear' | 'nearest';
+    lodMaxClamp?: number;
+    minFilter: 'linear' | 'nearest';
+    magFilter: 'linear' | 'nearest';
+    addressModeU: string;
+    addressModeV: string;
+  }): object;
+  createRenderPipeline(desc: {
+    layout: 'auto';
+    vertex: {
+      module: GpuShaderModuleLike;
+      entryPoint: string;
+      buffers: {
+        arrayStride: number;
+        stepMode?: 'vertex' | 'instance';
+        attributes: { format: string; offset: number; shaderLocation: number }[];
+      }[];
+    };
+    fragment?: {
+      module: GpuShaderModuleLike;
+      entryPoint: string;
+      targets: {
+        format: string;
+        writeMask?: number;
+        blend?: { color: BlendComponent; alpha: BlendComponent };
+      }[];
+    };
+    primitive: { topology: 'line-list' | 'triangle-list'; cullMode?: 'back' | 'front' | 'none' };
+    depthStencil?: {
+      format: 'depth24plus';
+      depthWriteEnabled: boolean;
+      depthBias?: number;
+      depthBiasSlopeScale?: number;
+      depthCompare: 'always' | 'less-equal' | 'less' | 'never';
+    };
+  }): PipelineLike;
+  createBindGroup(desc: {
+    layout: object;
+    entries: { binding: number; resource: object }[];
+  }): object;
   readonly limits: {
     readonly maxTextureDimension2D?: number | undefined;
     readonly maxColorAttachments?: number | undefined;
@@ -118,6 +177,7 @@ export interface GpuDeviceLike {
   }): GpuBufferLike;
   createTexture(descriptor: {
     readonly label?: string | undefined;
+    readonly mipLevelCount?: number;
     readonly size: { readonly width: number; readonly height: number };
     readonly format: string;
     readonly usage: number;
@@ -134,6 +194,7 @@ export interface GpuCanvasContextLike {
   configure(configuration: {
     readonly device: GpuDeviceLike;
     readonly format: string;
+    readonly usage?: number;
     readonly alphaMode?: 'opaque' | 'premultiplied' | undefined;
   }): void;
   getCurrentTexture(): GpuTextureLike;

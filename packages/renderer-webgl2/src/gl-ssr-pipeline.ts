@@ -134,6 +134,7 @@ export class GlSsrPipeline {
       ((jitterIdx * 5.588238) % 16) * 2.0,
       ((jitterIdx * 9.173124) % 16) * 2.0,
     );
+    gl.uniform2i(getCachedUniformLocation(gl, traceProg, 'u_traceSize'), traceW, traceH);
     gl.uniform2f(getCachedUniformLocation(gl, traceProg, 'u_hiZBaseSize'), fullW, fullH);
 
     gl.bindVertexArray(builtIn.fullscreenVao);

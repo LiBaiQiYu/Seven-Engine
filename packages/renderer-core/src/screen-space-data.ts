@@ -1,5 +1,5 @@
 import type { QualityProfile } from '@ure/core';
-import type { FramebufferHandle, InstancedBillboardBatch } from './handles';
+import type { FramebufferHandle, InstancedBillboardBatch, RibbonBatch } from './handles';
 import type { RenderEnvironment } from './lighting';
 import type { FrameRenderStats, IRenderBackend } from './render-backend';
 import type { RenderQueue } from './render-queue';
@@ -42,6 +42,22 @@ export interface FrameTargetRequirements {
   readonly distortionHeight: number;
 }
 
+export function needsSoftDepth(
+  billboards: readonly InstancedBillboardBatch[],
+  ribbons: readonly RibbonBatch[] | undefined,
+): boolean {
+  for (let i = 0; i < billboards.length; i++) {
+    const b = billboards[i];
+    if (b && b.instanceCount > 0 && (b.softFadeDistance ?? 0) > 0.001) return true;
+  }
+  if (ribbons)
+    for (let i = 0; i < ribbons.length; i++) {
+      const r = ribbons[i];
+      if (r && r.vertexCount >= 3 && (r.softFadeDistance ?? 0) > 0.001) return true;
+    }
+  return false;
+}
+
 /** Pure per-frame planner computing exact screen-space copy, pyramid, and distortion resolutions. */
 export function planFrameScreenSpaceTargets(
   physicalWidth: number,
@@ -49,6 +65,7 @@ export function planFrameScreenSpaceTargets(
   environment: RenderEnvironment,
   queue: RenderQueue,
   billboardBatches: readonly InstancedBillboardBatch[],
+  ribbonBatches: readonly RibbonBatch[] | undefined,
   hasSceneTarget: boolean,
   waterPassEnabled: boolean,
   refractionPassEnabled: boolean,
@@ -80,16 +97,8 @@ export function planFrameScreenSpaceTargets(
     }
   }
 
-  let needSoftDepth = false;
-  if (notFallback && particlesPassEnabled) {
-    for (let i = 0; i < billboardBatches.length; i++) {
-      const b = billboardBatches[i];
-      if (b && b.instanceCount > 0 && (b.softFadeDistance ?? 0) > 0.001) {
-        needSoftDepth = true;
-        break;
-      }
-    }
-  }
+  const needSoftDepth =
+    notFallback && particlesPassEnabled && needsSoftDepth(billboardBatches, ribbonBatches);
 
   const copyFullRes =
     environment.refraction.quality === 'full' || needWaterCopy || needSoftDepth || needDecalDepth;

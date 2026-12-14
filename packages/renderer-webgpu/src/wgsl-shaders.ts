@@ -15,19 +15,20 @@ struct ShadowUniforms {
   lightViewProjection : mat4x4<f32>,
   model               : mat4x4<f32>,
   dissolve:vec4f,
+  wind:FoliageWind,
 };
 
 @group(0) @binding(0) var<uniform> shadowU : ShadowUniforms;
 
 @vertex
 fn vs_shadow(@location(0) position : vec3<f32>) -> ShadowOut {
-  return shadowClip(shadowU.model*vec4f(position,1));
+  return shadowClip(foliageWorld(shadowU.model,vec4f(position,1),shadowU.wind));
 }
 @vertex fn vs_shadow_skinned(@location(0) position:vec3f,s:Skin)->ShadowOut{
-  return shadowClip(shadowU.model*(skinMatrix(s)*vec4f(position,1)));
+  return shadowClip(foliageWorld(shadowU.model,skinMatrix(s)*vec4f(position,1),shadowU.wind));
 }
 @vertex fn vs_shadow_instanced(@location(0) position:vec3f,i:Instance)->ShadowOut{
-  return shadowClip(instanceModel(i)*vec4f(position,1));
+  return shadowClip(foliageWorld(instanceModel(i),vec4f(position,1),shadowU.wind));
 }
 fn shadowClip(world:vec4f)->ShadowOut{
   let clip=shadowU.lightViewProjection * world;

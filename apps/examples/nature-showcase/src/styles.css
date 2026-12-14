@@ -73,7 +73,13 @@ body {
   margin-top: 2px;
 }
 
+#backend {
+  color: var(--accent);
+  white-space: nowrap;
+}
+
 #btn-toggle-hud {
+  flex-shrink: 0;
   width: 26px;
   height: 26px;
   border-radius: 7px;
@@ -246,6 +252,17 @@ kbd {
 }
 
 @media (max-width: 760px) {
+  #action-bar {
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  #action-bar button {
+    white-space: nowrap;
+  }
+
   #hint-pill {
     display: none;
   }

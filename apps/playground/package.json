@@ -16,6 +16,7 @@
     "@ure/camera": "workspace:*",
     "@ure/core": "workspace:*",
     "@ure/debug": "workspace:*",
+    "@ure/dynamics": "workspace:*",
     "@ure/ecs": "workspace:*",
     "@ure/geometry": "workspace:*",
     "@ure/input": "workspace:*",

@@ -71,6 +71,8 @@ export function createDecals(
     block(-1.6, 0.12, -1.52, 4.2, 0.24, 1.1),
     block(1.83, 0.8, 0.94, 0.34, 1.6, 0.34),
   ];
+  // A broad caster in the local mist keeps cascade changes visible at small viewports.
+  const fogCasters = [...stepped, block(-1.5, 1.5, -1, 1.2, 3, 0.8)];
   const eye = new Vector3(0, 7.6, 4.2);
   const view = new Matrix4().lookAt(eye, Vector3.ZERO, Vector3.UP);
   const cyan = { r: 0.08, g: 0.84, b: 1, a: 0.16 },
@@ -165,7 +167,7 @@ export function createDecals(
         frustum: new Frustum().setFromViewProjection(vp),
       },
       viewport,
-      o.stepBlock ? stepped : ground,
+      o.stepBlock ? (o.fog ? fogCasters : stepped) : ground,
       undefined,
       undefined,
       [],

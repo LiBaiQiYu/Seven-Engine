@@ -3,7 +3,7 @@ import { MAX_FORWARD_LIGHTS } from '@ure/renderer-core';
 export const WGSL_LIGHTING = /* wgsl */ `
 const MAX_LIGHTS=${MAX_FORWARD_LIGHTS};
 struct Lights {
-  counts: vec4f,
+  scene: vec4f, // light count, cloud shadow strength, coverage, drift time
   positions: array<vec4f,MAX_LIGHTS>,
   colors: array<vec4f,MAX_LIGHTS>,
   directions: array<vec4f,MAX_LIGHTS>,
@@ -12,6 +12,17 @@ struct Lights {
 }
 @group(0) @binding(9) var<uniform> lights:Lights;
 @group(0) @binding(10) var atlas:texture_depth_2d;
+
+fn worldCloudShadow(pos:vec3f,l:vec3f)->f32{
+ let strength=lights.scene.y;
+ if(strength<=0.001){return 1.0;}
+ let proj=pos.xz-l.xz*(pos.y/max(l.y,0.22));
+ let p=proj*0.045+vec2f(0.65,0.25)*lights.scene.w*0.18;
+ let noise=dissolveNoise(vec3f(p.x,0.5,p.y))*0.62+
+   dissolveNoise(vec3f(p.x*2.3+4.1,1.2,p.y*2.3-2.7))*0.38;
+ let edge=1.0-lights.scene.z;
+ return 1.0-smoothstep(edge-0.12,edge+0.28,noise)*strength*0.62;
+}
 
 // ADR-0022. Backlighting must survive when the direct GGX lobe faces away.
 fn subsurface(n:vec3f,v:vec3f,l:vec3f,radiance:vec3f,base:vec3f)->vec3f{
@@ -28,7 +39,7 @@ fn subsurface(n:vec3f,v:vec3f,l:vec3f,radiance:vec3f,base:vec3f)->vec3f{
 
 fn dynamicLights(pos:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32,r:f32,f0:vec3f)->vec3f{
   var result=vec3f(0);
-  for(var i=0;i<i32(lights.counts.x);i++){
+  for(var i=0;i<i32(lights.scene.x);i++){
     let pr=lights.positions[i];
     let delta=pr.xyz-pos;
     let d2=dot(delta,delta);

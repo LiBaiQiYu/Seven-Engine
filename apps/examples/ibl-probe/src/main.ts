@@ -5,12 +5,13 @@ import { DEG_TO_RAD, Vector3, clamp } from '@ure/math';
 import {
   type Material,
   type RenderEnvironment,
+  RENDER_BACKEND_TOKEN,
   RENDERER_TOKEN,
   RendererModule,
   type RenderSubmissionItem,
   createPointLight,
 } from '@ure/renderer-core';
-import { WebGL2BackendModule } from '@ure/renderer-webgl2';
+import { exampleBackend } from '../../example-backend';
 import { SCENE_TOKEN, SceneModule, type SceneNode } from '@ure/scene';
 import { PROBE_ROWS, type ProbeRow, mountProbePanel } from './probe-panel';
 import { type StudioSceneHandle, buildStudioScene } from './studio-scene';
@@ -130,7 +131,7 @@ function sunDirection(
 }
 
 async function bootstrap(): Promise<void> {
-  const canvas = getEl<HTMLCanvasElement>('viewport');
+  const initialCanvas = getEl<HTMLCanvasElement>('viewport');
   const statFps = getEl<HTMLElement>('stat-fps');
   const statDraws = getEl<HTMLElement>('stat-draws');
   const statTris = getEl<HTMLElement>('stat-tris');
@@ -171,6 +172,7 @@ async function bootstrap(): Promise<void> {
   const valExposure = getEl<HTMLElement>('val-exposure');
   const valBloom = getEl<HTMLElement>('val-bloom');
 
+  let savedIbl = DEFAULT_STATE.iblIntensity;
   const state: ProbeState = { ...DEFAULT_STATE };
   const materials = new Map<string, Material>();
   const renderItems: RenderSubmissionItem[] = [];
@@ -180,7 +182,7 @@ async function bootstrap(): Promise<void> {
     (cb) => window.requestAnimationFrame(cb),
     (id) => window.cancelAnimationFrame(id),
   );
-  const initialVp = measureViewport(canvas);
+  const initialVp = measureViewport(initialCanvas);
 
   const engine = new Engine({
     config: {
@@ -266,12 +268,19 @@ async function bootstrap(): Promise<void> {
 
   engine
     .registerModule(new SceneModule('IblProbeScene'))
-    .registerModule(new WebGL2BackendModule({ canvas }))
+    .registerModule(
+      exampleBackend(
+        initialCanvas,
+        getEl('backend'),
+        new URLSearchParams(location.search).get('backend') === 'webgpu',
+      ),
+    )
     .registerModule(new RendererModule())
     .registerModule({
       name: 'ibl-probe-app',
-      requires: [SCENE_TOKEN, RENDERER_TOKEN],
+      requires: [SCENE_TOKEN, RENDERER_TOKEN, RENDER_BACKEND_TOKEN],
       initialize: (ctx) => {
+        camera.setClipDepth(ctx.resolve(RENDER_BACKEND_TOKEN).clipDepth);
         const scene = ctx.resolve(SCENE_TOKEN);
         const renderer = ctx.resolve(RENDERER_TOKEN);
         const env = renderer.environment;
@@ -293,7 +302,6 @@ async function bootstrap(): Promise<void> {
         Object.assign(env.ambient.groundColor, { r: 0.04, g: 0.042, b: 0.05 });
 
         // ---------------------------------------------------------------- shadows
-        env.shadows.resolution = 2048;
         env.shadows.bias = 0.0006;
         env.shadows.normalBias = 0.008;
         env.shadows.pcfEnabled = true;
@@ -312,9 +320,8 @@ async function bootstrap(): Promise<void> {
         env.postProcess.bloomRadius = 1.4;
 
         // ----------------------------------------------------------------------- SSR
-        env.ssr.halfResolution = initialVp.logicalWidth < 900;
         env.ssr.hiZEnabled = true;
-        env.ssr.maxSteps = 44;
+        env.ssr.maxSteps = Math.min(ctx.getQualityProfile().ssrMaxSteps, 44);
         env.ssr.maxDistance = 22;
         env.ssr.thickness = 0.35;
         env.ssr.maxRoughness = 0.5;
@@ -353,6 +360,23 @@ async function bootstrap(): Promise<void> {
 
         studio = buildStudioScene(scene, renderer, materials);
         applyToggles(env, studio);
+        // The studio animates a fixed set of nodes, updating matrices and bounds in place.
+        scene.updateWorldMatrices();
+        scene.root.traverse((node: SceneNode) => {
+          const r = node.renderable;
+          if (!node.activeInHierarchy || !node.visibleInHierarchy || !r) return;
+          const meshHandle = renderer.getMeshHandle(r.meshId);
+          const material = materials.get(r.materialId);
+          if (!meshHandle || !material) return;
+          renderItems.push({
+            mesh: meshHandle,
+            material,
+            worldMatrix: node.worldMatrix,
+            worldBounds: node.worldBounds.isEmpty() ? undefined : node.worldBounds,
+            layerMask: node.layerMask,
+            castShadow: r.castShadow,
+          });
+        });
 
         camera.applyViewport(ctx.getViewport());
         ctx.events.on('display:resized', ({ viewport }) => {
@@ -406,23 +430,6 @@ async function bootstrap(): Promise<void> {
         scene.updateWorldMatrices();
 
         const camView = camera.getViewSnapshot();
-        renderItems.length = 0;
-        scene.root.traverse((node: SceneNode) => {
-          const r = node.renderable;
-          if (!node.activeInHierarchy || !node.visibleInHierarchy || !r) return;
-          const meshHandle = renderer.getMeshHandle(r.meshId);
-          const material = materials.get(r.materialId);
-          if (!meshHandle || !material) return;
-          renderItems.push({
-            mesh: meshHandle,
-            material,
-            worldMatrix: node.worldMatrix,
-            worldBounds: node.worldBounds.isEmpty() ? undefined : node.worldBounds,
-            layerMask: node.layerMask,
-            castShadow: r.castShadow,
-          });
-        });
-
         renderer.renderFrame(camView, engine.getViewport(), renderItems);
       },
       dispose: () => {
@@ -431,6 +438,7 @@ async function bootstrap(): Promise<void> {
     });
 
   await engine.initialize();
+  const canvas = getEl<HTMLCanvasElement>('viewport');
 
   const renderer = engine.resolve(RENDERER_TOKEN);
   const env = renderer.environment;
@@ -477,7 +485,8 @@ async function bootstrap(): Promise<void> {
     probeHandle.setOff('ssr', !state.ssr);
     probeHandle.setOff('taa', !state.taa);
     // `csm` 是本引擎的原生加分项（参考 demo 没有），开着 CSM 时不该被划掉：
-    // 这一行同时代表单图与 CSM 两种模式，因此永不置灰。
+    probeHandle.setOff('csm', !state.shadows);
+    probeHandle.setShadowMode(state.shadows ? (state.csm ? '三级 CSM' : '单图 PCF') : '已关闭');
   };
 
   const refresh = (): void => {
@@ -485,28 +494,43 @@ async function bootstrap(): Promise<void> {
     syncHud();
   };
 
+  let savedShadows: Pick<ProbeState, 'shadows' | 'contactShadows' | 'gtao'> | null = null;
   const applyProbeAction = (row: ProbeRow): void => {
     switch (row.id) {
       case 'env': {
-        state.iblIntensity = state.iblIntensity > 0.001 ? 0 : DEFAULT_STATE.iblIntensity;
+        if (state.iblIntensity > 0.001) {
+          savedIbl = state.iblIntensity;
+          state.iblIntensity = 0;
+        } else state.iblIntensity = savedIbl;
         statusLine.textContent =
           state.iblIntensity > 0.001
-            ? 'IBL 已恢复：解析半球 IBL 把天空/地面双色投进金属反射。'
-            : '🔍 已关掉 IBL：金属瞬间变成"只有太阳高光"的死板表面 —— 参考 demo 的实景反射本应由 HDR cubemap 提供。';
+            ? '已恢复解析环境高光。'
+            : '已关闭解析环境高光，保留太阳、补光灯和环境漫反射。';
         break;
       }
       case 'voxel': {
-        const allOff = !state.shadows && !state.contactShadows && !state.gtao;
-        state.shadows = allOff;
-        state.contactShadows = allOff;
-        state.gtao = allOff;
-        statusLine.textContent = allOff
-          ? '已恢复替代方案：太阳阴影 + 接触阴影 + GTAO（三者合计仍不等于 IBL 阴影）。'
-          : '🔍 已关掉全部替代方案：只剩解析 IBL，物体与地面完全"贴合不上"，这就是缺失体素 IBL 阴影的直接代价。';
+        if (savedShadows) {
+          Object.assign(state, savedShadows);
+          savedShadows = null;
+          statusLine.textContent = '已恢复上次的阴影和 GTAO 设置。';
+        } else if (!state.shadows && !state.contactShadows && !state.gtao) {
+          state.shadows = state.contactShadows = state.gtao = true;
+          statusLine.textContent = '已开启太阳阴影、接触阴影和 GTAO。';
+        } else {
+          savedShadows = {
+            shadows: state.shadows,
+            contactShadows: state.contactShadows,
+            gtao: state.gtao,
+          };
+          state.shadows = state.contactShadows = state.gtao = false;
+          statusLine.textContent = '已关闭太阳阴影、接触阴影和 GTAO。';
+        }
         break;
       }
       case 'csm': {
-        state.csm = !state.csm;
+        savedShadows = null;
+        if (state.shadows) state.csm = !state.csm;
+        state.shadows = true;
         statusLine.textContent = state.csm
           ? '阴影已切到 2×2 Atlas 3 级 CSM（远距离稳定，近处精度换覆盖）。'
           : '阴影已切回单图定向阴影（近处更锐利，适合产品特写）。';
@@ -516,7 +540,7 @@ async function bootstrap(): Promise<void> {
         state.ssr = !state.ssr;
         statusLine.textContent = state.ssr
           ? 'SSR 已开：地面开始真实反射核心与铜环。'
-          : '🚫 SSR 已关：地面失去物体倒影，只剩解析 IBL 的天空反射。';
+          : 'SSR 已关闭，地面不再显示屏幕空间倒影。';
         break;
       }
       case 'taa': {
@@ -533,13 +557,25 @@ async function bootstrap(): Promise<void> {
   };
 
   // ------------------------------------------------------------------ controls
+  const narrow = window.matchMedia('(max-width: 980px)');
+  function collapse(panel: HTMLElement, button: HTMLButtonElement, closed: boolean) {
+    panel.classList.toggle('collapsed', closed);
+    button.textContent = closed ? '+' : '−';
+    button.setAttribute('aria-expanded', String(!closed));
+  }
+  function layoutPanels() {
+    collapse(hudParams, btnToggleHud, narrow.matches);
+    collapse(probePanel, btnToggleProbe, narrow.matches);
+  }
+  layoutPanels();
+  narrow.addEventListener('change', layoutPanels);
   btnToggleHud.addEventListener('click', () => {
-    const collapsed = hudParams.classList.toggle('collapsed');
-    btnToggleHud.textContent = collapsed ? '+' : '−';
+    if (narrow.matches) collapse(probePanel, btnToggleProbe, true);
+    collapse(hudParams, btnToggleHud, !hudParams.classList.contains('collapsed'));
   });
   btnToggleProbe.addEventListener('click', () => {
-    const collapsed = probePanel.classList.toggle('collapsed');
-    btnToggleProbe.textContent = collapsed ? '+' : '−';
+    if (narrow.matches) collapse(hudParams, btnToggleHud, true);
+    collapse(probePanel, btnToggleProbe, !probePanel.classList.contains('collapsed'));
   });
 
   rangeAzimuth.addEventListener('input', () => {
@@ -559,6 +595,7 @@ async function bootstrap(): Promise<void> {
     refresh();
   });
   rangeIbl.addEventListener('input', () => {
+    if (state.iblIntensity > 0.001) savedIbl = state.iblIntensity;
     state.iblIntensity = Number(rangeIbl.value);
     refresh();
   });
@@ -576,6 +613,7 @@ async function bootstrap(): Promise<void> {
   });
 
   const toggle = (key: 'shadows' | 'contactShadows' | 'gtao' | 'ssr' | 'taa' | 'fog'): void => {
+    if (key === 'shadows' || key === 'contactShadows' || key === 'gtao') savedShadows = null;
     state[key] = !state[key];
     const labels: Record<typeof key, string> = {
       shadows: '太阳阴影',
@@ -602,26 +640,29 @@ async function bootstrap(): Promise<void> {
   });
 
   const resetView = (): void => {
+    state.autoRotate = false;
+    syncHud();
     desiredYaw = CAMERA_HOME.yaw;
     desiredPitch = CAMERA_HOME.pitch;
     desiredDist = CAMERA_HOME.distance;
     desiredTarget.set(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z);
-    statusLine.textContent = '已重置到产品特写机位（32° 长焦，f/… 不存在的，只有透视）。';
+    statusLine.textContent = '已停止自动环绕并恢复产品特写机位。';
   };
   btnReset.addEventListener('click', resetView);
 
   // Pointer orbit & wheel zoom
-  let dragging = false;
+  let pointer: number | null = null;
   let lastX = 0;
   let lastY = 0;
   canvas.addEventListener('pointerdown', (e) => {
-    dragging = true;
+    if (pointer !== null || e.button !== 0) return;
+    pointer = e.pointerId;
     lastX = e.clientX;
     lastY = e.clientY;
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
+    if (pointer !== e.pointerId) return;
     const dx = e.clientX - lastX;
     const dy = e.clientY - lastY;
     lastX = e.clientX;
@@ -629,11 +670,12 @@ async function bootstrap(): Promise<void> {
     desiredYaw -= dx * 0.0052;
     desiredPitch = clamp(desiredPitch + dy * 0.0042, 0.03, 1.1);
   });
-  const endDrag = (): void => {
-    dragging = false;
+  const endDrag = (e: PointerEvent): void => {
+    if (pointer === e.pointerId) pointer = null;
   };
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('lostpointercapture', endDrag);
   canvas.addEventListener(
     'wheel',
     (e) => {

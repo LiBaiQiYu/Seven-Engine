@@ -65,7 +65,8 @@ vec3 computeFoliageWindOffset(vec3 localPos, vec3 worldPos, vec3 treeOrigin) {
       if (dist < r && dist > 1e-4) {
         float prog = u_windImpData[i].y;
         float front = prog * r;
-        float ring = exp(-pow((dist - front) / max(r * 0.28, 0.25), 2.0));
+        float offset = (dist - front) / max(r * 0.28, 0.25);
+        float ring = exp(-offset * offset);
         float env = (1.0 - prog) * (1.0 - dist / r);
         float push = str * (0.35 * env + 0.75 * ring * (1.0 - prog)) * pow(hFrac, 1.35) * 0.14;
         disp += (d / dist) * push;

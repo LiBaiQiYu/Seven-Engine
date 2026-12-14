@@ -3,7 +3,6 @@ import { PerspectiveCamera } from '@ure/camera';
 import {
   Engine,
   LogLevel,
-  QUALITY_PRESETS,
   type QualityTier,
   ScheduledFrameDriver,
   type ViewportInput,
@@ -11,18 +10,23 @@ import {
 import { DEBUG_TOKEN, DebugModule } from '@ure/debug';
 import { DEG_TO_RAD, Ray, Vector3, clamp } from '@ure/math';
 import {
-  type DecalDesc,
-  type DecalPattern,
   type Material,
+  RENDER_BACKEND_TOKEN,
+  type InstancedBillboardBatch,
   RENDERER_TOKEN,
   type RenderSubmissionItem,
   RendererModule,
   createLocalFogVolume,
   createPointLight,
 } from '@ure/renderer-core';
-import { WebGL2BackendModule } from '@ure/renderer-webgl2';
+import { SanctuaryDecals, type SanctuaryBrush } from './sanctuary-decals';
+import { exampleBackend } from '../../example-backend';
 import { SCENE_TOKEN, SceneModule, type SceneNode } from '@ure/scene';
-import { type SanctuarySceneData, buildSanctuaryScene } from './sanctuary-scene';
+import {
+  type SanctuarySceneData,
+  buildSanctuaryScene,
+  pickWalkableSurface,
+} from './sanctuary-scene';
 
 interface CameraPreset {
   readonly label: string;
@@ -58,12 +62,6 @@ const CAMERA_PRESETS: readonly CameraPreset[] = [
 
 const QUALITY_TIERS: readonly QualityTier[] = ['performance', 'balanced', 'quality', 'ultra'];
 
-interface StampedDecal {
-  readonly desc: DecalDesc;
-  age: number;
-  readonly lifetime: number;
-}
-
 function getEl<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
   if (!el) throw new Error(`Missing DOM element #${id}`);
@@ -80,7 +78,7 @@ function measureViewport(canvas: HTMLCanvasElement): ViewportInput {
 }
 
 async function bootstrap(): Promise<void> {
-  const canvas = getEl<HTMLCanvasElement>('viewport');
+  const initialCanvas = getEl<HTMLCanvasElement>('viewport');
   const statFps = getEl<HTMLElement>('stat-fps');
   const statShadow = getEl<HTMLElement>('stat-shadow');
   const statVol = getEl<HTMLElement>('stat-vol');
@@ -116,7 +114,7 @@ async function bootstrap(): Promise<void> {
     btnToggleHud.textContent = hudTop.classList.contains('collapsed') ? '+' : '−';
   });
 
-  const initialVp = measureViewport(canvas);
+  const initialVp = measureViewport(initialCanvas);
   const engine = new Engine({
     config: {
       logLevel: LogLevel.Warn,
@@ -142,8 +140,8 @@ async function bootstrap(): Promise<void> {
 
   const materials = new Map<string, Material>();
   const submissions: RenderSubmissionItem[] = [];
-  const frameDecals: DecalDesc[] = [];
-  const stampedDecals: StampedDecal[] = [];
+  const dust: InstancedBillboardBatch[] = [];
+  let decals: SanctuaryDecals | undefined;
   const scratchRay = new Ray();
   let sanctuary: SanctuarySceneData | null = null;
   let elapsed = 0;
@@ -155,13 +153,20 @@ async function bootstrap(): Promise<void> {
 
   engine
     .registerModule(new SceneModule())
-    .registerModule(new WebGL2BackendModule({ canvas }))
+    .registerModule(
+      exampleBackend(
+        initialCanvas,
+        getEl('backend'),
+        new URLSearchParams(location.search).get('backend') === 'webgpu',
+      ),
+    )
     .registerModule(new RendererModule())
     .registerModule(new DebugModule())
     .registerModule({
       name: 'atmosphere-showcase-app',
-      requires: [SCENE_TOKEN, RENDERER_TOKEN, DEBUG_TOKEN],
+      requires: [SCENE_TOKEN, RENDERER_TOKEN, DEBUG_TOKEN, RENDER_BACKEND_TOKEN],
       initialize: (ctx) => {
+        camera.setClipDepth(ctx.resolve(RENDER_BACKEND_TOKEN).clipDepth);
         const scene = ctx.resolve(SCENE_TOKEN);
         const renderer = ctx.resolve(RENDERER_TOKEN);
         const env = renderer.environment;
@@ -199,7 +204,6 @@ async function bootstrap(): Promise<void> {
         env.shadows.enabled = true;
         env.shadows.technique = 'csm';
         env.shadows.cascadeCount = 3;
-        env.shadows.resolution = 2048;
         env.shadows.csmMaxDistance = 68;
         env.shadows.csmBlendFraction = 0.14;
         env.shadows.bias = 0.0018;
@@ -223,7 +227,6 @@ async function bootstrap(): Promise<void> {
         env.volumetricFog.anisotropyBack = 0.22;
         env.volumetricFog.phaseClamp = 1.15;
         env.volumetricFog.nearBoost = 1.65;
-        env.volumetricFog.steps = 24;
         Object.assign(env.volumetricFog.fogColor, { r: 0.44, g: 0.46, b: 0.54 });
         env.volumetricFog.volumes.push(
           createLocalFogVolume(
@@ -242,7 +245,6 @@ async function bootstrap(): Promise<void> {
 
         // Glossy Puddle Hi-Z SSR + Filmic HDR Post-Process
         env.ssr.enabled = true;
-        env.ssr.halfResolution = false;
         env.ssr.intensity = 1.35;
         env.ssr.maxRoughness = 0.48;
         env.postProcess.enabled = true;
@@ -254,43 +256,8 @@ async function bootstrap(): Promise<void> {
         env.postProcess.fxaaEnabled = true;
 
         sanctuary = buildSanctuaryScene(scene, renderer, materials);
-        camera.applyViewport(ctx.getViewport());
-        ctx.events.on('display:resized', ({ viewport }) => {
-          camera.applyViewport(viewport);
-        });
-      },
-      update: (dt) => {
-        const safeDt = Math.min(0.05, Math.max(0.001, dt));
-        lastDt = safeDt;
-        elapsed += safeDt;
-        hudAccum += safeDt;
-
-        sanctuary?.updateAnimatedObjects(safeDt, elapsed);
-        for (let i = stampedDecals.length - 1; i >= 0; i--) {
-          const item = stampedDecals[i];
-          if (!item) continue;
-          item.age += safeDt;
-          if (item.age >= item.lifetime) {
-            stampedDecals.splice(i, 1);
-          }
-        }
-
-        const cosP = Math.cos(camPitch);
-        camera.position.set(
-          camTarget.x + Math.sin(camYaw) * cosP * camDist,
-          camTarget.y + Math.sin(camPitch) * camDist,
-          camTarget.z + Math.cos(camYaw) * cosP * camDist,
-        );
-        camera.lookAt(camTarget);
-      },
-      render: () => {
-        if (!sanctuary) return;
-        const scene = engine.resolve(SCENE_TOKEN);
-        const renderer = engine.resolve(RENDERER_TOKEN);
-        const debug = engine.resolve(DEBUG_TOKEN);
+        // The scene keeps stable node matrices and bounds as objects move.
         scene.updateWorldMatrices();
-
-        submissions.length = 0;
         scene.root.traverse((node: SceneNode) => {
           if (!node.activeInHierarchy || !node.visibleInHierarchy || !node.renderable) return;
           const r = node.renderable;
@@ -307,15 +274,35 @@ async function bootstrap(): Promise<void> {
           });
         });
 
-        frameDecals.length = 0;
-        for (let i = 0; i < sanctuary.initialDecals.length; i++) {
-          const d = sanctuary.initialDecals[i];
-          if (d) frameDecals.push({ ...d, phase: elapsed });
-        }
-        for (let i = 0; i < stampedDecals.length; i++) {
-          const item = stampedDecals[i];
-          if (item) frameDecals.push({ ...item.desc, age: item.age, phase: elapsed });
-        }
+        decals = new SanctuaryDecals(sanctuary.initialDecals);
+        dust.push(sanctuary.dustBatch);
+        camera.applyViewport(ctx.getViewport());
+        ctx.events.on('display:resized', ({ viewport }) => {
+          camera.applyViewport(viewport);
+        });
+      },
+      update: (dt) => {
+        const safeDt = Math.min(0.05, Math.max(0.001, dt));
+        lastDt = safeDt;
+        elapsed += safeDt;
+        hudAccum += safeDt;
+
+        sanctuary?.updateAnimatedObjects(safeDt, elapsed);
+        decals?.update(safeDt, elapsed);
+        const cosP = Math.cos(camPitch);
+        camera.position.set(
+          camTarget.x + Math.sin(camYaw) * cosP * camDist,
+          camTarget.y + Math.sin(camPitch) * camDist,
+          camTarget.z + Math.cos(camYaw) * cosP * camDist,
+        );
+        camera.lookAt(camTarget);
+      },
+      render: () => {
+        if (!sanctuary) return;
+        const scene = engine.resolve(SCENE_TOKEN);
+        const renderer = engine.resolve(RENDERER_TOKEN);
+        const debug = engine.resolve(DEBUG_TOKEN);
+        scene.updateWorldMatrices();
 
         const stats = renderer.renderFrame(
           camera.getViewSnapshot(),
@@ -323,9 +310,9 @@ async function bootstrap(): Promise<void> {
           submissions,
           undefined,
           0xffffffff,
-          [sanctuary.dustBatch],
+          dust,
           null,
-          frameDecals,
+          decals?.drawList,
         );
 
         debug.profiler.record({
@@ -347,8 +334,8 @@ async function bootstrap(): Promise<void> {
           const sum = debug.profiler.getSummary();
           const env = renderer.environment;
           statFps.textContent = `${Math.round(sum.fps)} FPS · ${sum.avgFrameMs.toFixed(1)} ms`;
-          statShadow.textContent = `${stats.shadowCascades > 1 ? `CSM ${stats.shadowCascades}×` : '单图 PCF'}${env.shadows.contactShadowsEnabled ? ' · 接触阴影' : ''}`;
-          statVol.textContent = `${env.volumetricFog.enabled ? `${env.volumetricFog.steps} 步` : '关闭'} · ${stats.decalCalls} 贴花`;
+          statShadow.textContent = `${stats.shadowCascades > 1 ? `CSM ${stats.shadowCascades}×` : env.shadows.pcfEnabled ? '单图 PCF' : '单图阴影'}${stats.postProcessActive && env.shadows.contactShadowsEnabled ? ' · 接触阴影' : ''}`;
+          statVol.textContent = `${stats.postProcessActive && env.volumetricFog.enabled ? `${env.volumetricFog.steps} 步` : '关闭'} · ${stats.decalCalls} 贴花`;
           const gpuTxt = sum.avgGpuFrameMs !== null ? `${sum.avgGpuFrameMs.toFixed(2)}ms` : 'N/A';
           statGpu.textContent = `GPU ${gpuTxt} · ${stats.renderTargetSwitches} RT`;
         }
@@ -357,6 +344,7 @@ async function bootstrap(): Promise<void> {
     });
 
   await engine.initialize();
+  const canvas = getEl<HTMLCanvasElement>('viewport');
   const renderer = engine.resolve(RENDERER_TOKEN);
   const env = renderer.environment;
 
@@ -385,8 +373,7 @@ async function bootstrap(): Promise<void> {
     statusLine.textContent = p.label;
   };
 
-  let activeBrush: DecalPattern = 'rune-circle';
-  let stampCounter = 0;
+  let activeBrush: SanctuaryBrush = 'rune-circle';
   const updateBrushButtons = (): void => {
     btnBrushRune.classList.toggle('active-cyan', activeBrush === 'rune-circle');
     btnBrushScorch.classList.toggle('active-cyan', activeBrush === 'scorch');
@@ -395,83 +382,28 @@ async function bootstrap(): Promise<void> {
   };
 
   const stampDecalAt = (wx: number, wy: number, wz: number): void => {
-    stampCounter++;
-    let desc: DecalDesc;
-    if (activeBrush === 'rune-circle') {
-      desc = {
-        id: `stamp-rune-${stampCounter}`,
-        position: { x: wx, y: wy + 0.1, z: wz },
-        size: { x: 3.6, y: 1.8, z: 3.6 },
-        pattern: 'rune-circle',
-        color: { r: 0.1, g: 0.14, b: 0.22, a: 1 },
-        emissiveColor: { r: 0.32, g: 0.85, b: 1.0, a: 1 },
-        emissiveIntensity: 2.5,
-        opacity: 0.95,
-        roughnessOverride: 0.12,
-        wetnessBoost: 0.35,
-        angleFade: 0.22,
-        lifetime: 26,
-        layerOrder: 12 + (stampCounter % 8),
-      };
-    } else if (activeBrush === 'scorch') {
-      desc = {
-        id: `stamp-scorch-${stampCounter}`,
-        position: { x: wx, y: wy + 0.1, z: wz },
-        size: { x: 3.0, y: 1.6, z: 3.0 },
-        pattern: 'scorch',
-        color: { r: 0.07, g: 0.05, b: 0.05, a: 1 },
-        emissiveColor: { r: 1.0, g: 0.34, b: 0.06, a: 1 },
-        emissiveIntensity: 2.4,
-        opacity: 0.95,
-        angleFade: 0.28,
-        lifetime: 26,
-        layerOrder: 12 + (stampCounter % 8),
-      };
-    } else if (activeBrush === 'crack') {
-      desc = {
-        id: `stamp-crack-${stampCounter}`,
-        position: { x: wx, y: wy + 0.1, z: wz },
-        size: { x: 2.8, y: 1.6, z: 2.8 },
-        pattern: 'crack',
-        color: { r: 0.07, g: 0.06, b: 0.05, a: 1 },
-        opacity: 0.92,
-        angleFade: 0.26,
-        lifetime: 26,
-        layerOrder: 12 + (stampCounter % 8),
-      };
-    } else {
-      desc = {
-        id: `stamp-puddle-${stampCounter}`,
-        position: { x: wx, y: wy + 0.08, z: wz },
-        size: { x: 4.0, y: 1.4, z: 3.6 },
-        pattern: 'puddle',
-        color: { r: 0.1, g: 0.12, b: 0.15, a: 1 },
-        opacity: 0.84,
-        roughnessOverride: 0.045,
-        wetnessBoost: 0.82,
-        angleFade: 0.5,
-        lifetime: 26,
-        layerOrder: 3,
-      };
-    }
-    stampedDecals.push({ desc, age: 0, lifetime: 26 });
-    if (stampedDecals.length > 24) stampedDecals.shift();
+    decals?.stamp(activeBrush, wx, wy, wz);
     statusLine.textContent = `已投射 [${activeBrush}] 贴花 @ (${wx.toFixed(1)}, ${wy.toFixed(2)}, ${wz.toFixed(1)})`;
   };
 
-  let dragging = false;
+  const hit = new Vector3();
+  let pointer: number | null = null;
   let movedPx = 0;
   let lastX = 0;
   let lastY = 0;
   canvas.addEventListener('pointerdown', (e) => {
-    dragging = true;
+    if (pointer !== null || e.button !== 0) return;
+    pointer = e.pointerId;
     movedPx = 0;
     lastX = e.clientX;
     lastY = e.clientY;
     canvas.setPointerCapture(e.pointerId);
   });
+  canvas.addEventListener('pointercancel', (e) => {
+    if (pointer === e.pointerId) pointer = null;
+  });
   canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
+    if (pointer !== e.pointerId) return;
     const dx = e.clientX - lastX;
     const dy = e.clientY - lastY;
     movedPx += Math.hypot(dx, dy);
@@ -481,28 +413,15 @@ async function bootstrap(): Promise<void> {
     camPitch = clamp(camPitch + dy * 0.0045, -0.05, 1.15);
   });
   canvas.addEventListener('pointerup', (e) => {
-    if (!dragging) return;
-    dragging = false;
-    if (movedPx < 6 && sanctuary) {
+    if (pointer !== e.pointerId) return;
+    pointer = null;
+    if (movedPx < 6 && env.postProcess.enabled) {
       const rect = canvas.getBoundingClientRect();
       const vp = engine.getViewport();
       const sx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * vp.logicalWidth;
       const sy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * vp.logicalHeight;
       camera.screenToRay(sx, sy, vp, scratchRay);
-      if (Math.abs(scratchRay.direction.y) > 1e-4) {
-        let t = -scratchRay.origin.y / scratchRay.direction.y;
-        if (t > 0.2 && t < 85) {
-          let hx = scratchRay.origin.x + scratchRay.direction.x * t;
-          let hz = scratchRay.origin.z + scratchRay.direction.z * t;
-          const hy = sanctuary.sampleWalkableHeight(hx, hz);
-          if (hy > 0.01) {
-            t = (hy - scratchRay.origin.y) / scratchRay.direction.y;
-            hx = scratchRay.origin.x + scratchRay.direction.x * t;
-            hz = scratchRay.origin.z + scratchRay.direction.z * t;
-          }
-          stampDecalAt(hx, sanctuary.sampleWalkableHeight(hx, hz), hz);
-        }
-      }
+      if (pickWalkableSurface(scratchRay, hit)) stampDecalAt(hit.x, hit.y, hit.z);
     }
   });
   canvas.addEventListener(
@@ -514,15 +433,29 @@ async function bootstrap(): Promise<void> {
     { passive: false },
   );
 
-  let qualityIdx = 2;
+  let qualityIdx = QUALITY_TIERS.indexOf(engine.getQualityProfile().tier);
   const syncToggleButtons = (): void => {
+    const post = env.postProcess.enabled;
+    btnVolToggle.disabled = btnContactToggle.disabled = btnSsrToggle.disabled = !post;
+    btnVolDebug.disabled =
+      rangeDensity.disabled =
+      rangeScatter.disabled =
+        !post || !env.volumetricFog.enabled;
+    btnBrushRune.disabled =
+      btnBrushScorch.disabled =
+      btnBrushCrack.disabled =
+      btnBrushPuddle.disabled =
+        !post;
     const isCsm = env.shadows.technique === 'csm';
     btnCsmToggle.classList.toggle('active-amber', isCsm);
     btnCsmToggle.innerHTML = `<kbd>C</kbd> ${isCsm ? 'CSM 3级' : '单图阴影'}`;
-    btnContactToggle.classList.toggle('active-amber', Boolean(env.shadows.contactShadowsEnabled));
-    btnVolToggle.classList.toggle('active-cyan', env.volumetricFog.enabled);
+    btnContactToggle.classList.toggle(
+      'active-amber',
+      post && Boolean(env.shadows.contactShadowsEnabled),
+    );
+    btnVolToggle.classList.toggle('active-cyan', post && env.volumetricFog.enabled);
     const dbg = env.volumetricFog.debugView === 'volumetric-only';
-    btnVolDebug.classList.toggle('active-violet', dbg);
+    btnVolDebug.classList.toggle('active-violet', !btnVolDebug.disabled && dbg);
     btnSsrToggle.classList.toggle('active-cyan', env.ssr.enabled);
     const tier = QUALITY_TIERS[qualityIdx] ?? 'quality';
     btnQuality.textContent = tier.charAt(0).toUpperCase() + tier.slice(1);
@@ -552,9 +485,12 @@ async function bootstrap(): Promise<void> {
   btnQuality.addEventListener('click', () => {
     qualityIdx = (qualityIdx + 1) % QUALITY_TIERS.length;
     const tier = QUALITY_TIERS[qualityIdx] ?? 'quality';
-    const profile = QUALITY_PRESETS[tier];
-    renderer.applyQualityProfile(profile);
+    const profile = engine.setQualityTier(tier);
+    camera.applyViewport(engine.getViewport());
     env.ssr.enabled = profile.ssrEnabled;
+    statusLine.textContent = profile.postProcessEnabled
+      ? '画质已更新，可点击地面或台阶投射贴花。'
+      : '性能模式关闭后处理、贴花、接触阴影、体积光和 SSR。';
     syncToggleButtons();
   });
 
@@ -594,7 +530,9 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
     const k = e.key.toLowerCase();
+    if (!env.postProcess.enabled && ['1', '2', '3', '4'].includes(k)) return;
     if (k === '1') {
       activeBrush = 'rune-circle';
       updateBrushButtons();

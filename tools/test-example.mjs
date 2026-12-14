@@ -1,8 +1,15 @@
 import { URL } from 'node:url';
 import { runBrowserCheck } from './browser-check.mjs';
 
-export async function testExample(name, checks, summary, query = '') {
+export async function testExample(
+  name,
+  checks,
+  summary,
+  query = '',
+  { setup = '', windowSize } = {},
+) {
   const runner = `
+${setup}
 const mode=new URLSearchParams(location.search).get('test')||'default';
 if(mode==='fallback')Object.defineProperty(navigator,'gpu',{value:undefined});
 if(mode==='denied')Object.defineProperty(navigator,'gpu',{value:{
@@ -68,5 +75,6 @@ addEventListener('DOMContentLoaded',()=>run().catch(e=>send('fail',String(e))));
     'index.html' + (query ? '?' + query : ''),
     runner,
     60000,
+    windowSize,
   );
 }

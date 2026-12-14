@@ -1,4 +1,6 @@
+import { WIND_FLOATS } from './foliage-wind';
 import type {
+  DrawInstancedGrassCommand,
   TerrainSplatParams,
   DrawPrimitiveCommand,
   DrawInstancedMeshCommand,
@@ -6,6 +8,11 @@ import type {
 
 export const MESH_FLOATS = 168;
 export const TERRAIN_FLOATS = MESH_FLOATS + 20;
+export const OVERLAY_FLOATS = TERRAIN_FLOATS + 16;
+export const PARALLAX_FLOATS = OVERLAY_FLOATS + 8;
+export const SCATTER_FLOATS = PARALLAX_FLOATS + 8;
+export const DISSOLVE_FLOATS = SCATTER_FLOATS + 8;
+export const FULL_MESH_FLOATS = DISSOLVE_FLOATS + 8 + WIND_FLOATS;
 function vector(dst: Float32Array, offset: number, x: number, y: number, z: number, w: number) {
   dst[offset] = x;
   dst[offset + 1] = y;
@@ -20,7 +27,6 @@ export function packMeshUniforms(
   shadows: boolean,
   t: TerrainSplatParams | null,
 ) {
-  const { camera, environment } = command;
   const m = 'batch' in command ? command.batch.material : command.material;
   dst[159] = 0;
   dst[157] = m.normalScale;
@@ -64,6 +70,26 @@ export function packMeshUniforms(
       vector(dst, 184, s.rimPower, s.rimSkyBias, s.clearcoat, s.clearcoatRoughness);
     }
   }
+  packSceneUniforms(dst, command, shadows);
+  const base = m.baseColor,
+    e = m.emissiveColor;
+  vector(dst, 64, base.r, base.g, base.b, base.a);
+  vector(
+    dst,
+    68,
+    m.metallic,
+    m.roughness,
+    m.occlusionStrength,
+    m.alphaMode === 'mask' ? m.alphaCutoff : 0,
+  );
+  vector(dst, 72, e.r, e.g, e.b, m.shadingModel === 'unlit' ? 1 : 0);
+}
+export function packSceneUniforms(
+  dst: Float32Array,
+  command: DrawPrimitiveCommand | DrawInstancedMeshCommand | DrawInstancedGrassCommand,
+  shadows: boolean,
+) {
+  const { camera, environment } = command;
   const { sun, ambient, postProcess: post, debugViewMode } = environment;
   dst.set(camera.viewProjectionMatrix.elements, 0);
   if ('modelMatrix' in command) {
@@ -93,18 +119,7 @@ export function packMeshUniforms(
     ground = ambient.groundColor;
   vector(dst, 56, sky.r, sky.g, sky.b, ambient.intensity);
   vector(dst, 60, ground.r, ground.g, ground.b, ambient.iblIntensity);
-  const base = m.baseColor,
-    e = m.emissiveColor;
-  vector(dst, 64, base.r, base.g, base.b, base.a);
-  vector(
-    dst,
-    68,
-    m.metallic,
-    m.roughness,
-    m.occlusionStrength,
-    m.alphaMode === 'mask' ? m.alphaCutoff : 0,
-  );
-  vector(dst, 72, e.r, e.g, e.b, m.shadingModel === 'unlit' ? 1 : 0);
+
   const mode = post.toneMapping === 'aces' ? 2 : post.toneMapping === 'reinhard' ? 1 : 0;
   vector(
     dst,

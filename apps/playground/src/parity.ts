@@ -10,6 +10,7 @@ import { ribbonControls } from './parity-ribbon';
 import { createOpticsScene } from './parity-optics';
 import { createTerrainScene, surfaceSamples } from './parity-terrain';
 import { createMeshScene, meshSamples } from './parity-mesh';
+import { dynamicsControls } from './parity-dynamics';
 import { drawScene, checkMarkers } from './parity-scene';
 
 const mode = new URLSearchParams(location.search).get('mode');
@@ -20,6 +21,7 @@ function find<T extends Element>(selector: string, root: ParentNode = document):
   return element;
 }
 const mesh = find<HTMLInputElement>('#mesh');
+const dynamics = dynamicsControls(find);
 const optics = find<HTMLInputElement>('#optics');
 const particles = particleControls(find);
 const beams = ribbonControls(find);
@@ -159,7 +161,9 @@ const points = find<HTMLInputElement>('#points'),
   pcf = find<HTMLInputElement>('#pcf'),
   csm = find<HTMLInputElement>('#csm');
 function updateGuide() {
-  find<HTMLElement>('#optics-option').hidden = !mesh.checked;
+  const dynamicsGuide = dynamics.update(mesh.checked && !optics.checked && !terrain.checked);
+  const showDynamics = !!dynamicsGuide;
+  find<HTMLElement>('#optics-option').hidden = !mesh.checked || showDynamics;
   const showOptics = mesh.checked && optics.checked;
   find<HTMLElement>('#decals-option').hidden = !showOptics || effects.checked || ocean.checked;
   find<HTMLElement>('#decals-controls').hidden = !showOptics || !decals.checked;
@@ -174,9 +178,9 @@ function updateGuide() {
   seam.disabled = !shield.checked || reduced.checked;
   portalRim.disabled = portalWarp.disabled = !portal.checked;
   phase.disabled = !portal.checked && !heat.checked && !pool.checked && !shield.checked;
-  find<HTMLElement>('#gi-controls').hidden = !mesh.checked || optics.checked;
+  find<HTMLElement>('#gi-controls').hidden = !mesh.checked || optics.checked || showDynamics;
   swapProbes.disabled = rebake.disabled = skyOcclusion.disabled = !probes.checked;
-  find<HTMLElement>('#terrain-option').hidden = !mesh.checked || optics.checked;
+  find<HTMLElement>('#terrain-option').hidden = !mesh.checked || optics.checked || showDynamics;
   particles.update(fallback.checked);
   beams.update(fallback.checked);
   soft.disabled = !mist.checked || fallback.checked;
@@ -184,10 +188,10 @@ function updateGuide() {
   dispersion.disabled = !glass.checked || half.checked || fallback.checked;
   find<HTMLElement>('#terrain-controls').hidden =
     !mesh.checked || !terrain.checked || optics.checked;
-  find<HTMLElement>('#material-controls').hidden =
-    !mesh.checked || terrain.checked || optics.checked;
+  const hideMeshControls = !mesh.checked || terrain.checked || optics.checked || showDynamics;
+  find<HTMLElement>('#material-controls').hidden = hideMeshControls;
   find<HTMLElement>('#line-controls').hidden = mesh.checked;
-  find<HTMLElement>('#motion-controls').hidden = !mesh.checked || terrain.checked || optics.checked;
+  find<HTMLElement>('#motion-controls').hidden = hideMeshControls;
   batchShadow.disabled = skinShadow.disabled = !lit.checked || !shadow.checked;
   find<HTMLInputElement>('#terrainSurface').disabled = !post.checked;
   dof.disabled = taa.disabled = !post.checked;
@@ -232,6 +236,10 @@ function updateGuide() {
   surfaceDebug.disabled = hiz.checked;
   find<HTMLElement>('#ssr-controls').hidden = !ssr.checked;
   find<HTMLElement>('#stamp-controls').hidden = ssr.checked;
+  if (showDynamics) {
+    find('#guide').textContent = dynamicsGuide;
+    return;
+  }
   find('#guide').textContent =
     showOptics && decals.checked
       ? ssr.checked
@@ -320,14 +328,27 @@ async function mount(name: 'WebGPU' | 'WebGL2') {
       });
     backend.onContextLost(() => fail('图形设备已丢失，请重新检测。'));
     let scene: ReturnType<typeof createMeshScene> | undefined;
+    let dynamicScene: ReturnType<typeof dynamics.create> | undefined;
     let optical: ReturnType<typeof createOpticsScene> | undefined;
     let ridge: ReturnType<typeof createTerrainScene> | undefined;
     let busy = false;
     let dirty = false;
     function frame() {
       if (!ctx) return;
-      if (!scene) {
-        backend.initialize(new CapabilityRegistry());
+      if (!scene && !dynamicScene) backend.initialize(new CapabilityRegistry());
+      if (mesh.checked && dynamics.enabled) {
+        if (!dynamicScene) {
+          scene?.dispose();
+          scene = undefined;
+          optical?.dispose();
+          optical = undefined;
+          ridge?.dispose();
+          ridge = undefined;
+          dynamicScene = dynamics.create(backend);
+        }
+      } else if (!scene) {
+        dynamicScene?.dispose();
+        dynamicScene = undefined;
         scene = createMeshScene(backend);
       }
       const viewport = computeViewportMetrics(
@@ -345,7 +366,9 @@ async function mount(name: 'WebGPU' | 'WebGL2') {
       }
       image.width = w;
       image.height = h;
-      if (mesh.checked && optics.checked) {
+      if (dynamicScene) {
+        dynamicScene.draw(viewport);
+      } else if (mesh.checked && optics.checked) {
         ridge?.dispose();
         ridge = undefined;
         optical ??= createOpticsScene(backend);
@@ -472,7 +495,7 @@ async function mount(name: 'WebGPU' | 'WebGL2') {
             reinhard: reinhard.checked,
           },
         );
-      } else if (mesh.checked)
+      } else if (mesh.checked && scene)
         scene.draw(viewport, texture.checked, lit.checked, polish.checked, {
           ...probeOptions(),
           ...projectionControls.read(),
@@ -507,6 +530,7 @@ async function mount(name: 'WebGPU' | 'WebGL2') {
       ctx.drawImage(surface, 0, 0);
       if (mesh.checked)
         panel.dataset.samples = (
+          dynamicScene ||
           terrain.checked ||
           optics.checked ||
           (lit.checked && (erosion.dissolve.checked || projectionControls.hologram.checked))
@@ -559,6 +583,7 @@ async function mount(name: 'WebGPU' | 'WebGL2') {
       controls.removeEventListener('change', render);
       optical?.dispose();
       ridge?.dispose();
+      dynamicScene?.dispose();
       scene?.dispose();
       if (session) session.dispose();
       else backend.dispose();

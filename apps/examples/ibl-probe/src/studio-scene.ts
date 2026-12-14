@@ -4,7 +4,7 @@ import {
   createPlaneGeometry,
   createSphereGeometry,
 } from '@ure/geometry';
-import type { QuatLike } from '@ure/math';
+import { Vector3 } from '@ure/math';
 import { Material, type ForwardRenderer } from '@ure/renderer-core';
 import type { Scene, SceneNode } from '@ure/scene';
 
@@ -14,7 +14,7 @@ import type { Scene, SceneNode } from '@ure/scene';
  * The reference demo (Babylon `IblShadowsRenderPipeline`) puts one imported glTF helmet on an
  * infinite-looking ground, lit *only* by an HDR cubemap. No engine change is allowed here, so the
  * stage is rebuilt from primitives and lit with the analytic hemisphere IBL + directional sun +
- * contact shadows + GTAO + Hi-Z SSR that `@ure/renderer-webgl2` already ships.
+ * contact shadows + GTAO + Hi-Z SSR shared by the WebGL2 and WebGPU backends.
  */
 export interface StudioSceneHandle {
   readonly groundMaterial: Material;
@@ -28,13 +28,6 @@ export interface StudioSceneHandle {
 
 /** Height of the levitating core, in world units. */
 const CORE_Y = 0.78;
-
-/** Rotate a unit axis by `radians`, producing a unit quaternion (math exposes no euler helper). */
-function axisAngle(axis: readonly [number, number, number], radians: number): QuatLike {
-  const half = radians * 0.5;
-  const s = Math.sin(half);
-  return { x: axis[0] * s, y: axis[1] * s, z: axis[2] * s, w: Math.cos(half) };
-}
 
 export function buildStudioScene(
   scene: Scene,
@@ -216,9 +209,11 @@ export function buildStudioScene(
 
   const update = (elapsed: number): void => {
     // Two tilted hoops whose tilt oscillates: reads as a gyroscope and keeps motion vectors busy.
-    ringA.transform.setRotation(axisAngle([1, 0, 0], 1.16 + Math.sin(elapsed * 0.34) * 0.24));
-    ringB.transform.setRotation(axisAngle([0, 0, 1], 1.16 + Math.cos(elapsed * 0.27) * 0.24));
+    ringA.transform.rotation.fromAxisAngle(Vector3.UNIT_X, 1.16 + Math.sin(elapsed * 0.34) * 0.24);
+    ringB.transform.rotation.fromAxisAngle(Vector3.UNIT_Z, 1.16 + Math.cos(elapsed * 0.27) * 0.24);
 
+    ringA.transform.markDirty();
+    ringB.transform.markDirty();
     for (let i = 0; i < shards.length; i++) {
       const shard = shards[i];
       if (!shard) continue;

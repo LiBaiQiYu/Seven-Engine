@@ -1,3 +1,4 @@
+import { WGSL_GRASS } from './wgsl-grass';
 import { WGSL_DISSOLVE } from './wgsl-dissolve';
 import { WGSL_PARALLAX } from './wgsl-parallax';
 import { WGSL_STYLIZED } from './wgsl-stylized';
@@ -40,6 +41,7 @@ struct Uniforms {
   scatter:vec4f, scatterShape:vec4f,
   edgeColor:vec4f, dissolve:vec4f,
   hologram:vec4f, scanParams:vec4f,
+  wind:FoliageWind,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var baseMap: texture_2d<f32>;
@@ -61,18 +63,18 @@ struct VertexOut {
 }
 
 @vertex fn vs_main(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f)->VertexOut {
-  let world=u.model*vec4f(position,1);
+  let world=foliageWorld(u.model,vec4f(position,1),u.wind);
   return VertexOut(u.vp*world,world.xyz,normalize(u.normal*normal),uv*u.uvTransform.xy+u.uvTransform.zw,vec4f(1),position.y);
 }
 @vertex fn vs_skinned(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,s:Skin)->VertexOut{
   let skin=skinMatrix(s);
   let local=skin*vec4f(position,1);
-  let world=u.model*local;
+  let world=foliageWorld(u.model,local,u.wind);
   let n=u.normal*(skin*vec4f(normal,0)).xyz;
   return VertexOut(u.vp*world,world.xyz,normalize(n),uv*u.uvTransform.xy+u.uvTransform.zw,vec4f(1),local.y);
 }
 @vertex fn vs_instanced(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,i:Instance)->VertexOut{
-  let world=instanceModel(i)*vec4f(position,1);
+  let world=foliageWorld(instanceModel(i),vec4f(position,1),u.wind);
   let m=mat3x3f(i.a.xyz,i.b.xyz,i.c.xyz);
   let scaleSq=vec3f(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));
   let n=normalize(m*(normal/max(scaleSq,vec3f(1e-6))));
@@ -110,7 +112,7 @@ fn shade(pos:vec3f,interpolated:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32,r:f32
   let l=normalize(u.sun.xyz);
   let nv=max(dot(n,v),0.001);
   let f0=mix(vec3f(mix(0.04,0.075,wet)),base,metal);
-  let sun=u.light.rgb*u.sun.w*microShadow*visibility(pos,select(geom,interpolated,u.shadow.x==1.0),max(dot(geom,l),0.0));
+  let sun=u.light.rgb*u.sun.w*microShadow*worldCloudShadow(pos,l)*visibility(pos,select(geom,interpolated,u.shadow.x==1.0),max(dot(geom,l),0.0));
   let direct=brdf(n,v,l,base,metal,r,sun,f0)+subsurface(n,v,l,sun,base)+dynamicLights(pos,n,v,base,metal,r,f0);
   let fresnel=f0+(max(vec3f(1.0-r),f0)-f0)*pow(saturate(1.0-nv),5.0);
   var irradiance=mix(u.ground.rgb,u.sky.rgb,n.y*0.5+0.5)*u.sky.w;
@@ -134,6 +136,8 @@ fn shade(pos:vec3f,interpolated:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32,r:f32
 }
 
 ${WGSL_SURFACE}
+${WGSL_GRASS}
+${surfaceEntries('grass', 'BladeOut')}
 ${surfaceEntries('main')}
 ${surfaceEntries('normal')}
 ${surfaceEntries('terrain')}
@@ -158,8 +162,11 @@ fn shade_normal(input:VertexOut,front:bool)->SurfaceOut{
   if(u.tiles.z>0.001){
     return surface(input,geom,projectedNormal(input.world*u.tiles.z,geom),hit);
   }
-  let frame=cotangentFrame(hit.normal,dpdx(input.world),-dpdy(input.world),dpdx(hit.uv),-dpdy(hit.uv));
-  let mapN=textureSample(normalMap,normalSampler,hit.uv).xyz*2.0-1.0;
+  // Only the sample position moves with parallax. Derivatives follow the continuous mesh UV.
+  let dx=dpdx(input.uv);
+  let dy=dpdy(input.uv);
+  let frame=cotangentFrame(hit.normal,dpdx(input.world),-dpdy(input.world),dx,-dy);
+  let mapN=textureSampleGrad(normalMap,normalSampler,hit.uv,dx,dy).xyz*2.0-1.0;
   var n=hit.normal;
   if(any(frame[0]!=vec3f(0)) || any(frame[1]!=vec3f(0))){
     n=normalize(frame*vec3f(mapN.xy*u.transition.y,mapN.z));

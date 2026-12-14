@@ -125,6 +125,9 @@ importers:
       '@ure/renderer-webgl2':
         specifier: workspace:*
         version: link:../../../packages/renderer-webgl2
+      '@ure/renderer-webgpu':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgpu
       '@ure/scene':
         specifier: workspace:*
         version: link:../../../packages/scene
@@ -294,6 +297,9 @@ importers:
       '@ure/renderer-webgl2':
         specifier: workspace:*
         version: link:../../../packages/renderer-webgl2
+      '@ure/renderer-webgpu':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgpu
       '@ure/scene':
         specifier: workspace:*
         version: link:../../../packages/scene
@@ -331,6 +337,9 @@ importers:
       '@ure/renderer-webgl2':
         specifier: workspace:*
         version: link:../../../packages/renderer-webgl2
+      '@ure/renderer-webgpu':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgpu
       '@ure/scene':
         specifier: workspace:*
         version: link:../../../packages/scene
@@ -402,6 +411,9 @@ importers:
       '@ure/renderer-webgl2':
         specifier: workspace:*
         version: link:../../../packages/renderer-webgl2
+      '@ure/renderer-webgpu':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgpu
       '@ure/scene':
         specifier: workspace:*
         version: link:../../../packages/scene
@@ -433,6 +445,9 @@ importers:
       '@ure/debug':
         specifier: workspace:*
         version: link:../../packages/debug
+      '@ure/dynamics':
+        specifier: workspace:*
+        version: link:../../packages/dynamics
       '@ure/ecs':
         specifier: workspace:*
         version: link:../../packages/ecs

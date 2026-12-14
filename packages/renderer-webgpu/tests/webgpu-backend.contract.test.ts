@@ -194,6 +194,13 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
     env.sky.enabled = false;
     env.shadows.technique = 'csm';
     env.shadows.cascadeCount = 4;
+    Object.assign(env.sky, {
+      cloudsEnabled: true,
+      cloudShadowStrength: 0.75,
+      cloudCoverage: 0.5,
+      cloudTime: 12,
+      cloudSpeed: 0.25,
+    });
     for (let i = 0; i < 33; i++)
       env.pointLights.push(createPointLight(Vector3.ZERO, env.sun.color, i + 1, 5));
     env.spotLights.push(createSpotLight(Vector3.ZERO, Vector3.UP, env.sun.color, 100, 5));
@@ -209,12 +216,15 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
     expect(backend.submittedShadowCalls).toBe(8);
     expect(frames).toHaveLength(1);
     expect(frames[0]?.[0]).toBe(32);
+    expect(frames[0]?.slice(1, 4)).toEqual(new Float32Array([0.75, 0.5, 3]));
+    env.sky.cloudsEnabled = false;
     expect(frames[0]?.[135]).toBe(100);
     expect(frames[0]?.[259]).toBe(3);
     env.pointLights.length = 0;
     env.spotLights.length = 0;
     renderer.renderFrame(createZeroToOneCamera(), viewport, [item]);
     expect(frames[1]?.[0]).toBe(0);
+    expect(frames[1]?.[1]).toBe(0);
     renderer.dispose();
     backend.dispose();
     expect(spy.liveBuffers.size + spy.liveTextures.size).toBe(0);

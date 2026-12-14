@@ -14,7 +14,7 @@
     <aside id="hud-top" aria-label="VFX Foundry Controls">
       <div class="hud-header">
         <div>
-          <h1>URE VFX Foundry</h1>
+          <h1>URE VFX Foundry · <span id="backend">初始化中</span></h1>
           <p class="subtitle">
             @ure/vfx Portal &amp; Beams · SSS Jade · Dissolve · Hologram · Clouds
           </p>
@@ -48,6 +48,9 @@
           </button>
           <button id="btn-beam-toggle" type="button" class="active-violet">
             <kbd>B</kbd> 电弧束 开
+          </button>
+          <button id="btn-portal-toggle" type="button" class="active-violet">
+            <kbd>P</kbd> 传送门 开
           </button>
           <button id="btn-auto-dissolve" type="button" class="active-amber">
             <kbd>F</kbd> 自动溶解
@@ -87,14 +90,14 @@
         </div>
 
         <div id="status-line" class="status-line">
-          单击广场地面释放选中的 @ure/vfx 组合特效（冲击波新星 / 溶解余烬 / 迷你传送门）。
+          按 1–3 选择火、冰或雷，单击地面定点释放，或按空格在广场中央释放。
         </div>
       </div>
     </aside>
 
     <div id="hint-pill">
-      左键拖拽旋转 · 单击地面释放 冰/火/雷/新星 组合特效 · 滚轮缩放 · 1–4 选配方 · C/B/F
-      切换体积云/电弧/溶解 · Q 切换视角
+      拖拽旋转 · 滚轮缩放 · Q 切换视角 · 1–3 选择火/冰/雷 · 单击地面施放 · C/B/P/F
+      切换体积云/电弧/传送门/溶解
     </div>
 
     <div id="action-bar" aria-label="VFX Spell Cast & Camera">

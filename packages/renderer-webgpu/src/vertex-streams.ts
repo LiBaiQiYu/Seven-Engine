@@ -1,4 +1,6 @@
 import {
+  GRASS_INSTANCE_FLOATS,
+  type GrassBatch,
   MAX_GPU_SKIN_JOINTS,
   MESH_INSTANCE_FLOATS,
   type InstancedMeshBatch,
@@ -12,6 +14,7 @@ import {
 import type { Pipeline } from './mesh-pipeline';
 
 interface InstanceSlot {
+  grass: boolean;
   buffer: GpuBufferLike;
   data: Float32Array;
   version: number | undefined;
@@ -34,24 +37,36 @@ export class VertexStreams {
   private readonly zeroTail = new Float32Array(MAX_GPU_SKIN_JOINTS * 16);
   private readonly palettes: PaletteSlot[] = [];
   private readonly byPose = new WeakMap<Float32Array, PaletteSlot>();
+  private readonly grass = new Map<string, InstanceSlot>();
   private readonly instances = new Map<string, InstanceSlot>();
   private readonly batches: InstanceSlot[] = [];
   public constructor(private readonly device: GpuDeviceLike) {}
 
-  public bindInstances(pass: GpuRenderPassEncoderLike, batch: InstancedMeshBatch) {
-    const { id, instanceCount: count, instanceData: data, version } = batch;
-    const floats = count * MESH_INSTANCE_FLOATS;
+  public bindInstances(pass: GpuRenderPassEncoderLike, batch: InstancedMeshBatch | GrassBatch) {
+    const { id, instanceCount: count, instanceData: data } = batch;
+    const grass = 'bladeMesh' in batch;
+    const version = grass ? (batch.instanceVersion ?? 0) : batch.version;
+    const cache = grass ? this.grass : this.instances;
+    const floats = count * (grass ? GRASS_INSTANCE_FLOATS : MESH_INSTANCE_FLOATS);
     if (!Number.isSafeInteger(count) || count <= 0 || floats > data.length)
       throw new RangeError('Invalid instance count or transform buffer');
-    let slot = this.instances.get(id);
+    let slot = cache.get(id);
     if (slot && slot.frame === this.frame) {
       if (slot.data !== data || slot.version !== version || slot.count !== count)
         throw new Error('Instance batch changed during frame: ' + id);
     } else {
       if (!slot) {
-        slot = { id, buffer: this.createInstances(floats * 4), data, version, count: 0, frame: -1 };
+        slot = {
+          grass,
+          id,
+          buffer: this.createInstances(floats * 4),
+          data,
+          version,
+          count: 0,
+          frame: -1,
+        };
         this.batches.push(slot);
-        this.instances.set(id, slot);
+        cache.set(id, slot);
       }
       if (slot.buffer.size < floats * 4) {
         slot.buffer.destroy();
@@ -132,7 +147,7 @@ export class VertexStreams {
     for (let i = this.batches.length - 1; i >= 0; i--) {
       const slot = this.batches[i];
       if (!slot || slot.frame === this.frame) continue;
-      this.instances.delete(slot.id);
+      (slot.grass ? this.grass : this.instances).delete(slot.id);
       slot.buffer.destroy();
       const last = this.batches.pop();
       if (last && last !== slot) this.batches[i] = last;
@@ -149,6 +164,7 @@ export class VertexStreams {
     for (const slot of this.batches) slot.buffer.destroy();
     for (const slot of this.palettes) slot.buffer.destroy();
     this.instances.clear();
+    this.grass.clear();
     this.batches.length = this.palettes.length = 0;
   }
 }

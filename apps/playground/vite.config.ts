@@ -23,6 +23,7 @@ export default defineConfig({
       '@ure/particles': resolve(rootDir, 'packages/particles/src/index.ts'),
       '@ure/audio': resolve(rootDir, 'packages/audio/src/index.ts'),
       '@ure/debug': resolve(rootDir, 'packages/debug/src/index.ts'),
+      '@ure/dynamics': resolve(rootDir, 'packages/dynamics/src/index.ts'),
       '@ure/assets': resolve(rootDir, 'packages/assets/src/index.ts'),
       '@ure/renderer-core': resolve(rootDir, 'packages/renderer-core/src/index.ts'),
       '@ure/renderer-webgl2': resolve(rootDir, 'packages/renderer-webgl2/src/index.ts'),

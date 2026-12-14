@@ -115,6 +115,40 @@
     <nav>
       <a href="?mode=both">并排</a><a href="?mode=gl">WebGL2</a><a href="?mode=gpu">WebGPU</a>
       <label><input id="mesh" type="checkbox" checked /> 三维网格</label>
+      <label id="cloth-option"><input id="cloth" type="checkbox" /> 动态布料</label>
+      <label id="grass-option"><input id="grass" type="checkbox" /> 交互草地</label>
+      <span id="grass-controls" hidden>
+        <label><input id="grassWind" type="checkbox" checked /> 风场</label>
+        <label><input id="grassTime" type="checkbox" /> 推进风动</label>
+        <label><input id="grassPulse" type="checkbox" /> 阵风</label>
+        <label><input id="grassStep" type="checkbox" /> 踩踏</label>
+        <label><input id="grassSss" type="checkbox" checked /> 透光</label>
+        <label><input id="grassShadow" type="checkbox" checked /> 阴影</label>
+        <label><input id="grassCsm" type="checkbox" checked /> 级联</label>
+        <label><input id="grassCloud" type="checkbox" /> 云影</label>
+        <label><input id="grassDrift" type="checkbox" /> 云影移动</label>
+        <label><input id="grassGi" type="checkbox" /> 探针</label>
+        <label><input id="grassMask" type="checkbox" /> 遮罩</label>
+        <label><input id="grassSurface" type="checkbox" /> 法线与粗糙度</label>
+      </span>
+      <label id="trees-option"><input id="trees" type="checkbox" /> 风动树木</label>
+      <span id="trees-controls" hidden>
+        <label><input id="treeWind" type="checkbox" checked /> 风场</label>
+        <label><input id="treeTime" type="checkbox" /> 推进风动</label>
+        <label><input id="treePulse" type="checkbox" /> 西侧阵风</label>
+        <label><input id="treePair" type="checkbox" /> 东侧阵风</label>
+        <label><input id="treeStill" type="checkbox" /> 固定松树</label>
+        <label><input id="treeShadow" type="checkbox" checked /> 树木投影</label>
+        <label><input id="treeCloud" type="checkbox" /> 云影</label>
+        <label><input id="treeDrift" type="checkbox" /> 云影移动</label>
+        <label><input id="treeCsm" type="checkbox" checked /> 级联阴影</label>
+      </span>
+      <span id="cloth-controls" hidden>
+        <label><input id="clothWind" type="checkbox" checked /> 风场</label>
+        <label><input id="clothLater" type="checkbox" /> 推进风动</label>
+        <label><input id="clothShadow" type="checkbox" checked /> 布料投影</label>
+        <label><input id="clothCsm" type="checkbox" checked /> 级联阴影</label>
+      </span>
       <label id="optics-option"><input id="optics" type="checkbox" /> 折射与粒子</label>
       <label id="decals-option" hidden><input id="decals" type="checkbox" /> 贴花与反射</label>
       <span id="decals-controls" hidden>

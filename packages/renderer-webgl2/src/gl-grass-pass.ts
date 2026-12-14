@@ -289,12 +289,10 @@ export class GlGrassPass {
       getCachedUniformLocation(gl, prog, 'u_cloudShadowStrength'),
       csOn ? (sky.cloudShadowStrength ?? 0) : 0,
     );
-    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_cloudShadowCov'), sky.cloudCoverage ?? 0.48);
-    gl.uniform1f(
-      getCachedUniformLocation(gl, prog, 'u_cloudShadowTime'),
-      (sky.cloudTime ?? 0) * (sky.cloudSpeed ?? 0.45),
-    );
+    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_cloudCoverage'), sky.cloudCoverage ?? 0.48);
+    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_cloudTime'), sky.cloudTime ?? 0);
 
+    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_cloudSpeed'), sky.cloudSpeed ?? 0.45);
     // WorldOverlay (Fog of War)
     const ov = environment.worldOverlay;
     const ovTex = ov.enabled && ov.texture ? store.textures.get(ov.texture.id) : undefined;

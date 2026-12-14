@@ -75,7 +75,18 @@ body {
   margin-top: 2px;
 }
 
+#backend {
+  color: var(--accent-cyan);
+  white-space: nowrap;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 #btn-toggle-hud {
+  flex-shrink: 0;
   width: 26px;
   height: 26px;
   border-radius: 7px;
@@ -247,6 +258,7 @@ input[type='range'] {
   gap: 6px;
   flex-wrap: wrap;
   justify-content: center;
+  width: max-content;
   max-width: calc(100vw - 20px);
   z-index: 20;
 }

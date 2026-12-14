@@ -58,6 +58,11 @@ export class ForwardLights {
     }
     const data = this.data;
     data[0] = count;
+    // The remaining lanes carry the same moving cloud field for every receiver.
+    const sky = environment.sky;
+    data[1] = sky.cloudsEnabled ? (sky.cloudShadowStrength ?? 0) : 0;
+    data[2] = sky.cloudCoverage ?? 0.48;
+    data[3] = (sky.cloudTime ?? 0) * (sky.cloudSpeed ?? 0.45);
     for (let i = 0; i < count; i++) {
       const light = this.selected[i];
       if (!light) continue;

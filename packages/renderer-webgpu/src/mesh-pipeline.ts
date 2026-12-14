@@ -1,4 +1,4 @@
-import { MESH_INSTANCE_FLOATS } from '@ure/renderer-core';
+import { GRASS_INSTANCE_FLOATS, MESH_INSTANCE_FLOATS } from '@ure/renderer-core';
 import type { GpuPrimitiveDesc, RenderPipelineState } from '@ure/renderer-core';
 import type { GpuDeviceLike, GpuShaderModuleLike } from './gpu-types';
 
@@ -37,7 +37,16 @@ export function meshLayout(desc: GpuPrimitiveDesc) {
       shaderLocation: 7 + i,
     })),
   };
+  const blade: VertexBuffer = {
+    arrayStride: GRASS_INSTANCE_FLOATS * 4,
+    stepMode: 'instance',
+    attributes: [
+      { format: 'float32x4', offset: 0, shaderLocation: 3 },
+      { format: 'float32x4', offset: 16, shaderLocation: 4 },
+    ],
+  };
   return {
+    grass: { key: key + '-grass', buffers: [buffer, blade], entry: 'vs_grass' },
     static: { key, buffers: [buffer], entry: 'vs_main', shadow: 'vs_shadow' },
     skinned: {
       key: key + '-skin',
@@ -61,7 +70,7 @@ export class MeshPipelines {
     private readonly shader: GpuShaderModuleLike,
   ) {}
   public resolve(
-    layout: NonNullable<ReturnType<typeof meshLayout>>['static'],
+    layout: NonNullable<ReturnType<typeof meshLayout>>['static' | 'grass'],
     format: string,
     depth: boolean,
     state: RenderPipelineState,
@@ -71,6 +80,7 @@ export class MeshPipelines {
     lens: boolean,
     distortion: boolean,
     mrt: boolean,
+    foliage = false,
   ): Pipeline {
     let formats = this.layouts.get(layout.key);
     if (!formats) {
@@ -109,25 +119,34 @@ export class MeshPipelines {
       (normal ? 1024 : 0) |
       (lens ? 2048 : 0) |
       (distortion ? 4096 : 0) |
-      (mrt ? 8192 : 0);
+      (mrt ? 8192 : 0) |
+      (foliage ? 16384 : 0);
     let pipeline = cache.get(key);
     if (!pipeline) {
       const component = {
         srcFactor: blend === 3 ? 'src-alpha' : 'one',
         dstFactor: blend === 1 ? 'one' : 'one-minus-src-alpha',
       } as const;
-      const entry = distortion
-        ? 'fs_distortion'
-        : lens
-          ? 'fs_lens'
-          : terrain
-            ? 'fs_terrain'
-            : normal
-              ? 'fs_normal'
-              : 'fs_main';
+      const entry =
+        layout.entry === 'vs_grass'
+          ? 'fs_grass'
+          : distortion
+            ? 'fs_distortion'
+            : lens
+              ? 'fs_lens'
+              : terrain
+                ? 'fs_terrain'
+                : normal
+                  ? 'fs_normal'
+                  : 'fs_main';
       pipeline = this.device.createRenderPipeline({
         layout: 'auto',
-        vertex: { module: this.shader, entryPoint: layout.entry, buffers: layout.buffers },
+        vertex: {
+          module: this.shader,
+          entryPoint: layout.entry,
+          buffers: layout.buffers,
+          ...(foliage ? { constants: { foliageEnabled: 1 } } : {}),
+        },
         fragment: {
           module: this.shader,
           entryPoint: mrt && !distortion ? entry + '_mrt' : entry,

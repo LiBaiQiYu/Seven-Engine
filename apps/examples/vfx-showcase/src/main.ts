@@ -5,12 +5,12 @@ import { DEBUG_TOKEN, DebugModule } from '@ure/debug';
 import { DEG_TO_RAD, Ray, Vector3, clamp } from '@ure/math';
 import {
   type Material,
+  RENDER_BACKEND_TOKEN,
   RENDERER_TOKEN,
   type RenderSubmissionItem,
   RendererModule,
   createPointLight,
 } from '@ure/renderer-core';
-import { WebGL2BackendModule } from '@ure/renderer-webgl2';
 import { SCENE_TOKEN, SceneModule, type SceneNode } from '@ure/scene';
 import {
   VFX_TOKEN,
@@ -23,6 +23,7 @@ import {
   createInfernoFireRecipe,
   createTempestLightningRecipe,
 } from '@ure/vfx';
+import { exampleBackend } from '../../example-backend';
 import { type FoundrySceneData, buildFoundryScene } from './foundry-scene';
 
 interface CameraPreset {
@@ -75,7 +76,7 @@ function measureViewport(canvas: HTMLCanvasElement): ViewportInput {
 }
 
 async function bootstrap(): Promise<void> {
-  const canvas = getEl<HTMLCanvasElement>('viewport');
+  const initialCanvas = getEl<HTMLCanvasElement>('viewport');
   const statFps = getEl<HTMLElement>('stat-fps');
   const statVfx = getEl<HTMLElement>('stat-vfx');
   const statClouds = getEl<HTMLElement>('stat-clouds');
@@ -84,6 +85,7 @@ async function bootstrap(): Promise<void> {
 
   const btnCloudsToggle = getEl<HTMLButtonElement>('btn-clouds-toggle');
   const btnBeamToggle = getEl<HTMLButtonElement>('btn-beam-toggle');
+  const btnPortalToggle = getEl<HTMLButtonElement>('btn-portal-toggle');
   const btnAutoDissolve = getEl<HTMLButtonElement>('btn-auto-dissolve');
   const btnCastNova = getEl<HTMLButtonElement>('btn-cast-nova');
   const btnCastBurst = getEl<HTMLButtonElement>('btn-cast-burst');
@@ -107,7 +109,7 @@ async function bootstrap(): Promise<void> {
     btnToggleHud.textContent = hudTop.classList.contains('collapsed') ? '+' : '−';
   });
 
-  const initialVp = measureViewport(canvas);
+  const initialVp = measureViewport(initialCanvas);
   const engine = new Engine({
     config: {
       logLevel: LogLevel.Warn,
@@ -136,6 +138,7 @@ async function bootstrap(): Promise<void> {
   const scratchRay = new Ray();
   let foundry: FoundrySceneData | null = null;
   let beamHandle: VfxInstanceHandle | null = null;
+  let portalHandle: VfxInstanceHandle | null = null;
   let autoDissolve = true;
   let activeSpell: SpellKind = 'fire';
   let elapsed = 0;
@@ -143,6 +146,7 @@ async function bootstrap(): Promise<void> {
   let hudAccum = 0;
 
   const portalRecipe = createArcanePortalRecipe({ radius: 2.05 });
+  const portalSpawn = { position: { x: 0.6, y: 0.28, z: -4.6 } };
   const beamRecipe = createEnergyBeamRecipe({
     strands: 3,
     sparkSize: 0.46,
@@ -156,14 +160,21 @@ async function bootstrap(): Promise<void> {
 
   engine
     .registerModule(new SceneModule())
-    .registerModule(new WebGL2BackendModule({ canvas }))
+    .registerModule(
+      exampleBackend(
+        initialCanvas,
+        getEl('backend'),
+        new URLSearchParams(location.search).get('backend') === 'webgpu',
+      ),
+    )
     .registerModule(new RendererModule())
     .registerModule(new VfxModule())
     .registerModule(new DebugModule())
     .registerModule({
       name: 'vfx-foundry-app',
-      requires: [SCENE_TOKEN, RENDERER_TOKEN, VFX_TOKEN, DEBUG_TOKEN],
+      requires: [SCENE_TOKEN, RENDERER_TOKEN, VFX_TOKEN, DEBUG_TOKEN, RENDER_BACKEND_TOKEN],
       initialize: (ctx) => {
+        camera.setClipDepth(ctx.resolve(RENDER_BACKEND_TOKEN).clipDepth);
         const scene = ctx.resolve(SCENE_TOKEN);
         const renderer = ctx.resolve(RENDERER_TOKEN);
         const vfx = ctx.resolve(VFX_TOKEN);
@@ -253,7 +264,7 @@ async function bootstrap(): Promise<void> {
         foundry = buildFoundryScene(scene, renderer, materials);
 
         // Spawn Composable @ure/vfx Scene Effects declaratively!
-        vfx.spawn(portalRecipe, { position: { x: 0.6, y: 0.28, z: -4.6 } });
+        portalHandle = vfx.spawn(portalRecipe, portalSpawn);
         beamHandle = vfx.spawn(beamRecipe, {
           position: { x: -4.2, y: 5.82, z: -4.6 },
           targetPosition: { x: 5.4, y: 5.82, z: -4.6 },
@@ -366,6 +377,8 @@ async function bootstrap(): Promise<void> {
     });
 
   await engine.initialize();
+  // A successful WebGPU session replaces the initial canvas.
+  const canvas = getEl<HTMLCanvasElement>('viewport');
   const renderer = engine.resolve(RENDERER_TOKEN);
   const vfx = engine.resolve(VFX_TOKEN);
   const env = renderer.environment;
@@ -387,6 +400,8 @@ async function bootstrap(): Promise<void> {
     btnCloudsToggle.classList.toggle('active-cyan', Boolean(env.sky.cloudsEnabled));
     btnCloudsToggle.innerHTML = `<kbd>C</kbd> 体积云 ${env.sky.cloudsEnabled ? '开' : '关'}`;
     btnBeamToggle.classList.toggle('active-violet', beamHandle !== null);
+    btnPortalToggle.classList.toggle('active-violet', portalHandle !== null);
+    btnPortalToggle.innerHTML = `<kbd>P</kbd> 传送门 ${portalHandle ? '开' : '关'}`;
     btnBeamToggle.innerHTML = `<kbd>B</kbd> 电弧束 ${beamHandle ? '开' : '关'}`;
     btnAutoDissolve.classList.toggle('active-amber', autoDissolve);
     btnCastNova.classList.toggle('active-amber', activeSpell === 'fire');
@@ -407,6 +422,15 @@ async function bootstrap(): Promise<void> {
         position: { x: -4.2, y: 5.82, z: -4.6 },
         targetPosition: { x: 5.4, y: 5.82, z: -4.6 },
       });
+    }
+    syncButtons();
+  });
+  btnPortalToggle.addEventListener('click', () => {
+    if (portalHandle) {
+      vfx.kill(portalHandle);
+      portalHandle = null;
+    } else {
+      portalHandle = vfx.spawn(portalRecipe, portalSpawn);
     }
     syncButtons();
   });
@@ -522,6 +546,7 @@ async function bootstrap(): Promise<void> {
       btnCastNow.click();
     } else if (k === 'c') btnCloudsToggle.click();
     else if (k === 'b') btnBeamToggle.click();
+    else if (k === 'p') btnPortalToggle.click();
     else if (k === 'f') btnAutoDissolve.click();
     else if (k === 'q') btnCamCycle.click();
   });

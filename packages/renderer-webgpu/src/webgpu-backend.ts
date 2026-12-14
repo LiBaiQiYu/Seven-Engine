@@ -5,6 +5,7 @@ import type {
   DrawDecalsCommand,
   DrawRibbonsCommand,
   DrawInstancedBillboardsCommand,
+  DrawInstancedGrassCommand,
   DrawInstancedMeshCommand,
   DrawInstancedShadowCommand,
   DrawPrimitiveCommand,
@@ -161,6 +162,14 @@ export class WebGPUBackend implements IRenderBackend {
   public createMesh(desc: GpuMeshDesc): MeshHandle {
     return this.store.createMesh(this.requireDevice(), desc);
   }
+  public updateMeshVertices(
+    handle: MeshHandle,
+    primitiveIndex: number,
+    vertexData: Float32Array,
+  ): void {
+    if (!this.device || this._contextLost) return;
+    this.store.updateMeshVertices(this.device, handle, primitiveIndex, vertexData);
+  }
   public destroyMesh(handle: MeshHandle): void {
     if (!this._contextLost) this.store.destroyMesh(handle);
   }
@@ -257,6 +266,10 @@ export class WebGPUBackend implements IRenderBackend {
     }
   }
 
+  public drawInstancedGrass(command: DrawInstancedGrassCommand): void {
+    if (!this._contextLost && this.activePass && this.meshPass?.drawGrass(this.activePass, command))
+      this.submittedInstancedCalls++;
+  }
   public drawInstancedMesh(command: DrawInstancedMeshCommand): void {
     if (this.activePass && this.meshPass?.draw(this.activePass, command))
       this.submittedInstancedCalls++;

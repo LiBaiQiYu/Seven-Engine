@@ -29,7 +29,7 @@ export const PROBE_ROWS: readonly ProbeRow[] = [
     title: 'glTF / KTX2 资产加载',
     status: 'native',
     inReference: true,
-    note: '@ure/assets 解析 GLB + KTX2 容器，各 app 已有「解析 → 上传纹理 → 挂载节点」的现成路径，参考 demo 的 FlightHelmet 可原样喂进来。',
+    note: '@ure/assets 可解析 GLB 和 KTX2 容器。本页使用程序化几何，未验证参考资产。',
   },
   {
     id: 'panel',
@@ -51,22 +51,22 @@ export const PROBE_ROWS: readonly ProbeRow[] = [
     status: 'approx',
     inReference: true,
     note: '解析半球 IBL：天/地双色插值 + 太阳高光，能给出方向性环境光，但金属反射里没有「实景」。',
-    action: '关掉 IBL 高光（iblIntensity → 0）做对照',
+    action: '开关解析环境高光',
   },
   {
     id: 'hdr',
     title: 'HDR 立方体环境光',
     status: 'missing',
     inReference: true,
-    note: '全仓库无 cube texture：IRenderBackend 只有 2D 纹理，也没有 .hdr 加载、GGX 预过滤 mip 链与 BRDF LUT。',
+    note: '尚缺 HDR 环境立方体采样、 .hdr 加载、GGX 预过滤 mip 链与 BRDF LUT。',
   },
   {
     id: 'voxel',
     title: '体素 IBL 阴影',
     status: 'missing',
     inReference: true,
-    note: '没有 3D 纹理与体素化 pass。本页的替代方案 = 太阳阴影 + 接触阴影 + GTAO，只覆盖直射光与近场 AO。',
-    action: '关掉替代方案（太阳阴影 + 接触阴影 + GTAO）',
+    note: '尚无体素化 IBL 阴影管线。本页使用 太阳阴影 + 接触阴影 + GTAO，只覆盖直射光与近场 AO。',
+    action: '开关替代方案（太阳阴影 + 接触阴影 + GTAO）',
   },
   {
     id: 'ssibl',
@@ -110,6 +110,7 @@ export function formatVerdict(rows: readonly ProbeRow[]): string {
 
 export interface ProbePanelHandle {
   /** Dim + strike-through a row whose substitute feature has been switched off. */
+  setShadowMode(mode: string): void;
   setOff(id: string, off: boolean): void;
 }
 
@@ -129,6 +130,13 @@ export function mountProbePanel(
     item.dataset['id'] = row.id;
     if (row.action) {
       item.title = row.action;
+      item.tabIndex = 0;
+      item.setAttribute('role', 'button');
+      item.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        if (!e.repeat) item.click();
+      });
       item.addEventListener('click', () => onAction(row));
     } else {
       item.style.cursor = 'default';
@@ -176,7 +184,12 @@ export function mountProbePanel(
   verdictEl.textContent = formatVerdict(rows);
 
   return {
+    setShadowMode(mode) {
+      const label = items.get('csm')?.querySelector('.probe-action');
+      if (label) label.textContent = '▸ ' + mode + ' · 点击切换阴影模式';
+    },
     setOff: (id: string, off: boolean): void => {
+      items.get(id)?.setAttribute('aria-pressed', String(!off));
       items.get(id)?.classList.toggle('is-off', off);
     },
   };

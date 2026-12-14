@@ -1,7 +1,10 @@
+import { GrassPass } from './grass-pass';
 import { DecalPass } from './decal-pass';
+import { packFoliageWind, WIND_FLOATS } from './foliage-wind';
 import { WaterPass } from './water-pass';
 import type { VertexStreams } from './vertex-streams';
 import type {
+  DrawInstancedGrassCommand,
   DrawInstancedMeshCommand,
   DrawPrimitiveCommand,
   DrawDecalsCommand,
@@ -22,14 +25,20 @@ import { MeshPipelines, type Pipeline } from './mesh-pipeline';
 import { MeshTexture } from './mesh-texture';
 import { color, put } from './uniform-helpers';
 import { packOverlay } from './world-overlay';
-import { MESH_FLOATS, TERRAIN_FLOATS, packLens, packMeshUniforms } from './mesh-uniforms';
+import {
+  FULL_MESH_FLOATS,
+  OVERLAY_FLOATS,
+  PARALLAX_FLOATS,
+  SCATTER_FLOATS,
+  DISSOLVE_FLOATS,
+  MESH_FLOATS,
+  TERRAIN_FLOATS,
+  packLens,
+  packMeshUniforms,
+} from './mesh-uniforms';
 import { ForwardLights } from './forward-lights';
 import type { WebGpuResourceStore } from './webgpu-resources';
 
-const OVERLAY_FLOATS = TERRAIN_FLOATS + 16;
-const PARALLAX_FLOATS = OVERLAY_FLOATS + 8;
-const SCATTER_FLOATS = PARALLAX_FLOATS + 8;
-const DISSOLVE_FLOATS = SCATTER_FLOATS + 8;
 interface Slot {
   height: MeshTexture | null;
   probes: GpuTextureViewLike | null;
@@ -49,13 +58,16 @@ interface Slot {
 export class MeshPass {
   private readonly pipelines: MeshPipelines;
   private readonly slots: Slot[] = [];
-  private readonly scratch = new Float32Array(DISSOLVE_FLOATS + 8);
+  private readonly withWind = new Float32Array(FULL_MESH_FLOATS);
+  private readonly scratch = this.withWind.subarray(0, -WIND_FLOATS);
   private fallback: MeshTexture | null = null;
   private readonly lights: ForwardLights;
   private readonly depthSampler: object;
   private readonly sceneSampler: object;
   private readonly dummy: GpuTextureLike;
   private readonly dummyView: GpuTextureViewLike;
+  private grass?: GrassPass;
+  private lightsReady = false;
   private decals?: DecalPass;
   private water?: WaterPass;
   private cursor = 0;
@@ -95,6 +107,8 @@ export class MeshPass {
   public setTarget(format: string, depth: boolean, mrt: boolean, reset: boolean) {
     this.mrt = mrt;
     if (reset) {
+      this.grass?.begin();
+      this.lightsReady = false;
       this.decals?.begin();
       this.water?.begin();
       this.cursor = 0;
@@ -111,6 +125,27 @@ export class MeshPass {
       height: 1,
       data: new Uint8Array([255, 255, 255, 255]),
     }));
+  }
+  private prepareLights(
+    cmd: DrawInstancedGrassCommand | DrawPrimitiveCommand | DrawInstancedMeshCommand,
+  ) {
+    if (!this.lightsReady) {
+      this.lights.upload(cmd);
+      this.lightsReady = true;
+    }
+  }
+  public drawGrass(pass: GpuRenderPassEncoderLike, cmd: DrawInstancedGrassCommand) {
+    this.prepareLights(cmd);
+    this.grass ??= new GrassPass(
+      this.device,
+      this.store,
+      this.streams,
+      this.pipelines,
+      this.lights,
+      this.texture(null),
+      this.dummyView,
+    );
+    return this.grass.draw(pass, cmd, this.format, this.depth, this.mrt);
   }
   public drawDecals(pass: GpuRenderPassEncoderLike, cmd: DrawDecalsCommand) {
     const depth = this.store.framebuffers.get(cmd.sceneDepthCopy.id)?.depthView;
@@ -179,6 +214,7 @@ export class MeshPass {
       !distortion && !terrain && m.normalTexture
         ? (this.store.textures.get(m.normalTexture.id) ?? null)
         : null;
+    const foliage = packFoliageWind(this.withWind, command.environment.wind, m.foliageWind);
     const pipeline = this.pipelines.resolve(
       layout,
       this.format,
@@ -190,6 +226,7 @@ export class MeshPass {
       lens,
       distortion,
       this.mrt,
+      foliage,
     );
     const optical = lens || distortion;
     const base = this.texture(distortion ? null : m.baseColorTexture),
@@ -198,7 +235,7 @@ export class MeshPass {
       emission = optical
         ? base
         : this.texture(terrain ? terrain.normalHeightAtlas : m.emissiveTexture);
-    if (this.cursor === 0) this.lights.upload(command);
+    this.prepareLights(command);
     const map =
       !optical &&
       command.shadowMap &&
@@ -238,7 +275,7 @@ export class MeshPass {
       const buffer =
         slot?.buffer ??
         this.device.createBuffer({
-          size: this.scratch.byteLength,
+          size: this.withWind.byteLength,
           usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
         });
       const group = this.device.createBindGroup({
@@ -377,7 +414,9 @@ export class MeshPass {
       put(this.scratch, DISSOLVE_FLOATS + 4, holo.scanlineDensity, holo.phase, 0, 0);
       count = this.scratch.length;
     }
-    this.device.queue.writeBuffer(slot.buffer, 0, this.scratch, 0, count);
+    if (foliage)
+      this.device.queue.writeBuffer(slot.buffer, 0, this.withWind, 0, this.withWind.length);
+    else this.device.queue.writeBuffer(slot.buffer, 0, this.scratch, 0, count);
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, slot.group);
     if (batch) this.streams.bindInstances(pass, batch);
@@ -388,6 +427,7 @@ export class MeshPass {
     for (const slot of this.slots) slot.buffer.destroy();
     this.slots.length = 0;
     this.lights.dispose();
+    this.grass?.dispose();
     this.decals?.dispose();
     this.water?.dispose();
     this.dummy.destroy();

@@ -135,6 +135,7 @@ export interface GpuDeviceLike {
     vertex: {
       module: GpuShaderModuleLike;
       entryPoint: string;
+      constants?: Record<string, number>;
       buffers: {
         arrayStride: number;
         stepMode?: 'vertex' | 'instance';

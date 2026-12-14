@@ -19,6 +19,7 @@ export default defineConfig({
       '@ure/dynamics': resolve(rootDir, 'packages/dynamics/src/index.ts'),
       '@ure/debug': resolve(rootDir, 'packages/debug/src/index.ts'),
       '@ure/renderer-core': resolve(rootDir, 'packages/renderer-core/src/index.ts'),
+      '@ure/renderer-webgpu': resolve(rootDir, 'packages/renderer-webgpu/src/index.ts'),
       '@ure/renderer-webgl2': resolve(rootDir, 'packages/renderer-webgl2/src/index.ts'),
       '@ure/vfx': resolve(rootDir, 'packages/vfx/src/index.ts'),
     },

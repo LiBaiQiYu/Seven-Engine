@@ -7,13 +7,16 @@ import { INPUT_TOKEN, InputModule, bindDomInput } from '@ure/input';
 import { DEG_TO_RAD, Ray, Vector3, clamp } from '@ure/math';
 import {
   type Material,
+  type GrassBatch,
+  MAX_WIND_IMPULSES,
+  RENDER_BACKEND_TOKEN,
   RENDERER_TOKEN,
   type RenderSubmissionItem,
   RendererModule,
   bakeIrradianceVolume,
   createIrradianceVolume,
 } from '@ure/renderer-core';
-import { WebGL2BackendModule } from '@ure/renderer-webgl2';
+import { exampleBackend } from '../../example-backend';
 import { SCENE_TOKEN, SceneModule, type SceneNode } from '@ure/scene';
 import { VFX_TOKEN, VfxModule, createShockwaveNovaRecipe } from '@ure/vfx';
 import { type MeadowSceneData, buildMeadowScene } from './meadow-scene';
@@ -28,7 +31,7 @@ interface CameraPreset {
 
 const CAMERA_PRESETS: readonly CameraPreset[] = [
   {
-    label: '风场全景（20,000 实例化草叶 · 3 块 PBD 物理布料 · 4 棵三层级风动树木）',
+    label: '风场全景（实例化草叶 · 3 块 PBD 物理布料 · 4 棵三层级风动树木）',
     target: { x: 0.1, y: 2.4, z: -1.1 },
     yaw: -0.02,
     pitch: 0.16,
@@ -73,7 +76,7 @@ function measureViewport(canvas: HTMLCanvasElement): ViewportInput {
 }
 
 async function bootstrap(): Promise<void> {
-  const canvas = getEl<HTMLCanvasElement>('viewport');
+  const initialCanvas = getEl<HTMLCanvasElement>('viewport');
   const statFps = getEl<HTMLElement>('stat-fps');
   const statGrass = getEl<HTMLElement>('stat-grass');
   const statCloth = getEl<HTMLElement>('stat-cloth');
@@ -107,7 +110,7 @@ async function bootstrap(): Promise<void> {
     btnToggleHud.textContent = hudTop.classList.contains('collapsed') ? '+' : '−';
   });
 
-  const initialVp = measureViewport(canvas);
+  const initialVp = measureViewport(initialCanvas);
   const isCompact = initialVp.logicalWidth < 768;
   const grassBladeCount = isCompact ? 11000 : 20000;
 
@@ -159,6 +162,17 @@ async function bootstrap(): Promise<void> {
 
   const materials = new Map<string, Material>();
   const submissions: RenderSubmissionItem[] = [];
+  const fixedItems: RenderSubmissionItem[] = [];
+  const grassBatches: GrassBatch[] = [];
+  const impulses = Array.from({ length: MAX_WIND_IMPULSES }, () => ({
+    x: 0,
+    y: 0,
+    z: 0,
+    radius: 0,
+    strength: 0,
+    progress: 0,
+  }));
+  let unbindInput: (() => void) | undefined;
   const pickRay = new Ray();
   let meadow: MeadowSceneData | null = null;
   let stormMode = false;
@@ -212,18 +226,32 @@ async function bootstrap(): Promise<void> {
   engine
     .registerModule(new SceneModule('WindMeadowScene'))
     .registerModule(new InputModule())
-    .registerModule(new WebGL2BackendModule({ canvas }))
+    .registerModule(
+      exampleBackend(
+        initialCanvas,
+        getEl('backend'),
+        new URLSearchParams(location.search).get('backend') === 'webgpu',
+      ),
+    )
     .registerModule(new RendererModule())
     .registerModule(new VfxModule())
     .registerModule(new DebugModule())
     .registerModule({
       name: 'nature-meadow-loop',
-      requires: [SCENE_TOKEN, INPUT_TOKEN, RENDERER_TOKEN, VFX_TOKEN, DEBUG_TOKEN],
+      requires: [
+        SCENE_TOKEN,
+        INPUT_TOKEN,
+        RENDERER_TOKEN,
+        VFX_TOKEN,
+        DEBUG_TOKEN,
+        RENDER_BACKEND_TOKEN,
+      ],
       initialize: (ctx) => {
         const scene = ctx.resolve(SCENE_TOKEN);
         const input = ctx.resolve(INPUT_TOKEN);
         const renderer = ctx.resolve(RENDERER_TOKEN);
-        bindDomInput(canvas, window, input);
+        camera.setClipDepth(ctx.resolve(RENDER_BACKEND_TOKEN).clipDepth);
+        unbindInput = bindDomInput(getEl<HTMLCanvasElement>('viewport'), window, input);
 
         const env = renderer.environment;
         Object.assign(env.sun.color, { r: 1.0, g: 0.91, b: 0.74 });
@@ -284,8 +312,31 @@ async function bootstrap(): Promise<void> {
         env.postProcess.fxaaEnabled = true;
 
         meadow = buildMeadowScene(scene, renderer, materials, grassBladeCount);
-        statGrass.textContent = `${meadow.grassBatch.instanceCount.toLocaleString()} 根 · 1 DC`;
-        statCloth.textContent = `${meadow.cloths.length} 块布料 · 4 棵树`;
+        grassBatches.push(meadow.grassBatch);
+        // The meadow's node set is fixed. World matrices and cloth buffers update in place.
+        scene.root.traverse((node: SceneNode) => {
+          if (!node.activeInHierarchy || !node.visibleInHierarchy || !node.renderable) return;
+          const mesh = renderer.getMeshHandle(node.renderable.meshId);
+          const mat = materials.get(node.renderable.materialId);
+          if (!mesh || !mat) return;
+          fixedItems.push({
+            mesh,
+            material: mat,
+            worldMatrix: node.worldMatrix,
+            castShadow: node.renderable.castShadow,
+          });
+        });
+
+        for (const cloth of meadow.cloths) {
+          fixedItems.push({
+            mesh: cloth.meshHandle,
+            material: cloth.material,
+            worldMatrix: cloth.worldMatrix,
+            castShadow: true,
+          });
+        }
+
+        statCloth.textContent = `${meadow.cloths.length} 块布料 · ${meadow.treeCount} 棵树`;
 
         camera.applyViewport(ctx.getViewport());
         ctx.events.on('display:resized', ({ viewport }) => {
@@ -315,15 +366,17 @@ async function bootstrap(): Promise<void> {
         ew.turbulence = wind.turbulence;
         ew.time = wind.time;
         ew.impulses.length = 0;
-        for (const imp of wind.activeImpulses) {
-          ew.impulses.push({
-            x: imp.position.x,
-            y: imp.position.y,
-            z: imp.position.z,
-            radius: imp.radius,
-            strength: imp.strength,
-            progress: clamp(imp.age / imp.duration, 0, 1),
-          });
+        for (let i = 0; i < MAX_WIND_IMPULSES; i++) {
+          const imp = wind.activeImpulses[i],
+            slot = impulses[i];
+          if (!imp || !slot) break;
+          slot.x = imp.position.x;
+          slot.y = imp.position.y;
+          slot.z = imp.position.z;
+          slot.radius = imp.radius;
+          slot.strength = imp.strength;
+          slot.progress = clamp(imp.age / imp.duration, 0, 1);
+          ew.impulses.push(slot);
         }
         renderer.environment.sky.cloudTime = (renderer.environment.sky.cloudTime ?? 0) + safeDt;
 
@@ -336,9 +389,11 @@ async function bootstrap(): Promise<void> {
           (input.isKeyDown('KeyW') || input.isKeyDown('ArrowUp') ? 1 : 0);
 
         if (moveX !== 0 || moveZ !== 0) {
-          autoPatrol = false;
+          if (autoPatrol) {
+            autoPatrol = false;
+            syncButtons();
+          }
           manualTarget = null;
-          syncButtons();
           const len = Math.hypot(moveX, moveZ);
           const spd = 5.4;
           meadow.orbPosition.x = clamp(
@@ -404,28 +459,7 @@ async function bootstrap(): Promise<void> {
         const camView = camera.getViewSnapshot();
         submissions.length = 0;
         meadow.appendTerrainSubmissions(camera.position, camView.frustum, submissions);
-
-        scene.root.traverse((node: SceneNode) => {
-          if (!node.activeInHierarchy || !node.visibleInHierarchy || !node.renderable) return;
-          const mesh = renderer.getMeshHandle(node.renderable.meshId);
-          const mat = materials.get(node.renderable.materialId);
-          if (!mesh || !mat) return;
-          submissions.push({
-            mesh,
-            material: mat,
-            worldMatrix: node.worldMatrix,
-            castShadow: node.renderable.castShadow,
-          });
-        });
-
-        for (const cloth of meadow.cloths) {
-          submissions.push({
-            mesh: cloth.meshHandle,
-            material: cloth.material,
-            worldMatrix: cloth.worldMatrix,
-            castShadow: true,
-          });
-        }
+        for (const item of fixedItems) submissions.push(item);
 
         const vfxOut = vfx.collectOutputs();
         for (const s of vfxOut.submissions) submissions.push(s);
@@ -439,7 +473,7 @@ async function bootstrap(): Promise<void> {
           vfxOut.billboards,
           vfxOut.beamLines,
           vfxOut.decals,
-          [meadow.grassBatch],
+          grassBatches,
         );
 
         debug.profiler.record({
@@ -459,17 +493,21 @@ async function bootstrap(): Promise<void> {
         if (hudAccum >= 0.2) {
           hudAccum = 0;
           const sum = debug.profiler.getSummary();
+          statGrass.textContent = `${stats.grassBlades.toLocaleString()} 根 · ${stats.grassCalls} DC`;
           statFps.textContent = `${Math.round(sum.fps)} FPS · ${sum.avgFrameMs.toFixed(1)} ms`;
           const gpuTxt = sum.avgGpuFrameMs !== null ? `${sum.avgGpuFrameMs.toFixed(2)}ms` : 'N/A';
           statGpu.textContent = `GPU ${gpuTxt} · ${stats.renderTargetSwitches} RT`;
         }
       },
       dispose: () => {
+        unbindInput?.();
         meadow?.terrain.dispose();
       },
     });
 
   await engine.initialize();
+  // WebGPU replaces the original canvas only after successful setup.
+  const canvas = getEl<HTMLCanvasElement>('viewport');
   updateSunAndGi(Number(rangeSun.value));
 
   const applyPreset = (idx: number): void => {
@@ -553,26 +591,31 @@ async function bootstrap(): Promise<void> {
   rangeSun.addEventListener('input', () => updateSunAndGi(Number(rangeSun.value)));
 
   // Orbit drag + click-on-meadow to guide interactive brass sphere!
-  let dragging = false;
+  let activePointer: number | null = null;
   let downX = 0;
   let downY = 0;
   let lastX = 0;
   let lastY = 0;
   canvas.addEventListener('pointerdown', (e) => {
-    dragging = true;
+    if (activePointer !== null) return;
+    activePointer = e.pointerId;
     downX = lastX = e.clientX;
     downY = lastY = e.clientY;
-    canvas.setPointerCapture(e.pointerId);
+    // bindDomInput already captures this pointer.
+  });
+  canvas.addEventListener('pointercancel', (e) => {
+    if (activePointer === e.pointerId) activePointer = null;
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
+    if (activePointer !== e.pointerId) return;
     camYaw -= (e.clientX - lastX) * 0.006;
     camPitch = clamp(camPitch + (e.clientY - lastY) * 0.005, 0.04, 1.15);
     lastX = e.clientX;
     lastY = e.clientY;
   });
   canvas.addEventListener('pointerup', (e) => {
-    dragging = false;
+    if (activePointer !== e.pointerId) return;
+    activePointer = null;
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
     if (meadow && Math.hypot(e.clientX - downX, e.clientY - downY) < 6) {
       const rect = canvas.getBoundingClientRect();

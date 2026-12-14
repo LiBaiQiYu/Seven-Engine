@@ -90,7 +90,8 @@ void main() {
       if (dist < r && dist > 1e-4) {
         float prog = u_windImpData[i].y;
         float front = prog * r;
-        float ring = exp(-pow((dist - front) / max(r * 0.26, 0.25), 2.0));
+        float offset = (dist - front) / max(r * 0.26, 0.25);
+        float ring = exp(-offset * offset);
         float push = str * ring * (1.0 - prog) * bladeH * 0.16;
         bendXZ.xz += (d / dist) * push;
       }

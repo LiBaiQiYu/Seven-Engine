@@ -132,3 +132,10 @@ _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/chec
   - [ADR-0055](./docs/adr/0055-webgpu-portal.md) — WebGPU 传送门折射
   - [ADR-0056](./docs/adr/0056-webgpu-ribbons.md) — WebGPU 相机朝向 HDR 条带与共享深度
   - [ADR-0057](./docs/adr/0057-webgpu-particle-fx.md) — WebGPU 速度拉伸与元素粒子
+  - [ADR-0058](./docs/adr/0058-webgpu-vfx-showcase.md) — WebGPU 特效广场与双后端交互验收
+  - [ADR-0059](./docs/adr/0059-webgpu-dynamic-mesh.md) — WebGPU 动态网格与布料投影
+  - [ADR-0060](./docs/adr/0060-webgpu-foliage-wind.md) — WebGPU 风动树木与同步投影
+  - [ADR-0061](./docs/adr/0061-webgpu-interactive-grass.md) — WebGPU 实例化交互草地
+  - [ADR-0062](./docs/adr/0062-webgpu-nature-showcase.md) — WebGPU 自然示例与共享云影
+  - [ADR-0063](./docs/adr/0063-webgpu-atmosphere-showcase.md) — WebGPU 大气示例、画质切换与台阶拾取
+  - [ADR-0064](./docs/adr/0064-webgpu-ibl-probe.md) — WebGPU 解析 IBL 展示台与能力面板

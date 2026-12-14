@@ -136,8 +136,9 @@ void main() {
     if (useTriplanar) {
       N = perturbTriplanarNormal(u_normalMap, v_worldPos, geomN, u_stylizedTriplanarScale, u_normalScale);
     } else {
-      vec3 mapN = texture(u_normalMap, uv).xyz;
-      N = perturbNormal(N, v_worldPos, uv, mapN, u_normalScale);
+      // Parallax hits can jump across a crevice. Keep the mesh basis and mip footprint continuous.
+      vec3 mapN = textureGrad(u_normalMap, uv, dFdx(v_uv), dFdy(v_uv)).xyz;
+      N = perturbNormal(N, v_worldPos, v_uv, mapN, u_normalScale);
     }
   }
   if (u_debugViewMode == 1) {

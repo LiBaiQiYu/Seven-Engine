@@ -1,6 +1,8 @@
 import { MAX_GPU_SKIN_JOINTS } from '@ure/renderer-core';
+import { WGSL_FOLIAGE } from './foliage-wind';
 
 export const WGSL_VERTEX_STREAMS = /* wgsl */ `
+${WGSL_FOLIAGE}
 struct Instance {
   @location(7) a:vec4f,
   @location(8) b:vec4f,

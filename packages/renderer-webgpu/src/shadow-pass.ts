@@ -1,4 +1,5 @@
 import type { VertexStreams } from './vertex-streams';
+import { packFoliageWind, WIND_FLOATS } from './foliage-wind';
 import type {
   DrawInstancedShadowCommand,
   DrawShadowCasterCommand,
@@ -24,8 +25,11 @@ interface Slot {
 export class ShadowPass {
   private readonly pipelines = new Map<string, Pipeline>();
   private readonly cutPipelines = new Map<string, Pipeline>();
+  private readonly windPipelines = new Map<string, Pipeline>();
+  private readonly windCutPipelines = new Map<string, Pipeline>();
   private readonly slots: Slot[] = [];
-  private readonly scratch = new Float32Array(36);
+  private readonly withWind = new Float32Array(36 + WIND_FLOATS);
+  private readonly scratch = this.withWind.subarray(0, -WIND_FLOATS);
   private cursor = 0;
   private encoder: GpuCommandEncoderLike | null = null;
   private pass: GpuRenderPassEncoderLike | null = null;
@@ -70,12 +74,28 @@ export class ShadowPass {
         : primitive.layout.static;
     const dissolve = source.material?.dissolve;
     const cut = dissolve && dissolve.progress > 0.001;
-    const cache = cut ? this.cutPipelines : this.pipelines;
+    const foliage = packFoliageWind(
+      this.withWind,
+      command.environment?.wind,
+      source.material?.foliageWind,
+    );
+    const cache = foliage
+      ? cut
+        ? this.windCutPipelines
+        : this.windPipelines
+      : cut
+        ? this.cutPipelines
+        : this.pipelines;
     let pipeline = cache.get(layout.key);
     if (!pipeline) {
       pipeline = this.device.createRenderPipeline({
         layout: 'auto',
-        vertex: { module: this.shader, entryPoint: layout.shadow, buffers: layout.buffers },
+        vertex: {
+          module: this.shader,
+          entryPoint: layout.shadow,
+          buffers: layout.buffers,
+          ...(foliage ? { constants: { foliageEnabled: 1 } } : {}),
+        },
         ...(cut
           ? { fragment: { module: this.shader, entryPoint: 'fs_shadow_dissolve', targets: [] } }
           : {}),
@@ -94,7 +114,7 @@ export class ShadowPass {
     if (!slot) {
       slot = {
         buffer: this.device.createBuffer({
-          size: this.scratch.byteLength,
+          size: this.withWind.byteLength,
           usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
         }),
         groups: new Map(),
@@ -116,7 +136,9 @@ export class ShadowPass {
       this.scratch[32] = dissolve.progress;
       this.scratch[33] = dissolve.noiseScale;
     }
-    this.device.queue.writeBuffer(slot.buffer, 0, this.scratch, 0, cut ? 36 : 32);
+    if (foliage)
+      this.device.queue.writeBuffer(slot.buffer, 0, this.withWind, 0, this.withWind.length);
+    else this.device.queue.writeBuffer(slot.buffer, 0, this.scratch, 0, cut ? 36 : 32);
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, group);
     if (batch) this.streams.bindInstances(pass, batch);
@@ -135,5 +157,7 @@ export class ShadowPass {
     this.slots.length = 0;
     this.pipelines.clear();
     this.cutPipelines.clear();
+    this.windPipelines.clear();
+    this.windCutPipelines.clear();
   }
 }

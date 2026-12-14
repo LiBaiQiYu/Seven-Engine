@@ -44,6 +44,8 @@ body {
   top: max(12px, env(safe-area-inset-top));
   left: max(12px, env(safe-area-inset-left));
   width: min(326px, calc(100vw - 24px));
+  max-height: calc(100% - max(12px, env(safe-area-inset-top)) - 12px);
+  overflow-y: auto;
   background: var(--bg-panel);
   border: 1px solid var(--border-panel);
   border-radius: 12px;
@@ -125,7 +127,7 @@ body {
 
 .toggle-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 6px;
 }
 

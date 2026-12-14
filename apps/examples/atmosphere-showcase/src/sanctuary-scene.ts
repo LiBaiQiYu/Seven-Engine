@@ -4,7 +4,7 @@ import {
   createPlaneGeometry,
   createSphereGeometry,
 } from '@ure/geometry';
-import { clamp } from '@ure/math';
+import { clamp, type Ray, type Vector3 } from '@ure/math';
 import {
   BILLBOARD_INSTANCE_FLOATS,
   type DecalDesc,
@@ -20,7 +20,35 @@ export interface SanctuarySceneData {
   readonly initialDecals: DecalDesc[];
   readonly dustBatch: InstancedBillboardBatch;
   updateAnimatedObjects(dt: number, time: number): void;
-  sampleWalkableHeight(x: number, z: number): number;
+}
+
+// Shared top faces for geometry and picking, highest first along a descending ray.
+const treads = [
+  { id: 'altar-dais', y: 0.96, z: -5.4, width: 6.4, depth: 3.8, dark: false },
+  { id: 'altar-step-3', y: 0.72, z: -3.1, width: 6.8, depth: 1, dark: true },
+  { id: 'altar-step-2', y: 0.48, z: -2.2, width: 7.2, depth: 1, dark: false },
+  { id: 'altar-step-1', y: 0.24, z: -1.3, width: 7.6, depth: 1, dark: true },
+];
+export function pickWalkableSurface(ray: Ray, out: Vector3): boolean {
+  const { origin: o, direction: d } = ray;
+  if (d.y >= -1e-4) return false;
+  for (const step of treads) {
+    const t = (step.y - o.y) / d.y;
+    if (t <= 0.2 || t >= 85) continue;
+    const x = o.x + d.x * t,
+      z = o.z + d.z * t;
+    if (Math.abs(x) <= step.width * 0.5 && Math.abs(z - step.z) <= step.depth * 0.5) {
+      out.set(x, step.y, z);
+      return true;
+    }
+  }
+  const t = -o.y / d.y;
+  if (t <= 0.2 || t >= 85) return false;
+  const x = o.x + d.x * t,
+    z = o.z + d.z * t;
+  if (Math.abs(x) > 80 || Math.abs(z) > 80) return false;
+  out.set(x, 0, z);
+  return true;
 }
 
 function createSandstoneTextures(renderer: ForwardRenderer): {
@@ -271,10 +299,17 @@ export function buildSanctuaryScene(
   addBox('north-arch-lintel', 0.0, 7.8, -12.2, 6.2, 2.1, 1.35, darkStoneMat);
 
   // 6. Stepped Sanctuary Altar Stairs (4 treads: perfect multi-height target for Box Decals!)
-  addBox('altar-step-1', 0, 0.12, -1.3, 7.6, 0.24, 1.0, darkStoneMat);
-  addBox('altar-step-2', 0, 0.24, -2.2, 7.2, 0.48, 1.0, stoneMat);
-  addBox('altar-step-3', 0, 0.36, -3.1, 6.8, 0.72, 1.0, darkStoneMat);
-  addBox('altar-dais', 0, 0.48, -5.4, 6.4, 0.96, 3.8, stoneMat);
+  for (const step of treads)
+    addBox(
+      step.id,
+      0,
+      step.y / 2,
+      step.z,
+      step.width,
+      step.y,
+      step.depth,
+      step.dark ? darkStoneMat : stoneMat,
+    );
   addBox('altar-pedestal', 0, 1.46, -5.0, 1.65, 1.0, 1.65, darkStoneMat);
 
   // Contact-shadow showcase stones & fallen rubble blocks resting directly on courtyard floor
@@ -431,9 +466,10 @@ export function buildSanctuaryScene(
     moteSeeds[i * 4 + 3] = 0.5 + ((i * 17) % 10) * 0.11;
   }
 
+  const up = { x: 0, y: 1, z: 0 };
   const updateAnimatedObjects = (_dt: number, time: number): void => {
     sacredOrb.transform.position.y = 3.05 + Math.sin(time * 1.45) * 0.22;
-    sacredOrb.transform.rotation.fromAxisAngle({ x: 0, y: 1, z: 0 }, time * 0.45);
+    sacredOrb.transform.rotation.fromAxisAngle(up, time * 0.45);
     for (let i = 0; i < shards.length; i++) {
       const sh = shards[i];
       if (!sh) continue;
@@ -464,14 +500,6 @@ export function buildSanctuaryScene(
     }
   };
 
-  const sampleWalkableHeight = (x: number, z: number): number => {
-    if (Math.abs(x) <= 3.2 && z <= -3.5 && z >= -7.3) return 0.96;
-    if (Math.abs(x) <= 3.4 && z <= -2.6 && z > -3.5) return 0.72;
-    if (Math.abs(x) <= 3.6 && z <= -1.7 && z > -2.6) return 0.48;
-    if (Math.abs(x) <= 3.8 && z <= -0.8 && z > -1.7) return 0.24;
-    return 0.0;
-  };
-
   updateAnimatedObjects(0, 0);
-  return { initialDecals, dustBatch, updateAnimatedObjects, sampleWalkableHeight };
+  return { initialDecals, dustBatch, updateAnimatedObjects };
 }

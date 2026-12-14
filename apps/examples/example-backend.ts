@@ -17,8 +17,8 @@ export function exampleBackend(
         const candidate = document.createElement('canvas');
         candidate.id = canvas.id;
         const resize = (vp: ViewportMetrics) => {
-          candidate.width = vp.physicalWidth;
-          candidate.height = vp.physicalHeight;
+          if (candidate.width !== vp.physicalWidth) candidate.width = vp.physicalWidth;
+          if (candidate.height !== vp.physicalHeight) candidate.height = vp.physicalHeight;
         };
         resize(ctx.getViewport());
         try {
@@ -31,7 +31,11 @@ export function exampleBackend(
           close = () => session.dispose();
           session.backend.initialize(ctx.capabilities);
           const off = ctx.events.on('display:resized', ({ viewport }) => resize(viewport));
+          const offQuality = ctx.events.on('display:quality-changed', ({ viewport }) =>
+            resize(viewport),
+          );
           close = () => {
+            offQuality();
             off();
             session.dispose();
           };

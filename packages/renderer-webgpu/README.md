@@ -11,6 +11,20 @@ Universal Realtime Engine (URE) 的 **WebGPU 图形后端原型**（M7 可行性
 
 ## 浏览器验收
 
+运行 `pnpm demo:ibl` 打开解析 IBL 展示台。默认 WebGL2，在地址后加 `?backend=webgpu` 请求 WebGPU。点击能力面板可对比环境高光、组合阴影、单图与级联阴影、SSR 和 TAA。HDR 环境立方体及两种 IBL 阴影仍缺失。运行 `pnpm test:ibl` 检查宽窄屏的画面、提交参数、交互和回退。详见 [ADR-0064](../../docs/adr/0064-webgpu-ibl-probe.md)。
+
+运行 `pnpm demo:atmosphere` 打开大气示例。默认 WebGL2，在地址后加 `?backend=webgpu` 请求 WebGPU。按 C、X、V、B、R 切换级联阴影、接触阴影、体积雾、仅散射视图和 SSR。按 1 至 4 选择画笔并单击地面或台阶。Performance 档关闭后处理，贴花和体积雾等控件随之停用。运行 `pnpm test:atmosphere` 检查交互、画质切换与回退。详见 [ADR-0063](../../docs/adr/0063-webgpu-atmosphere-showcase.md)。
+
+运行 `pnpm demo:nature` 打开自然示例，默认使用 WebGL2。添加 `?backend=webgpu` 请求 WebGPU，标题显示实际后端。按 1 至 4 切换视角，用 WASD 或单击地面操控铜球，按空格释放阵风，按 C 切换云层。运行 `pnpm test:nature` 验证宽屏和窄屏下的双后端及回退。详见 [ADR-0062](../../docs/adr/0062-webgpu-nature-showcase.md)。
+
+运行 `pnpm demo:parity`，打开 `parity.html?scene=grass`。关闭风场后可单独观察踩踏，切换石柱投影、移动云影、光照探针和世界遮罩。开启表面调试可查看草叶法线与粗糙度。详见 [ADR-0061](../../docs/adr/0061-webgpu-interactive-grass.md)。
+
+运行 `pnpm demo:parity`，打开 `parity.html?scene=trees`。推进风动并切换两侧阵风，观察橡树、实例化松树和投影。固定松树后，仅橡树随时间摆动。可切换单图和三级级联阴影。详见 [ADR-0060](../../docs/adr/0060-webgpu-foliage-wind.md)。
+
+运行 `pnpm demo:parity`，打开 `parity.html?scene=cloth`。切换风场和推进风动，检查固定顶边、下摆形变、法线光照及墙面投影。关闭布料投影可单独观察衣料的明暗变化。详见 [ADR-0059](../../docs/adr/0059-webgpu-dynamic-mesh.md)。
+
+运行 `pnpm demo:vfx` 打开特效广场。默认使用 WebGL2，在地址后加 `?backend=webgpu` 请求 WebGPU，标题显示实际后端。按 1、2、3 选择火、冰、雷，点击地面定点施放或按空格在广场中央施放。B 和 P 分别切换电弧束和传送门。运行 `pnpm test:vfx` 检查两种后端、设备申请被拒和 API 缺失时的回退。
+
 打开 `parity.html?scene=particles` 对照火焰、烟雾、火花、冰霜与电弧。切换生命周期、速度拉伸、时间、光照和混合，检查粒子与立柱的软交界。详见 [ADR-0057](../../docs/adr/0057-webgpu-particle-fx.md)。
 
 打开 `parity.html?scene=ribbon` 对照 HDR 条带。切换条带淡出、闪烁、光芯、混合、辉光和正交相机，检查右侧立柱前后的交界与遮挡。详见 [ADR-0056](../../docs/adr/0056-webgpu-ribbons.md)。

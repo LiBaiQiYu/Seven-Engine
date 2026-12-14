@@ -33,6 +33,7 @@ export interface ClothEntry {
 export interface MeadowSceneData {
   readonly heightmap: Heightmap;
   readonly terrain: Terrain;
+  readonly treeCount: number;
   readonly cloths: readonly ClothEntry[];
   readonly grassBatch: GrassBatch;
   readonly trampleTrail: GrassTrampleTrail;
@@ -230,7 +231,7 @@ export function buildMeadowScene(
   });
   materials.set(groundMat.id, groundMat);
 
-  const chunkHandles = new Map<string, MeshHandle>();
+  const chunkItems = new Map<string, RenderSubmissionItem>();
   const identityMat = new Matrix4();
   const appendTerrainSubmissions = (
     cameraPos: Vector3,
@@ -241,18 +242,18 @@ export function buildMeadowScene(
     for (const ch of terrain.getVisibleChunks()) {
       const m = ch.mesh;
       if (!m) continue;
-      let handle = chunkHandles.get(m.id);
-      if (!handle) {
-        handle = renderer.uploadMesh(m);
-        chunkHandles.set(m.id, handle);
+      let item = chunkItems.get(m.id);
+      if (!item) {
+        item = {
+          mesh: renderer.uploadMesh(m),
+          material: groundMat,
+          worldMatrix: identityMat,
+          worldBounds: ch.bounds,
+          castShadow: false,
+        };
+        chunkItems.set(m.id, item);
       }
-      out.push({
-        mesh: handle,
-        material: groundMat,
-        worldMatrix: identityMat,
-        worldBounds: ch.bounds,
-        castShadow: false,
-      });
+      out.push(item);
     }
   };
 
@@ -749,6 +750,7 @@ export function buildMeadowScene(
   return {
     heightmap,
     terrain,
+    treeCount: treeSpecs.length,
     cloths,
     grassBatch,
     trampleTrail,

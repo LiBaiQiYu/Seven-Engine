@@ -124,6 +124,7 @@ export class WebGpuResourceStore {
       totalVertices += p.vertexCount;
     }
 
+    this.releaseMesh(desc.id);
     this.meshes.set(desc.id, { id: desc.id, primitives: prims });
     return {
       id: desc.id,
@@ -133,15 +134,31 @@ export class WebGpuResourceStore {
     };
   }
 
+  public updateMeshVertices(
+    device: GpuDeviceLike,
+    handle: MeshHandle,
+    primitiveIndex: number,
+    vertexData: Float32Array,
+  ): void {
+    const buffer = this.meshes.get(handle.id)?.primitives[primitiveIndex]?.vertexBuffer;
+    if (!buffer || !vertexData.byteLength || vertexData.byteLength > buffer.size) return;
+    // Pass the view directly so a subarray only overwrites the corresponding prefix.
+    device.queue.writeBuffer(buffer, 0, vertexData);
+  }
+
   public destroyMesh(handle: MeshHandle): void {
-    const rec = this.meshes.get(handle.id);
+    this.releaseMesh(handle.id);
+  }
+
+  private releaseMesh(id: string): void {
+    const rec = this.meshes.get(id);
     if (!rec) return;
     for (const p of rec.primitives) {
       p.vertexBuffer.destroy();
       p.skinBuffer?.destroy();
       p.indexBuffer?.destroy();
     }
-    this.meshes.delete(handle.id);
+    this.meshes.delete(id);
   }
 
   public createTexture(device: GpuDeviceLike, desc: TextureDesc): TextureHandle {
@@ -278,13 +295,7 @@ export class WebGpuResourceStore {
   }
 
   public disposeAll(): void {
-    for (const rec of this.meshes.values()) {
-      for (const p of rec.primitives) {
-        p.vertexBuffer.destroy();
-        p.skinBuffer?.destroy();
-        p.indexBuffer?.destroy();
-      }
-    }
+    for (const id of this.meshes.keys()) this.releaseMesh(id);
     for (const rec of this.textures.values()) rec.texture.destroy();
     for (const fb of this.framebuffers.values()) {
       fb.colorTexture.destroy();

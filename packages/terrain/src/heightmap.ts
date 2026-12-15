@@ -1,5 +1,6 @@
 import { EngineError } from '@ure/core';
 import { AABB, SeededRandom, Vector3, clamp, smoothstep } from '@ure/math';
+import { HeightRange } from './height-range';
 
 export interface HeightmapOptions {
   readonly widthSamples: number;
@@ -72,6 +73,30 @@ export class Heightmap {
   public minHeight: number;
   public maxHeight: number;
 
+  private readonly range: HeightRange;
+  private editRevision = 0;
+  private fullRevision = 0;
+  private readonly editedRows = new Map<number, Float64Array>();
+
+  public get revision(): number {
+    return this.editRevision;
+  }
+
+  /** Closed sample rectangle plus the four one-cell normal sampling strips. */
+  public hasEditsSince(revision: number, x0: number, z0: number, x1: number, z1: number): boolean {
+    if (revision < this.fullRevision) return true;
+    for (let z = Math.max(0, z0 - 1); z <= Math.min(z1 + 1, this.cellsZ); z++) {
+      const row = this.editedRows.get(z);
+      if (!row || (row[this.widthSamples] ?? 0) <= revision) continue;
+      const padding = z >= z0 && z <= z1 ? 1 : 0;
+      const end = Math.min(this.cellsX, x1 + padding);
+      for (let x = Math.max(0, x0 - padding); x <= end; x++) {
+        if ((row[x] ?? 0) > revision) return true;
+      }
+    }
+    return false;
+  }
+
   public constructor(options: HeightmapOptions) {
     if (options.widthSamples < 2 || options.depthSamples < 2) {
       throw new EngineError('Heightmap requires at least 2x2 samples.', {
@@ -100,21 +125,22 @@ export class Heightmap {
     this.heights = options.heights;
     this.minHeight = Infinity;
     this.maxHeight = -Infinity;
+    this.range = new HeightRange(this.heights, this.widthSamples, this.depthSamples);
     this.bounds = new AABB();
-    this.recomputeBounds();
+    this.scanBounds();
   }
 
+  /** Publish bulk edits made directly to heights, invalidating all chunk variants. */
   public recomputeBounds(): void {
-    let minH = Infinity;
-    let maxH = -Infinity;
-    const total = this.widthSamples * this.depthSamples;
-    for (let i = 0; i < total; i++) {
-      const h = this.heights[i] ?? 0;
-      if (h < minH) minH = h;
-      if (h > maxH) maxH = h;
-    }
-    this.minHeight = Number.isFinite(minH) ? minH : 0;
-    this.maxHeight = Number.isFinite(maxH) ? maxH : 0;
+    this.scanBounds();
+    this.fullRevision = ++this.editRevision;
+    this.editedRows.clear();
+  }
+
+  private scanBounds(): void {
+    this.range.rebuild();
+    this.minHeight = this.range.min;
+    this.maxHeight = this.range.max;
     this.bounds.min.set(this.originX, this.minHeight, this.originZ);
     this.bounds.max.set(
       this.originX + this.worldWidth,
@@ -130,16 +156,29 @@ export class Heightmap {
   }
 
   public setSample(gx: number, gz: number, height: number): void {
-    if (gx < 0 || gx >= this.widthSamples || gz < 0 || gz >= this.depthSamples) return;
-    this.heights[gz * this.widthSamples + gx] = height;
-    if (height < this.minHeight) {
-      this.minHeight = height;
-      this.bounds.min.y = height;
+    if (
+      !Number.isInteger(gx) ||
+      !Number.isInteger(gz) ||
+      gx < 0 ||
+      gx > this.cellsX ||
+      gz < 0 ||
+      gz > this.cellsZ
+    )
+      return;
+    const index = gz * this.widthSamples + gx;
+    const previous = this.heights[index];
+    const value = Math.fround(height);
+    if (previous === undefined || !Number.isFinite(value) || value === previous) return;
+    this.heights[index] = value;
+    let row = this.editedRows.get(gz);
+    if (!row) {
+      row = new Float64Array(this.widthSamples + 1);
+      this.editedRows.set(gz, row);
     }
-    if (height > this.maxHeight) {
-      this.maxHeight = height;
-      this.bounds.max.y = height;
-    }
+    row[gx] = row[this.widthSamples] = ++this.editRevision;
+    this.range.update(gz, previous, value);
+    this.bounds.min.y = this.minHeight = this.range.min;
+    this.bounds.max.y = this.maxHeight = this.range.max;
   }
 
   public gridToWorldX(gx: number): number {

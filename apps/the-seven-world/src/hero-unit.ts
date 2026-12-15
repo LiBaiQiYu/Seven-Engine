@@ -1,13 +1,3 @@
-import {
-  AnimationClip,
-  AnimationPlayer,
-  AnimationStateMachine,
-  type IAnimationSystem,
-  KeyframeTrack,
-  Skeleton,
-  SkeletonInstance,
-} from '@ure/animation';
-import { type GltfAsset, type GltfImageAsset, parseGlb } from '@ure/assets';
 import { createCapsuleGeometry, createSphereGeometry } from '@ure/geometry';
 import {
   type AbilityCastRequest,
@@ -17,7 +7,7 @@ import {
   type UnitCommandDispatcher,
   evaluateUnitOrder,
 } from '@ure/input';
-import { type ColorLike, type Vec3Like, Vector3, clamp } from '@ure/math';
+import { type ColorLike, DEG_TO_RAD, type Vec3Like, Vector3, clamp } from '@ure/math';
 import { NavPathfinder, type NavPoint2D } from '@ure/nav';
 import { type IParticleSystem, ParticleEmitter } from '@ure/particles';
 import {
@@ -28,6 +18,7 @@ import {
   createStylizedMaterialParams,
 } from '@ure/renderer-core';
 import type { Scene, SceneNode } from '@ure/scene';
+import { type UnitInstanceRecord, instantiateUnitAsset, loadBuildingGlb } from './glb-loader';
 import type { SevenWorldTerrainSystem } from './map-terrain';
 import type { SevenWorldWaterSystem } from './map-water';
 import type { MinionWaveSystem } from './minion-waves';
@@ -167,63 +158,15 @@ const DEFAULT_HERO_ABILITIES: readonly {
   },
 ];
 
-async function decodeHeroImage(
-  image: GltfImageAsset,
-): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array } | null> {
-  if (image.data.byteLength === 0 || typeof createImageBitmap !== 'function') return null;
-  const copy = new Uint8Array(image.data.byteLength);
-  copy.set(image.data);
-  const blob = new Blob([copy], { type: image.mimeType || 'image/png' });
-  const bitmap = await createImageBitmap(blob);
-  const canvas = document.createElement('canvas');
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    bitmap.close();
-    return null;
-  }
-  ctx.drawImage(bitmap, 0, 0);
-  const imgData = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
-  bitmap.close();
-  return {
-    width: imgData.width,
-    height: imgData.height,
-    data: new Uint8Array(imgData.data.buffer, imgData.data.byteOffset, imgData.data.byteLength),
-  };
-}
-
-async function uploadHeroTextures(
-  asset: GltfAsset,
-  renderer: ForwardRenderer,
-): Promise<Map<number, TextureHandle>> {
-  const handles = new Map<number, TextureHandle>();
-  for (let i = 0; i < asset.textures.length; i++) {
-    const tex = asset.textures[i];
-    if (!tex) continue;
-    const img = asset.images[tex.imageIndex];
-    if (!img) continue;
-    const decoded = await decodeHeroImage(img);
-    if (!decoded) continue;
-    const handle = renderer.uploadTexture({
-      id: `${asset.id}:tex:${i}`,
-      width: decoded.width,
-      height: decoded.height,
-      format: 'rgba8',
-      minFilter: tex.sampler.minFilter,
-      magFilter: tex.sampler.magFilter,
-      wrapS: tex.sampler.wrapS,
-      wrapT: tex.sampler.wrapT,
-      generateMipmaps: tex.sampler.minFilter === 'linear',
-      data: decoded.data,
-    });
-    handles.set(i, handle);
-  }
-  return handles;
-}
+const HERO_ASSET_PATH = 'models/UNIT_cosmic_elemental.glb';
+const HERO_VISUAL_SCALE = 1.65;
+const CAST_ANIM_DURATION = 0.42;
+/** Authored halo normal in local `halo` node space: +Z tilted back 8 deg around +X. */
+const HALO_SPIN_AXIS = new Vector3(0, Math.sin(8 * DEG_TO_RAD), Math.cos(8 * DEG_TO_RAD));
 
 export class SevenWorldHeroController {
   public readonly heroId = 'hero-blue-1';
+  public readonly heroName = '虚无之仕';
   public readonly position = new Vector3(-24, 0, 0);
   public readonly abilities: HeroAbilityRuntime[];
 
@@ -234,10 +177,10 @@ export class SevenWorldHeroController {
   public readonly level = 6;
   public inBrush = false;
   public orderLabel = '待命';
+  public auditWarnings = 0;
 
   private readonly scene: Scene;
   private readonly renderer: ForwardRenderer;
-  private readonly animSystem: IAnimationSystem;
   private readonly terrainSys: SevenWorldTerrainSystem;
   private readonly waterSys: SevenWorldWaterSystem | null;
   private readonly config: SevenWorldSceneConfig;
@@ -248,11 +191,8 @@ export class SevenWorldHeroController {
   private readonly projectiles: ActiveProjectile[] = [];
   private readonly targets: MutableTarget[] = [];
 
-  private meshNode: SceneNode | null = null;
-  private heroMaterial: Material | null = null;
-  private skeletonInstance: SkeletonInstance | null = null;
-  private player: AnimationPlayer | null = null;
-  private fsm: AnimationStateMachine | null = null;
+  private unitRecord: UnitInstanceRecord | null = null;
+  private heroMaterials: Material[] = [];
   private minionWaves: MinionWaveSystem | null = null;
 
   private waypoints: NavPoint2D[] = [];
@@ -266,6 +206,11 @@ export class SevenWorldHeroController {
   private rippleAccum = 0;
   private projCounter = 0;
   private simTime = 0;
+  private walkPhase = 0;
+  private moveBlend = 0;
+  private castAnimTimer = 0;
+  private haloAngle = 0;
+  private starsAngle = 0;
 
   private readonly baseMoveSpeed = 10.2;
   private readonly attackRange = 11.5;
@@ -274,7 +219,6 @@ export class SevenWorldHeroController {
   public constructor(
     scene: Scene,
     renderer: ForwardRenderer,
-    animSystem: IAnimationSystem,
     particles: IParticleSystem,
     terrainSys: SevenWorldTerrainSystem,
     waterSys: SevenWorldWaterSystem | null,
@@ -283,7 +227,6 @@ export class SevenWorldHeroController {
   ) {
     this.scene = scene;
     this.renderer = renderer;
-    this.animSystem = animSystem;
     this.terrainSys = terrainSys;
     this.waterSys = waterSys;
     this.config = config;
@@ -330,14 +273,6 @@ export class SevenWorldHeroController {
 
   public getAbilitySlots(): readonly AbilitySlotConfig[] {
     return this.abilities.map((a) => a.slot);
-  }
-
-  public getSkinningMatrices(): Float32Array | undefined {
-    return this.skeletonInstance?.skinMatrices;
-  }
-
-  public getMeshNodeId(): string | null {
-    return this.meshNode?.id ?? null;
   }
 
   public getActiveWaypoints(): readonly NavPoint2D[] {
@@ -408,167 +343,58 @@ export class SevenWorldHeroController {
     };
   }
 
-  public async loadHeroModel(url: string = '/models/pixel-character.glb'): Promise<boolean> {
+  public async loadHeroModel(
+    signal: AbortSignal,
+    sharedTextureCache?: Map<string, TextureHandle>,
+    assetPath: string = HERO_ASSET_PATH,
+  ): Promise<boolean> {
     try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const asset = parseGlb(await res.arrayBuffer(), 'sw:pixel-hero');
-      const meshEntry = asset.meshes[0];
-      const skinAsset = asset.skins[0];
-      if (!meshEntry || !skinAsset) throw new Error('Hero GLB missing mesh or skin');
+      const loaded = await loadBuildingGlb(signal, assetPath, this.renderer, sharedTextureCache);
+      signal.throwIfAborted();
+      this.auditWarnings = loaded.auditWarnings;
 
-      const texHandles = await uploadHeroTextures(asset, this.renderer);
-      const matSrc = asset.materials[0];
-      const albedoTex =
-        matSrc?.baseColorTextureIndex !== undefined
-          ? (texHandles.get(matSrc.baseColorTextureIndex) ?? null)
-          : null;
-      const baseColor = matSrc
-        ? {
-            r: matSrc.baseColor[0],
-            g: matSrc.baseColor[1],
-            b: matSrc.baseColor[2],
-            a: matSrc.baseColor[3],
-          }
-        : { r: 1, g: 1, b: 1, a: 1 };
+      // Preserve the cosmic elemental's fixed palette (nebula / crystal / emerald / soft gold).
+      const record = instantiateUnitAsset(
+        'hero-void-envoy',
+        loaded,
+        'neutral',
+        [],
+        this.config.meta.teamColors,
+        this.scene,
+        this.materials,
+      );
+      this.scene.root.removeChild(record.rootNode);
+      this.rootNode.addChild(record.rootNode);
+      record.rootNode.transform.setScale(HERO_VISUAL_SCALE, HERO_VISUAL_SCALE, HERO_VISUAL_SCALE);
+      record.rootNode.transform.markDirty();
+      this.unitRecord = record;
 
-      const heroMat = new Material({
-        id: 'mat:sw-hero-pixel',
-        name: 'SevenWorldHeroMat',
-        shadingModel: 'pbr',
-        baseColor,
-        baseColorTexture: albedoTex,
-        metallic: matSrc?.metallicFactor ?? 0.08,
-        roughness: matSrc?.roughnessFactor ?? 0.62,
-        alphaMode: 'opaque',
-        castShadow: true,
-        receiveShadow: true,
-        stylized: createStylizedMaterialParams({
-          gradientStrength: 0.45,
+      const matSet = new Set<Material>();
+      record.rootNode.traverse((node) => {
+        if (!node.renderable) return;
+        const mat = this.materials.get(node.renderable.materialId);
+        if (!mat || matSet.has(mat)) return;
+        matSet.add(mat);
+        const isGold = mat.name.toLowerCase().includes('gold');
+        mat.stylized = createStylizedMaterialParams({
+          gradientStrength: 0.18,
           gradientMinY: 0,
-          gradientMaxY: 2.0,
-          gradientBottomColor: { r: 0.72, g: 0.76, b: 0.84, a: 1 },
-          gradientTopColor: { r: 1.15, g: 1.13, b: 1.08, a: 1 },
-          rimColor: { r: 0.34, g: 0.78, b: 1.0, a: 1 },
-          rimIntensity: 0.78,
-          rimPower: 2.7,
+          gradientMaxY: 1.55,
+          gradientBottomColor: { r: 0.78, g: 0.82, b: 0.92, a: 1 },
+          gradientTopColor: { r: 1.12, g: 1.14, b: 1.18, a: 1 },
+          rimColor: isGold
+            ? { r: 1.0, g: 0.86, b: 0.52, a: 1 }
+            : { r: 0.38, g: 0.86, b: 1.0, a: 1 },
+          rimIntensity: 0.48,
+          rimPower: 2.9,
           rimSkyBias: 0.65,
-        }),
+        });
       });
-      this.materials.set(heroMat.id, heroMat);
-      this.heroMaterial = heroMat;
-
-      const meshHandle = this.renderer.uploadMesh(meshEntry);
-      const meshNode = this.scene.createNode(
-        {
-          id: 'sw-hero-mesh',
-          name: 'HeroPixelCharacter',
-          renderable: {
-            meshId: meshHandle.id,
-            materialId: heroMat.id,
-            localBounds: meshEntry.bounds,
-            castShadow: true,
-            receiveShadow: true,
-          },
-        },
-        this.rootNode,
-      );
-      // Scale nicely for the 256m MOBA map (2.4m hero height vs 8-12m towers)
-      meshNode.transform.setScale(1.42, 1.42, 1.42);
-      this.meshNode = meshNode;
-
-      const nodeToJoint = new Map<number, number>();
-      skinAsset.jointNodeIndices.forEach((nodeIdx, jIdx) => nodeToJoint.set(nodeIdx, jIdx));
-
-      const skeleton = new Skeleton(
-        skinAsset.name,
-        skinAsset.jointNodeIndices.map((nodeIdx, jIdx) => {
-          const n = asset.nodes[nodeIdx];
-          const ibm = skinAsset.inverseBindMatrices?.subarray(jIdx * 16, jIdx * 16 + 16);
-          return {
-            name: skinAsset.jointNames[jIdx] ?? `joint-${jIdx}`,
-            parentIndex: skinAsset.parentJointIndices[jIdx] ?? -1,
-            restTranslation: n
-              ? { x: n.translation[0], y: n.translation[1], z: n.translation[2] }
-              : undefined,
-            restRotation: n
-              ? { x: n.rotation[0], y: n.rotation[1], z: n.rotation[2], w: n.rotation[3] }
-              : undefined,
-            restScale: n ? { x: n.scale[0], y: n.scale[1], z: n.scale[2] } : undefined,
-            inverseBindMatrix: ibm,
-          };
-        }),
-      );
-      this.skeletonInstance = new SkeletonInstance(skeleton);
-      this.player = new AnimationPlayer('sw-hero-player', this.skeletonInstance);
-
-      for (const clipAsset of asset.animations) {
-        const tracks = clipAsset.channels
-          .map((ch) => {
-            const boneIndex = nodeToJoint.get(ch.targetNodeIndex);
-            if (boneIndex === undefined) return null;
-            return new KeyframeTrack({
-              boneIndex,
-              property: ch.path,
-              interpolation: ch.interpolation,
-              times: ch.times,
-              values: ch.values,
-            });
-          })
-          .filter((t): t is KeyframeTrack => t !== null);
-        this.player.addClip(
-          new AnimationClip(clipAsset.name, clipAsset.name, tracks, clipAsset.duration),
-        );
-      }
-      this.animSystem.register(this.player);
-
-      const clips = this.player.getClipIds();
-      const idleClip = clips.find((c) => /idle/i.test(c)) ?? clips[0] ?? 'Idle';
-      const walkClip = clips.find((c) => /walk|run/i.test(c)) ?? idleClip;
-      const castClip = clips.find((c) => /wave|attack/i.test(c)) ?? idleClip;
-
-      this.fsm = new AnimationStateMachine(this.player)
-        .addState({ name: 'Idle', clipId: idleClip, wrapMode: 'loop', speed: 1.0 })
-        .addState({ name: 'Walk', clipId: walkClip, wrapMode: 'loop', speed: 1.45 })
-        .addState({ name: 'Cast', clipId: castClip, wrapMode: 'once', speed: 1.55 })
-        .addTransition({
-          from: 'Idle',
-          to: 'Walk',
-          duration: 0.12,
-          condition: (p) => p.getBool('isMoving'),
-        })
-        .addTransition({
-          from: 'Walk',
-          to: 'Idle',
-          duration: 0.16,
-          condition: (p) => !p.getBool('isMoving'),
-        })
-        .addTransition({
-          from: '*',
-          to: 'Cast',
-          duration: 0.09,
-          trigger: 'cast',
-          priority: 10,
-          allowSelfTransition: true,
-        })
-        .addTransition({
-          from: 'Cast',
-          to: 'Walk',
-          duration: 0.12,
-          priority: 5,
-          condition: (p) => p.getBool('isMoving'),
-        })
-        .addTransition({
-          from: 'Cast',
-          to: 'Idle',
-          duration: 0.18,
-          hasExitTime: true,
-          exitTime: 0.65,
-        })
-        .start('Idle', 0);
+      this.heroMaterials = [...matSet];
 
       return true;
     } catch {
+      signal.throwIfAborted();
       const cap = createCapsuleGeometry({ radius: 0.55, length: 1.1, id: 'sw:hero-fallback' });
       const handle = this.renderer.uploadMesh(cap);
       const mat = new Material({
@@ -578,8 +404,8 @@ export class SevenWorldHeroController {
         roughness: 0.45,
       });
       this.materials.set(mat.id, mat);
-      this.heroMaterial = mat;
-      this.meshNode = this.scene.createNode(
+      this.heroMaterials = [mat];
+      const fallbackNode = this.scene.createNode(
         {
           id: 'sw-hero-fallback-node',
           renderable: {
@@ -591,7 +417,7 @@ export class SevenWorldHeroController {
         },
         this.rootNode,
       );
-      this.meshNode.transform.setPosition(0, 1.1, 0);
+      fallbackNode.transform.setPosition(0, 1.1, 0);
       return false;
     }
   }
@@ -612,7 +438,7 @@ export class SevenWorldHeroController {
     this.mana = Math.max(0, this.mana - entry.manaCost);
     entry.cooldownRemaining = entry.cooldownMax;
     this.recallElapsed = -1;
-    this.fsm?.setTrigger('cast');
+    this.castAnimTimer = CAST_ANIM_DURATION;
 
     const dest = req.targetPosition ?? this.position;
     const dx = dest.x - this.position.x;
@@ -844,6 +670,23 @@ export class SevenWorldHeroController {
           (t) => t.id === evalAction.targetId && t.alive,
         );
         if (target) this.tryBasicAttack(target);
+      } else if (evalAction.kind === 'follow') {
+        const ally = this.getTargetableEntities().find(
+          (t) => t.id === evalAction.targetId && t.alive,
+        );
+        if (ally) {
+          this.orderLabel = '跟随友军';
+          const dist = Math.hypot(ally.x - this.position.x, ally.z - this.position.z);
+          if (dist > 2.4) {
+            moving = this.moveAlongPath({ x: ally.x, y: ally.y, z: ally.z }, safeDt);
+          } else {
+            this.waypoints = [];
+          }
+        } else {
+          dispatcher.completeActiveCommand(this.heroId);
+          this.orderLabel = '待命';
+          this.waypoints = [];
+        }
       } else if (orderState.active?.type === 'hold-position') {
         this.orderLabel = '原地保持';
         this.waypoints = [];
@@ -857,10 +700,10 @@ export class SevenWorldHeroController {
     this.inBrush = this.config.brush.some((b) =>
       pointInPolygonXZ(this.position.x, this.position.z, b.polygon),
     );
-    if (this.heroMaterial) {
-      const targetRim = this.inBrush ? 1.45 : this.shieldRemaining > 0 ? 1.65 : 0.78;
-      if (this.heroMaterial.stylized) {
-        this.heroMaterial.stylized = { ...this.heroMaterial.stylized, rimIntensity: targetRim };
+    const targetRim = this.inBrush ? 1.25 : this.shieldRemaining > 0 ? 1.45 : 0.48;
+    for (const mat of this.heroMaterials) {
+      if (mat.stylized) {
+        mat.stylized = { ...mat.stylized, rimIntensity: targetRim };
       }
     }
 
@@ -883,13 +726,98 @@ export class SevenWorldHeroController {
     // Update projectiles
     this.updateProjectiles(safeDt, feedback);
 
-    // Sync transform & skeletal animation FSM
+    // Sync transform & articulated cosmic elemental animation (limbs, halo, orbiting stars)
     this.rootNode.transform.setPosition(this.position.x, this.position.y, this.position.z);
     this.rootNode.transform.rotation.fromAxisAngle(Vector3.UP, this.facingYaw);
     this.rootNode.transform.markDirty();
+    this.updateArticulatedPose(safeDt, moving);
+  }
 
-    this.fsm?.setBool('isMoving', moving);
-    this.fsm?.update(safeDt);
+  private updateArticulatedPose(dt: number, moving: boolean): void {
+    this.castAnimTimer = Math.max(0, this.castAnimTimer - dt);
+    const targetBlend = moving ? 1 : 0;
+    this.moveBlend += (targetBlend - this.moveBlend) * (1 - Math.exp(-dt * 12));
+    if (moving) {
+      const strideSpeed = this.hasteRemaining > 0 ? 12.2 : 8.6;
+      this.walkPhase += dt * strideSpeed;
+    }
+
+    const haloSpeed =
+      this.castAnimTimer > 0
+        ? 4.4
+        : this.recallElapsed >= 0 || this.shieldRemaining > 0
+          ? 2.5
+          : 1.05;
+    const starsSpeed = this.castAnimTimer > 0 || this.recallElapsed >= 0 ? 2.6 : 0.85;
+    this.haloAngle += dt * haloSpeed;
+    this.starsAngle += dt * starsSpeed;
+
+    const record = this.unitRecord;
+    if (!record) return;
+    const nodes = record.namedNodes;
+    const rest = record.restPositions;
+
+    const stride = Math.sin(this.walkPhase) * 0.52 * this.moveBlend;
+    const castArc =
+      this.castAnimTimer > 0 ? Math.sin((this.castAnimTimer / CAST_ANIM_DURATION) * Math.PI) : 0;
+
+    const legL = nodes.get('leg_l');
+    if (legL) {
+      legL.transform.rotation.fromAxisAngle(Vector3.RIGHT, stride);
+      legL.transform.markDirty();
+    }
+    const legR = nodes.get('leg_r');
+    if (legR) {
+      legR.transform.rotation.fromAxisAngle(Vector3.RIGHT, -stride);
+      legR.transform.markDirty();
+    }
+    const armL = nodes.get('arm_l');
+    if (armL) {
+      const leftPitch = -stride * 0.58 - castArc * 0.45 + Math.sin(this.simTime * 2.2) * 0.04;
+      armL.transform.rotation.fromAxisAngle(Vector3.RIGHT, leftPitch);
+      armL.transform.markDirty();
+    }
+    const armR = nodes.get('arm_r');
+    if (armR) {
+      const rightPitch =
+        castArc > 0 ? -castArc * 1.25 : stride * 0.58 + Math.sin(this.simTime * 2.2 + 0.6) * 0.05;
+      armR.transform.rotation.fromAxisAngle(Vector3.RIGHT, rightPitch);
+      armR.transform.markDirty();
+    }
+    const body = nodes.get('body');
+    if (body) {
+      const rPos = rest.get('body');
+      if (rPos) {
+        const idleFloat = Math.sin(this.simTime * 2.4) * 0.022 * (1 - this.moveBlend);
+        const walkBob = Math.abs(Math.sin(this.walkPhase)) * 0.052 * this.moveBlend;
+        body.transform.setPosition(rPos[0], rPos[1] + idleFloat + walkBob, rPos[2]);
+      }
+      body.transform.rotation.fromAxisAngle(Vector3.RIGHT, this.moveBlend * 0.07 + castArc * 0.1);
+      body.transform.markDirty();
+    }
+    const head = nodes.get('head');
+    if (head) {
+      head.transform.rotation.fromAxisAngle(
+        Vector3.UP,
+        Math.sin(this.simTime * 1.5) * 0.07 * (1 - this.moveBlend),
+      );
+      head.transform.markDirty();
+    }
+    const halo = nodes.get('halo');
+    if (halo) {
+      halo.transform.rotation.fromAxisAngle(HALO_SPIN_AXIS, this.haloAngle);
+      halo.transform.markDirty();
+    }
+    const stars = nodes.get('stars');
+    if (stars) {
+      const rPos = rest.get('stars');
+      if (rPos) {
+        const hover = Math.sin(this.simTime * 2.1) * 0.035;
+        stars.transform.setPosition(rPos[0], rPos[1] + hover, rPos[2]);
+      }
+      stars.transform.rotation.fromAxisAngle(Vector3.UP, this.starsAngle);
+      stars.transform.markDirty();
+    }
   }
 
   public appendBillboards(out: InstancedBillboardBatch[]): void {
@@ -998,7 +926,7 @@ export class SevenWorldHeroController {
     if (this.attackCooldown > 0) return;
 
     this.attackCooldown = 0.85;
-    this.fsm?.setTrigger('cast');
+    this.castAnimTimer = CAST_ANIM_DURATION;
     const dirX = dist > 1e-3 ? dx / dist : Math.sin(this.facingYaw);
     const dirZ = dist > 1e-3 ? dz / dist : Math.cos(this.facingYaw);
     this.spawnProjectile(

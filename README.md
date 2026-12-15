@@ -6,14 +6,15 @@
 
 **Universal Realtime Engine — A Zero-Runtime-Dependency 3D / 2.5D / 2D Realtime Game Engine Built from Scratch**
 
-Built with TypeScript Strict Mode and WebGL2 (with an integrated WebGPU prototype backend), Seven-Engine adopts a **modular, data-oriented, loosely coupled, and backend-agnostic** layered architecture to deliver high-performance realtime graphics, optical VFX, spatial navigation, and simulation infrastructure for desktop and mobile browsers.
+Built with TypeScript Strict Mode and dual graphics backends (**WebGL2** as the default production backend and **WebGPU** as an opt-in backend with startup fallback, device-loss recovery, and optional hardware pass timing), Seven-Engine adopts a **modular, data-oriented, loosely coupled, and backend-agnostic** layered architecture to provide deterministic simulation, realtime rendering, spatial navigation, and optical VFX infrastructure for desktop and mobile browsers.
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](./LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x%20Strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](./tsconfig.base.json)
 [![Graphics](https://img.shields.io/badge/Graphics-WebGL2%20%7C%20WebGPU-0EA5E9?style=flat-square&logo=webgl&logoColor=white)](./packages/renderer-webgl2)
 [![Packages](https://img.shields.io/badge/Monorepo-21%20%40ure%2F*%20Packages-6366F1?style=flat-square)](./packages)
 [![Runtime Deps](https://img.shields.io/badge/Runtime%20Deps-Zero%20External-10B981?style=flat-square)](./package.json)
-[![Tests](https://img.shields.io/badge/Vitest-64%20Suites%20%7C%20195%20Tests-22C55E?style=flat-square&logo=vitest&logoColor=white)](./vitest.config.ts)
+[![Tests](https://img.shields.io/badge/Vitest-94%20Suites%20%7C%20270%20Tests-22C55E?style=flat-square&logo=vitest&logoColor=white)](./vitest.config.ts)
+[![ADRs](https://img.shields.io/badge/ADRs-74%20Records-8B5CF6?style=flat-square)](./docs/adr)
 [![Architecture Gate](https://img.shields.io/badge/Arch%20Gate-0%20Errors-F59E0B?style=flat-square)](./tools/check-architecture.mjs)
 [![Node](https://img.shields.io/badge/Node-%3E%3D22.0.0-339933?style=flat-square&logo=node.js&logoColor=white)](./package.json)
 [![pnpm](https://img.shields.io/badge/pnpm-%3E%3D10.0.0-F69220?style=flat-square&logo=pnpm&logoColor=white)](./pnpm-workspace.yaml)
@@ -178,7 +179,7 @@ Built with TypeScript Strict Mode and WebGL2 (with an integrated WebGPU prototyp
     <td width="33.3%" align="center">
       <img src="./docs/assets/screenshots/playground-overview.png" alt="URE Full-System Responsive WebGL2 Playground" width="100%" />
       <br />
-      <strong>Full-System Responsive WebGL2 Playground</strong><br />
+      <strong>Full-System WebGL2 and WebGPU Playground</strong><br />
       <sub>PBR · Skeletal Skinning &amp; Blending · Rigid-Body Physics · Terrain · GPU Particles</sub><br />
       <code>pnpm playground</code>
     </td>
@@ -191,7 +192,7 @@ Built with TypeScript Strict Mode and WebGL2 (with an integrated WebGPU prototyp
 
 ### 1. Modern Realtime Rendering, Stylized PBR & Dynamic Atmosphere (`@ure/renderer-core` / `@ure/renderer-webgl2` / `@ure/renderer-webgpu`)
 
-- **Backend-Agnostic Render Graph & Unified Screen-Space Pipeline**: Unified `IRenderBackend` contract cleanly isolates the production WebGL2 backend and prototype WebGPU backend; `ScreenSpaceDataPipeline`, `SceneColorPyramid`, transient target pooling, and hardware GPU Pass profiling anchor every screen-space effect ([ADR-0019](./docs/adr/0019-screen-space-data-pipeline-render-graph-and-gpu-profiling.md)).
+- **Backend-Agnostic Render Graph & Dual Backends**: Unified `IRenderBackend` contract isolates the default WebGL2 backend (`@ure/renderer-webgl2`) and the opt-in WebGPU backend (`@ure/renderer-webgpu`), supporting startup fallback, device-loss recovery, dynamic mesh vertex restoration, and optional GPU timestamp pass timing across all 10 applications ([ADR-0019](./docs/adr/0019-screen-space-data-pipeline-render-graph-and-gpu-profiling.md), [ADR-0029](./docs/adr/0029-webgpu-parity-lab.md)–[ADR-0069](./docs/adr/0069-mesh-recovery.md)).
 - **Stylized Terrain Splatting, Binary-Search POM & GTAO**: 4-layer height-blended terrain splat shader with seamless triplanar cliff projection, L∞ scale-invariant cotangent-frame Parallax Occlusion Mapping, 8 procedural PBR material presets, top-down stylized unit gradient/Fresnel rim shading, and half-resolution bilateral horizon-based GTAO ([ADR-0025](./docs/adr/0025-dota2-terrain-splat-stylized-materials-and-gtao.md)).
 - **32-Light UBO, Dual 3D LUT Day/Night & GPU Mesh Instancing**: Single-draw `std140` `LightsBlock` UBO supporting up to 32 simultaneous point/spot lights, smooth 256×16 dual 3D LUT Day/Dusk/Night color grading, and generic GPU `InstancedMeshBatch` rendering with instanced CSM shadow casting ([ADR-0026](./docs/adr/0026-dynamic-lights-ubo-lut-daynight-and-instanced-meshes.md)).
 - **CSM Shadows, Volumetric Fog, GI, TAA & Tactical Decals**: 2×2 Atlas 3-cascade CSM with screen-space contact shadows, shadow-coupled Volumetric God Rays, Local Fog Volumes, 3D L2 Spherical Harmonics Light Probe GI, 16× Halton TAA + Motion Vectors + CAS + Bokeh DOF, and depth-projected Box Decals with `fwidth`-AA tactical ground reticles ([ADR-0020](./docs/adr/0020-csm-contact-shadows-volumetric-fog-and-decals.md) / [ADR-0021](./docs/adr/0021-taa-motion-vectors-light-probes-sh-and-cinematic-postfx.md)).
@@ -206,14 +207,14 @@ Built with TypeScript Strict Mode and WebGL2 (with an integrated WebGPU prototyp
 
 - **Zero-GC Navigation & Crowd Avoidance (`@ure/nav`)**: Binary-heap `A*` with octile diagonal corner-cutting prevention and Bresenham line-of-sight string-pulling, BFS/Dijkstra `FlowField` for multi-unit formations, and local reciprocal velocity obstacle (`RVO`) crowd separation ([ADR-0027](./docs/adr/0027-navigation-world-hud-and-web-audio-backend.md)).
 - **2.5D Polar Horizon Forest Viewshed (`@ure/terrain`)**: Exact heightmap elevation/normal/raycast queries, hysteresis chunked LOD switching, `O(rays × R)` polar horizon shadowcasting across elevation ramps and forest tree occluders (4.7× faster than per-cell raymarching, `< 1ms` at `128×128`), and C2 quintic-smoothed organic fog-of-war overlays (`WorldOverlay`).
-- **Pluggable Custom Physics (`@ure/physics`) & Skeletal Animation (`@ure/animation`)**: Fixed-timestep rigid-body simulation with Spatial Hash / SAP broad-phase, `HeightfieldCollider`, collision/trigger events, and `SingularityField` gravitational capture; glTF 2.0 dual CPU/GPU skinning, CrossFade blending, and declarative Animation FSM ([ADR-0005](./docs/adr/0005-physics-architecture-and-pluggable-pipeline.md) / [ADR-0007](./docs/adr/0007-animation-architecture-and-skinning-pipeline.md) / [ADR-0012](./docs/adr/0012-ecs-architecture-heightfield-collider-and-collision-events.md) / [ADR-0013](./docs/adr/0013-animation-fsm-terrain-los-and-world-overlay-mask.md)).
+- **Pluggable Custom Physics (`@ure/physics`) & Skeletal Animation (`@ure/animation`)**: Fixed-timestep rigid-body simulation with zero-steady-allocation Spatial Hash / SAP broad-phase, optional fast sphere-vs-static-box sweep detection, `HeightfieldCollider`, collision/trigger events, and `SingularityField` gravitational capture; glTF 2.0 dual CPU/GPU skinning, CrossFade blending, and declarative Animation FSM ([ADR-0005](./docs/adr/0005-physics-architecture-and-pluggable-pipeline.md), [ADR-0007](./docs/adr/0007-animation-architecture-and-skinning-pipeline.md), [ADR-0012](./docs/adr/0012-ecs-architecture-heightfield-collider-and-collision-events.md), [ADR-0013](./docs/adr/0013-animation-fsm-terrain-los-and-world-overlay-mask.md), [ADR-0072](./docs/adr/0072-sphere-box-sweep.md), [ADR-0073](./docs/adr/0073-spatial-hash-storage.md)).
 - **Sparse-Set ECS, Assets, Spatial Web Audio & World-Space HUD**: Contiguous sparse-set `@ure/ecs`, reference-counted `@ure/assets` (glTF/KTX2), real browser `WebAudioBackend` (`AudioContext` + `PannerNode` HRTF + zero-asset procedural PCM synth with headless mock parity), high-DPI fog-culled world-space combat HUD, and `@ure/debug` profiling tools.
 
 ### 4. Mobile-First & AI-Native Engineering Foundation
 
 - **All-Screen Responsive Design**: All layout, camera, rendering, and input paths are driven by `ViewportMetrics` (logical size, clamped DPR, safe area, orientation) alongside 4 tiered `QualityProfile` presets and dynamic resolution scaling—never assuming fixed resolutions or coupling directly to `window`.
 - **Zero Global Mutable Singletons & Headless Determinism**: Multiple isolated `Engine` instances can run concurrently in the same process; injectable `Clock`, `SeededRandom`, and `ManualFrameDriver` make all non-GPU core logic 100% deterministic under Node/Vitest.
-- **Automated Architecture Guardrails**: `tools/check-architecture.mjs` strictly enforces the unidirectional dependency DAG, blocks cross-package deep imports, and guards file cohesion limits as part of the one-command `pnpm verify` gate.
+- **Automated Quality, Compatibility & Reproducibility Gates**: `tools/check-architecture.mjs` enforces the unidirectional dependency DAG and package-root export boundaries; `pnpm check:clean` validates frozen-lockfile installation, legacy consumer compatibility (`tools/compatibility.test.mjs`), plan integrity (`pnpm check:plan`), and full application builds in an isolated temporary workspace; `tools/compare-cpu.mjs` and `tools/test-first-frame.mjs` provide reproducible interleaved CPU and first-frame startup measurements.
 
 ---
 
@@ -235,24 +236,35 @@ cd Seven-Engine
 # 2. Install workspace dependencies
 pnpm install
 
-# 3. Run the full engineering gate (arch check + TS Strict + ESLint + Prettier + 64 test suites)
+# 3. Run the full engineering gate (arch check + TS Strict + ESLint + Prettier + 94 test suites)
 pnpm verify
+
+# 4. Run clean-environment isolated build, plan, and compatibility checks
+pnpm check:clean
 ```
 
 ### Interactive Demos & Benchmarks
 
-| Command                | Demo / Suite                 | Highlights                                                                                                                      |
-| :--------------------- | :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
-| `pnpm demo:arena`      | **Elevation Arena**          | Flagship MOBA showcase: 4-layer splat terrain, POM, GTAO, 32-light UBO night LUT, `@ure/nav` A*/RVO, polar forest FoW, HUD, SFX |
-| `pnpm demo:nature`     | **Wind & Meadow Sanctuary**  | `@ure/dynamics` 20k GPU-instanced interactive grass, PBD cloth flags/banners, 3-tier wind trees                                 |
-| `pnpm demo:vfx`        | **VFX Foundry**              | `@ure/vfx` Arcane Portal, Tesla Beam, Shockwave Nova, SSS Jade/Amber, 3D Dissolve, Hologram, Volumetric Sky Clouds              |
-| `pnpm demo:gi`         | **Cornell GI & TAA Gallery** | 108-probe L2 SH color-bleed GI, 16× Halton TAA + Motion Vectors + CAS, Bokeh DOF, grading                                       |
-| `pnpm demo:atmosphere` | **Sunlit Sanctuary**         | 3-cascade CSM 2×2 atlas, Contact Shadows, Volumetric God Rays, Local Fog Volumes, Box Decals                                    |
-| `pnpm demo:ssr`        | **SSR Showcase**             | Obsidian mirror, metallic roughness gradient, Gerstner pool, wet stone, 4-Mip Hi-Z diagnostics                                  |
-| `pnpm demo:fluid`      | **Fluid Ocean**              | 4-wave Gerstner ocean, reef caustics, shore foam, interactive ripples, underwater Snell's window                                |
-| `pnpm playground`      | **URE Playground**           | PBR materials, skeletal animation blending, rigid bodies, terrain, GPU particles, spatial audio                                 |
-| `pnpm demo:m0`         | **M0 Headless Demo**         | Minimal GPU-free Node lifecycle loop: initialization, fixed-step ticking, and clean disposal                                    |
-| `pnpm bench`           | **Performance Benchmarks**   | Micro-benchmarks covering `@ure/math`, ECS, physics, terrain, polar viewshed, particles, and M7 stress                          |
+| Command                 | Demo / Suite                 | Highlights                                                                                                                      |
+| :---------------------- | :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm game:seven-world` | **The Seven World (MOBA)**   | Full MOBA prototype: GLB hero/minions/structures, waterfall/river, MOBA semantic input (`@ure/input`), safe-area sync, dual GPU |
+| `pnpm demo:arena`       | **Elevation Arena**          | Flagship MOBA showcase: 4-layer splat terrain, POM, GTAO, 32-light UBO night LUT, `@ure/nav` A*/RVO, polar forest FoW, HUD, SFX |
+| `pnpm demo:nature`      | **Wind & Meadow Sanctuary**  | `@ure/dynamics` 20k GPU-instanced interactive grass, PBD cloth flags/banners, 3-tier wind trees                                 |
+| `pnpm demo:vfx`         | **VFX Foundry**              | `@ure/vfx` Arcane Portal, Tesla Beam, Shockwave Nova, SSS Jade/Amber, 3D Dissolve, Hologram, Volumetric Sky Clouds              |
+| `pnpm demo:gi`          | **Cornell GI & TAA Gallery** | 108-probe L2 SH color-bleed GI, 16× Halton TAA + Motion Vectors + CAS, Bokeh DOF, grading                                       |
+| `pnpm demo:atmosphere`  | **Sunlit Sanctuary**         | 3-cascade CSM 2×2 atlas, Contact Shadows, Volumetric God Rays, Local Fog Volumes, Box Decals                                    |
+| `pnpm demo:ssr`         | **SSR Showcase**             | Obsidian mirror, metallic roughness gradient, Gerstner pool, wet stone, 4-Mip Hi-Z diagnostics                                  |
+| `pnpm demo:fluid`       | **Fluid Ocean**              | 4-wave Gerstner ocean, reef caustics, shore foam, interactive ripples, underwater Snell's window                                |
+| `pnpm demo:ibl`         | **IBL Probe**                | Analytic IBL reference probe and capability gap diagnostic panel                                                                |
+| `pnpm playground`       | **URE Playground**           | PBR materials, skeletal animation blending, rigid bodies, terrain, GPU particles, spatial audio, 2D/2.5D/3D dimension lab       |
+| `pnpm demo:m0`          | **M0 Headless Demo**         | Minimal GPU-free Node lifecycle loop: initialization, fixed-step ticking, and clean disposal                                    |
+| `pnpm bench`            | **Performance Benchmarks**   | Micro-benchmarks covering `@ure/math`, ECS, physics (incl. 120-body active/sleep), terrain, polar viewshed, particles, M7       |
+
+Run `pnpm playground` and open [the WebGPU main scene](http://127.0.0.1:5173/?backend=webgpu). The header shows the active backend. The default is WebGL2, which also handles startup fallback. The main scene requests a replacement device after WebGPU device loss. Run `pnpm test:playground` to exercise both backends and recovery, or `pnpm demo:parity` for the separate side-by-side comparison.
+
+With `pnpm playground` running, open the [dimension lab](http://127.0.0.1:5173/dimensions.html) to pick sprites, swap overlapping layers and inspect perspective meshes. Switch backends and quality tiers in the page. Run `pnpm test:dimensions` to compare the rendered frames and picks.
+
+Run `pnpm game:seven-world` and open [The Seven World on WebGPU](http://127.0.0.1:5182/?backend=webgpu). All ten apps accept `?backend=webgpu&gpuTiming=1` for optional GPU pass timings. Run `pnpm test:world` for gameplay checks, `pnpm test:app-parity` for frame comparisons and `pnpm test:gpu-timing` on timestamp-capable hardware.
 
 ### Minimal Engine Bootstrap Example
 
@@ -309,7 +321,7 @@ Seven-Engine enforces a **strict layered unidirectional dependency DAG** (zero c
 ```mermaid
 flowchart TB
   subgraph L5["Layer 5 · Application & Visual Demos"]
-    APPS["apps/playground · elevation-arena · ssr-showcase · fluid-ocean · atmosphere-showcase · gi-taa-showcase · vfx-showcase · nature-showcase"]
+    APPS["apps/the-seven-world · playground · elevation-arena · ssr-showcase · fluid-ocean · atmosphere-showcase · gi-taa-showcase · vfx-showcase · nature-showcase · ibl-probe"]
   end
 
   subgraph L4["Layer 4 · Engine Systems (Zero Cross-System Coupling)"]
@@ -323,8 +335,8 @@ flowchart TB
 
   subgraph L2["Layer 2 · Pluggable Graphics Backends"]
     direction LR
-    GL2["@ure/renderer-webgl2 (WebGL2 Production)"]
-    WGPU["@ure/renderer-webgpu (WebGPU Prototype)"]
+    GL2["@ure/renderer-webgl2 (WebGL2 Default Backend)"]
+    WGPU["@ure/renderer-webgpu (WebGPU Opt-In Backend)"]
   end
 
   subgraph L3["Layer 3 · Core Foundation (Zero External Runtime Deps)"]
@@ -371,7 +383,7 @@ All 21 internal packages expose stable public contracts solely through their pac
 | `@ure/renderer-core`   | [`packages/renderer-core`](./packages/renderer-core)     | `@ure/math`, `@ure/core`, `@ure/geometry`                       | Backend-agnostic renderer, PBR/stylized materials, LUTs, 32-light UBO, instanced batches & RenderGraph   |
 | `@ure/vfx`             | [`packages/vfx`](./packages/vfx)                         | `@ure/math`, `@ure/core`, `@ure/geometry`, `@ure/renderer-core` | Composable multi-track VFX subsystem (portals, beams, shockwaves, elemental ice/fire/lightning recipes)  |
 | `@ure/renderer-webgl2` | [`packages/renderer-webgl2`](./packages/renderer-webgl2) | `@ure/core`, `@ure/renderer-core`                               | Production WebGL2 backend (4-layer terrain splat, POM, GTAO, CSM, TAA, SSR, water, LUTs, context rescue) |
-| `@ure/renderer-webgpu` | [`packages/renderer-webgpu`](./packages/renderer-webgpu) | `@ure/core`, `@ure/renderer-core`                               | Cross-platform WebGPU backend prototype and capability-detection contract                                |
+| `@ure/renderer-webgpu` | [`packages/renderer-webgpu`](./packages/renderer-webgpu) | `@ure/core`, `@ure/renderer-core`                               | Opt-in WebGPU backend (feature-parity pipelines, device-loss recovery, optional GPU timestamp queries)   |
 
 ---
 
@@ -380,7 +392,8 @@ All 21 internal packages expose stable public contracts solely through their pac
 ```text
 Seven-Engine/
 ├── apps/
-│   ├── playground/                 # Full-system responsive WebGL2 Playground
+│   ├── the-seven-world/            # MOBA application · GLB hero/minions/buildings · MOBA input · dual-backend recovery
+│   ├── playground/                 # WebGL2 and WebGPU Playground + 2D/2.5D/3D Dimension Lab
 │   └── examples/
 │       ├── elevation-arena/        # Flagship MOBA Arena · Terrain Splat · POM · GTAO · Night LUT · @ure/nav · HUD · Audio
 │       ├── ssr-showcase/           # Hi-Z Temporal SSR four-zone showcase & realtime diagnostics
@@ -388,19 +401,20 @@ Seven-Engine/
 │       ├── atmosphere-showcase/    # 3-cascade CSM · Contact Shadows · Volumetric God Rays · Local Fog · Box Decals
 │       ├── gi-taa-showcase/        # 108-probe L2 SH Light Probe GI · 16× Halton TAA · Motion Vectors · Bokeh DOF
 │       ├── vfx-showcase/           # @ure/vfx Foundry · Arcane Portal · Tesla Beam · SSS · Dissolve · Hologram · Clouds
-│       └── nature-showcase/        # @ure/dynamics Wind & Meadow · 20k GPU Grass · PBD Cloth · 3-Tier Dynamic Trees
+│       ├── nature-showcase/        # @ure/dynamics Wind & Meadow · 20k GPU Grass · PBD Cloth · 3-Tier Dynamic Trees
+│       └── ibl-probe/              # Analytic IBL reference probe & capability diagnostic panel
 ├── packages/                       # 21 @ure/* core engine packages under strict unidirectional DAG
 ├── docs/
-│   ├── architecture/               # Master technical architecture specification (URE-TD-001.md)
-│   ├── adr/                        # 27 Architecture Decision Records (ADR-0001 ~ ADR-0027)
-│   ├── api/                        # 22 public module API reference guides
-│   ├── performance/                # 8 hot-path micro-benchmark baseline reports
-│   └── assets/                     # Branding logo, hero banner, and 15 native runtime screenshots
+│   ├── architecture/               # URE-TD-001, URE-PLAN-001, URE-MEMO-001, and WebGPU parity progress
+│   ├── adr/                        # 74 Architecture Decision Records (ADR-0001 ~ ADR-0074)
+│   ├── api/                        # Public module API reference guides
+│   ├── development/                # Iteration manual, task queue (engine-tasks.json), and URE-0001 ~ URE-0014 reports
+│   ├── performance/                # Micro-benchmark baselines, CPU comparison archives, and startup timing datasets
+│   └── assets/                     # Branding logo, hero banner, and native runtime screenshots
 ├── tests/
-│   ├── integration/                # Cross-system end-to-end headless integration tests (Phases 1–9)
-│   └── performance/                # Vitest Bench performance regression suites
-├── tools/
-│   └── check-architecture.mjs      # Automated dependency DAG & module boundary guardrail script
+│   ├── integration/                # Cross-system end-to-end headless integration tests (94 test files / 270 tests)
+│   └── performance/                # Vitest Bench performance regression suites (incl. 120-body active vs sleep)
+├── tools/                          # Architecture gate, clean-env check, CPU replay, browser parity & first-frame probes
 ├── AGENTS.md                       # AI-Native engineering guide & architectural invariants
 ├── LICENSE                         # Apache License 2.0
 ├── README.md                       # English documentation (default)
@@ -412,38 +426,43 @@ Seven-Engine/
 
 ## Milestones & Roadmap
 
-| Phase       | Milestone / Focus                               | Status  | Core Deliverables                                                                                                                        |
-| :---------- | :---------------------------------------------- | :-----: | :--------------------------------------------------------------------------------------------------------------------------------------- |
-| **M0**      | Architecture Foundation                         | ✅ Done | Monorepo, TypeScript Strict, `@ure/math`, `@ure/core`, automated architecture gate                                                       |
-| **M1**      | Rendering Foundation                            | ✅ Done | `@ure/renderer-core`, WebGL2 backend, Scene Graph, Camera, Input, Playground                                                             |
-| **M2**      | Materials & Lighting                            | ✅ Done | Metallic-Roughness PBR, point lights, directional PCF soft shadows, post-processing pipeline                                             |
-| **M3**      | Terrain & Environment                           | ✅ Done | `@ure/terrain` chunked LOD terrain, heightmap raycasting, procedural atmospheric sky                                                     |
-| **M4**      | Physics & Animation                             | ✅ Done | Custom `@ure/physics` rigid bodies/forces, `@ure/animation` skeletal skinning & blending                                                 |
-| **M5**      | Particles & Advanced Rendering                  | ✅ Done | `@ure/particles`, instanced rendering, ACES tone mapping, HDR Bloom, FXAA                                                                |
-| **M6**      | Asset Pipeline & Tooling                        | ✅ Done | `@ure/assets` (glTF/KTX2), `@ure/debug` profiling & overlays, `@ure/audio` spatial audio                                                 |
-| **M7**      | Optimization & Backend Expansion                | ✅ Done | WebGPU backend prototype, worker compute pool, WebGL context-loss recovery, mobile adaptive scaling                                      |
-| **VFX-1**   | MOBA Elevation Vision & FSM                     | ✅ Done | `@ure/ecs`, terrain heightfield colliders, high-ground Viewshed, animation FSM, world-projected masks                                    |
-| **VFX-2**   | Optical Refraction, Black Hole & Soft Particles | ✅ Done | Scene snapshot & depth reconstruction, optical cloaking, Schwarzschild black hole, shield bubbles, heatwaves, soft particles             |
-| **VFX-3**   | Universal Fluid Water & Hi-Z SSR                | ✅ Done | `@ure/water` (Gerstner / caustics / 5-tier wading ripples / underwater view), Hi-Z temporal SSR                                          |
-| **Phase 1** | Unified Render Infrastructure & GPU Profiling   | ✅ Done | `ScreenSpaceDataPipeline`, `SceneColorPyramid`, `RenderGraph`, transient target pool, premultiplied sorting, 4 quality tiers, GPU timing |
-| **Phase 2** | CSM, Contact Shadows, Volumetric Fog & Decals   | ✅ Done | 2×2 Atlas CSM, screen-space Contact Shadows, shadow-coupled Volumetric God Rays, Local Fog Volumes, depth-projected Box Decals           |
-| **Phase 3** | TAA, L2 SH Light Probe GI & Cinematic PostFX    | ✅ Done | 16× Halton TAA + Motion Vectors + CAS, 3D L2 SH Light Probe GI with dynamic rebake, Vogel-disk HDR Bokeh DOF, Chromatic Aberration       |
-| **Phase 4** | Composable `@ure/vfx`, Surface FX & Sky Clouds  | ✅ Done | `@ure/vfx` multi-track VFX subsystem (portals, beams, shockwaves), SSS, 3D Dissolve, Hologram, ray-marched Volumetric Sky Clouds         |
-| **Phase 5** | Natural Dynamics: Grass, Cloth & Wind Trees     | ✅ Done | `@ure/dynamics` unified `WindField`, zero-GC PBD `ClothSimulator`, 20k GPU-instanced interactive grass, 3-tier dynamic trees & shadows   |
-| **Phase 6** | Next-Gen Elemental Particles & HDR Ribbons      | ✅ Done | Dual-blend erosion shaders, 3D velocity stretching, Curl-Noise turbulence, camera-facing HDR ribbons, Ice/Fire/Lightning VFX             |
-| **Phase 7** | Stylized Terrain Splat, PBR Kit & GTAO          | ✅ Done | 4-layer height-blended terrain splat, triplanar cliffs, binary-search POM, 8 procedural PBR presets, stylized unit rim, bilateral GTAO   |
-| **Phase 8** | 32-Light UBO, Dual 3D LUT & Mesh Instancing     | ✅ Done | 32-light `std140` Point/Spot UBO, smooth Day/Dusk/Night 256×16 Dual 3D LUT color grading, generic GPU `InstancedMeshBatch` + CSM shadows |
-| **Phase 9** | `@ure/nav`, Polar Forest Vision, HUD & WebAudio | ✅ Done | Zero-GC `@ure/nav` (A*/FlowField/RVO), 4.7× faster 2.5D Polar Forest Viewshed, MOBA tactical decals, world-space HUD, `WebAudioBackend`  |
+| Phase       | Milestone / Focus                                |  Status  | Core Deliverables                                                                                                                                                           |
+| :---------- | :----------------------------------------------- | :------: | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **M0**      | Architecture Foundation                          | ✅ Done  | Monorepo, TypeScript Strict, `@ure/math`, `@ure/core`, automated architecture gate                                                                                          |
+| **M1**      | Rendering Foundation                             | ✅ Done  | `@ure/renderer-core`, WebGL2 backend, Scene Graph, Camera, Input, Playground                                                                                                |
+| **M2**      | Materials & Lighting                             | ✅ Done  | Metallic-Roughness PBR, point lights, directional PCF soft shadows, post-processing pipeline                                                                                |
+| **M3**      | Terrain & Environment                            | ✅ Done  | `@ure/terrain` chunked LOD terrain, heightmap raycasting, procedural atmospheric sky                                                                                        |
+| **M4**      | Physics & Animation                              | ✅ Done  | Custom `@ure/physics` rigid bodies/forces, `@ure/animation` skeletal skinning & blending                                                                                    |
+| **M5**      | Particles & Advanced Rendering                   | ✅ Done  | `@ure/particles`, instanced rendering, ACES tone mapping, HDR Bloom, FXAA                                                                                                   |
+| **M6**      | Asset Pipeline & Tooling                         | ✅ Done  | `@ure/assets` (glTF/KTX2), `@ure/debug` profiling & overlays, `@ure/audio` spatial audio                                                                                    |
+| **M7**      | Optimization & Backend Expansion                 | ✅ Done  | WebGPU backend prototype, worker compute pool, WebGL context-loss recovery, mobile adaptive scaling                                                                         |
+| **VFX-1**   | MOBA Elevation Vision & FSM                      | ✅ Done  | `@ure/ecs`, terrain heightfield colliders, high-ground Viewshed, animation FSM, world-projected masks                                                                       |
+| **VFX-2**   | Optical Refraction, Black Hole & Soft Particles  | ✅ Done  | Scene snapshot & depth reconstruction, optical cloaking, Schwarzschild black hole, shield bubbles, heatwaves, soft particles                                                |
+| **VFX-3**   | Universal Fluid Water & Hi-Z SSR                 | ✅ Done  | `@ure/water` (Gerstner / caustics / 5-tier wading ripples / underwater view), Hi-Z temporal SSR                                                                             |
+| **Phase 1** | Unified Render Infrastructure & GPU Profiling    | ✅ Done  | `ScreenSpaceDataPipeline`, `SceneColorPyramid`, `RenderGraph`, transient target pool, premultiplied sorting, 4 quality tiers, GPU timing                                    |
+| **Phase 2** | CSM, Contact Shadows, Volumetric Fog & Decals    | ✅ Done  | 2×2 Atlas CSM, screen-space Contact Shadows, shadow-coupled Volumetric God Rays, Local Fog Volumes, depth-projected Box Decals                                              |
+| **Phase 3** | TAA, L2 SH Light Probe GI & Cinematic PostFX     | ✅ Done  | 16× Halton TAA + Motion Vectors + CAS, 3D L2 SH Light Probe GI with dynamic rebake, Vogel-disk HDR Bokeh DOF, Chromatic Aberration                                          |
+| **Phase 4** | Composable `@ure/vfx`, Surface FX & Sky Clouds   | ✅ Done  | `@ure/vfx` multi-track VFX subsystem (portals, beams, shockwaves), SSS, 3D Dissolve, Hologram, ray-marched Volumetric Sky Clouds                                            |
+| **Phase 5** | Natural Dynamics: Grass, Cloth & Wind Trees      | ✅ Done  | `@ure/dynamics` unified `WindField`, zero-GC PBD `ClothSimulator`, 20k GPU-instanced interactive grass, 3-tier dynamic trees & shadows                                      |
+| **Phase 6** | Next-Gen Elemental Particles & HDR Ribbons       | ✅ Done  | Dual-blend erosion shaders, 3D velocity stretching, Curl-Noise turbulence, camera-facing HDR ribbons, Ice/Fire/Lightning VFX                                                |
+| **Phase 7** | Stylized Terrain Splat, PBR Kit & GTAO           | ✅ Done  | 4-layer height-blended terrain splat, triplanar cliffs, binary-search POM, 8 procedural PBR presets, stylized unit rim, bilateral GTAO                                      |
+| **Phase 8** | 32-Light UBO, Dual 3D LUT & Mesh Instancing      | ✅ Done  | 32-light `std140` Point/Spot UBO, smooth Day/Dusk/Night 256×16 Dual 3D LUT color grading, generic GPU `InstancedMeshBatch` + CSM shadows                                    |
+| **Phase 9** | `@ure/nav`, Polar Forest Vision, HUD & WebAudio  | ✅ Done  | Zero-GC `@ure/nav` (A*/FlowField/RVO), 4.7× faster 2.5D Polar Forest Viewshed, MOBA tactical decals, world-space HUD, `WebAudioBackend`                                     |
+| **WebGPU**  | Dual-Backend Parity & Device Recovery (R1–R40)   | ✅ Done  | All 10 apps support `?backend=webgpu`, startup fallback, device-loss recovery, and optional GPU pass timing (`ADR-0029`–`ADR-0068`)                                         |
+| **Quality** | Reliability, Benchmarks & Handover (URE-0001–14) | 🔄 13/14 | Dynamic mesh/terrain/physics/lifecycle fixes (`ADR-0069`–`ADR-0074`), clean CI checks, 120-body CPU & 40-run startup profiling; `URE-0009` awaits mobile & 2nd GPU hardware |
 
 ---
 
 ## Documentation and ADR Index
 
+- [URE-PLAN-001 Long-term design, development and maintenance plan](./docs/architecture/URE-PLAN-001.md) · [Developer and AI agent workflow](./docs/development/agent-iteration.md) · [Current task queue](./docs/development/engine-tasks.json)
+- **Capability Gap & WebGPU Roadmap (Long-Term Memory)**: [URE-MEMO-001](./docs/architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md) · [WebGPU Parity Progress](./docs/architecture/webgpu-progress.md)
 - **AI-Native Engineering Constitution & Invariants**: [AGENTS.md](./AGENTS.md)
 - **Master Technical Architecture Specification**: [docs/architecture/URE-TD-001.md](./docs/architecture/URE-TD-001.md)
+- **Recent Verification & Performance Reports**: [URE-0005 CPU Baseline](./docs/development/ure-0005-cpu.md) · [URE-0011 Safe Area](./docs/development/ure-0011-safe-area.md) · [URE-0012 Physics 120-Body Workload](./docs/development/ure-0012-physics-workload.md) · [URE-0013 First-Frame Profiling](./docs/development/ure-0013-first-frame.md) · [URE-0014 Handover Replay](./docs/development/ure-0014-handover-replay.md)
 
 <details>
-<summary><strong>Architecture Decision Records (ADR-0001 ~ ADR-0027, click to expand)</strong></summary>
+<summary><strong>Architecture Decision Records (ADR-0001 ~ ADR-0074, click to expand core index)</strong></summary>
 
 - [ADR Template](./docs/adr/0000-template.md)
 - [ADR-0001: Custom Math Module & Spatial / Matrix Conventions](./docs/adr/0001-math-conventions.md)
@@ -473,6 +492,9 @@ Seven-Engine/
 - [ADR-0025: 4-Layer Height-Blended Terrain Splat, Triplanar Cliffs, Stylized PBR Materials & Half-Res Bilateral GTAO (Phase 7)](./docs/adr/0025-dota2-terrain-splat-stylized-materials-and-gtao.md)
 - [ADR-0026: 32 Dynamic Point/Spot Lights UBO, Dual 3D LUT Day/Night Grading & Generic GPU Instanced Meshes (Phase 8)](./docs/adr/0026-dynamic-lights-ubo-lut-daynight-and-instanced-meshes.md)
 - [ADR-0027: Zero-GC Navigation (`@ure/nav`: A* / FlowField / RVO), World-Space Combat HUD & Web Audio Spatial Backend (Phase 9)](./docs/adr/0027-navigation-world-hud-and-web-audio-backend.md)
+- [ADR-0028: Reusable MOBA / RTS Semantic Input & Tactical Interaction Framework](./docs/adr/0028-moba-tactical-input-and-interaction-framework.md)
+- `ADR-0029` ~ `ADR-0068`: Dual-Backend WebGPU Parity, Device Recovery & Optional GPU Pass Timing (see [docs/adr/](./docs/adr/) and [AGENTS.md](./AGENTS.md))
+- [ADR-0069: Dynamic Mesh Recovery](./docs/adr/0069-mesh-recovery.md) · [ADR-0070: Terrain Edit Invalidation](./docs/adr/0070-terrain-edit-invalidation.md) · [ADR-0071: Terrain Submissions](./docs/adr/0071-terrain-submissions.md) · [ADR-0072: Sphere-Box Sweep](./docs/adr/0072-sphere-box-sweep.md) · [ADR-0073: Spatial Hash Storage](./docs/adr/0073-spatial-hash-storage.md) · [ADR-0074: Disposal During Initialization](./docs/adr/0074-disposal-during-initialization.md)
 
 </details>
 

@@ -13,15 +13,15 @@
       <div class="loading-card">
         <div class="loading-emblem">7</div>
         <h2>第七世界 · THE SEVEN WORLD</h2>
-        <p id="loading-text">正在加载地形高度场、建筑 GLB 与可操作骨骼英雄…</p>
+        <p id="loading-text">正在加载地形高度场、建筑 GLB 与英雄「虚无之仕」…</p>
       </div>
     </div>
 
     <aside id="hud-top" class="ui-surface" aria-label="The Seven World Control Inspector">
       <div class="hud-header">
         <div>
-          <h1>第七世界 · The Seven World</h1>
-          <p class="subtitle">MOBA 单路峡谷 · GLB 英雄 + 引擎级战术输入架构</p>
+          <h1>第七世界 · The Seven World · <span id="backend">初始化中</span></h1>
+          <p class="subtitle">MOBA 单路峡谷 · 英雄「虚无之仕」+ 引擎级战术输入架构</p>
         </div>
         <button id="btn-toggle-hud" type="button" title="折叠面板">−</button>
       </div>
@@ -90,7 +90,7 @@
 
     <!-- Top-right quick camera bookmarks -->
     <div id="cam-strip" class="ui-surface" aria-label="Quick Camera Bookmarks">
-      <button id="btn-cam-hero" type="button" class="active-gold"><kbd>Space</kbd> 英雄</button>
+      <button id="btn-cam-hero" type="button" class="active-gold"><kbd>Space</kbd> 虚无之仕</button>
       <button id="btn-cam-blue-base" type="button">蓝方基地</button>
       <button id="btn-cam-bridge" type="button">中央石桥</button>
       <button id="btn-cam-waterfall" type="button">河道瀑布</button>
@@ -140,7 +140,7 @@
       </div>
       <div class="score-table">
         <div class="score-row blue">
-          <strong>蓝方 · 星辰使者 (LV.6)</strong><span>K/D/A 0 / 0 / 0 · 经济 1850</span>
+          <strong>蓝方 · 虚无之仕 (LV.6)</strong><span>K/D/A 0 / 0 / 0 · 经济 1850</span>
         </div>
         <div class="score-row red">
           <strong>红方 · 近/远程小兵 + 攻城投石车</strong><span>防御塔 3 · 水晶 1 · 主基地 1</span>
@@ -200,6 +200,6 @@
       <canvas id="minimap-canvas" width="176" height="176"></canvas>
     </div>
 
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/entry.ts"></script>
   </body>
 </html>

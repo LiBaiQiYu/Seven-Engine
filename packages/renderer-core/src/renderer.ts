@@ -1,4 +1,9 @@
-import { type QualityProfile, type ViewportMetrics, createModuleToken } from '@ure/core';
+import {
+  LifecycleStateError,
+  type QualityProfile,
+  type ViewportMetrics,
+  createModuleToken,
+} from '@ure/core';
 import type { Mesh } from '@ure/geometry';
 import { Matrix3 } from '@ure/math';
 import type {
@@ -145,9 +150,13 @@ export class ForwardRenderer {
   }
 
   public uploadMesh(mesh: Mesh, dynamic: boolean = false): MeshHandle {
+    if (this.disposed) throw new LifecycleStateError('Renderer is disposed.');
     return this.resources.uploadMesh(mesh, dynamic);
   }
 
+  /** Upload a nonempty prefix and retain it for recovery. Input may be reused on return.
+   * Use dynamic upload for mutable geometry. Static source arrays must stay immutable.
+   */
   public updateMeshVertices(id: string, primitiveIndex: number, vertexData: Float32Array): boolean {
     return this.resources.updateMeshVertices(id, primitiveIndex, vertexData);
   }
@@ -161,6 +170,7 @@ export class ForwardRenderer {
   }
 
   public uploadTexture(desc: TextureDesc): TextureHandle {
+    if (this.disposed) throw new LifecycleStateError('Renderer is disposed.');
     return this.resources.uploadTexture(desc);
   }
 
@@ -183,9 +193,7 @@ export class ForwardRenderer {
     colorA?: readonly [number, number, number, number],
     colorB?: readonly [number, number, number, number],
   ): TextureHandle {
-    return this.resources.uploadTexture(
-      createCheckerTextureDesc(id, size, squares, colorA, colorB),
-    );
+    return this.uploadTexture(createCheckerTextureDesc(id, size, squares, colorA, colorB));
   }
 
   public createNormalMapTexture(
@@ -194,10 +202,11 @@ export class ForwardRenderer {
     tiles: number = 4,
     strength: number = 2.0,
   ): TextureHandle {
-    return this.resources.uploadTexture(createBevelNormalMapDesc(id, size, tiles, strength));
+    return this.uploadTexture(createBevelNormalMapDesc(id, size, tiles, strength));
   }
 
   public createFramebuffer(desc: FramebufferDesc): FramebufferHandle {
+    if (this.disposed) throw new LifecycleStateError('Renderer is disposed.');
     return this.resources.createFramebuffer(desc);
   }
 

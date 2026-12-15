@@ -36,6 +36,8 @@ describe('M7 Stress & Mobile Optimization Benchmarks', () => {
   });
 
   // 2. 120 dynamic rigid bodies stress step
+  // Preserved verbatim for historical URE-0005 comparison; separated active vs natural-sleep
+  // 120-body workloads live in tests/performance/physics.bench.ts (URE-0012).
   const physics = new PhysicsWorld();
   physics.addBody({ id: 'ground', shape: createPlaneShape(Vector3.UP, 0) });
   for (let i = 0; i < 120; i++) {

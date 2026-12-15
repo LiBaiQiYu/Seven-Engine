@@ -39,6 +39,7 @@ export interface MinimapController {
  * - Right Click: World Command (Move / Attack-Move)
  */
 export function createSevenWorldMinimap(
+  signal: AbortSignal,
   canvas: HTMLCanvasElement,
   config: SevenWorldSceneConfig,
   terrainSys: SevenWorldTerrainSystem,
@@ -188,31 +189,47 @@ export function createSevenWorldMinimap(
     return pxToWorld(rx, ry);
   };
 
-  canvas.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-  });
-  canvas.addEventListener('pointerdown', (e) => {
-    e.stopPropagation();
-    const [wx, wz] = eventToWorld(e);
-    if (e.button === 2) {
+  canvas.addEventListener(
+    'contextmenu',
+    (e) => {
       e.preventDefault();
-      onWorldCommand?.(wx, wz);
-      return;
-    }
-    if (e.button === 0) {
-      draggingLeft = true;
-      canvas.setPointerCapture(e.pointerId);
+    },
+    { signal },
+  );
+  canvas.addEventListener(
+    'pointerdown',
+    (e) => {
+      e.stopPropagation();
+      const [wx, wz] = eventToWorld(e);
+      if (e.button === 2) {
+        e.preventDefault();
+        onWorldCommand?.(wx, wz);
+        return;
+      }
+      if (e.button === 0) {
+        draggingLeft = true;
+        canvas.setPointerCapture(e.pointerId);
+        onCameraNavigate(wx, wz);
+      }
+    },
+    { signal },
+  );
+  canvas.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!draggingLeft) return;
+      const [wx, wz] = eventToWorld(e);
       onCameraNavigate(wx, wz);
-    }
-  });
-  canvas.addEventListener('pointermove', (e) => {
-    if (!draggingLeft) return;
-    const [wx, wz] = eventToWorld(e);
-    onCameraNavigate(wx, wz);
-  });
-  canvas.addEventListener('pointerup', () => {
-    draggingLeft = false;
-  });
+    },
+    { signal },
+  );
+  canvas.addEventListener(
+    'pointerup',
+    () => {
+      draggingLeft = false;
+    },
+    { signal },
+  );
 
   return {
     uvToWorld,

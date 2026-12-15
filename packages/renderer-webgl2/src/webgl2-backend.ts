@@ -162,8 +162,14 @@ export class WebGL2Backend implements IRenderBackend {
     handle: MeshHandle,
     primitiveIndex: number,
     vertexData: Float32Array,
-  ): void {
-    this.store.updateMeshVertices(this.gl, this._contextLost, handle, primitiveIndex, vertexData);
+  ): boolean {
+    return this.store.updateMeshVertices(
+      this.gl,
+      this._contextLost,
+      handle,
+      primitiveIndex,
+      vertexData,
+    );
   }
   public destroyMesh(handle: MeshHandle): void {
     this.store.destroyMesh(this.gl, this._contextLost, handle);

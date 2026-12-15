@@ -1,0 +1,2451 @@
+{
+  "generatedAt": "2026-12-15T07:02:32.070Z",
+  "viewport": "1440x900",
+  "dpr": 1,
+  "roundsPerCell": 5,
+  "totalRuns": 40,
+  "summary": {
+    "dev_cold_webgl2": {
+      "count": 5,
+      "firstFrameSubmitMs": {
+        "median": 9719.4,
+        "min": 9677.8,
+        "max": 9941.4
+      },
+      "firstVisibleFrameMs": {
+        "median": 9726.9,
+        "min": 9684.9,
+        "max": 9949.3
+      },
+      "stagesMedianMs": {
+        "toBootstrapStart": 400.2,
+        "sceneJson": 41.8,
+        "backendAndCoreInit": 5282.9,
+        "terrain": 395.2,
+        "buildings": 287.9,
+        "waterAtmoAnim": 43.3,
+        "vegetation": 196.8,
+        "minions": 18.6,
+        "hero": 34.5,
+        "startToFirstSubmit": 2942.7,
+        "renderSubmitTimeMs": 2925.3,
+        "scriptsUnionMs": 220.4,
+        "assetsUnionMs": 0
+      },
+      "fallbacks": 0,
+      "errors": 0
+    },
+    "dev_cold_webgpu": {
+      "count": 5,
+      "firstFrameSubmitMs": {
+        "median": 1830.9,
+        "min": 1825.1,
+        "max": 1846.7
+      },
+      "firstVisibleFrameMs": {
+        "median": 1837.2,
+        "min": 1831.3,
+        "max": 1853.1
+      },
+      "stagesMedianMs": {
+        "toBootstrapStart": 390.1,
+        "sceneJson": 40.5,
+        "backendAndCoreInit": 383.6,
+        "terrain": 401.1,
+        "buildings": 265.9,
+        "waterAtmoAnim": 45.6,
+        "vegetation": 189.2,
+        "minions": 18.9,
+        "hero": 35.8,
+        "startToFirstSubmit": 24.3,
+        "renderSubmitTimeMs": 8.7,
+        "scriptsUnionMs": 219.5,
+        "assetsUnionMs": 0
+      },
+      "fallbacks": 0,
+      "errors": 0
+    },
+    "dev_warm_webgl2": {
+      "count": 5,
+      "firstFrameSubmitMs": {
+        "median": 1399.9,
+        "min": 1389.6,
+        "max": 1409.5
+      },
+      "firstVisibleFrameMs": {
+        "median": 1407.2,
+        "min": 1398,
+        "max": 1416.2
+      },
+      "stagesMedianMs": {
+        "toBootstrapStart": 254.8,
+        "sceneJson": 37.9,
+        "backendAndCoreInit": 151.9,
+        "terrain": 389.4,
+        "buildings": 233.1,
+        "waterAtmoAnim": 44.9,
+        "vegetation": 190.1,
+        "minions": 12.6,
+        "hero": 31.7,
+        "startToFirstSubmit": 36.9,
+        "renderSubmitTimeMs": 19.8,
+        "scriptsUnionMs": 79.5,
+        "assetsUnionMs": 0
+      },
+      "fallbacks": 0,
+      "errors": 0
+    },
+    "dev_warm_webgpu": {
+      "count": 5,
+      "firstFrameSubmitMs": {
+        "median": 1752.2,
+        "min": 1721.5,
+        "max": 1788.6
+      },
+      "firstVisibleFrameMs": {
+        "median": 1758.6,
+        "min": 1727.8,
+        "max": 1795.4
+      },
+      "stagesMedianMs": {
+        "toBootstrapStart": 263.2,
+        "sceneJson": 41.4,
+        "backendAndCoreInit": 485.3,
+        "terrain": 398.9,
+        "buildings": 244.1,
+        "waterAtmoAnim": 44.9,
+        "vegetation": 185.7,
+        "minions": 12.7,
+        "hero": 29.8,
+        "startToFirstSubmit": 24.1,
+        "renderSubmitTimeMs": 8.3,
+        "scriptsUnionMs": 87.7,
+        "assetsUnionMs": 0
+      },
+      "fallbacks": 0,
+      "errors": 0
+    },
+    "prod_cold_webgl2": {
+      "count": 5,
+      "firstFrameSubmitMs": {
+        "median": 9714.1,
+        "min": 9589.4,
+        "max": 9906
+      },
+      "firstVisibleFrameMs": {
+        "median": 9721.7,
+        "min": 9596.7,
+        "max": 9913.7
+      },
+      "stagesMedianMs": {
+        "toBootstrapStart": 166.5,
+        "sceneJson": 2.8,
+        "backendAndCoreInit": 5525.2,
+        "terrain": 395.7,
+        "buildings": 294.7,
+        "waterAtmoAnim": 43.2,
+        "vegetation": 191.6,
+        "minions": 18.8,
+        "hero": 35.1,
+        "startToFirstSubmit": 2961.1,
+        "renderSubmitTimeMs": 2945.1,
+        "scriptsUnionMs": 7.3,
+        "assetsUnionMs": 58.8
+      },
+      "fallbacks": 0,
+      "errors": 0
+    },
+    "prod_cold_webgpu": {
+      "count": 5,
+      "firstFrameSubmitMs": {
+        "median": 1806.6,
+        "min": 1746.3,
+        "max": 1818.5
+      },
+      "firstVisibleFrameMs": {
+        "median": 1813,
+        "min": 1752.9,
+        "max": 1824.8
+      },
+      "stagesMedianMs": {
+        "toBootstrapStart": 168.5,
+        "sceneJson": 3.6,
+        "backendAndCoreInit": 615.5,
+        "terrain": 396.7,
+        "buildings": 259.9,
+        "waterAtmoAnim": 44.8,
+        "vegetation": 187.3,
+        "minions": 18.3,
+        "hero": 41.3,
+        "startToFirstSubmit": 24,
+        "renderSubmitTimeMs": 8.2,
+        "scriptsUnionMs": 9.6,
+        "assetsUnionMs": 59.3
+      },
+      "fallbacks": 0,
+      "errors": 0
+    },
+    "prod_warm_webgl2": {
+      "count": 5,
+      "firstFrameSubmitMs": {
+        "median": 1291.2,
+        "min": 1274.8,
+        "max": 1317.9
+      },
+      "firstVisibleFrameMs": {
+        "median": 1297.9,
+        "min": 1281.7,
+        "max": 1324.4
+      },
+      "stagesMedianMs": {
+        "toBootstrapStart": 141.1,
+        "sceneJson": 2.2,
+        "backendAndCoreInit": 182,
+        "terrain": 393.9,
+        "buildings": 227.8,
+        "waterAtmoAnim": 44.1,
+        "vegetation": 192.6,
+        "minions": 13.1,
+        "hero": 30.1,
+        "startToFirstSubmit": 36.2,
+        "renderSubmitTimeMs": 20.5,
+        "scriptsUnionMs": 4.4,
+        "assetsUnionMs": 22.5
+      },
+      "fallbacks": 0,
+      "errors": 0
+    },
+    "prod_warm_webgpu": {
+      "count": 5,
+      "firstFrameSubmitMs": {
+        "median": 1741.6,
+        "min": 1626.9,
+        "max": 1758.1
+      },
+      "firstVisibleFrameMs": {
+        "median": 1747.7,
+        "min": 1633.1,
+        "max": 1764.5
+      },
+      "stagesMedianMs": {
+        "toBootstrapStart": 140.6,
+        "sceneJson": 4.1,
+        "backendAndCoreInit": 589.4,
+        "terrain": 396.2,
+        "buildings": 242,
+        "waterAtmoAnim": 46,
+        "vegetation": 183.7,
+        "minions": 12.3,
+        "hero": 34.8,
+        "startToFirstSubmit": 23.7,
+        "renderSubmitTimeMs": 8.3,
+        "scriptsUnionMs": 5.8,
+        "assetsUnionMs": 22.7
+      },
+      "fallbacks": 0,
+      "errors": 0
+    }
+  },
+  "runs": [
+    {
+      "mode": "dev",
+      "cache": "cold",
+      "round": 1,
+      "orderInRound": 1,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T06:59:28.414Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 2925.3,
+      "firstFrameSubmitMs": 9941.4,
+      "firstVisibleFrameMs": 9949.3,
+      "navigation": {
+        "responseEndMs": 125.5,
+        "domInteractiveMs": 149.1,
+        "domContentLoadedMs": 647.6
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 451.4,
+          "firstStartMs": 146.2,
+          "lastEndMs": 632
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 646.9,
+        "sceneJson": 42.1,
+        "backendAndCoreInit": 5330.8,
+        "terrain": 395.2,
+        "buildings": 287.8,
+        "waterAtmoAnim": 43,
+        "vegetation": 180.7,
+        "minions": 18.5,
+        "hero": 36.9,
+        "gameInitTotal": 966.7,
+        "engineInitTotal": 6297.5,
+        "startToFirstSubmit": 2943.4,
+        "submitToVisibleRaf": 7.9
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "cold",
+      "round": 1,
+      "orderInRound": 2,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T06:59:30.894Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 8,
+      "firstFrameSubmitMs": 1841.4,
+      "firstVisibleFrameMs": 1847.6,
+      "navigation": {
+        "responseEndMs": 139.2,
+        "domInteractiveMs": 146,
+        "domContentLoadedMs": 439
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 235.1,
+          "firstStartMs": 143,
+          "lastEndMs": 419.9
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 438.3,
+        "sceneJson": 40.5,
+        "backendAndCoreInit": 383.6,
+        "terrain": 399.8,
+        "buildings": 243.6,
+        "waterAtmoAnim": 45.6,
+        "vegetation": 188.4,
+        "minions": 20.7,
+        "hero": 38.1,
+        "gameInitTotal": 944.5,
+        "engineInitTotal": 1328.1,
+        "startToFirstSubmit": 23.9,
+        "submitToVisibleRaf": 6.2
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "cold",
+      "round": 2,
+      "orderInRound": 1,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T06:59:33.324Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 8.4,
+      "firstFrameSubmitMs": 1846.7,
+      "firstVisibleFrameMs": 1853.1,
+      "navigation": {
+        "responseEndMs": 80.5,
+        "domInteractiveMs": 106.6,
+        "domContentLoadedMs": 387.5
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 211.2,
+          "firstStartMs": 103.7,
+          "lastEndMs": 369.6
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 386.9,
+        "sceneJson": 40.4,
+        "backendAndCoreInit": 427.7,
+        "terrain": 393.8,
+        "buildings": 265.9,
+        "waterAtmoAnim": 46.7,
+        "vegetation": 188.6,
+        "minions": 17.5,
+        "hero": 34.2,
+        "gameInitTotal": 957,
+        "engineInitTotal": 1384.8,
+        "startToFirstSubmit": 24.3,
+        "submitToVisibleRaf": 6.4
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "cold",
+      "round": 2,
+      "orderInRound": 2,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T06:59:43.587Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 2889.7,
+      "firstFrameSubmitMs": 9677.8,
+      "firstVisibleFrameMs": 9684.9,
+      "navigation": {
+        "responseEndMs": 85.8,
+        "domInteractiveMs": 111.5,
+        "domContentLoadedMs": 400.9
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 220.4,
+          "firstStartMs": 108.6,
+          "lastEndMs": 382.2
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 400.2,
+        "sceneJson": 41.8,
+        "backendAndCoreInit": 5340.1,
+        "terrain": 394.9,
+        "buildings": 287.9,
+        "waterAtmoAnim": 43.1,
+        "vegetation": 196.4,
+        "minions": 18.1,
+        "hero": 33.3,
+        "gameInitTotal": 979,
+        "engineInitTotal": 6319.2,
+        "startToFirstSubmit": 2906.1,
+        "submitToVisibleRaf": 7.1
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "cold",
+      "round": 3,
+      "orderInRound": 1,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T06:59:53.940Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 2926.2,
+      "firstFrameSubmitMs": 9719.4,
+      "firstVisibleFrameMs": 9726.9,
+      "navigation": {
+        "responseEndMs": 89.7,
+        "domInteractiveMs": 104.8,
+        "domContentLoadedMs": 383.9
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 217.7,
+          "firstStartMs": 101.7,
+          "lastEndMs": 365.1
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 383.1,
+        "sceneJson": 40.9,
+        "backendAndCoreInit": 5282.9,
+        "terrain": 394.3,
+        "buildings": 361.9,
+        "waterAtmoAnim": 45,
+        "vegetation": 197.3,
+        "minions": 18.6,
+        "hero": 35.1,
+        "gameInitTotal": 1058.7,
+        "engineInitTotal": 6341.6,
+        "startToFirstSubmit": 2942.7,
+        "submitToVisibleRaf": 7.5
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "cold",
+      "round": 3,
+      "orderInRound": 2,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T06:59:56.429Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 8.7,
+      "firstFrameSubmitMs": 1826.6,
+      "firstVisibleFrameMs": 1836.1,
+      "navigation": {
+        "responseEndMs": 83.9,
+        "domInteractiveMs": 106.8,
+        "domContentLoadedMs": 395.6
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 219.5,
+          "firstStartMs": 103.6,
+          "lastEndMs": 376.9
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 394.8,
+        "sceneJson": 43.3,
+        "backendAndCoreInit": 389.9,
+        "terrain": 402.1,
+        "buildings": 252.9,
+        "waterAtmoAnim": 44.7,
+        "vegetation": 191,
+        "minions": 33.4,
+        "hero": 35.5,
+        "gameInitTotal": 965.7,
+        "engineInitTotal": 1355.6,
+        "startToFirstSubmit": 23.2,
+        "submitToVisibleRaf": 9.5
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "cold",
+      "round": 4,
+      "orderInRound": 1,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T06:59:58.850Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 9.3,
+      "firstFrameSubmitMs": 1825.1,
+      "firstVisibleFrameMs": 1831.3,
+      "navigation": {
+        "responseEndMs": 86.6,
+        "domInteractiveMs": 110.7,
+        "domContentLoadedMs": 390.7
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 211,
+          "firstStartMs": 107.6,
+          "lastEndMs": 372.2
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 390.1,
+        "sceneJson": 39.1,
+        "backendAndCoreInit": 374.4,
+        "terrain": 406.3,
+        "buildings": 277.7,
+        "waterAtmoAnim": 46.6,
+        "vegetation": 189.2,
+        "minions": 18.9,
+        "hero": 35.8,
+        "gameInitTotal": 987,
+        "engineInitTotal": 1361.4,
+        "startToFirstSubmit": 25.1,
+        "submitToVisibleRaf": 6.2
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "cold",
+      "round": 4,
+      "orderInRound": 2,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T07:00:09.212Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 2918.5,
+      "firstFrameSubmitMs": 9777.6,
+      "firstVisibleFrameMs": 9784.9,
+      "navigation": {
+        "responseEndMs": 86.4,
+        "domInteractiveMs": 91.7,
+        "domContentLoadedMs": 382.5
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 214.3,
+          "firstStartMs": 88.9,
+          "lastEndMs": 365
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 381.9,
+        "sceneJson": 40.5,
+        "backendAndCoreInit": 5268.5,
+        "terrain": 541.7,
+        "buildings": 296.1,
+        "waterAtmoAnim": 43.3,
+        "vegetation": 199.3,
+        "minions": 22.7,
+        "hero": 34.3,
+        "gameInitTotal": 1142.2,
+        "engineInitTotal": 6410.8,
+        "startToFirstSubmit": 2934.4,
+        "submitToVisibleRaf": 7.3
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "cold",
+      "round": 5,
+      "orderInRound": 1,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:00:19.501Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 2978.1,
+      "firstFrameSubmitMs": 9682.1,
+      "firstVisibleFrameMs": 9689.1,
+      "navigation": {
+        "responseEndMs": 109.7,
+        "domInteractiveMs": 118.2,
+        "domContentLoadedMs": 405.3
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 223.1,
+          "firstStartMs": 114.1,
+          "lastEndMs": 388.2
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 404.5,
+        "sceneJson": 41.8,
+        "backendAndCoreInit": 5229.2,
+        "terrain": 399.6,
+        "buildings": 285.5,
+        "waterAtmoAnim": 43.8,
+        "vegetation": 196.8,
+        "minions": 36.2,
+        "hero": 34.5,
+        "gameInitTotal": 1002.7,
+        "engineInitTotal": 6231.9,
+        "startToFirstSubmit": 2994.3,
+        "submitToVisibleRaf": 7
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "cold",
+      "round": 5,
+      "orderInRound": 2,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:00:21.948Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 9.1,
+      "firstFrameSubmitMs": 1830.9,
+      "firstVisibleFrameMs": 1837.2,
+      "navigation": {
+        "responseEndMs": 88.2,
+        "domInteractiveMs": 96.6,
+        "domContentLoadedMs": 390.5
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 231.7,
+          "firstStartMs": 93.7,
+          "lastEndMs": 375.8
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 389.8,
+        "sceneJson": 43,
+        "backendAndCoreInit": 381.5,
+        "terrain": 401.1,
+        "buildings": 273.6,
+        "waterAtmoAnim": 45.3,
+        "vegetation": 193.7,
+        "minions": 18.6,
+        "hero": 42.2,
+        "gameInitTotal": 980.8,
+        "engineInitTotal": 1362.3,
+        "startToFirstSubmit": 25.2,
+        "submitToVisibleRaf": 6.3
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "warm",
+      "round": 1,
+      "orderInRound": 1,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:00:36.881Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 20.6,
+      "firstFrameSubmitMs": 1409.5,
+      "firstVisibleFrameMs": 1416.2,
+      "navigation": {
+        "responseEndMs": 84.9,
+        "domInteractiveMs": 95,
+        "domContentLoadedMs": 255.5
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 92.1,
+          "firstStartMs": 91.2,
+          "lastEndMs": 244
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 254.8,
+        "sceneJson": 50,
+        "backendAndCoreInit": 147.1,
+        "terrain": 389.4,
+        "buildings": 236.3,
+        "waterAtmoAnim": 44.9,
+        "vegetation": 188.4,
+        "minions": 12.6,
+        "hero": 34.9,
+        "gameInitTotal": 911.1,
+        "engineInitTotal": 1058.3,
+        "startToFirstSubmit": 36.9,
+        "submitToVisibleRaf": 6.7
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "warm",
+      "round": 1,
+      "orderInRound": 2,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:00:39.126Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 7.9,
+      "firstFrameSubmitMs": 1788.6,
+      "firstVisibleFrameMs": 1795.4,
+      "navigation": {
+        "responseEndMs": 92.7,
+        "domInteractiveMs": 99.5,
+        "domContentLoadedMs": 297.4
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 132.8,
+          "firstStartMs": 96.3,
+          "lastEndMs": 285.6
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 296.7,
+        "sceneJson": 52.5,
+        "backendAndCoreInit": 484.1,
+        "terrain": 385.4,
+        "buildings": 248.8,
+        "waterAtmoAnim": 46.3,
+        "vegetation": 192.1,
+        "minions": 13.5,
+        "hero": 30,
+        "gameInitTotal": 921.8,
+        "engineInitTotal": 1405.9,
+        "startToFirstSubmit": 23.2,
+        "submitToVisibleRaf": 6.8
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "warm",
+      "round": 2,
+      "orderInRound": 1,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T07:00:41.313Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 9.1,
+      "firstFrameSubmitMs": 1721.5,
+      "firstVisibleFrameMs": 1727.8,
+      "navigation": {
+        "responseEndMs": 85.6,
+        "domInteractiveMs": 92,
+        "domContentLoadedMs": 263.5
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 105.8,
+          "firstStartMs": 88.9,
+          "lastEndMs": 252.9
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 263.2,
+        "sceneJson": 38.8,
+        "backendAndCoreInit": 470.7,
+        "terrain": 407.1,
+        "buildings": 236.2,
+        "waterAtmoAnim": 44.1,
+        "vegetation": 178.9,
+        "minions": 12.6,
+        "hero": 29.8,
+        "gameInitTotal": 914.5,
+        "engineInitTotal": 1385.3,
+        "startToFirstSubmit": 24.2,
+        "submitToVisibleRaf": 6.3
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "warm",
+      "round": 2,
+      "orderInRound": 2,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T07:00:43.289Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 19.3,
+      "firstFrameSubmitMs": 1399.9,
+      "firstVisibleFrameMs": 1407.2,
+      "navigation": {
+        "responseEndMs": 77.6,
+        "domInteractiveMs": 101.5,
+        "domContentLoadedMs": 251.1
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 77.7,
+          "firstStartMs": 98.7,
+          "lastEndMs": 241.4
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 250.8,
+        "sceneJson": 37.9,
+        "backendAndCoreInit": 152.4,
+        "terrain": 390.1,
+        "buildings": 238.5,
+        "waterAtmoAnim": 44.9,
+        "vegetation": 188.2,
+        "minions": 13.1,
+        "hero": 31.7,
+        "gameInitTotal": 912.8,
+        "engineInitTotal": 1065.2,
+        "startToFirstSubmit": 35.9,
+        "submitToVisibleRaf": 7.3
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "warm",
+      "round": 3,
+      "orderInRound": 1,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:00:45.150Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 19.3,
+      "firstFrameSubmitMs": 1395.2,
+      "firstVisibleFrameMs": 1402.4,
+      "navigation": {
+        "responseEndMs": 79.2,
+        "domInteractiveMs": 108.3,
+        "domContentLoadedMs": 261.6
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 79.1,
+          "firstStartMs": 105.2,
+          "lastEndMs": 250.3
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 261.2,
+        "sceneJson": 36.9,
+        "backendAndCoreInit": 149,
+        "terrain": 385,
+        "buildings": 228.8,
+        "waterAtmoAnim": 44.2,
+        "vegetation": 194.6,
+        "minions": 12.4,
+        "hero": 30.3,
+        "gameInitTotal": 902.1,
+        "engineInitTotal": 1051.2,
+        "startToFirstSubmit": 35.5,
+        "submitToVisibleRaf": 7.2
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "warm",
+      "round": 3,
+      "orderInRound": 2,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:00:47.361Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 8.3,
+      "firstFrameSubmitMs": 1752.2,
+      "firstVisibleFrameMs": 1758.6,
+      "navigation": {
+        "responseEndMs": 79.6,
+        "domInteractiveMs": 90.7,
+        "domContentLoadedMs": 247.6
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 85.5,
+          "firstStartMs": 87.8,
+          "lastEndMs": 237.6
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 247.2,
+        "sceneJson": 43.1,
+        "backendAndCoreInit": 515.3,
+        "terrain": 388.2,
+        "buildings": 248.5,
+        "waterAtmoAnim": 44.9,
+        "vegetation": 185.7,
+        "minions": 12.3,
+        "hero": 28.7,
+        "gameInitTotal": 913.6,
+        "engineInitTotal": 1429,
+        "startToFirstSubmit": 22.6,
+        "submitToVisibleRaf": 6.4
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "warm",
+      "round": 4,
+      "orderInRound": 1,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T07:00:49.587Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 8.1,
+      "firstFrameSubmitMs": 1746.7,
+      "firstVisibleFrameMs": 1755.3,
+      "navigation": {
+        "responseEndMs": 85.9,
+        "domInteractiveMs": 99,
+        "domContentLoadedMs": 261.2
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 87.7,
+          "firstStartMs": 95.9,
+          "lastEndMs": 250.6
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 260.7,
+        "sceneJson": 41.4,
+        "backendAndCoreInit": 494.4,
+        "terrain": 398.9,
+        "buildings": 244.1,
+        "waterAtmoAnim": 46.5,
+        "vegetation": 177.9,
+        "minions": 12.7,
+        "hero": 29.1,
+        "gameInitTotal": 915.5,
+        "engineInitTotal": 1410,
+        "startToFirstSubmit": 24.1,
+        "submitToVisibleRaf": 8.6
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "warm",
+      "round": 4,
+      "orderInRound": 2,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T07:00:51.482Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 22.1,
+      "firstFrameSubmitMs": 1389.6,
+      "firstVisibleFrameMs": 1398,
+      "navigation": {
+        "responseEndMs": 82.4,
+        "domInteractiveMs": 94.4,
+        "domContentLoadedMs": 250
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 79.5,
+          "firstStartMs": 90.5,
+          "lastEndMs": 240.5
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 249.6,
+        "sceneJson": 36.2,
+        "backendAndCoreInit": 152.5,
+        "terrain": 384.7,
+        "buildings": 227.2,
+        "waterAtmoAnim": 45.2,
+        "vegetation": 193.1,
+        "minions": 12.5,
+        "hero": 32.9,
+        "gameInitTotal": 901,
+        "engineInitTotal": 1053.5,
+        "startToFirstSubmit": 39.4,
+        "submitToVisibleRaf": 8.4
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "warm",
+      "round": 5,
+      "orderInRound": 1,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:00:53.392Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 19.8,
+      "firstFrameSubmitMs": 1405.8,
+      "firstVisibleFrameMs": 1413.6,
+      "navigation": {
+        "responseEndMs": 89.2,
+        "domInteractiveMs": 97.8,
+        "domContentLoadedMs": 258.1
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 85.7,
+          "firstStartMs": 94,
+          "lastEndMs": 247.4
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 257.8,
+        "sceneJson": 40,
+        "backendAndCoreInit": 151.9,
+        "terrain": 394.8,
+        "buildings": 233.1,
+        "waterAtmoAnim": 44.2,
+        "vegetation": 190.1,
+        "minions": 12.6,
+        "hero": 28.8,
+        "gameInitTotal": 908.2,
+        "engineInitTotal": 1060.1,
+        "startToFirstSubmit": 37.1,
+        "submitToVisibleRaf": 7.8
+      },
+      "errors": []
+    },
+    {
+      "mode": "dev",
+      "cache": "warm",
+      "round": 5,
+      "orderInRound": 2,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:00:55.677Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 10,
+      "firstFrameSubmitMs": 1755.9,
+      "firstVisibleFrameMs": 1762.2,
+      "navigation": {
+        "responseEndMs": 82.5,
+        "domInteractiveMs": 91.9,
+        "domContentLoadedMs": 263.8
+      },
+      "resources": {
+        "scripts": {
+          "count": 250,
+          "unionMs": 83.8,
+          "firstStartMs": 88.8,
+          "lastEndMs": 251.3
+        },
+        "assets": {
+          "count": 0,
+          "unionMs": 0,
+          "firstStartMs": 0,
+          "lastEndMs": 0
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 263.4,
+        "sceneJson": 38.2,
+        "backendAndCoreInit": 485.3,
+        "terrain": 407.7,
+        "buildings": 242.1,
+        "waterAtmoAnim": 44.8,
+        "vegetation": 189.5,
+        "minions": 12.8,
+        "hero": 30.1,
+        "gameInitTotal": 933,
+        "engineInitTotal": 1418.4,
+        "startToFirstSubmit": 26,
+        "submitToVisibleRaf": 6.3
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "cold",
+      "round": 1,
+      "orderInRound": 1,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:01:06.316Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 2926.7,
+      "firstFrameSubmitMs": 9734.8,
+      "firstVisibleFrameMs": 9743.9,
+      "navigation": {
+        "responseEndMs": 84.8,
+        "domInteractiveMs": 95.6,
+        "domContentLoadedMs": 155
+      },
+      "resources": {
+        "scripts": {
+          "count": 2,
+          "unionMs": 7.9,
+          "firstStartMs": 92.6,
+          "lastEndMs": 100.5
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 145.9,
+          "firstStartMs": 155,
+          "lastEndMs": 6747.5
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 154.2,
+        "sceneJson": 11.2,
+        "backendAndCoreInit": 5547.7,
+        "terrain": 403,
+        "buildings": 364.4,
+        "waterAtmoAnim": 43.2,
+        "vegetation": 181.2,
+        "minions": 26.7,
+        "hero": 38.4,
+        "gameInitTotal": 1062,
+        "engineInitTotal": 6609.8,
+        "startToFirstSubmit": 2943.6,
+        "submitToVisibleRaf": 9.1
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "cold",
+      "round": 1,
+      "orderInRound": 2,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:01:08.703Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 7.5,
+      "firstFrameSubmitMs": 1818.5,
+      "firstVisibleFrameMs": 1824.8,
+      "navigation": {
+        "responseEndMs": 87.7,
+        "domInteractiveMs": 97.6,
+        "domContentLoadedMs": 158.6
+      },
+      "resources": {
+        "scripts": {
+          "count": 3,
+          "unionMs": 9.6,
+          "firstStartMs": 94.2,
+          "lastEndMs": 166.7
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 59.3,
+          "firstStartMs": 158.5,
+          "lastEndMs": 1743.7
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 157.6,
+        "sceneJson": 3.6,
+        "backendAndCoreInit": 669.9,
+        "terrain": 385.3,
+        "buildings": 268.1,
+        "waterAtmoAnim": 43.6,
+        "vegetation": 185.9,
+        "minions": 18.7,
+        "hero": 41.3,
+        "gameInitTotal": 947.4,
+        "engineInitTotal": 1617.3,
+        "startToFirstSubmit": 24,
+        "submitToVisibleRaf": 6.3
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "cold",
+      "round": 2,
+      "orderInRound": 1,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T07:01:11.055Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 11.7,
+      "firstFrameSubmitMs": 1790.1,
+      "firstVisibleFrameMs": 1796.3,
+      "navigation": {
+        "responseEndMs": 89.2,
+        "domInteractiveMs": 118.2,
+        "domContentLoadedMs": 169.5
+      },
+      "resources": {
+        "scripts": {
+          "count": 3,
+          "unionMs": 51.9,
+          "firstStartMs": 114.8,
+          "lastEndMs": 230.9
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 72.8,
+          "firstStartMs": 169.4,
+          "lastEndMs": 1711.9
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 168.5,
+        "sceneJson": 13.9,
+        "backendAndCoreInit": 604.1,
+        "terrain": 398.1,
+        "buildings": 259.9,
+        "waterAtmoAnim": 45.2,
+        "vegetation": 191.2,
+        "minions": 20.4,
+        "hero": 39,
+        "gameInitTotal": 959.1,
+        "engineInitTotal": 1563.2,
+        "startToFirstSubmit": 28.5,
+        "submitToVisibleRaf": 6.2
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "cold",
+      "round": 2,
+      "orderInRound": 2,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T07:01:21.205Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 2916.9,
+      "firstFrameSubmitMs": 9589.4,
+      "firstVisibleFrameMs": 9596.7,
+      "navigation": {
+        "responseEndMs": 97.1,
+        "domInteractiveMs": 114.2,
+        "domContentLoadedMs": 167.2
+      },
+      "resources": {
+        "scripts": {
+          "count": 2,
+          "unionMs": 6.9,
+          "firstStartMs": 110.8,
+          "lastEndMs": 117.7
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 57.7,
+          "firstStartMs": 167.1,
+          "lastEndMs": 6610
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 166.5,
+        "sceneJson": 2.8,
+        "backendAndCoreInit": 5491.8,
+        "terrain": 394.2,
+        "buildings": 291.4,
+        "waterAtmoAnim": 43.2,
+        "vegetation": 191.3,
+        "minions": 18.8,
+        "hero": 35.5,
+        "gameInitTotal": 979.6,
+        "engineInitTotal": 6471.4,
+        "startToFirstSubmit": 2933,
+        "submitToVisibleRaf": 7.3
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "cold",
+      "round": 3,
+      "orderInRound": 1,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:01:31.431Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 2945.1,
+      "firstFrameSubmitMs": 9660.1,
+      "firstVisibleFrameMs": 9667.7,
+      "navigation": {
+        "responseEndMs": 96.8,
+        "domInteractiveMs": 116.3,
+        "domContentLoadedMs": 172
+      },
+      "resources": {
+        "scripts": {
+          "count": 2,
+          "unionMs": 6.4,
+          "firstStartMs": 113.4,
+          "lastEndMs": 119.8
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 60,
+          "firstStartMs": 171.9,
+          "lastEndMs": 6655.6
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 171.2,
+        "sceneJson": 2.8,
+        "backendAndCoreInit": 5526.2,
+        "terrain": 392.1,
+        "buildings": 294.7,
+        "waterAtmoAnim": 43.8,
+        "vegetation": 196,
+        "minions": 18.4,
+        "hero": 32.8,
+        "gameInitTotal": 983,
+        "engineInitTotal": 6509.2,
+        "startToFirstSubmit": 2961.1,
+        "submitToVisibleRaf": 7.6
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "cold",
+      "round": 3,
+      "orderInRound": 2,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:01:33.833Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 8.8,
+      "firstFrameSubmitMs": 1807.1,
+      "firstVisibleFrameMs": 1813.9,
+      "navigation": {
+        "responseEndMs": 88.1,
+        "domInteractiveMs": 117.2,
+        "domContentLoadedMs": 175.3
+      },
+      "resources": {
+        "scripts": {
+          "count": 3,
+          "unionMs": 9,
+          "firstStartMs": 114.4,
+          "lastEndMs": 182.5
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 59.1,
+          "firstStartMs": 175.1,
+          "lastEndMs": 1731.2
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 174.5,
+        "sceneJson": 3,
+        "backendAndCoreInit": 615.9,
+        "terrain": 395.9,
+        "buildings": 280.1,
+        "waterAtmoAnim": 44.2,
+        "vegetation": 187.3,
+        "minions": 17.4,
+        "hero": 42.6,
+        "gameInitTotal": 972.4,
+        "engineInitTotal": 1588.3,
+        "startToFirstSubmit": 25,
+        "submitToVisibleRaf": 6.8
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "cold",
+      "round": 4,
+      "orderInRound": 1,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T07:01:36.186Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 8.2,
+      "firstFrameSubmitMs": 1806.6,
+      "firstVisibleFrameMs": 1813,
+      "navigation": {
+        "responseEndMs": 163,
+        "domInteractiveMs": 171,
+        "domContentLoadedMs": 185.2
+      },
+      "resources": {
+        "scripts": {
+          "count": 3,
+          "unionMs": 8.5,
+          "firstStartMs": 168.1,
+          "lastEndMs": 243.9
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 59.4,
+          "firstStartMs": 185.2,
+          "lastEndMs": 1735.1
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 184.5,
+        "sceneJson": 53.9,
+        "backendAndCoreInit": 585.6,
+        "terrain": 396.7,
+        "buildings": 250.4,
+        "waterAtmoAnim": 45.4,
+        "vegetation": 189.2,
+        "minions": 18.3,
+        "hero": 35.9,
+        "gameInitTotal": 942.3,
+        "engineInitTotal": 1527.9,
+        "startToFirstSubmit": 24,
+        "submitToVisibleRaf": 6.4
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "cold",
+      "round": 4,
+      "orderInRound": 2,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T07:01:46.619Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 3175.7,
+      "firstFrameSubmitMs": 9906,
+      "firstVisibleFrameMs": 9913.7,
+      "navigation": {
+        "responseEndMs": 75.7,
+        "domInteractiveMs": 83.8,
+        "domContentLoadedMs": 148.1
+      },
+      "resources": {
+        "scripts": {
+          "count": 2,
+          "unionMs": 7.3,
+          "firstStartMs": 80.3,
+          "lastEndMs": 87.6
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 58.8,
+          "firstStartMs": 148.1,
+          "lastEndMs": 6668
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 147.1,
+        "sceneJson": 3.6,
+        "backendAndCoreInit": 5525.2,
+        "terrain": 395.8,
+        "buildings": 333.5,
+        "waterAtmoAnim": 42.8,
+        "vegetation": 191.6,
+        "minions": 17.5,
+        "hero": 34.8,
+        "gameInitTotal": 1021.2,
+        "engineInitTotal": 6546.4,
+        "startToFirstSubmit": 3192.3,
+        "submitToVisibleRaf": 7.7
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "cold",
+      "round": 5,
+      "orderInRound": 1,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:01:56.932Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 3013.3,
+      "firstFrameSubmitMs": 9714.1,
+      "firstVisibleFrameMs": 9721.7,
+      "navigation": {
+        "responseEndMs": 94.2,
+        "domInteractiveMs": 113.7,
+        "domContentLoadedMs": 171.6
+      },
+      "resources": {
+        "scripts": {
+          "count": 2,
+          "unionMs": 8.6,
+          "firstStartMs": 110.6,
+          "lastEndMs": 119.2
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 58.4,
+          "firstStartMs": 171.5,
+          "lastEndMs": 6637.8
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 170.8,
+        "sceneJson": 2.8,
+        "backendAndCoreInit": 5524.1,
+        "terrain": 395.7,
+        "buildings": 278,
+        "waterAtmoAnim": 41.7,
+        "vegetation": 194.7,
+        "minions": 19.2,
+        "hero": 35.1,
+        "gameInitTotal": 970.7,
+        "engineInitTotal": 6494.8,
+        "startToFirstSubmit": 3029.7,
+        "submitToVisibleRaf": 7.6
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "cold",
+      "round": 5,
+      "orderInRound": 2,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:01:59.254Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 7.7,
+      "firstFrameSubmitMs": 1746.3,
+      "firstVisibleFrameMs": 1752.9,
+      "navigation": {
+        "responseEndMs": 79.2,
+        "domInteractiveMs": 90.5,
+        "domContentLoadedMs": 150.6
+      },
+      "resources": {
+        "scripts": {
+          "count": 3,
+          "unionMs": 10.5,
+          "firstStartMs": 87.4,
+          "lastEndMs": 157.7
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 58.8,
+          "firstStartMs": 150.5,
+          "lastEndMs": 1670.1
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 149.9,
+        "sceneJson": 2.8,
+        "backendAndCoreInit": 615.5,
+        "terrain": 399.4,
+        "buildings": 242.3,
+        "waterAtmoAnim": 44.8,
+        "vegetation": 186.9,
+        "minions": 18.3,
+        "hero": 42.5,
+        "gameInitTotal": 939.2,
+        "engineInitTotal": 1554.7,
+        "startToFirstSubmit": 23.5,
+        "submitToVisibleRaf": 6.6
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "warm",
+      "round": 1,
+      "orderInRound": 1,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:02:13.593Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 20.3,
+      "firstFrameSubmitMs": 1274.8,
+      "firstVisibleFrameMs": 1282.1,
+      "navigation": {
+        "responseEndMs": 79.9,
+        "domInteractiveMs": 89,
+        "domContentLoadedMs": 142
+      },
+      "resources": {
+        "scripts": {
+          "count": 2,
+          "unionMs": 4.3,
+          "firstStartMs": 85.7,
+          "lastEndMs": 90
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 22.5,
+          "firstStartMs": 141.8,
+          "lastEndMs": 1191.2
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 141.1,
+        "sceneJson": 5,
+        "backendAndCoreInit": 173.8,
+        "terrain": 388.1,
+        "buildings": 227.8,
+        "waterAtmoAnim": 43.3,
+        "vegetation": 193.1,
+        "minions": 13,
+        "hero": 30.4,
+        "gameInitTotal": 902.4,
+        "engineInitTotal": 1076.3,
+        "startToFirstSubmit": 36.2,
+        "submitToVisibleRaf": 7.3
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "warm",
+      "round": 1,
+      "orderInRound": 2,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:02:15.861Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 8.3,
+      "firstFrameSubmitMs": 1758.1,
+      "firstVisibleFrameMs": 1764.5,
+      "navigation": {
+        "responseEndMs": 128.8,
+        "domInteractiveMs": 134.9,
+        "domContentLoadedMs": 184.1
+      },
+      "resources": {
+        "scripts": {
+          "count": 3,
+          "unionMs": 5.4,
+          "firstStartMs": 131.8,
+          "lastEndMs": 190.7
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 22.7,
+          "firstStartMs": 183.9,
+          "lastEndMs": 1682.4
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 183.3,
+        "sceneJson": 4.1,
+        "backendAndCoreInit": 609.7,
+        "terrain": 394.9,
+        "buildings": 240.6,
+        "waterAtmoAnim": 47.4,
+        "vegetation": 184.1,
+        "minions": 12.3,
+        "hero": 37,
+        "gameInitTotal": 921,
+        "engineInitTotal": 1530.7,
+        "startToFirstSubmit": 23.7,
+        "submitToVisibleRaf": 6.4
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "warm",
+      "round": 2,
+      "orderInRound": 1,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T07:02:18.063Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 8,
+      "firstFrameSubmitMs": 1742.5,
+      "firstVisibleFrameMs": 1748.7,
+      "navigation": {
+        "responseEndMs": 122.9,
+        "domInteractiveMs": 137.7,
+        "domContentLoadedMs": 186
+      },
+      "resources": {
+        "scripts": {
+          "count": 3,
+          "unionMs": 5.9,
+          "firstStartMs": 134.8,
+          "lastEndMs": 191.2
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 24.4,
+          "firstStartMs": 186,
+          "lastEndMs": 1667.1
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 185.7,
+        "sceneJson": 1.6,
+        "backendAndCoreInit": 589.4,
+        "terrain": 396.2,
+        "buildings": 242.5,
+        "waterAtmoAnim": 46,
+        "vegetation": 187.7,
+        "minions": 12.3,
+        "hero": 34.8,
+        "gameInitTotal": 925.4,
+        "engineInitTotal": 1514.9,
+        "startToFirstSubmit": 24.1,
+        "submitToVisibleRaf": 6.2
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "warm",
+      "round": 2,
+      "orderInRound": 2,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T07:02:19.920Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 19.3,
+      "firstFrameSubmitMs": 1291.2,
+      "firstVisibleFrameMs": 1297.9,
+      "navigation": {
+        "responseEndMs": 82.5,
+        "domInteractiveMs": 93.8,
+        "domContentLoadedMs": 99.6
+      },
+      "resources": {
+        "scripts": {
+          "count": 2,
+          "unionMs": 4.4,
+          "firstStartMs": 90.9,
+          "lastEndMs": 95.3
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 21.6,
+          "firstStartMs": 99.5,
+          "lastEndMs": 1211.1
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 99.2,
+        "sceneJson": 48.1,
+        "backendAndCoreInit": 181.1,
+        "terrain": 402.5,
+        "buildings": 222.2,
+        "waterAtmoAnim": 46.5,
+        "vegetation": 188.2,
+        "minions": 17.9,
+        "hero": 28.2,
+        "gameInitTotal": 910.3,
+        "engineInitTotal": 1091.4,
+        "startToFirstSubmit": 36.1,
+        "submitToVisibleRaf": 6.7
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "warm",
+      "round": 3,
+      "orderInRound": 1,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:02:21.706Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 20.7,
+      "firstFrameSubmitMs": 1317.9,
+      "firstVisibleFrameMs": 1324.4,
+      "navigation": {
+        "responseEndMs": 102.3,
+        "domInteractiveMs": 126.5,
+        "domContentLoadedMs": 178.1
+      },
+      "resources": {
+        "scripts": {
+          "count": 2,
+          "unionMs": 4.4,
+          "firstStartMs": 123.3,
+          "lastEndMs": 127.7
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 23.3,
+          "firstStartMs": 178,
+          "lastEndMs": 1236.1
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 177.8,
+        "sceneJson": 2.2,
+        "backendAndCoreInit": 182.5,
+        "terrain": 387.3,
+        "buildings": 229.4,
+        "waterAtmoAnim": 43.2,
+        "vegetation": 194.6,
+        "minions": 13.1,
+        "hero": 30.1,
+        "gameInitTotal": 904,
+        "engineInitTotal": 1086.5,
+        "startToFirstSubmit": 35.7,
+        "submitToVisibleRaf": 6.5
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "warm",
+      "round": 3,
+      "orderInRound": 2,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:02:23.802Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 8.5,
+      "firstFrameSubmitMs": 1626.9,
+      "firstVisibleFrameMs": 1633.1,
+      "navigation": {
+        "responseEndMs": 78.7,
+        "domInteractiveMs": 93,
+        "domContentLoadedMs": 141
+      },
+      "resources": {
+        "scripts": {
+          "count": 3,
+          "unionMs": 5.8,
+          "firstStartMs": 89.4,
+          "lastEndMs": 146.5
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 21.7,
+          "firstStartMs": 140.9,
+          "lastEndMs": 1557.5
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 140.6,
+        "sceneJson": 2,
+        "backendAndCoreInit": 531.3,
+        "terrain": 398.4,
+        "buildings": 234.2,
+        "waterAtmoAnim": 44.3,
+        "vegetation": 183.7,
+        "minions": 14.2,
+        "hero": 31.8,
+        "gameInitTotal": 912.8,
+        "engineInitTotal": 1444.1,
+        "startToFirstSubmit": 24.3,
+        "submitToVisibleRaf": 6.2
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "warm",
+      "round": 4,
+      "orderInRound": 1,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T07:02:25.908Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 8,
+      "firstFrameSubmitMs": 1629.7,
+      "firstVisibleFrameMs": 1636.1,
+      "navigation": {
+        "responseEndMs": 83.9,
+        "domInteractiveMs": 94.3,
+        "domContentLoadedMs": 100.1
+      },
+      "resources": {
+        "scripts": {
+          "count": 3,
+          "unionMs": 5.6,
+          "firstStartMs": 91.4,
+          "lastEndMs": 152.4
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 22.5,
+          "firstStartMs": 100,
+          "lastEndMs": 1560
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 99.7,
+        "sceneJson": 48.8,
+        "backendAndCoreInit": 529.2,
+        "terrain": 395.4,
+        "buildings": 242,
+        "waterAtmoAnim": 45.5,
+        "vegetation": 181,
+        "minions": 12.2,
+        "hero": 30.9,
+        "gameInitTotal": 913.4,
+        "engineInitTotal": 1442.6,
+        "startToFirstSubmit": 22.6,
+        "submitToVisibleRaf": 6.4
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "warm",
+      "round": 4,
+      "orderInRound": 2,
+      "pairOrder": "webgpu->webgl2",
+      "startedAt": "2026-12-15T07:02:27.692Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 21.4,
+      "firstFrameSubmitMs": 1315.4,
+      "firstVisibleFrameMs": 1322.4,
+      "navigation": {
+        "responseEndMs": 82.5,
+        "domInteractiveMs": 93.4,
+        "domContentLoadedMs": 143.3
+      },
+      "resources": {
+        "scripts": {
+          "count": 2,
+          "unionMs": 4.4,
+          "firstStartMs": 90.3,
+          "lastEndMs": 94.7
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 23.1,
+          "firstStartMs": 143.3,
+          "lastEndMs": 1227.7
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 143,
+        "sceneJson": 1.9,
+        "backendAndCoreInit": 194,
+        "terrain": 400.8,
+        "buildings": 232.8,
+        "waterAtmoAnim": 44.2,
+        "vegetation": 192,
+        "minions": 13.6,
+        "hero": 31,
+        "gameInitTotal": 921.6,
+        "engineInitTotal": 1115.6,
+        "startToFirstSubmit": 38.9,
+        "submitToVisibleRaf": 7
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "warm",
+      "round": 5,
+      "orderInRound": 1,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:02:29.439Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgl2",
+      "backend": "webgl2",
+      "label": "WebGL2",
+      "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 20.5,
+      "firstFrameSubmitMs": 1275,
+      "firstVisibleFrameMs": 1281.7,
+      "navigation": {
+        "responseEndMs": 80.1,
+        "domInteractiveMs": 89.8,
+        "domContentLoadedMs": 137.2
+      },
+      "resources": {
+        "scripts": {
+          "count": 2,
+          "unionMs": 4.2,
+          "firstStartMs": 86.8,
+          "lastEndMs": 91
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 21.9,
+          "firstStartMs": 137.2,
+          "lastEndMs": 1191.4
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 136.9,
+        "sceneJson": 1.5,
+        "backendAndCoreInit": 182,
+        "terrain": 393.9,
+        "buildings": 222,
+        "waterAtmoAnim": 44.1,
+        "vegetation": 192.6,
+        "minions": 12.7,
+        "hero": 29.4,
+        "gameInitTotal": 901.7,
+        "engineInitTotal": 1083.7,
+        "startToFirstSubmit": 36.6,
+        "submitToVisibleRaf": 6.7
+      },
+      "errors": []
+    },
+    {
+      "mode": "prod",
+      "cache": "warm",
+      "round": 5,
+      "orderInRound": 2,
+      "pairOrder": "webgl2->webgpu",
+      "startedAt": "2026-12-15T07:02:31.654Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "requested": "webgpu",
+      "backend": "webgpu",
+      "label": "WebGPU",
+      "hardware": "nvidia",
+      "fallback": false,
+      "nonEmpty": true,
+      "drawCalls": 610,
+      "triangles": 1623290,
+      "renderSubmitTimeMs": 8.3,
+      "firstFrameSubmitMs": 1741.6,
+      "firstVisibleFrameMs": 1747.7,
+      "navigation": {
+        "responseEndMs": 73.7,
+        "domInteractiveMs": 86.7,
+        "domContentLoadedMs": 92.4
+      },
+      "resources": {
+        "scripts": {
+          "count": 3,
+          "unionMs": 5.9,
+          "firstStartMs": 83.4,
+          "lastEndMs": 144.5
+        },
+        "assets": {
+          "count": 16,
+          "unionMs": 28.5,
+          "firstStartMs": 92.4,
+          "lastEndMs": 1666.7
+        }
+      },
+      "stagesMs": {
+        "toBootstrapStart": 92,
+        "sceneJson": 48.9,
+        "backendAndCoreInit": 617.4,
+        "terrain": 405.7,
+        "buildings": 248,
+        "waterAtmoAnim": 47.1,
+        "vegetation": 182.4,
+        "minions": 12.6,
+        "hero": 43.4,
+        "gameInitTotal": 943.9,
+        "engineInitTotal": 1561.4,
+        "startToFirstSubmit": 23.7,
+        "submitToVisibleRaf": 6.1
+      },
+      "errors": []
+    }
+  ]
+}

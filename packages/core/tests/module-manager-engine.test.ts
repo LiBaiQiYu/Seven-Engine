@@ -15,6 +15,85 @@ import {
 } from '@ure/core';
 
 describe('ModuleManager & Engine lifecycle', () => {
+  it.each(['resolve', 'reject', 'publish'])('keeps disposal terminal on late %s', async (mode) => {
+    const engine = new Engine({ config: { logLevel: LogLevel.Silent } });
+    const token = createModuleToken<number>('late');
+    const log: string[] = [];
+    engine
+      .registerModule({
+        name: 'first',
+        initialize() {},
+        dispose() {
+          log.push('first');
+        },
+      })
+      .registerModule({
+        name: 'pending',
+        provides: mode === 'publish' ? [token] : [],
+        async initialize(ctx) {
+          await Promise.resolve();
+          if (mode === 'reject') throw Error('late');
+          if (mode === 'publish') ctx.registerService(token, 1);
+        },
+        dispose() {
+          log.push('pending');
+        },
+      })
+      .registerModule({
+        name: 'last',
+        initialize() {
+          log.push('last');
+        },
+        dispose() {},
+      });
+    const pending = engine.initialize();
+    await Promise.resolve();
+    engine.dispose();
+    await expect(pending).rejects.toThrow();
+    expect(engine.state).toBe('disposed');
+    expect(engine.tryResolve(token)).toBeUndefined();
+    expect(engine.getModuleInitializationOrder()).toEqual([]);
+    expect(log).toEqual(mode === 'resolve' ? ['first', 'pending'] : ['first']);
+  });
+
+  it('blocks late registration through a captured resource registry', async () => {
+    const engine = new Engine({ config: { logLevel: LogLevel.Silent } });
+    const resources = engine.resources;
+    const late = Promise.resolve().then(() =>
+      resources.register({ isDisposed: false, dispose() {} }),
+    );
+    engine.dispose();
+    await expect(late).rejects.toThrow(/disposed/);
+    expect(resources.size).toBe(0);
+  });
+
+  it('stops initialization when a module observer disposes the engine', async () => {
+    const engine = new Engine({ config: { logLevel: LogLevel.Silent } });
+    const calls: string[] = [];
+    for (const name of ['a', 'b'])
+      engine.registerModule({
+        name,
+        initialize() {
+          calls.push(name);
+        },
+        dispose() {
+          calls.push('-' + name);
+        },
+      });
+    engine.events.on('module:initialized', () => engine.dispose());
+    await expect(engine.initialize()).rejects.toThrow();
+    expect(calls).toEqual(['a', '-a']);
+    expect(engine.state).toBe('disposed');
+  });
+
+  it('rejects disposal between module completion and engine publication', async () => {
+    const engine = new Engine({ config: { logLevel: LogLevel.Silent } });
+    const pending = engine.initialize();
+    engine.dispose();
+    await expect(pending).rejects.toThrow(LifecycleStateError);
+    expect(engine.state).toBe('disposed');
+  });
+
   it('initializes in topological dependency order and disposes in strict reverse order', async () => {
     const events: string[] = [];
     const engine = new Engine({

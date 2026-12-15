@@ -38,7 +38,11 @@ export default defineConfig({
   build: {
     outDir: resolve(appDir, 'dist'),
     rollupOptions: {
-      input: { main: resolve(appDir, 'index.html'), parity: resolve(appDir, 'parity.html') },
+      input: {
+        dimensions: resolve(appDir, 'dimensions.html'),
+        main: resolve(appDir, 'index.html'),
+        parity: resolve(appDir, 'parity.html'),
+      },
     },
     emptyOutDir: true,
     target: 'es2022',

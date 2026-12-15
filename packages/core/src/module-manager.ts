@@ -1,5 +1,6 @@
 import type { EngineContext } from './engine-context';
 import {
+  LifecycleStateError,
   ModuleDependencyError,
   ModuleInitializationError,
   ModuleRegistrationError,
@@ -182,6 +183,10 @@ export class ModuleManager {
       this.activeInitializingModule = mod;
       try {
         await mod.initialize(createContext(mod.name));
+        if (this.activeInitializingModule !== mod) {
+          mod.dispose();
+          throw new LifecycleStateError('Module disposed during initialization.');
+        }
         if (mod.provides) {
           for (const token of mod.provides) {
             if (!this.services.has(token.id)) {
@@ -195,6 +200,8 @@ export class ModuleManager {
         record.initialized = true;
         this.initializedOrder.push(record);
         hooks?.onInitialized?.(mod.name);
+        if (!record.initialized)
+          throw new LifecycleStateError('Disposed during module notification.');
       } catch (err: unknown) {
         this.activeInitializingModule = null;
         hooks?.onFailed?.(mod.name, err);
@@ -246,6 +253,7 @@ export class ModuleManager {
   public disposeAll(
     hooks?: ModuleLifecycleHooks,
   ): Array<{ readonly name: string; readonly error: unknown }> {
+    this.activeInitializingModule = null;
     const disposalErrors: Array<{ readonly name: string; readonly error: unknown }> = [];
 
     for (let i = this.initializedOrder.length - 1; i >= 0; i--) {

@@ -1,0 +1,320 @@
+{
+  "date": "2026-12-15",
+  "version": "48ea5ce + working tree",
+  "bench": [
+    " ✓ tests/performance/math.bench.ts > @ure/math hot-path micro-benchmarks 10834ms",
+    "     name                                               hz     min     max    mean     p75     p99    p995    p999     rme  samples",
+    "   · Matrix4.multiplyMatrices (in-place)     18,922,768.00  0.0000  0.1352  0.0001  0.0001  0.0001  0.0001  0.0001  ±0.10%  9461384",
+    "   · Matrix4.invert (in-place)               15,150,746.97  0.0000  0.0971  0.0001  0.0001  0.0001  0.0001  0.0002  ±0.10%  7575375",
+    "   · Quaternion.slerpQuaternions (in-place)  11,651,915.67  0.0000  0.0988  0.0001  0.0001  0.0001  0.0002  0.0014  ±0.12%  5825959",
+    "   · Frustum.intersectsAABB (p-vertex)       15,830,768.83  0.0000  0.1853  0.0001  0.0001  0.0001  0.0001  0.0002  ±0.10%  7915386",
+    "   · OBB.intersectsOBB (15-axis SAT)          8,071,062.00  0.0001  0.1657  0.0001  0.0001  0.0002  0.0002  0.0003  ±0.10%  4035531",
+    " ✓ tests/performance/core.bench.ts > @ure/core hot-path micro-benchmarks 9507ms",
+    "     name                                                         hz     min     max    mean     p75     p99    p995    p999     rme   samples",
+    "   · TimeSystem.step (steady 60Hz frame)               21,727,585.65  0.0000  0.2438  0.0000  0.0001  0.0001  0.0001  0.0001  ±0.19%  10863795",
+    "   · EventBus.emit (single listener, steady dispatch)  21,561,251.69  0.0000  0.2319  0.0000  0.0001  0.0001  0.0001  0.0001  ±0.16%  10780628",
+    "   · ObjectPool.acquire + release (warm pool)          26,089,466.78  0.0000  0.2193  0.0000  0.0001  0.0001  0.0001  0.0001  ±0.11%  13044736",
+    " ✓ tests/performance/physics.bench.ts > @ure/physics 80-body active simulation benchmarks 1208ms",
+    "     name                                                              hz     min     max    mean     p75     p99    p995    p999     rme  samples",
+    "   · PhysicsWorld.step(1/60) — 80 active bodies (SweepAndPrune)  3,233.52  0.2632  0.7514  0.3093  0.3054  0.4754  0.4994  0.5842  ±0.61%     1617",
+    "   · PhysicsWorld.step(1/60) — 80 active bodies (SpatialHash)    2,982.83  0.2739  2.1960  0.3353  0.3187  0.9454  1.2987  1.9999  ±1.91%     1492",
+    " ✓ tests/performance/physics.bench.ts > Fast sphere vs 32 static boxes 2578ms",
+    "     name                          hz     min     max    mean     p75     p99    p995    p999     rme  samples",
+    "   · Discrete pass         573,400.85  0.0016  0.2835  0.0017  0.0017  0.0024  0.0026  0.0054  ±0.17%   286701",
+    "   · Sweep all candidates  113,952.11  0.0081  1.7400  0.0088  0.0085  0.0122  0.0138  0.0458  ±1.39%    56977",
+    "   · Sweep corner misses   102,886.70  0.0090  0.3753  0.0097  0.0096  0.0132  0.0150  0.0373  ±0.41%    51444",
+    "   · Sweep AABB rejects    420,886.65  0.0022  0.3620  0.0024  0.0024  0.0031  0.0037  0.0065  ±0.25%   210444",
+    " ✓ tests/performance/physics.bench.ts > Spatial hash broad phase 617ms",
+    "     name                                                                        hz     min     max    mean     p75     p99    p995    p999     rme  samples",
+    "   · SpatialHash.computePairs (80 active bodies + ground, warmed slots)  103,122.62  0.0091  0.2165  0.0097  0.0095  0.0156  0.0158  0.0191  ±0.14%    51562",
+    " ✓ tests/performance/terrain.bench.ts > @ure/terrain hot-path benchmarks 2582ms",
+    "     name                                                                                hz     min     max    mean     p75     p99    p995    p999     rme  samples",
+    "   · Heightmap.getHeightAt x1000 queries                                           6,062.52  0.1551  0.4141  0.1649  0.1590  0.2644  0.2836  0.3781  ±0.52%     3032",
+    "   · Terrain.raycast (64x64 grid 2D DDA + exact triangle hit)                    470,904.96  0.0019  0.4820  0.0021  0.0021  0.0030  0.0036  0.0056  ±0.31%   235453",
+    "   · Terrain.update (4x4 cached LOD chunks + neighbor stitching + frustum cull)  513,832.56  0.0018  0.7154  0.0019  0.0020  0.0022  0.0030  0.0047  ±0.31%   256917",
+    "   · Terrain.update (one local edit + 1 of 16 chunks rebuilt)                      4,652.61  0.2022  1.8260  0.2149  0.2108  0.3123  0.4680  0.7138  ±0.91%     2327",
+    " ✓ tests/performance/viewshed.bench.ts > Viewshed & AnimationStateMachine Performance Benchmarks 2449ms",
+    "     name                                                                              hz     min     max    mean     p75     p99    p995    p999     rme  samples",
+    "   · HeightmapViewshedSolver 64x64 (1 hero observer)                            13,133.18  0.0749  0.2188  0.0761  0.0758  0.0831  0.0909  0.1173  ±0.10%     6567",
+    "   · HeightmapViewshedSolver 80x80 (1 hero + 3 wards)                            2,481.13  0.3891  0.7322  0.4030  0.3998  0.5399  0.6064  0.6571  ±0.38%     1241",
+    "   · HeightmapViewshedSolver 128x128 Polar (84 forest trees, 1 hero + 3 wards)   1,508.53  0.6452  1.0666  0.6629  0.6609  0.8897  0.9325  1.0666  ±0.39%      755",
+    "   · AnimationStateMachine.update (1,000 ticks steady state)                    46,957.62  0.0202  0.1462  0.0213  0.0210  0.0337  0.0354  0.0364  ±0.13%    23479",
+    " ✓ tests/performance/m7-stress.bench.ts > M7 Stress & Mobile Optimization Benchmarks 2438ms",
+    "     name                                                            hz     min     max    mean     p75     p99    p995    p999     rme  samples",
+    "   · Scene: 1,000 nodes transform + frustum cull              24,475.03  0.0389  0.2692  0.0409  0.0408  0.0482  0.0560  0.1845  ±0.26%    12238",
+    "   · Physics: 120 dynamic rigid bodies fixed step (1/60s)     69,642.54  0.0137  0.3458  0.0144  0.0144  0.0179  0.0194  0.0272  ±0.23%    34822",
+    "   · Particles: 4,000 active particles SoA update + pack       2,533.01  0.3287  1.6000  0.3948  0.3692  0.7766  0.8625  1.4192  ±1.68%     1267",
+    "   · Worker Job: Stitched 16x16 TerrainChunk mesh generation   3,666.05  0.1863  0.6722  0.2728  0.3195  0.5064  0.5543  0.6675  ±1.17%     1834",
+    " ✓ tests/performance/animation.bench.ts > @ure/animation hot-path benchmarks 1236ms",
+    "     name                                                                        hz     min     max    mean     p75     p99    p995    p999     rme  samples",
+    "   · AnimationPlayer.update (32-bone 2-clip blended rig + skin matrices)  55,881.09  0.0111  0.3066  0.0179  0.0203  0.0311  0.0386  0.1594  ±0.53%    27941",
+    "   · CpuSkinner.skin (1000 vertices x 32 bones, pos + normal)             18,683.99  0.0394  0.3016  0.0535  0.0608  0.0856  0.1394  0.2055  ±0.52%     9342",
+    " ✓ tests/performance/ecs.bench.ts > @ure/ecs & Heightfield Physics Microbenchmarks 1246ms",
+    "     name                                                                     hz     min     max    mean     p75     p99    p995    p999     rme  samples",
+    "   · ECS: 1,000 entities 3-component sparse-set query (forEach3)       53,637.39  0.0127  0.1212  0.0186  0.0226  0.0301  0.0336  0.0536  ±0.31%    26819",
+    "   · Physics: 50 dynamic spheres on 65x65 HeightfieldCollider (1/60s)   4,147.14  0.1105  2.6130  0.2411  0.2761  0.9380  1.1367  1.8124  ±2.43%     2078",
+    " ✓ tests/performance/particles.bench.ts > @ure/particles hot-path benchmarks 1213ms",
+    "     name                                                                             hz     min     max    mean     p75     p99    p995    p999     rme  samples",
+    "   · ParticleEmitter.update (1,000 colliding particles + curves + GPU packing)  7,811.21  0.0938  0.4250  0.1280  0.1498  0.2474  0.2839  0.3482  ±0.89%     3906",
+    "   · ParticleEmitter.update (4,000 colliding particles + curves + GPU packing)  1,781.14  0.3639  1.1089  0.5614  0.6506  0.9165  0.9372  1.1089  ±1.43%      891"
+  ],
+  "hash": [
+    {
+      "span": 32,
+      "pairs": 88,
+      "n": 400,
+      "visits": 1644,
+      "buckets": 1628,
+      "control": [260.523, 227.337],
+      "old": [222.392, 232.803, 188.16, 218.089, 214.226],
+      "current": [30.081, 30.019, 28.678, 30.705, 32.391],
+      "capacity": 82944,
+      "released": 0,
+      "oldBytes": 291239416,
+      "newBytes": 0
+    },
+    {
+      "span": 4,
+      "pairs": 240,
+      "n": 400,
+      "visits": 1620,
+      "buckets": 673,
+      "control": [189.229, 193.783],
+      "old": [205.977, 211.407, 197.341, 202.728, 192.345],
+      "current": [53.783, 52.084, 55.819, 58.726, 49.965],
+      "capacity": 82944,
+      "released": 0,
+      "oldBytes": 189372248,
+      "newBytes": 0
+    },
+    {
+      "span": 1,
+      "pairs": 2995,
+      "n": 100,
+      "visits": 1700,
+      "buckets": 108,
+      "control": [759.255, 731.269],
+      "old": [757.288, 763.632, 729.07, 746.57, 777.724],
+      "current": [368.894, 349.03, 380.485, 387.347, 324.143],
+      "capacity": 82944,
+      "released": 0,
+      "oldBytes": 270909040,
+      "newBytes": 0
+    }
+  ],
+  "gpu": [
+    "playground",
+    "PASS nvidia GPU render passes median 0.328ms, P95 0.393ms",
+    "the-seven-world",
+    "PASS nvidia GPU render passes median 2.556ms, P95 2.621ms",
+    "examples/elevation-arena",
+    "PASS nvidia GPU render passes median 2.884ms, P95 2.949ms",
+    "examples/ibl-probe",
+    "PASS nvidia GPU render passes median 1.376ms, P95 1.507ms",
+    "examples/atmosphere-showcase",
+    "PASS nvidia GPU render passes median 1.376ms, P95 1.507ms",
+    "examples/nature-showcase",
+    "PASS nvidia GPU render passes median 1.311ms, P95 1.376ms",
+    "examples/vfx-showcase",
+    "PASS nvidia GPU render passes median 1.114ms, P95 1.245ms",
+    "examples/gi-taa-showcase",
+    "PASS nvidia GPU render passes median 1.311ms, P95 1.442ms",
+    "examples/fluid-ocean",
+    "PASS nvidia GPU render passes median 1.638ms, P95 1.769ms",
+    "examples/ssr-showcase",
+    "PASS nvidia GPU render passes median 0.983ms, P95 1.049ms"
+  ],
+  "terrain": [
+    "PASS arena-terrain webgl2 arena-terrain:chunk:1_2:l0_s0 height 0.9023711681365967 -> 2.9023711681365967 local pixels 2497 steady meshes/buffers 11/22 after resize and recovery 14/28 cycles 20 + resize + recovery",
+    "PASS arena-terrain webgpu arena-terrain:chunk:1_2:l0_s0 height 0.9023711681365967 -> 2.9023711681365967 local pixels 2535 steady meshes/buffers 11/22 after resize and recovery 14/28 cycles 20 + resize + recovery",
+    "PASS sw:terrain webgl2 sw:terrain:chunk:7_7:l0_s0 height -1.599755883216858 -> 1.400244116783142 local pixels 2294 steady meshes/buffers 23/46 after resize and recovery 23/46 cycles 20 + resize + recovery",
+    "PASS sw:terrain webgpu sw:terrain:chunk:7_7:l0_s0 height -1.599755883216858 -> 1.400244116783142 local pixels 2293 steady meshes/buffers 23/46 after resize and recovery 23/46 cycles 20 + resize + recovery"
+  ],
+  "parity": [
+    "PASS 659 steps / Max pixels outside tolerance at 598 decalOrtho: 0.2918% / Max material RGB delta: 6 / WebGL2",
+    "18 / 18 通过",
+    "",
+    "622 × 389 · minus-one-to-one / WebGPU",
+    "18 / 18 通过",
+    "",
+    "622 × 389 · zero-to-one · nvidia"
+  ],
+  "apps": [
+    "playground",
+    "PASS frames 3/8/16 outside tolerance (%) 0.0008/0.0003/0.0003",
+    "the-seven-world",
+    "PASS frames 3/8/16 outside tolerance (%) 0.0281/0.0264/0.0214",
+    "examples/elevation-arena",
+    "PASS frames 3/8/16 outside tolerance (%) 0.2028/0.1878/0.1889",
+    "examples/ibl-probe",
+    "PASS frames 3/8/16 outside tolerance (%) 0.0322/0.0194/0.0111",
+    "examples/atmosphere-showcase",
+    "PASS frames 3/8/16 outside tolerance (%) 0.0133/0.0133/0.0175",
+    "examples/nature-showcase",
+    "PASS frames 3/8/16 outside tolerance (%) 0.0089/0.0061/0.0044",
+    "examples/vfx-showcase",
+    "PASS frames 3/8/16 outside tolerance (%) 0.0147/0.0111/0.0136",
+    "examples/gi-taa-showcase",
+    "PASS frames 3/8/16 outside tolerance (%) 0.0006/0.0019/0.0017",
+    "examples/fluid-ocean",
+    "PASS frames 3/8/16 outside tolerance (%) 0.0000/0.0000/0.0003",
+    "examples/ssr-showcase",
+    "PASS frames 3/8/16 outside tolerance (%) 0.0278/0.0267/0.0308"
+  ],
+  "dimensions": [
+    "PASS DPR 1 / 16 comparisons, worst outside tolerance 0.0000%, 14 disposals",
+    "PASS DPR 2 / 16 comparisons, worst outside tolerance 0.0000%, 14 disposals"
+  ],
+  "lifecycle": [
+    {
+      "backend": "WebGL2",
+      "adapter": "",
+      "dpr": 1,
+      "width": 784,
+      "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "results": [
+        {
+          "live": {
+            "listeners": 61,
+            "frames": 1,
+            "pending": 0,
+            "meshes": 90,
+            "textures": 41,
+            "targets": 3,
+            "buffers": 0,
+            "cache": 256
+          },
+          "end": {
+            "listeners": 0,
+            "frames": 0,
+            "pending": 0,
+            "meshes": 0,
+            "textures": 0,
+            "targets": 0,
+            "buffers": 0,
+            "cache": 0
+          }
+        },
+        {
+          "live": {
+            "listeners": 61,
+            "frames": 1,
+            "pending": 0,
+            "meshes": 90,
+            "textures": 41,
+            "targets": 3,
+            "buffers": 0,
+            "cache": 256
+          },
+          "end": {
+            "listeners": 0,
+            "frames": 0,
+            "pending": 0,
+            "meshes": 0,
+            "textures": 0,
+            "targets": 0,
+            "buffers": 0,
+            "cache": 0
+          }
+        },
+        {
+          "live": {
+            "listeners": 61,
+            "frames": 1,
+            "pending": 0,
+            "meshes": 90,
+            "textures": 41,
+            "targets": 3,
+            "buffers": 0,
+            "cache": 256
+          },
+          "end": {
+            "listeners": 0,
+            "frames": 0,
+            "pending": 0,
+            "meshes": 0,
+            "textures": 0,
+            "targets": 0,
+            "buffers": 0,
+            "cache": 0
+          }
+        }
+      ]
+    },
+    {
+      "backend": "WebGPU",
+      "adapter": "nvidia",
+      "dpr": 1,
+      "width": 784,
+      "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "results": [
+        {
+          "live": {
+            "listeners": 59,
+            "frames": 1,
+            "pending": 0,
+            "meshes": 90,
+            "textures": 41,
+            "targets": 3,
+            "buffers": 0,
+            "cache": 256
+          },
+          "end": {
+            "listeners": 0,
+            "frames": 0,
+            "pending": 0,
+            "meshes": 0,
+            "textures": 0,
+            "targets": 0,
+            "buffers": 0,
+            "cache": 0
+          }
+        },
+        {
+          "live": {
+            "listeners": 59,
+            "frames": 1,
+            "pending": 0,
+            "meshes": 90,
+            "textures": 41,
+            "targets": 3,
+            "buffers": 0,
+            "cache": 256
+          },
+          "end": {
+            "listeners": 0,
+            "frames": 0,
+            "pending": 0,
+            "meshes": 0,
+            "textures": 0,
+            "targets": 0,
+            "buffers": 0,
+            "cache": 0
+          }
+        },
+        {
+          "live": {
+            "listeners": 59,
+            "frames": 1,
+            "pending": 0,
+            "meshes": 90,
+            "textures": 41,
+            "targets": 3,
+            "buffers": 0,
+            "cache": 256
+          },
+          "end": {
+            "listeners": 0,
+            "frames": 0,
+            "pending": 0,
+            "meshes": 0,
+            "textures": 0,
+            "targets": 0,
+            "buffers": 0,
+            "cache": 0
+          }
+        }
+      ]
+    }
+  ]
+}

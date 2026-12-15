@@ -52,7 +52,6 @@ export function buildSevenWorldAtmosphere(
   env.shadows.enabled = config.lighting.sun.castShadow;
   env.shadows.technique = config.lighting.shadows.technique === 'csm' ? 'csm' : 'single-map';
   env.shadows.cascadeCount = config.lighting.shadows.cascadeCount;
-  env.shadows.resolution = isCompact ? 1024 : 2048;
   env.shadows.csmMaxDistance = config.lighting.shadows.csmMaxDistance;
   env.shadows.csmBlendFraction = 0.14;
   env.shadows.far = 140;
@@ -80,7 +79,6 @@ export function buildSevenWorldAtmosphere(
   env.refraction.sceneColorPyramidEnabled = true;
   env.ssr.enabled = true;
   env.ssr.hiZEnabled = true;
-  env.ssr.halfResolution = isCompact;
   env.ssr.intensity = 0.72;
   env.ssr.maxSteps = isCompact ? 28 : 40;
   env.ssr.maxRoughness = 0.42;
@@ -97,7 +95,7 @@ export function buildSevenWorldAtmosphere(
   env.postProcess.bloomEnabled = true;
   env.postProcess.bloomThreshold = 1.16;
   env.postProcess.bloomIntensity = 0.36;
-  env.postProcess.fxaaEnabled = true;
+  env.postProcess.fxaaEnabled = false;
 
   // Upload Day / Dusk / Night 256x16 3D LUTs (ADR-0026)
   const dayLut: TextureHandle = renderer.uploadTexture(

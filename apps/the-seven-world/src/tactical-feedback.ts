@@ -480,7 +480,7 @@ export class TacticalFeedbackRenderer {
     this.scratchWorld.set(x, y, z);
     camera.worldToScreen(this.scratchWorld, viewport, this.scratchScreen);
     return (
-      this.scratchScreen.z >= 0 &&
+      this.scratchScreen.z >= (camera.clipDepth === 'zero-to-one' ? 0 : -1) &&
       this.scratchScreen.z <= 1 &&
       this.scratchScreen.x >= -120 &&
       this.scratchScreen.x <= viewport.logicalWidth + 120 &&

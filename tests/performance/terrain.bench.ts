@@ -38,4 +38,21 @@ describe('@ure/terrain hot-path benchmarks', () => {
   bench('Terrain.update (4x4 cached LOD chunks + neighbor stitching + frustum cull)', () => {
     terrain.update(camPos, frustum);
   });
+  const edited = generateProceduralHeightmap({
+    cellsX: 64,
+    cellsZ: 64,
+    worldWidth: 64,
+    worldDepth: 64,
+    maxHeight: 8,
+    seed: 42,
+  });
+  const dynamicTerrain = new Terrain({ heightmap: edited, chunkCells: 16, lodDistances: [14, 28] });
+  dynamicTerrain.update(camPos, frustum);
+  let high = false;
+  bench('Terrain.update (one local edit + 1 of 16 chunks rebuilt)', () => {
+    high = !high;
+    edited.setSample(40, 56, high ? 12 : 1);
+    if (dynamicTerrain.update(camPos, frustum).rebuiltMeshes !== 1)
+      throw new Error('Expected one rebuild');
+  });
 });

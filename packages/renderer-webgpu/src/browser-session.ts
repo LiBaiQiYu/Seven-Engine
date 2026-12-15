@@ -11,7 +11,8 @@ interface BrowserDevice extends GpuDeviceLike {
 }
 interface BrowserGpu {
   requestAdapter(): Promise<{
-    requestDevice(): Promise<BrowserDevice>;
+    features?: { has(name: string): boolean };
+    requestDevice(options?: { requiredFeatures: string[] }): Promise<BrowserDevice>;
     info?: { description?: string; vendor?: string };
   } | null>;
   getPreferredCanvasFormat(): string;
@@ -42,6 +43,7 @@ function isContext(value: unknown): value is GpuCanvasContextLike {
 export async function openWebGpuSession(
   canvas: { getContext(kind: 'webgpu'): unknown },
   report: (message: string) => void,
+  timing = false,
 ) {
   const nav: unknown = Reflect.get(globalThis, 'navigator');
   if (!nav || typeof nav !== 'object' || !('gpu' in nav) || !isGpu(nav.gpu))
@@ -52,21 +54,61 @@ export async function openWebGpuSession(
   const context = canvas.getContext('webgpu');
   if (!isContext(context)) throw new Error('无法创建 WebGPU 画布');
   const presentationFormat = gpu.getPreferredCanvasFormat();
-  const device = await adapter.requestDevice();
+  const request = (source: NonNullable<Awaited<ReturnType<BrowserGpu['requestAdapter']>>>) =>
+    timing && source.features?.has('timestamp-query')
+      ? source.requestDevice({ requiredFeatures: ['timestamp-query'] })
+      : source.requestDevice();
+  let device = await request(adapter);
+  let adapterName = adapter.info?.description || adapter.info?.vendor || presentationFormat;
   let closed = false;
-  device.addEventListener('uncapturederror', (event) => {
-    if (!closed) report(event.error.message);
-  });
+  const watch = (current: BrowserDevice) => {
+    current.addEventListener('uncapturederror', (event) => {
+      if (!closed && current === device) report(event.error.message);
+    });
+  };
+  watch(device);
   const backend = new WebGPUBackend({ device, context, presentationFormat });
+  let pending: Promise<void> | undefined;
+  async function replaceDevice() {
+    const next = await gpu.requestAdapter();
+    if (closed) return;
+    if (!next) throw new Error('没有可用的 WebGPU 适配器');
+    const replacement = await request(next);
+    if (closed || !backend.isContextLost) {
+      replacement.destroy();
+      return;
+    }
+    watch(replacement);
+    try {
+      backend.restoreWithDevice(replacement);
+    } catch (error) {
+      replacement.destroy();
+      throw error;
+    }
+    device.destroy();
+    device = replacement;
+    adapterName = next.info?.description || next.info?.vendor || presentationFormat;
+  }
   return {
     backend,
-    adapter: adapter.info?.description || adapter.info?.vendor || presentationFormat,
+    get adapter() {
+      return adapterName;
+    },
+    /** Call after device loss. A fresh adapter is required for each replacement. */
+    recover(): Promise<void> {
+      if (closed || !backend.isContextLost) return Promise.resolve();
+      pending ??= replaceDevice().finally(() => {
+        pending = undefined;
+      });
+      return pending;
+    },
     async validate(draw: () => void): Promise<void> {
-      device.pushErrorScope('validation');
+      const current = device;
+      current.pushErrorScope('validation');
       try {
         draw();
       } finally {
-        const error = await device.popErrorScope();
+        const error = await current.popErrorScope();
         if (error) report(error.message);
       }
     },

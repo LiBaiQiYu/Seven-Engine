@@ -139,11 +139,12 @@ export class WebGpuResourceStore {
     handle: MeshHandle,
     primitiveIndex: number,
     vertexData: Float32Array,
-  ): void {
+  ): boolean {
     const buffer = this.meshes.get(handle.id)?.primitives[primitiveIndex]?.vertexBuffer;
-    if (!buffer || !vertexData.byteLength || vertexData.byteLength > buffer.size) return;
+    if (!buffer || !vertexData.byteLength || vertexData.byteLength > buffer.size) return false;
     // Pass the view directly so a subarray only overwrites the corresponding prefix.
     device.queue.writeBuffer(buffer, 0, vertexData);
+    return true;
   }
 
   public destroyMesh(handle: MeshHandle): void {

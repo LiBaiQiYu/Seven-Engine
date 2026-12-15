@@ -1,0 +1,31 @@
+name: Engine checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  headless:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.21.0
+      - run: pnpm install --frozen-lockfile
+        id: install
+      - run: pnpm verify
+      - run: pnpm check:plan
+        if: "${{ !cancelled() && steps.install.outcome == 'success' }}"
+      - run: pnpm check:compat
+        if: "${{ !cancelled() && steps.install.outcome == 'success' }}"
+      - run: pnpm build:apps
+        if: "${{ !cancelled() && steps.install.outcome == 'success' }}"
+      - name: GPU and device coverage
+        if: always()
+        run: echo 'GPU、浏览器与真机结果待验。本作业仅覆盖无头检查和应用构建。' >> "$GITHUB_STEP_SUMMARY"

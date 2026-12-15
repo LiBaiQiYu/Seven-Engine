@@ -1,0 +1,12 @@
+{
+  "commit": "48ea5ceee9eae230ace694b75946f3d461152a75",
+  "A": "dc2cfd867c03aefb1b29cd9be764781cee68186fc922596cab4e6590866e8148",
+  "B": "17cac2fc59acc394d480a7e5cf98203efec74d117f92e2c1f5837a3e652e6799",
+  "lock": "0bb70f9133ba7ee7530b20f52d686512aadc3249cfbeca423e4f6616bae30f4d",
+  "node": "v24.24.0",
+  "vitest": "3.2.7",
+  "os": "win32 10.0.26300",
+  "cpu": "AMD Ryzen 9 8945HX with Radeon Graphics",
+  "threads": 32,
+  "power": "381b4222-f694-41f0-9685-ff5bb260df2e Online"
+}

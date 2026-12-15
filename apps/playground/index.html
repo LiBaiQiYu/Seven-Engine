@@ -6,17 +6,21 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <title>URE Playground — M7 Full Engine · Stress · Context Recovery · WebGPU Probe</title>
+    <title>URE Playground — M7 Full Engine · Stress · Context Recovery · WebGPU</title>
   </head>
   <body>
     <div id="app">
-      <canvas id="ure-canvas" aria-label="Universal Realtime Engine WebGL2 Viewport"></canvas>
+      <canvas id="ure-canvas" aria-label="Universal Realtime Engine Viewport"></canvas>
 
       <aside id="hud" class="hud" aria-label="Engine Inspector">
         <div class="hud-header">
           <div>
-            <div class="hud-title">URE Playground</div>
-            <div class="hud-subtitle">M7 · Full Engine · Stress · Context Recovery · WebGPU</div>
+            <div class="hud-title">
+              URE Playground · <a href="/dimensions.html" style="color: inherit">2D / 2.5D / 3D</a>
+            </div>
+            <div class="hud-subtitle">
+              M7 · Full Engine · <span id="stat-backend">初始化中</span>
+            </div>
           </div>
           <button id="btn-toggle-hud" type="button" class="btn-icon" title="折叠/展开面板">
             ▾
@@ -36,7 +40,6 @@
             <div class="stat"><span>Particles</span><strong id="stat-particles">--</strong></div>
             <div class="stat"><span>GPU Mem</span><strong id="stat-gpumem">--</strong></div>
             <div class="stat"><span>Assets</span><strong id="stat-assets">--</strong></div>
-            <div class="stat"><span>Backend</span><strong id="stat-backend">WebGL2</strong></div>
             <div class="stat"><span>ECS / Trig</span><strong id="stat-ecs">--</strong></div>
             <div class="stat"><span>GPU / RT</span><strong id="stat-gpu-pass">--</strong></div>
             <div class="stat"><span>Picked</span><strong id="stat-picked">None</strong></div>
@@ -227,7 +230,7 @@
           <section class="control-actions">
             <button id="btn-stress-test" type="button" class="btn-secondary">⚡ 压力测试</button>
             <button id="btn-context-lost" type="button" class="btn-secondary">
-              ↻ Context 恢复
+              ↻ WebGL2 恢复测试
             </button>
           </section>
 

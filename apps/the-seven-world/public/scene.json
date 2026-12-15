@@ -332,6 +332,56 @@
         "fx": [0, 0.9, 0]
       },
       "teamColorSlots": ["mat_team"]
+    },
+    {
+      "id": "elemental",
+      "asset": "models/UNIT_cosmic_elemental.glb",
+      "role": "elemental",
+      "footprint": {
+        "type": "circle",
+        "r": 0.5
+      },
+      "height": 1.45,
+      "nodes": [
+        {
+          "name": "body",
+          "parent": null
+        },
+        {
+          "name": "head",
+          "parent": "body"
+        },
+        {
+          "name": "arm_l",
+          "parent": "body"
+        },
+        {
+          "name": "arm_r",
+          "parent": "body"
+        },
+        {
+          "name": "leg_l",
+          "parent": null
+        },
+        {
+          "name": "leg_r",
+          "parent": null
+        },
+        {
+          "name": "halo",
+          "parent": "body"
+        },
+        {
+          "name": "stars",
+          "parent": null
+        }
+      ],
+      "sockets": {
+        "attack": [-0.319, 0.445, 0.136],
+        "hpbar": [0, 1.7, 0],
+        "fx": [0, 0.6, 0]
+      },
+      "teamColorSlots": []
     }
   ],
   "placements": [

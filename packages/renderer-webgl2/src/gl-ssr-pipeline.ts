@@ -32,6 +32,7 @@ export class GlSsrPipeline {
 
   private readonly prevViewProjection = new Float32Array(16);
   private hasHistory = false;
+  private previousHiZ = false;
   private historyWriteB = false;
   private frameIndex = 0;
 
@@ -73,6 +74,10 @@ export class GlSsrPipeline {
       builtIn.hiZDownsampleProgram,
       hasFloatColorBuffer,
     );
+    // ADR-0043: only accumulate frames traced with the same depth traversal.
+    const useHiZ = config.hiZEnabled && hiZBuilt;
+    if (this.previousHiZ !== useHiZ) this.resetHistory();
+    this.previousHiZ = useHiZ;
     const hiZTex = hiZBuilt && this.hiZ.texture ? this.hiZ.texture : sceneDepthTex;
 
     invertColumnMajorMat4(camera.viewProjectionMatrix.elements, sInvViewProj);
@@ -117,10 +122,7 @@ export class GlSsrPipeline {
       camera.far,
     );
     gl.uniform1i(getCachedUniformLocation(gl, traceProg, 'u_isOrtho'), isOrtho);
-    gl.uniform1i(
-      getCachedUniformLocation(gl, traceProg, 'u_hiZEnabled'),
-      config.hiZEnabled && hiZBuilt ? 1 : 0,
-    );
+    gl.uniform1i(getCachedUniformLocation(gl, traceProg, 'u_hiZEnabled'), useHiZ ? 1 : 0);
     gl.uniform1i(getCachedUniformLocation(gl, traceProg, 'u_hiZMaxMip'), this.hiZ.maxMip);
     gl.uniform1i(getCachedUniformLocation(gl, traceProg, 'u_hiZIsFloat'), this.hiZ.isFloat ? 1 : 0);
     gl.uniform1i(getCachedUniformLocation(gl, traceProg, 'u_maxSteps'), config.maxSteps);
@@ -255,7 +257,7 @@ export class GlSsrPipeline {
     this.unbindUnits(gl, 5);
 
     this.prevViewProjection.set(camera.viewProjectionMatrix.elements);
-    this.hasHistory = true;
+    this.hasHistory = config.debugView === 'final' || config.debugView === 'ssr-only';
     this.historyWriteB = !this.historyWriteB;
     this.frameIndex++;
     return this.ssrCompositeTarget.colorTextures[0];

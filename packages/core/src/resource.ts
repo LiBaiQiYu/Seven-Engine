@@ -97,8 +97,17 @@ export class ManagedResource implements Disposable {
  */
 export class DisposableRegistry {
   private readonly items: Disposable[] = [];
+  private closed = false;
+
+  /** Permanently end ownership before invoking cleanup callbacks. */
+  public close(): unknown[] {
+    if (this.closed) return [];
+    this.closed = true;
+    return this.disposeAll();
+  }
 
   public register<T extends Disposable>(disposable: T): T {
+    if (this.closed) throw new ResourceDisposedError('DisposableRegistry');
     this.items.push(disposable);
     return disposable;
   }

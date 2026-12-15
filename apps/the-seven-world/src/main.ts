@@ -1,5 +1,4 @@
 import './styles.css';
-import { ANIMATION_TOKEN, AnimationModule } from '@ure/animation';
 import { PerspectiveCamera, TopDownCameraController } from '@ure/camera';
 import { Engine, LogLevel, ScheduledFrameDriver, type ViewportInput } from '@ure/core';
 import {
@@ -25,12 +24,13 @@ import { PHYSICS_TOKEN, PhysicsModule } from '@ure/physics';
 import {
   type InstancedBillboardBatch,
   type Material,
+  RENDER_BACKEND_TOKEN,
   RENDERER_TOKEN,
   type RenderSubmissionItem,
   RendererModule,
   type TextureHandle,
 } from '@ure/renderer-core';
-import { WebGL2BackendModule } from '@ure/renderer-webgl2';
+import { exampleBackend } from '../../examples/example-backend';
 import { SCENE_TOKEN, SceneModule, type SceneNode } from '@ure/scene';
 import { type BuildingAnimationSystem, buildBuildingAnimations } from './building-animations';
 import {
@@ -53,6 +53,16 @@ import { type MobaHudController, createMobaHud } from './moba-hud';
 import type { SevenWorldSceneConfig } from './scene-schema';
 import { TacticalFeedbackRenderer } from './tactical-feedback';
 
+interface StartupProbeApi {
+  mark(stage: string, detail?: Record<string, unknown>): void;
+}
+
+function markStage(stage: string, detail?: Record<string, unknown>): void {
+  const probe = (window as unknown as { __URE_STARTUP_PROBE__?: StartupProbeApi })
+    .__URE_STARTUP_PROBE__;
+  if (probe) probe.mark(stage, detail);
+}
+
 function getEl<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
   if (!el) throw new Error(`Missing DOM element #${id}`);
@@ -61,10 +71,18 @@ function getEl<T extends HTMLElement>(id: string): T {
 
 function measureViewport(canvas: HTMLCanvasElement): ViewportInput {
   const rect = canvas.getBoundingClientRect();
+  // CSS env() resolves to logical pixels. HUD spacing floors are visual only.
+  const style = getComputedStyle(document.documentElement);
   return {
     logicalWidth: Math.max(1, Math.round(rect.width || window.innerWidth)),
     logicalHeight: Math.max(1, Math.round(rect.height || window.innerHeight)),
     devicePixelRatio: window.devicePixelRatio || 1,
+    safeArea: {
+      top: parseFloat(style.getPropertyValue('--safe-top')) || 0,
+      right: parseFloat(style.getPropertyValue('--safe-right')) || 0,
+      bottom: parseFloat(style.getPropertyValue('--safe-bottom')) || 0,
+      left: parseFloat(style.getPropertyValue('--safe-left')) || 0,
+    },
   };
 }
 
@@ -75,8 +93,27 @@ function formatClock(t: number): string {
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
-async function bootstrap(): Promise<void> {
-  const canvas = getEl<HTMLCanvasElement>('viewport');
+export function mountSevenWorld() {
+  const owner = new AbortController();
+  const dispose = () => owner.abort();
+  window.addEventListener(
+    'pagehide',
+    (event) => {
+      if (!event.persisted) dispose();
+    },
+    { signal: owner.signal },
+  );
+  const ready = bootstrap(owner.signal).catch((error: unknown) => {
+    owner.signal.throwIfAborted();
+    dispose();
+    throw error;
+  });
+  return { ready, dispose };
+}
+
+async function bootstrap(signal: AbortSignal) {
+  markStage('bootstrap:start');
+  const initialCanvas = getEl<HTMLCanvasElement>('viewport');
   const worldHudCanvas = getEl<HTMLCanvasElement>('world-hud');
   const loadingOverlay = getEl<HTMLElement>('loading-overlay');
   const loadingText = getEl<HTMLElement>('loading-text');
@@ -94,11 +131,15 @@ async function bootstrap(): Promise<void> {
   const valTime = getEl<HTMLElement>('val-time');
   const minimapCanvas = getEl<HTMLCanvasElement>('minimap-canvas');
 
-  const sceneRes = await fetch('/scene.json');
+  loadingOverlay.classList.remove('hidden');
+  markStage('sceneJson:start');
+  const sceneRes = await fetch('/scene.json', { signal });
   if (!sceneRes.ok) throw new Error(`Failed to fetch /scene.json (HTTP ${sceneRes.status}).`);
   const sceneConfig = (await sceneRes.json()) as SevenWorldSceneConfig;
+  markStage('sceneJson:end');
 
-  const initialVp = measureViewport(canvas);
+  signal.throwIfAborted();
+  const initialVp = measureViewport(initialCanvas);
   const isCompact = initialVp.logicalWidth < 768;
 
   // Reusable Engine-Level MOBA Input & Interaction Architecture (@ure/input, ADR-0028)
@@ -115,20 +156,6 @@ async function bootstrap(): Promise<void> {
   const commandDispatcher = new UnitCommandDispatcher();
   const abilityCtrl = new AbilityInputController({ defaultCastMode: 'normal-cast' });
 
-  bindDomInput(canvas, window, inputManager, {
-    preventDefault: true,
-    preventContextMenu: true,
-    ignoreEditableTargets: true,
-    preventDefaultKeys: ['Tab', 'Space', 'F1', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'],
-  });
-
-  // Track pointer over any `.ui-surface` element so UI interactions never leak to world commands
-  window.addEventListener('pointermove', (e) => {
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    mouseInteraction.setUiBlocked(Boolean(el?.closest('.ui-surface')));
-  });
-  canvas.addEventListener('pointerleave', () => mouseInteraction.setCursorInside(false));
-
   const engine = new Engine({
     config: {
       logLevel: LogLevel.Warn,
@@ -141,6 +168,7 @@ async function bootstrap(): Promise<void> {
     ),
   });
 
+  signal.addEventListener('abort', () => engine.dispose(), { once: true });
   const camera = new PerspectiveCamera({
     fovY: 46 * DEG_TO_RAD,
     near: 0.4,
@@ -185,6 +213,7 @@ async function bootstrap(): Promise<void> {
   let lastDraws = 0;
   let lastTris = 0;
   let lastGpuMs = 0;
+  let firstFrameReported = false;
   let armedUnitOrder: 'attack-move' | 'move' | null = null;
 
   const setStatus = (msg: string): void => {
@@ -263,9 +292,15 @@ async function bootstrap(): Promise<void> {
     .registerModule(new SceneModule('TheSevenWorld'))
     .registerModule(new PhysicsModule({ gravity: { x: 0, y: -9.81, z: 0 } }))
     .registerModule(new ParticleModule())
-    .registerModule(new AnimationModule())
     .registerModule(new InputModule(inputManager))
-    .registerModule(new WebGL2BackendModule({ canvas }))
+    .registerModule(
+      exampleBackend(
+        initialCanvas,
+        getEl('backend'),
+        new URLSearchParams(location.search).get('backend') === 'webgpu',
+        { signal },
+      ),
+    )
     .registerModule(new RendererModule())
     .registerModule({
       name: 'the-seven-world-game',
@@ -273,217 +308,259 @@ async function bootstrap(): Promise<void> {
         SCENE_TOKEN,
         PHYSICS_TOKEN,
         PARTICLES_TOKEN,
-        ANIMATION_TOKEN,
         INPUT_TOKEN,
+        RENDER_BACKEND_TOKEN,
         RENDERER_TOKEN,
       ],
       initialize: async (ctx) => {
-        const scene = ctx.resolve(SCENE_TOKEN);
-        const physics = ctx.resolve(PHYSICS_TOKEN);
-        const renderer = ctx.resolve(RENDERER_TOKEN);
-        const particles = ctx.resolve(PARTICLES_TOKEN);
-        const animSystem = ctx.resolve(ANIMATION_TOKEN);
+        markStage('gameInit:start');
+        try {
+          camera.setClipDepth(ctx.resolve(RENDER_BACKEND_TOKEN).clipDepth);
+          const scene = ctx.resolve(SCENE_TOKEN);
+          const physics = ctx.resolve(PHYSICS_TOKEN);
+          const renderer = ctx.resolve(RENDERER_TOKEN);
+          const particles = ctx.resolve(PARTICLES_TOKEN);
 
-        loadingText.textContent = '正在加载 16-bit 高度场、四层 PBR 地表与 256×256 导航网格…';
-        terrainSys = await buildSevenWorldTerrain(sceneConfig, renderer, physics, materials);
-
-        loadingText.textContent = '正在加载 7 套建筑、小兵/攻城车、280 簇草丛 GLB 与边界岩石树林…';
-        const sharedTexCache = new Map<string, TextureHandle>();
-        const uniqueAssets = [...new Set(sceneConfig.placements.map((p) => p.asset))];
-        const loadedAssets = new Map<string, LoadedBuildingAsset>();
-        await Promise.all(
-          uniqueAssets.map(async (assetPath) => {
-            loadedAssets.set(assetPath, await loadBuildingGlb(assetPath, renderer, sharedTexCache));
-          }),
-        );
-
-        let totalAuditIssues = 0;
-        for (const a of loadedAssets.values()) totalAuditIssues += a.auditWarnings;
-
-        const buildingRecords: BuildingInstanceRecord[] = [];
-        for (const placement of sceneConfig.placements) {
-          const loaded = loadedAssets.get(placement.asset);
-          if (!loaded) continue;
-          buildingRecords.push(
-            instantiateBuildingPlacement(
-              placement,
-              loaded,
-              scene,
-              sceneConfig.meta.teamColors,
-              materials,
-            ),
+          loadingText.textContent = '正在加载 16-bit 高度场、四层 PBR 地表与 256×256 导航网格…';
+          markStage('terrain:start');
+          const loadedTerrain = await buildSevenWorldTerrain(
+            signal,
+            sceneConfig,
+            renderer,
+            physics,
+            materials,
           );
-        }
+          if (signal.aborted) {
+            loadedTerrain.dispose();
+            signal.throwIfAborted();
+          }
+          terrainSys = loadedTerrain;
+          markStage('terrain:end');
 
-        waterSys = buildSevenWorldWater(
-          sceneConfig,
-          terrainSys.heightmap,
-          scene,
-          renderer,
-          particles,
-          materials,
-        );
-        atmosphereSys = buildSevenWorldAtmosphere(
-          sceneConfig,
-          terrainSys.sampleGroundY,
-          renderer,
-          isCompact,
-        );
-        buildingAnimSys = buildBuildingAnimations(
-          buildingRecords,
-          scene,
-          renderer,
-          particles,
-          materials,
-        );
-
-        // Load authored VEG_brush_a/b/c (280 GPU instances) + Exterior Canyon Rock/Tree Boundary Blockers
-        vegPerimeterSys = await buildVegetationAndPerimeter(
-          sceneConfig,
-          terrainSys,
-          renderer,
-          materials,
-          sharedTexCache,
-        );
-        totalAuditIssues += vegPerimeterSys.auditWarnings;
-
-        // Load live articulated Blue & Red Minion Waves (Melee + Ranged + Siege Catapult)
-        minionWaves = await MinionWaveSystem.create(
-          scene,
-          renderer,
-          particles,
-          terrainSys,
-          sceneConfig,
-          materials,
-          sharedTexCache,
-        );
-        totalAuditIssues += minionWaves.auditWarnings;
-
-        // Spawn first playable GLB hero & bind its variable ability slots into @ure/input
-        heroCtrl = new SevenWorldHeroController(
-          scene,
-          renderer,
-          animSystem,
-          particles,
-          terrainSys,
-          waterSys,
-          sceneConfig,
-          materials,
-        );
-        heroCtrl.setMinionWaves(minionWaves);
-        const heroOk = await heroCtrl.loadHeroModel('/models/pixel-character.glb');
-        selectionSystem.setMainHero(heroCtrl.heroId);
-        abilityCtrl.setSlots(heroCtrl.getAbilitySlots());
-
-        // Wire toggleable Nav/Brush diagnostic WorldOverlay
-        const ov = renderer.environment.worldOverlay;
-        ov.enabled = false;
-        ov.texture = terrainSys.walkableOverlayTex;
-        ov.minX = sceneConfig.terrain.originX;
-        ov.minZ = sceneConfig.terrain.originZ;
-        ov.sizeX = sceneConfig.terrain.size[0];
-        ov.sizeZ = sceneConfig.terrain.size[1];
-        ov.minBrightness = 0.42;
-        ov.desaturation = 0.55;
-        Object.assign(ov.highlightColor, { r: 0.16, g: 0.88, b: 0.34, a: 1 });
-        Object.assign(ov.accentColor, { r: 0.25, g: 0.68, b: 1.0, a: 1 });
-
-        minimap = createSevenWorldMinimap(
-          minimapCanvas,
-          sceneConfig,
-          terrainSys,
-          aramYawRad,
-          (wx, wz) => jumpToTarget(wx, wz),
-          (wx, wz) => {
-            if (!heroCtrl || !terrainSys) return;
-            const snapped = terrainSys.findNearestWalkablePoint(wx, wz, 36);
-            if (!snapped) return;
-            const gy = terrainSys.sampleGroundY(snapped.x, snapped.z);
-            const isAmove = armedUnitOrder === 'attack-move';
-            commandDispatcher.dispatch(
-              [heroCtrl.heroId],
-              isAmove
-                ? { type: 'attack-move', target: { x: snapped.x, y: gy, z: snapped.z } }
-                : { type: 'move', target: { x: snapped.x, y: gy, z: snapped.z } },
-            );
-            armedUnitOrder = null;
-            feedback.spawnMoveChevron(snapped.x, gy, snapped.z, isAmove);
-            setStatus(
-              `${isAmove ? '⚔ 小地图攻击移动' : '🏃 小地图行军指令'} → (${snapped.x.toFixed(1)}, ${snapped.z.toFixed(1)})`,
-            );
-          },
-        );
-
-        mobaHud = createMobaHud(actionRouter, abilityCtrl, cameraInput, heroCtrl, {
-          onPresetChanged: (id) => {
-            setStatus(
-              id === 'lol'
-                ? '🎮 已切换为 League of Legends 键位预设（1–6 物品 · B 回城 · V 撤退）'
-                : '🎮 已切换为 Dota 2 键位预设（ZXCVBN 物品 · 1–9 编队 · Alt+B 回城）',
-            );
-          },
-          onTriggerAbilityButton: (ab) => {
-            if (!heroCtrl) return;
-            if (ab.slot.targetType === 'no-target' || ab.slot.targetType === 'self') {
-              const msg = heroCtrl.executeAbilityCast(
-                {
-                  slotId: ab.slot.slotId,
-                  abilityId: ab.slot.abilityId,
-                  castMode: ab.slot.targetType === 'self' ? 'self-cast' : 'quick-cast',
-                  targetType: ab.slot.targetType,
-                  selfCast: ab.slot.targetType === 'self',
-                  queued: false,
-                  targetUnitId: heroCtrl.heroId,
-                  targetPosition: { ...heroCtrl.position },
-                },
-                feedback,
+          loadingText.textContent =
+            '正在加载 7 套建筑、小兵/攻城车、280 簇草丛 GLB 与边界岩石树林…';
+          markStage('buildings:start');
+          const sharedTexCache = new Map<string, TextureHandle>();
+          const uniqueAssets = [...new Set(sceneConfig.placements.map((p) => p.asset))];
+          const loadedAssets = new Map<string, LoadedBuildingAsset>();
+          await Promise.all(
+            uniqueAssets.map(async (assetPath) => {
+              loadedAssets.set(
+                assetPath,
+                await loadBuildingGlb(signal, assetPath, renderer, sharedTexCache),
               );
-              if (msg) setStatus(msg);
-            } else {
-              armedUnitOrder = null;
-              abilityCtrl.armSlot(ab.slot.slotId);
-              setStatus(`🎯 已准备释放 [${ab.name}]：左键点击战场目标确认，右键/Esc 取消`);
-            }
-          },
-          onTriggerItemButton: (slotIdx) => {
-            if (heroCtrl) setStatus(heroCtrl.useItemSlot(slotIdx, feedback));
-          },
-          onTriggerRecall: () => {
-            if (!heroCtrl) return;
-            commandDispatcher.dispatch([heroCtrl.heroId], { type: 'recall' });
-            setStatus('🌀 开始引导回城（2.0s 后传送回蓝方泉水）…');
-          },
-          onArmAttackMove: () => {
-            armedUnitOrder = armedUnitOrder === 'attack-move' ? null : 'attack-move';
-            abilityCtrl.cancelTargeting();
-            setStatus(
-              armedUnitOrder
-                ? '⚔ 攻击移动 (A) 已就绪：左键点击地面或小地图下达攻击移动指令'
-                : '已取消攻击移动瞄准。',
+            }),
+          );
+
+          signal.throwIfAborted();
+          let totalAuditIssues = 0;
+          for (const a of loadedAssets.values()) totalAuditIssues += a.auditWarnings;
+
+          const buildingRecords: BuildingInstanceRecord[] = [];
+          for (const placement of sceneConfig.placements) {
+            const loaded = loadedAssets.get(placement.asset);
+            if (!loaded) continue;
+            buildingRecords.push(
+              instantiateBuildingPlacement(
+                placement,
+                loaded,
+                scene,
+                sceneConfig.meta.teamColors,
+                materials,
+              ),
             );
-          },
-          onIssueStop: () => {
-            if (!heroCtrl) return;
-            commandDispatcher.dispatch([heroCtrl.heroId], { type: 'stop' });
-            setStatus('✋ 已停止当前动作 (Stop)');
-          },
-          onIssueHold: () => {
-            if (!heroCtrl) return;
-            commandDispatcher.dispatch([heroCtrl.heroId], { type: 'hold-position' });
-            setStatus('🛡 原地保持警戒 (Hold Position)');
-          },
-          onStatusMessage: setStatus,
-        });
+          }
+          markStage('buildings:end');
 
-        const borderTotal = vegPerimeterSys.rockInstanceCount + vegPerimeterSys.treeInstanceCount;
-        statAssets.textContent = `${sceneConfig.placements.length} 建筑 · ${vegPerimeterSys.brushInstanceCount} 草丛 · ${borderTotal} 边界 · ${heroOk ? '兵线就绪' : '占位'} · 审计 ${totalAuditIssues}`;
-        camera.applyViewport(ctx.getViewport());
-        ctx.events.on('display:resized', ({ viewport }) => camera.applyViewport(viewport));
-        jumpToTarget(-8, 0, 34);
+          markStage('waterAtmoAnim:start');
+          waterSys = buildSevenWorldWater(
+            sceneConfig,
+            terrainSys.heightmap,
+            scene,
+            renderer,
+            particles,
+            materials,
+          );
+          atmosphereSys = buildSevenWorldAtmosphere(
+            sceneConfig,
+            terrainSys.sampleGroundY,
+            renderer,
+            isCompact,
+          );
+          buildingAnimSys = buildBuildingAnimations(
+            buildingRecords,
+            scene,
+            renderer,
+            particles,
+            materials,
+          );
+          markStage('waterAtmoAnim:end');
 
-        loadingOverlay.classList.add('hidden');
+          // Load authored VEG_brush_a/b/c (280 GPU instances) + Exterior Canyon Rock/Tree Boundary Blockers
+          markStage('vegetation:start');
+          vegPerimeterSys = await buildVegetationAndPerimeter(
+            signal,
+            sceneConfig,
+            terrainSys,
+            renderer,
+            materials,
+            sharedTexCache,
+          );
+          signal.throwIfAborted();
+          totalAuditIssues += vegPerimeterSys.auditWarnings;
+          markStage('vegetation:end');
+
+          // Load live articulated Blue & Red Minion Waves (Melee + Ranged + Siege Catapult)
+          markStage('minions:start');
+          minionWaves = await MinionWaveSystem.create(
+            signal,
+            scene,
+            renderer,
+            particles,
+            terrainSys,
+            sceneConfig,
+            materials,
+            sharedTexCache,
+          );
+          signal.throwIfAborted();
+          totalAuditIssues += minionWaves.auditWarnings;
+          markStage('minions:end');
+
+          // Spawn playable GLB hero (虚无之仕 / UNIT_cosmic_elemental) & bind its variable ability slots
+          markStage('hero:start');
+          heroCtrl = new SevenWorldHeroController(
+            scene,
+            renderer,
+            particles,
+            terrainSys,
+            waterSys,
+            sceneConfig,
+            materials,
+          );
+          heroCtrl.setMinionWaves(minionWaves);
+          const heroOk = await heroCtrl.loadHeroModel(signal, sharedTexCache);
+          signal.throwIfAborted();
+          totalAuditIssues += heroCtrl.auditWarnings;
+          markStage('hero:end');
+          selectionSystem.setMainHero(heroCtrl.heroId);
+          abilityCtrl.setSlots(heroCtrl.getAbilitySlots());
+
+          // Wire toggleable Nav/Brush diagnostic WorldOverlay
+          const ov = renderer.environment.worldOverlay;
+          ov.enabled = false;
+          ov.texture = terrainSys.walkableOverlayTex;
+          ov.minX = sceneConfig.terrain.originX;
+          ov.minZ = sceneConfig.terrain.originZ;
+          ov.sizeX = sceneConfig.terrain.size[0];
+          ov.sizeZ = sceneConfig.terrain.size[1];
+          ov.minBrightness = 0.42;
+          ov.desaturation = 0.55;
+          Object.assign(ov.highlightColor, { r: 0.16, g: 0.88, b: 0.34, a: 1 });
+          Object.assign(ov.accentColor, { r: 0.25, g: 0.68, b: 1.0, a: 1 });
+
+          minimap = createSevenWorldMinimap(
+            signal,
+            minimapCanvas,
+            sceneConfig,
+            terrainSys,
+            aramYawRad,
+            (wx, wz) => jumpToTarget(wx, wz),
+            (wx, wz) => {
+              if (!heroCtrl || !terrainSys) return;
+              const snapped = terrainSys.findNearestWalkablePoint(wx, wz, 36);
+              if (!snapped) return;
+              const gy = terrainSys.sampleGroundY(snapped.x, snapped.z);
+              const isAmove = armedUnitOrder === 'attack-move';
+              commandDispatcher.dispatch(
+                [heroCtrl.heroId],
+                isAmove
+                  ? { type: 'attack-move', target: { x: snapped.x, y: gy, z: snapped.z } }
+                  : { type: 'move', target: { x: snapped.x, y: gy, z: snapped.z } },
+              );
+              armedUnitOrder = null;
+              feedback.spawnMoveChevron(snapped.x, gy, snapped.z, isAmove);
+              setStatus(
+                `${isAmove ? '⚔ 小地图攻击移动' : '🏃 小地图行军指令'} → (${snapped.x.toFixed(1)}, ${snapped.z.toFixed(1)})`,
+              );
+            },
+          );
+
+          mobaHud = createMobaHud(signal, actionRouter, abilityCtrl, cameraInput, heroCtrl, {
+            onPresetChanged: (id) => {
+              setStatus(
+                id === 'lol'
+                  ? '🎮 已切换为 League of Legends 键位预设（1–6 物品 · B 回城 · V 撤退）'
+                  : '🎮 已切换为 Dota 2 键位预设（ZXCVBN 物品 · 1–9 编队 · Alt+B 回城）',
+              );
+            },
+            onTriggerAbilityButton: (ab) => {
+              if (!heroCtrl) return;
+              if (ab.slot.targetType === 'no-target' || ab.slot.targetType === 'self') {
+                const msg = heroCtrl.executeAbilityCast(
+                  {
+                    slotId: ab.slot.slotId,
+                    abilityId: ab.slot.abilityId,
+                    castMode: ab.slot.targetType === 'self' ? 'self-cast' : 'quick-cast',
+                    targetType: ab.slot.targetType,
+                    selfCast: ab.slot.targetType === 'self',
+                    queued: false,
+                    targetUnitId: heroCtrl.heroId,
+                    targetPosition: { ...heroCtrl.position },
+                  },
+                  feedback,
+                );
+                if (msg) setStatus(msg);
+              } else {
+                armedUnitOrder = null;
+                abilityCtrl.armSlot(ab.slot.slotId);
+                setStatus(`🎯 已准备释放 [${ab.name}]：左键点击战场目标确认，右键/Esc 取消`);
+              }
+            },
+            onTriggerItemButton: (slotIdx) => {
+              if (heroCtrl) setStatus(heroCtrl.useItemSlot(slotIdx, feedback));
+            },
+            onTriggerRecall: () => {
+              if (!heroCtrl) return;
+              commandDispatcher.dispatch([heroCtrl.heroId], { type: 'recall' });
+              setStatus('🌀 开始引导回城（2.0s 后传送回蓝方泉水）…');
+            },
+            onArmAttackMove: () => {
+              armedUnitOrder = armedUnitOrder === 'attack-move' ? null : 'attack-move';
+              abilityCtrl.cancelTargeting();
+              setStatus(
+                armedUnitOrder
+                  ? '⚔ 攻击移动 (A) 已就绪：左键点击地面或小地图下达攻击移动指令'
+                  : '已取消攻击移动瞄准。',
+              );
+            },
+            onIssueStop: () => {
+              if (!heroCtrl) return;
+              commandDispatcher.dispatch([heroCtrl.heroId], { type: 'stop' });
+              setStatus('✋ 已停止当前动作 (Stop)');
+            },
+            onIssueHold: () => {
+              if (!heroCtrl) return;
+              commandDispatcher.dispatch([heroCtrl.heroId], { type: 'hold-position' });
+              setStatus('🛡 原地保持警戒 (Hold Position)');
+            },
+            onStatusMessage: setStatus,
+          });
+
+          const borderTotal = vegPerimeterSys.rockInstanceCount + vegPerimeterSys.treeInstanceCount;
+          statAssets.textContent = `${sceneConfig.placements.length} 建筑 · ${vegPerimeterSys.brushInstanceCount} 草丛 · ${borderTotal} 边界 · ${heroOk ? `${heroCtrl.heroName}就绪` : '占位'} · 审计 ${totalAuditIssues}`;
+          camera.applyViewport(ctx.getViewport());
+          ctx.events.on('display:resized', ({ viewport }) => camera.applyViewport(viewport));
+          jumpToTarget(-8, 0, 34);
+
+          loadingOverlay.classList.add('hidden');
+          markStage('overlayHidden');
+        } catch (error) {
+          terrainSys?.dispose();
+          throw error;
+        }
       },
       update: (dt) => {
+        if (engine.resolve(RENDER_BACKEND_TOKEN).isContextLost) return;
         const safeDt = Math.min(0.05, Math.max(0, dt));
         simTime += safeDt;
 
@@ -619,6 +696,7 @@ async function bootstrap(): Promise<void> {
                   { type: 'follow', targetId: res.targetId },
                   mods.shift,
                 );
+                setStatus(`🤝 右键跟随友军 [${res.targetId}]${mods.shift ? ' [Shift队列]' : ''}`);
               } else if (res.kind === 'move' || res.targetId === heroCtrl.heroId) {
                 const snapped = terrainSys?.findNearestWalkablePoint(groundPt.x, groundPt.z, 36);
                 if (snapped) {
@@ -787,6 +865,7 @@ async function bootstrap(): Promise<void> {
         inputManager.endFrame();
       },
       render: () => {
+        if (engine.resolve(RENDER_BACKEND_TOKEN).isContextLost) return;
         if (!terrainSys || !heroCtrl) return;
         const scene = engine.resolve(SCENE_TOKEN);
         const renderer = engine.resolve(RENDERER_TOKEN);
@@ -795,9 +874,6 @@ async function bootstrap(): Promise<void> {
         const camView = camera.getViewSnapshot();
         renderItems.length = 0;
         terrainSys.appendTerrainSubmissions(camera.position, camView.frustum, renderItems);
-
-        const heroMeshNodeId = heroCtrl.getMeshNodeId();
-        const heroSkin = heroCtrl.getSkinningMatrices();
 
         scene.root.traverse((node: SceneNode) => {
           if (!node.activeInHierarchy || !node.visibleInHierarchy || !node.renderable) return;
@@ -812,7 +888,6 @@ async function bootstrap(): Promise<void> {
             worldBounds: node.worldBounds.isEmpty() ? undefined : node.worldBounds,
             layerMask: node.layerMask,
             castShadow: r.castShadow,
-            jointMatrices: node.id === heroMeshNodeId ? heroSkin : undefined,
           });
         });
 
@@ -853,63 +928,149 @@ async function bootstrap(): Promise<void> {
         lastGpuMs = frameStats.gpuFrameTimeMs ?? 0;
 
         feedback.renderWorldHud(camera, engine.getViewport(), heroOverlay, targets, selId);
+        if (!firstFrameReported) {
+          firstFrameReported = true;
+          const b = engine.resolve(RENDER_BACKEND_TOKEN);
+          markStage('firstFrame:submit', {
+            backend: b.backendId,
+            label: getEl('backend').textContent ?? '',
+            hardware:
+              b.backendId === 'webgpu'
+                ? getEl('backend').title || null
+                : (() => {
+                    const gl = getEl<HTMLCanvasElement>('viewport').getContext('webgl2');
+                    const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+                    return gl && ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : null;
+                  })(),
+            drawCalls: frameStats.drawCalls,
+            triangles: frameStats.triangles,
+            renderSubmitTimeMs: frameStats.renderSubmitTimeMs,
+            overlayHidden: loadingOverlay.classList.contains('hidden'),
+          });
+        }
       },
       dispose: () => {
         terrainSys?.dispose();
       },
     });
 
+  markStage('engineInit:start');
   await engine.initialize();
+  markStage('engineInit:end');
+  signal.throwIfAborted();
+  const canvas = getEl<HTMLCanvasElement>('viewport');
+  const unbind = bindDomInput(canvas, window, inputManager, {
+    preventDefault: true,
+    preventContextMenu: true,
+    ignoreEditableTargets: true,
+    preventDefaultKeys: ['Tab', 'Space', 'F1', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'],
+  });
+  signal.addEventListener('abort', unbind, { once: true });
+  const trackUi = (e: PointerEvent) => {
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    mouseInteraction.setUiBlocked(Boolean(el?.closest('.ui-surface')));
+  };
+  window.addEventListener('pointermove', trackUi, { signal });
+  window.addEventListener('pointerdown', trackUi, { signal });
+  canvas.addEventListener('pointerleave', () => mouseInteraction.setCursorInside(false), {
+    signal,
+  });
 
   // Top-left inspector HUD controls
   const hudTop = getEl<HTMLElement>('hud-top');
   const btnToggleHud = getEl<HTMLButtonElement>('btn-toggle-hud');
-  btnToggleHud.addEventListener('click', () => {
-    const collapsed = hudTop.classList.toggle('collapsed');
-    btnToggleHud.textContent = collapsed ? '+' : '−';
+  const collapse = (closed: boolean) => {
+    hudTop.classList.toggle('collapsed', closed);
+    btnToggleHud.textContent = closed ? '+' : '−';
+    btnToggleHud.setAttribute('aria-expanded', String(!closed));
+  };
+  const narrow = window.matchMedia('(max-width: 1080px)');
+  collapse(narrow.matches);
+  narrow.addEventListener('change', () => collapse(narrow.matches), { signal });
+  btnToggleHud.addEventListener('click', () => collapse(!hudTop.classList.contains('collapsed')), {
+    signal,
   });
 
   const renderer = engine.resolve(RENDERER_TOKEN);
-  chkGtao.addEventListener('change', () => {
-    renderer.environment.gtao.enabled = chkGtao.checked;
-  });
-  chkSsr.addEventListener('change', () => {
-    renderer.environment.ssr.enabled = chkSsr.checked;
-  });
-  chkTaa.addEventListener('change', () => {
-    renderer.environment.taa.enabled = chkTaa.checked;
-  });
-  chkNavOverlay.addEventListener('change', () => {
-    renderer.environment.worldOverlay.enabled = chkNavOverlay.checked;
-  });
-  rangeTime.addEventListener('input', () => {
-    const t = Number(rangeTime.value);
-    const phase = atmosphereSys?.applyTimeOfDay(t) ?? '白昼';
-    valTime.textContent = `${phase} ${formatClock(t)}`;
-  });
+  chkGtao.checked = renderer.environment.gtao.enabled;
+  chkGtao.addEventListener(
+    'change',
+    () => {
+      renderer.environment.gtao.enabled = chkGtao.checked;
+    },
+    { signal },
+  );
+  chkSsr.addEventListener(
+    'change',
+    () => {
+      renderer.environment.ssr.enabled = chkSsr.checked;
+    },
+    { signal },
+  );
+  chkTaa.addEventListener(
+    'change',
+    () => {
+      renderer.environment.taa.enabled = chkTaa.checked;
+      renderer.environment.postProcess.fxaaEnabled = !chkTaa.checked;
+    },
+    { signal },
+  );
+  chkNavOverlay.addEventListener(
+    'change',
+    () => {
+      renderer.environment.worldOverlay.enabled = chkNavOverlay.checked;
+    },
+    { signal },
+  );
+  rangeTime.addEventListener(
+    'input',
+    () => {
+      const t = Number(rangeTime.value);
+      const phase = atmosphereSys?.applyTimeOfDay(t) ?? '白昼';
+      valTime.textContent = `${phase} ${formatClock(t)}`;
+    },
+    { signal },
+  );
 
   // Top-right quick camera bookmark buttons
-  getEl<HTMLButtonElement>('btn-cam-hero').addEventListener('click', () => {
-    if (heroCtrl) jumpToTarget(heroCtrl.position.x, heroCtrl.position.z, 30);
-  });
-  getEl<HTMLButtonElement>('btn-cam-blue-base').addEventListener('click', () =>
-    jumpToTarget(-96, 0, 34),
+  getEl<HTMLButtonElement>('btn-cam-hero').addEventListener(
+    'click',
+    () => {
+      if (heroCtrl) jumpToTarget(heroCtrl.position.x, heroCtrl.position.z, 30);
+    },
+    { signal },
   );
-  getEl<HTMLButtonElement>('btn-cam-bridge').addEventListener('click', () =>
-    jumpToTarget(0, 0, 34),
+  getEl<HTMLButtonElement>('btn-cam-blue-base').addEventListener(
+    'click',
+    () => jumpToTarget(-96, 0, 34),
+    { signal },
   );
-  getEl<HTMLButtonElement>('btn-cam-waterfall').addEventListener('click', () =>
-    jumpToTarget(0, 16, 32),
+  getEl<HTMLButtonElement>('btn-cam-bridge').addEventListener(
+    'click',
+    () => jumpToTarget(0, 0, 34),
+    { signal },
   );
-  getEl<HTMLButtonElement>('btn-cam-red-base').addEventListener('click', () =>
-    jumpToTarget(96, 0, 34),
+  getEl<HTMLButtonElement>('btn-cam-waterfall').addEventListener(
+    'click',
+    () => jumpToTarget(0, 16, 32),
+    { signal },
+  );
+  getEl<HTMLButtonElement>('btn-cam-red-base').addEventListener(
+    'click',
+    () => jumpToTarget(96, 0, 34),
+    { signal },
   );
 
-  window.addEventListener('resize', () => {
-    engine.resizeViewport(measureViewport(canvas));
-  });
+  window.addEventListener(
+    'resize',
+    () => {
+      engine.resizeViewport(measureViewport(canvas));
+    },
+    { signal },
+  );
 
+  // Layout can change while the device and scene assets load.
+  engine.resizeViewport(measureViewport(canvas));
+  markStage('engineStart:before');
   engine.start();
 }
-
-void bootstrap();

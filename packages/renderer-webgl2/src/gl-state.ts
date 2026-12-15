@@ -93,11 +93,11 @@ export class GlStateAndResources {
     handle: MeshHandle,
     primitiveIndex: number,
     vertexData: Float32Array,
-  ): void {
-    if (!gl || contextLost) return;
+  ): boolean {
+    if (!gl || contextLost) return false;
     const record = this.meshes.get(handle.id);
-    if (!record) return;
-    updateGlMeshVertices(gl, record, primitiveIndex, vertexData);
+    if (!record) return false;
+    return updateGlMeshVertices(gl, record, primitiveIndex, vertexData);
   }
 
   public destroyMesh(

@@ -69,7 +69,6 @@ export class PlaygroundHud {
   private readonly particlesEl: HTMLElement;
   private readonly gpuMemEl: HTMLElement;
   private readonly assetsEl: HTMLElement;
-  private readonly backendEl: HTMLElement;
   private readonly ecsEl: HTMLElement;
   private readonly gpuPassEl: HTMLElement;
   private readonly passProfileEl: HTMLElement;
@@ -99,7 +98,6 @@ export class PlaygroundHud {
     this.particlesEl = requireEl<HTMLElement>('stat-particles');
     this.gpuMemEl = requireEl<HTMLElement>('stat-gpumem');
     this.assetsEl = requireEl<HTMLElement>('stat-assets');
-    this.backendEl = requireEl<HTMLElement>('stat-backend');
     this.ecsEl = requireEl<HTMLElement>('stat-ecs');
     this.gpuPassEl = requireEl<HTMLElement>('stat-gpu-pass');
     this.passProfileEl = requireEl<HTMLElement>('pass-profile-line');
@@ -147,13 +145,18 @@ export class PlaygroundHud {
     const workerBtn = requireEl<HTMLButtonElement>('btn-worker-test');
     const resetBtn = requireEl<HTMLButtonElement>('btn-reset-cam');
 
-    if (window.innerWidth < 520) {
+    if (window.matchMedia('(max-width: 640px)').matches) {
       this.hudEl.classList.add('collapsed');
       this.toggleBtn.textContent = '▸';
     }
 
+    this.toggleBtn.setAttribute(
+      'aria-expanded',
+      String(!this.hudEl.classList.contains('collapsed')),
+    );
     this.toggleBtn.addEventListener('click', () => {
       const collapsed = this.hudEl.classList.toggle('collapsed');
+      this.toggleBtn.setAttribute('aria-expanded', String(!collapsed));
       this.toggleBtn.textContent = collapsed ? '▸' : '▾';
     });
 
@@ -268,10 +271,6 @@ export class PlaygroundHud {
       if (name === activeClip) opt.selected = true;
       this.animSelect.appendChild(opt);
     }
-  }
-
-  public setBackendLabel(label: string): void {
-    this.backendEl.textContent = label;
   }
 
   public setEcsLabel(label: string): void {

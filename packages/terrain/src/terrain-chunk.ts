@@ -26,6 +26,12 @@ export class TerrainChunk implements TerrainChunkView {
 
   private readonly meshCache = new Map<number, Mesh>();
   private activeKey = -1;
+  private source: Heightmap;
+  private revision: number;
+
+  public get cachedMeshCount(): number {
+    return this.meshCache.size;
+  }
 
   public constructor(
     terrainId: string,
@@ -44,6 +50,8 @@ export class TerrainChunk implements TerrainChunkView {
     this.startCellZ = startCellZ;
     this.cellsX = cellsX;
     this.cellsZ = cellsZ;
+    this.source = heightmap;
+    this.revision = heightmap.revision;
     this.bounds = new AABB();
     this.recomputeBounds(heightmap);
   }
@@ -68,8 +76,33 @@ export class TerrainChunk implements TerrainChunkView {
     this.bounds.max.set(heightmap.gridToWorldX(endX), maxY, heightmap.gridToWorldZ(endZ));
   }
 
+  /** Synchronize bounds before streaming, even for unloaded chunks. */
+  public syncHeightmap(heightmap: Heightmap): void {
+    if (this.source === heightmap) {
+      if (this.revision === heightmap.revision) return;
+      const previous = this.revision;
+      this.revision = heightmap.revision;
+      if (
+        !heightmap.hasEditsSince(
+          previous,
+          this.startCellX,
+          this.startCellZ,
+          this.startCellX + this.cellsX,
+          this.startCellZ + this.cellsZ,
+        )
+      )
+        return;
+    } else {
+      this.source = heightmap;
+      this.revision = heightmap.revision;
+    }
+    this.clearMeshes();
+    this.recomputeBounds(heightmap);
+  }
+
   /** Activate or build cached mesh for `(lod, stitchMask)`. Returns `true` when active mesh changed. */
   public ensureMesh(heightmap: Heightmap, lod: number, stitchMask: number): boolean {
+    this.syncHeightmap(heightmap);
     const key = (lod << 4) | (stitchMask & 0xf);
     if (this.activeKey === key && this.mesh !== null) {
       return false;
@@ -98,6 +131,10 @@ export class TerrainChunk implements TerrainChunkView {
   public unload(): void {
     this.loaded = false;
     this.visible = false;
+    this.clearMeshes();
+  }
+
+  private clearMeshes(): void {
     this.mesh = null;
     this.activeKey = -1;
     this.meshCache.clear();

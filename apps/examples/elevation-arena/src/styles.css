@@ -46,7 +46,12 @@ body {
   z-index: 10;
 }
 
+#backend {
+  color: var(--accent);
+}
 #hud-top {
+  max-height: calc(100dvh - 132px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
   position: fixed;
   top: max(12px, env(safe-area-inset-top));
   left: max(12px, env(safe-area-inset-left));
@@ -308,6 +313,15 @@ body {
 }
 
 @media (max-width: 900px) {
+  #action-bar {
+    max-width: calc(100vw - 24px);
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
+  #action-bar button {
+    flex: none;
+  }
   #hint-pill {
     display: none;
   }

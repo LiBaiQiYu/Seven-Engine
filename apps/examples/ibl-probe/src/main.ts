@@ -384,6 +384,7 @@ async function bootstrap(): Promise<void> {
         });
       },
       update: (dt) => {
+        if (engine.resolve(RENDER_BACKEND_TOKEN).isContextLost) return;
         const safeDt = Math.min(0.05, Math.max(0, dt));
         simTime += safeDt;
 
@@ -425,6 +426,7 @@ async function bootstrap(): Promise<void> {
         }
       },
       render: () => {
+        if (engine.resolve(RENDER_BACKEND_TOKEN).isContextLost) return;
         const scene = engine.resolve(SCENE_TOKEN);
         const renderer = engine.resolve(RENDERER_TOKEN);
         scene.updateWorldMatrices();
@@ -728,6 +730,8 @@ async function bootstrap(): Promise<void> {
   }
 
   syncHud();
+  // Layout can change while the device and scene assets load.
+  engine.resizeViewport(measureViewport(canvas));
   engine.start();
 }
 

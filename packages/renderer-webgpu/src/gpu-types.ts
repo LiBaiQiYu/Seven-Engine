@@ -5,6 +5,9 @@
  */
 
 export const GPU_BUFFER_USAGE = Object.freeze({
+  MAP_READ: 0x0001,
+  COPY_SRC: 0x0004,
+  QUERY_RESOLVE: 0x0200,
   INDEX: 0x0010,
   VERTEX: 0x0020,
   UNIFORM: 0x0040,
@@ -23,6 +26,9 @@ interface BlendComponent {
   dstFactor: 'one-minus-src-alpha' | 'one';
 }
 export interface GpuBufferLike {
+  mapAsync?(mode: number): Promise<void>;
+  getMappedRange?(): ArrayBuffer;
+  unmap?(): void;
   readonly size: number;
   destroy(): void;
 }
@@ -80,12 +86,33 @@ export interface GpuCommandBufferLike {
 }
 
 export interface GpuCommandEncoderLike {
+  resolveQuerySet?(
+    set: GpuQuerySetLike,
+    first: number,
+    count: number,
+    output: GpuBufferLike,
+    offset: number,
+  ): void;
+  copyBufferToBuffer?(
+    src: GpuBufferLike,
+    offset: number,
+    dst: GpuBufferLike,
+    dstOffset: number,
+    size: number,
+  ): void;
   copyTextureToTexture(
     source: { texture: GpuTextureLike },
     destination: { texture: GpuTextureLike },
     size: { width: number; height: number },
   ): void;
   beginRenderPass(descriptor: {
+    timestampWrites?:
+      | {
+          querySet: GpuQuerySetLike;
+          beginningOfPassWriteIndex: number;
+          endOfPassWriteIndex: number;
+        }
+      | undefined;
     readonly colorAttachments: readonly {
       readonly view: GpuTextureViewLike;
       readonly clearValue?: { r: number; g: number; b: number; a: number } | undefined;
@@ -121,7 +148,12 @@ export interface GpuQueueLike {
   submit(commandBuffers: readonly GpuCommandBufferLike[]): void;
 }
 
+export interface GpuQuerySetLike {
+  destroy(): void;
+}
 export interface GpuDeviceLike {
+  readonly features?: { has(name: string): boolean };
+  createQuerySet?(desc: { type: 'timestamp'; count: number }): GpuQuerySetLike;
   createSampler(desc: {
     mipmapFilter?: 'linear' | 'nearest';
     lodMaxClamp?: number;
@@ -167,6 +199,7 @@ export interface GpuDeviceLike {
   readonly limits: {
     readonly maxTextureDimension2D?: number | undefined;
     readonly maxColorAttachments?: number | undefined;
+    readonly maxVertexAttributes?: number | undefined;
     readonly maxVertexBuffers?: number | undefined;
   };
   readonly queue: GpuQueueLike;

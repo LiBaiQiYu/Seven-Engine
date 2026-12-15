@@ -18,12 +18,13 @@ import { PHYSICS_TOKEN, PhysicsModule } from '@ure/physics';
 import {
   type InstancedBillboardBatch,
   type Material,
+  RENDER_BACKEND_TOKEN,
   RENDERER_TOKEN,
   type RenderSubmissionItem,
   RendererModule,
   type TextureDesc,
 } from '@ure/renderer-core';
-import { WebGL2BackendModule } from '@ure/renderer-webgl2';
+import { exampleBackend } from '../../example-backend';
 import { SCENE_TOKEN, SceneModule, type SceneNode } from '@ure/scene';
 import { VFX_TOKEN, VfxModule } from '@ure/vfx';
 import { ArenaEntityCoordinator } from './arena-entities';
@@ -88,7 +89,8 @@ function measureViewport(canvas: HTMLCanvasElement): ViewportInput {
 }
 
 async function bootstrap(): Promise<void> {
-  const canvas = getEl<HTMLCanvasElement>('viewport');
+  const initialCanvas = getEl<HTMLCanvasElement>('viewport');
+  const backendLabel = getEl<HTMLElement>('backend');
   const worldHudCanvas = getEl<HTMLCanvasElement>('world-hud');
   const worldHud = new WorldHudOverlay(worldHudCanvas);
   const minimapCanvas = getEl<HTMLCanvasElement>('minimap');
@@ -125,7 +127,7 @@ async function bootstrap(): Promise<void> {
     statusLine.textContent = msg;
   };
 
-  const initialVp = measureViewport(canvas);
+  const initialVp = measureViewport(initialCanvas);
   const isCompact = initialVp.logicalWidth < 768;
 
   const frameDriver = new ScheduledFrameDriver(
@@ -238,12 +240,12 @@ async function bootstrap(): Promise<void> {
 
   const readGpuLabel = (): string => {
     try {
-      const probe = document.createElement('canvas');
-      const gl = probe.getContext('webgl2');
+      if (engine.resolve(RENDER_BACKEND_TOKEN).backendId === 'webgpu')
+        return backendLabel.title || 'WebGPU';
+      const gl = initialCanvas.getContext('webgl2');
       if (!gl) return 'WebGL2';
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       const raw = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : 'WebGL2';
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
       return raw;
     } catch {
       return 'WebGL2';
@@ -258,7 +260,13 @@ async function bootstrap(): Promise<void> {
     .registerModule(new AnimationModule({ updatePhase: 'update' }))
     .registerModule(new ParticleModule())
     .registerModule(new AudioModule(webAudioBackend))
-    .registerModule(new WebGL2BackendModule({ canvas }))
+    .registerModule(
+      exampleBackend(
+        initialCanvas,
+        backendLabel,
+        new URLSearchParams(location.search).get('backend') === 'webgpu',
+      ),
+    )
     .registerModule(new RendererModule())
     .registerModule(new VfxModule())
     .registerModule(new DebugModule())
@@ -272,6 +280,7 @@ async function bootstrap(): Promise<void> {
         ANIMATION_TOKEN,
         PARTICLES_TOKEN,
         AUDIO_TOKEN,
+        RENDER_BACKEND_TOKEN,
         RENDERER_TOKEN,
         VFX_TOKEN,
         DEBUG_TOKEN,
@@ -287,7 +296,8 @@ async function bootstrap(): Promise<void> {
         const renderer = ctx.resolve(RENDERER_TOKEN);
         const vfx = ctx.resolve(VFX_TOKEN);
 
-        bindDomInput(canvas, window, input);
+        camera.setClipDepth(ctx.resolve(RENDER_BACKEND_TOKEN).clipDepth);
+        bindDomInput(getEl<HTMLCanvasElement>('viewport'), window, input);
 
         const env = renderer.environment;
         env.sky.enabled = true;
@@ -308,7 +318,6 @@ async function bootstrap(): Promise<void> {
         env.shadows.technique = 'csm';
         env.shadows.cascadeCount = isCompact ? 2 : 3;
         env.shadows.cascadeLambda = 0.42;
-        env.shadows.resolution = isCompact ? 1024 : 2048;
         env.shadows.csmMaxDistance = 42;
         env.shadows.csmBlendFraction = 0.24;
         env.shadows.orthoExtent = 18.5;
@@ -340,7 +349,7 @@ async function bootstrap(): Promise<void> {
         env.postProcess.saturation = 1.05;
         env.postProcess.vignette = 0.14;
         env.postProcess.chromaticAberration = 0.03;
-        env.postProcess.fxaaEnabled = true;
+        env.postProcess.fxaaEnabled = false;
 
         // Phase 7 (ADR-0025): Half-Res Bilateral GTAO with Jimenez Multi-Bounce chromatic crevice grounding
         env.gtao.enabled = true;
@@ -354,8 +363,6 @@ async function bootstrap(): Promise<void> {
         // Dota 2 MOBA readability SSR preset: restrained blurred river reflections & dry high-ground skip
         env.ssr.enabled = true;
         env.ssr.hiZEnabled = true;
-        env.ssr.halfResolution = isCompact;
-        env.ssr.maxSteps = isCompact ? 32 : 48;
         env.ssr.maxDistance = DOTA2_MOBA_PRESET.ssr.maxDistance;
         env.ssr.thickness = DOTA2_MOBA_PRESET.ssr.thickness;
         env.ssr.maxRoughness = DOTA2_MOBA_PRESET.ssr.maxRoughness;
@@ -545,6 +552,7 @@ async function bootstrap(): Promise<void> {
         burstTexId = particleTex.id;
       },
       update: (dt) => {
+        if (engine.resolve(RENDER_BACKEND_TOKEN).isContextLost) return;
         if (!arenaMap || !vision || !hero || !entities) return;
         const input = engine.resolve(INPUT_TOKEN);
         const audio = engine.resolve(AUDIO_TOKEN);
@@ -695,6 +703,7 @@ async function bootstrap(): Promise<void> {
                   gpuMs: prof.avgGpuFrameMs,
                   drawCalls: lastDrawCalls,
                   gpu: gpuLabelCache,
+                  backend: engine.resolve(RENDER_BACKEND_TOKEN).backendId,
                   width: Math.round(window.innerWidth),
                   height: Math.round(window.innerHeight),
                 },
@@ -705,6 +714,7 @@ async function bootstrap(): Promise<void> {
         }
       },
       render: () => {
+        if (engine.resolve(RENDER_BACKEND_TOKEN).isContextLost) return;
         const activeHero = hero;
         if (!arenaMap || !activeHero || !entities) return;
         const scene = engine.resolve(SCENE_TOKEN);
@@ -864,12 +874,13 @@ async function bootstrap(): Promise<void> {
         lastDrawCalls = frameStats.drawCalls;
       },
       dispose: () => {
-        arenaMap?.terrain.dispose();
+        arenaMap?.dispose();
       },
     });
 
   let burstTexId: string | null = null;
   await engine.initialize();
+  const canvas = getEl<HTMLCanvasElement>('viewport');
 
   const getMap = (): ArenaMapData | null => arenaMap;
   const getHero = (): ArenaHeroController | null => hero;
@@ -1100,14 +1111,26 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('pointerup', () => {
     minimapDragging = false;
   });
+  window.addEventListener('pointercancel', () => {
+    panDragging = false;
+    rightHolding = false;
+    minimapDragging = false;
+  });
 
   // HUD & Keyboard bindings
   const hudTop = getEl<HTMLElement>('hud-top');
   const btnToggleHud = getEl<HTMLButtonElement>('btn-toggle-hud');
-  btnToggleHud.addEventListener('click', () => {
-    const collapsed = hudTop.classList.toggle('collapsed');
+  const setCollapsed = (collapsed: boolean) => {
+    hudTop.classList.toggle('collapsed', collapsed);
     btnToggleHud.textContent = collapsed ? '+' : '−';
-  });
+    btnToggleHud.setAttribute('aria-expanded', String(!collapsed));
+  };
+  const narrow = window.matchMedia('(max-width: 900px)');
+  setCollapsed(narrow.matches);
+  narrow.addEventListener('change', () => setCollapsed(narrow.matches));
+  btnToggleHud.addEventListener('click', () =>
+    setCollapsed(!hudTop.classList.contains('collapsed')),
+  );
 
   chkFog.addEventListener('change', () => {
     const v = getVision();
@@ -1149,6 +1172,7 @@ async function bootstrap(): Promise<void> {
   chkTaa.addEventListener('change', () => {
     const renderer = engine.resolve(RENDERER_TOKEN);
     renderer.environment.taa.enabled = chkTaa.checked;
+    renderer.environment.postProcess.fxaaEnabled = !chkTaa.checked;
     setBanner(
       chkTaa.checked
         ? '🎯 已开启 16× Halton TAA + CAS 锐化（消除台阶/水面边缘闪烁）。'
@@ -1510,6 +1534,8 @@ async function bootstrap(): Promise<void> {
     }
   });
 
+  // Layout can change while the device and scene assets load.
+  engine.resizeViewport(measureViewport(canvas));
   engine.start();
 }
 

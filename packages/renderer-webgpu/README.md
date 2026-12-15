@@ -2,6 +2,8 @@
 
 Universal Realtime Engine (URE) 的 **WebGPU 图形后端原型**（M7 可行性验证，遵循 [URE-TD-001 §20.1](../../docs/architecture/URE-TD-001.md) 与 [ADR-0011](../../docs/adr/0011-m7-webgpu-backend-worker-compute-and-mobile-optimization.md)）。
 
+第七世界、Playground 和八个示例均支持显式 WebGPU、启动回退和运行中设备恢复。参见 [ADR-0067](../../docs/adr/0067-webgpu-world-and-app-recovery.md)。使用 `?backend=webgpu&gpuTiming=1` 请求可选的 `timestamp-query`。未开启或不支持时统计返回空值。计时只汇总渲染通道，详见 [ADR-0068](../../docs/adr/0068-webgpu-pass-timing.md)。
+
 ## 核心职责
 
 - 实现 `@ure/renderer-core` 的 `IRenderBackend` 契约并通过 `RENDER_BACKEND_TOKEN` 注入，实现与 `@ure/renderer-webgl2` 的**零业务代码改动互换**。
@@ -10,6 +12,10 @@ Universal Realtime Engine (URE) 的 **WebGPU 图形后端原型**（M7 可行性
 - 提供浏览器运行时探测 `probeWebGPUSupport()` 与无头确定性契约测试。
 
 ## 浏览器验收
+
+运行 `pnpm playground` 打开主场景，添加 `?backend=webgpu` 请求 WebGPU。标题显示实际后端。WebGL2 可手动测试上下文恢复，WebGPU 丢失设备后会尝试申请新设备，失败时提示刷新。运行 `pnpm test:playground` 检查交互、画质、回退和恢复。双后端对照仍使用 `pnpm demo:parity`。详见 [ADR-0066](../../docs/adr/0066-webgpu-playground-and-device-recovery.md)。
+
+运行 `pnpm demo:arena` 打开地形竞技场。默认 WebGL2，添加 `?backend=webgpu` 请求 WebGPU，标题显示实际后端。右键移动，按 E 后左键放置守卫，点击小地图移动镜头。可切换视野迷雾、昼夜、GI、SSR 和 TAA。嵌入模式使用 `?embed=1&backend=webgpu`。运行 `pnpm test:arena` 检查宽窄屏、两种回退和嵌入页。详见 [ADR-0065](../../docs/adr/0065-webgpu-elevation-arena.md)。
 
 运行 `pnpm demo:ibl` 打开解析 IBL 展示台。默认 WebGL2，在地址后加 `?backend=webgpu` 请求 WebGPU。点击能力面板可对比环境高光、组合阴影、单图与级联阴影、SSR 和 TAA。HDR 环境立方体及两种 IBL 阴影仍缺失。运行 `pnpm test:ibl` 检查宽窄屏的画面、提交参数、交互和回退。详见 [ADR-0064](../../docs/adr/0064-webgpu-ibl-probe.md)。
 

@@ -23,6 +23,7 @@ import { DefaultNarrowPhase } from './narrow-phase';
 import { raycastBody } from './raycast';
 import { RigidBody, type RigidBodyOptions } from './rigid-body';
 import { SequentialImpulseSolver } from './solver';
+import { SphereBoxSweep } from './sphere-box-sweep';
 
 function nowMs(): number {
   const perf = (globalThis as { performance?: { now?: () => number } }).performance;
@@ -30,6 +31,8 @@ function nowMs(): number {
 }
 
 export interface PhysicsWorldOptions {
+  /** Clamp fast dynamic spheres to their first solid static box hit. Off by default (ADR-0072). */
+  readonly sphereBoxSweep?: boolean | undefined;
   /** Override default gravity (`(0, -9.81, 0)`). Pass `null` to disable built-in gravity field. */
   readonly gravity?: Vec3Like | null | undefined;
   readonly broadPhase?: IBroadPhase | undefined;
@@ -53,6 +56,7 @@ export class PhysicsWorld implements IPhysicsWorld {
   public readonly narrowPhase: INarrowPhase;
   public readonly solver: ICollisionSolver;
 
+  private readonly sweep: SphereBoxSweep | undefined;
   private readonly bodies: RigidBody[] = [];
   private readonly bodiesById = new Map<string, RigidBody>();
   private readonly forceFields: ForceField[] = [];
@@ -78,6 +82,7 @@ export class PhysicsWorld implements IPhysicsWorld {
   };
 
   public constructor(options: PhysicsWorldOptions = {}) {
+    this.sweep = options.sphereBoxSweep ? new SphereBoxSweep() : undefined;
     this.broadPhase = options.broadPhase ?? new SweepAndPruneBroadPhase();
     this.narrowPhase = options.narrowPhase ?? new DefaultNarrowPhase();
     this.solver =
@@ -159,6 +164,7 @@ export class PhysicsWorld implements IPhysicsWorld {
 
     // 2. BroadPhase
     const bpStart = nowMs();
+    this.sweep?.apply(this.bodies);
     const pairCount = this.broadPhase.computePairs(this.bodies, this.pairBuffer);
     const bpTime = nowMs() - bpStart;
 

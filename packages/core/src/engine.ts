@@ -120,11 +120,14 @@ export class Engine {
         (moduleName) => this.createModuleContext(moduleName),
         this.getLifecycleHooks(),
       );
+      if (this.state === 'disposed')
+        throw new LifecycleStateError('Engine disposed during initialization.');
       this._state = 'initialized';
       const moduleCount = this.modules.getInitializationOrder().length;
       this.logger.info(`Initialized ${moduleCount} module(s).`);
       this.events.emit('engine:initialized', { moduleCount });
     } catch (err: unknown) {
+      if (this.state === 'disposed') throw err;
       this._state = 'failed';
       this.logger.error('Engine initialization failed.', { error: err });
       this.events.emit('engine:error', { error: err, phase: 'initialize' });
@@ -291,7 +294,7 @@ export class Engine {
       this.events.emit('engine:error', { error: item.error, phase: `dispose:${item.name}` });
     }
 
-    const resourceErrors = this.resources.disposeAll();
+    const resourceErrors = this.resources.close();
     for (const err of resourceErrors) {
       this.logger.error('Error disposing managed resource.', { error: err });
       this.events.emit('engine:error', { error: err, phase: 'dispose:resource' });

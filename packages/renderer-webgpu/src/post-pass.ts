@@ -1,3 +1,4 @@
+import type { PassTimer } from './pass-timer';
 import { TaaPass } from './taa-pass';
 import { FogPass } from './fog-pass';
 import { GtaoPass } from './gtao-pass';
@@ -62,6 +63,7 @@ export class PostPass {
     private readonly device: GpuDeviceLike,
     private readonly format: string,
     private readonly store: WebGpuResourceStore,
+    private readonly timer: PassTimer | null = null,
   ) {
     this.shader = device.createShaderModule({ label: 'ure.wgsl.post', code: WGSL_POST });
     this.sampler = device.createSampler({
@@ -236,7 +238,8 @@ export class PostPass {
       d[78] = Number(Math.abs((lens.projectionMatrix.elements[15] ?? 0) - 1) < 1e-4);
     }
     this.device.queue.writeBuffer(this.buffer, 0, d);
-    const enc = this.device.createCommandEncoder({ label: 'ure.postprocess' });
+    const raw = this.device.createCommandEncoder({ label: 'ure.postprocess' });
+    const enc = this.timer?.wrap('post-pass', raw) ?? raw;
     if (this.submerged && depth) {
       this.run(enc, 'underwater', 'fs_underwater', hdr, src, this.submerged.view, depth);
       src = this.submerged.texture;

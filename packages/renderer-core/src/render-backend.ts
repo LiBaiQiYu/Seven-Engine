@@ -253,7 +253,7 @@ export interface FrameRenderStats {
   geometryMemoryBytes: number;
   textureMemoryBytes: number;
   renderSubmitTimeMs: number;
-  /** Async hardware GPU frame duration in ms (`null` when `EXT_disjoint_timer_query_webgl2` unavailable). */
+  /** Async hardware GPU frame duration in ms (`null` when timing is disabled or unavailable). */
   gpuFrameTimeMs: number | null;
   gpuTimingSupported: boolean;
   renderTargetSwitches: number;
@@ -339,6 +339,12 @@ export function resetPerFrameStats(stats: FrameRenderStats): void {
   stats.sceneColorPyramidMips = 0;
 }
 
+type VertexWriter<Result> = (
+  handle: MeshHandle,
+  primitiveIndex: number,
+  vertexData: Float32Array,
+) => Result;
+
 /**
  * Backend-agnostic GPU rendering contract implemented by `@ure/renderer-webgl2` (M1/M2),
  * `MockRenderBackend` (headless testing), and future `@ure/renderer-webgpu` (M7).
@@ -352,8 +358,8 @@ export interface IRenderBackend {
   resize(physicalWidth: number, physicalHeight: number): void;
 
   createMesh(desc: GpuMeshDesc): MeshHandle;
-  /** Optional zero-allocation in-place vertex buffer stream update (`gl.bufferSubData`) for PBD cloth/morphs. */
-  updateMeshVertices?(handle: MeshHandle, primitiveIndex: number, vertexData: Float32Array): void;
+  /** Synchronously consume the prefix. Return false on rejection. Legacy void implies acceptance. */
+  updateMeshVertices?: VertexWriter<boolean> | VertexWriter<void>;
   destroyMesh(handle: MeshHandle): void;
 
   createTexture(desc: TextureDesc): TextureHandle;

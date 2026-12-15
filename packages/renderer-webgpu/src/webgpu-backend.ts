@@ -1,3 +1,4 @@
+import { PassTimer } from './pass-timer';
 import { type CapabilityRegistry, EngineError, type ViewportMetrics } from '@ure/core';
 import type {
   ClearOptions,
@@ -61,6 +62,7 @@ export class WebGPUBackend implements IRenderBackend {
   public readonly backendId = 'webgpu';
   public readonly clipDepth = 'zero-to-one' as const;
 
+  private capabilities?: CapabilityRegistry;
   private device: GpuDeviceLike | null;
   private readonly context: GpuCanvasContextLike | null;
   private readonly format: string;
@@ -73,6 +75,7 @@ export class WebGPUBackend implements IRenderBackend {
   private shadows: ShadowPass | null = null;
   private meshPass: MeshPass | null = null;
 
+  private timer: PassTimer | null = null;
   private frame: MainFrame | null = null;
   private particles: BillboardPass | null = null;
   private get activePass(): GpuRenderPassEncoderLike | null {
@@ -104,7 +107,11 @@ export class WebGPUBackend implements IRenderBackend {
   }
 
   public initialize(capabilities: CapabilityRegistry): void {
-    const device = this.requireDevice();
+    this.capabilities = capabilities;
+    this.prepareDevice(this.requireDevice());
+  }
+
+  private prepareDevice(device: GpuDeviceLike): void {
     this.context?.configure({
       device,
       format: this.format,
@@ -112,19 +119,18 @@ export class WebGPUBackend implements IRenderBackend {
       alphaMode: 'opaque',
     });
 
-    capabilities.registerBackend(this.backendId, {
+    this.timer = PassTimer.create(device);
+    this.capabilities?.registerBackend(this.backendId, {
       instancing: true,
+      gpuTiming: this.timer !== null,
       maxTextureSize: device.limits.maxTextureDimension2D ?? 8192,
       maxColorAttachments: device.limits.maxColorAttachments ?? 8,
-      maxVertexAttribs: device.limits.maxVertexBuffers ?? 8,
+      maxVertexAttribs: device.limits.maxVertexAttributes ?? 16,
       shadingLanguage: 'wgsl',
       clipDepth: this.clipDepth,
     });
 
-    this.prepareDevice(device);
-  }
-  private prepareDevice(device: GpuDeviceLike): void {
-    this.frame = new MainFrame(device, this.context, this.store);
+    this.frame = new MainFrame(device, this.context, this.store, this.timer);
     this.particles = new BillboardPass(device, this.store);
     this.shaderModules.length = 0;
     const shader = device.createShaderModule({
@@ -140,7 +146,7 @@ export class WebGPUBackend implements IRenderBackend {
       label: 'ure.wgsl.shadow',
       code: WGSL_SHADOW_DEPTH_SHADER,
     });
-    this.shadows = new ShadowPass(device, shadow, this.store, this.streams);
+    this.shadows = new ShadowPass(device, shadow, this.store, this.streams, this.timer);
     this.shaderModules.push(meshShader, shadow, shader);
 
     if (device.lost) {
@@ -166,9 +172,9 @@ export class WebGPUBackend implements IRenderBackend {
     handle: MeshHandle,
     primitiveIndex: number,
     vertexData: Float32Array,
-  ): void {
-    if (!this.device || this._contextLost) return;
-    this.store.updateMeshVertices(this.device, handle, primitiveIndex, vertexData);
+  ): boolean {
+    if (!this.device || this._contextLost) return false;
+    return this.store.updateMeshVertices(this.device, handle, primitiveIndex, vertexData);
   }
   public destroyMesh(handle: MeshHandle): void {
     if (!this._contextLost) this.store.destroyMesh(handle);
@@ -321,7 +327,7 @@ export class WebGPUBackend implements IRenderBackend {
     this.finishMainPass();
     const source = this.store.framebuffers.get(sourceTarget.id);
     if (!source) return;
-    this.post ??= new PostPass(this.device, this.format, this.store);
+    this.post ??= new PostPass(this.device, this.format, this.store, this.timer);
     this.renderTargetSwitches += this.post.draw(
       source.colorTexture,
       this.context.getCurrentTexture().createView(),
@@ -338,8 +344,25 @@ export class WebGPUBackend implements IRenderBackend {
     );
   }
 
+  public beginPassTimer(name: string) {
+    if (!this.timer?.sampling) return;
+    this.frame?.split();
+    this.timer.name = name;
+  }
+  public endPassTimer(name: string) {
+    if (!this.timer?.sampling || this.timer.name !== name) return;
+    this.frame?.split();
+    this.timer.name = 'clear';
+  }
+  public getGpuPassTimings(): ReadonlyMap<string, number> | null {
+    return this.timer?.timings ?? null;
+  }
+  public getLastGpuFrameTimeMs() {
+    return this.timer?.frameMs ?? null;
+  }
   public endFrame(): void {
     this.finishMainPass();
+    this.timer?.finish();
     this.renderTargetSwitches = 0;
   }
   private finishMainPass() {
@@ -369,14 +392,14 @@ export class WebGPUBackend implements IRenderBackend {
     if (!this._contextLost || this.disposed) return;
     this.device = nextDevice;
     this._contextLost = false;
-    this.context?.configure({
-      device: nextDevice,
-      format: this.format,
-      usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.TEXTURE_BINDING,
-      alphaMode: 'opaque',
-    });
-    this.prepareDevice(nextDevice);
-    for (const fn of this.restoredListeners) fn();
+    try {
+      this.prepareDevice(nextDevice);
+      for (const fn of this.restoredListeners) fn();
+    } catch (error) {
+      // Never submit frames with a partially rebuilt cache.
+      this.simulateDeviceLost();
+      throw error;
+    }
   }
 
   public dispose(): void {
@@ -392,6 +415,8 @@ export class WebGPUBackend implements IRenderBackend {
   }
 
   private resetInternalState(): void {
+    this.timer?.dispose();
+    this.timer = null;
     this.post?.dispose();
     this.post = null;
     this.sky?.dispose();

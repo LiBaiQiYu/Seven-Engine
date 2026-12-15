@@ -5,5 +5,10 @@
     "noEmit": true,
     "types": []
   },
-  "include": ["src"]
+  "include": [
+    "src",
+    "tests",
+    "../examples/example-backend.ts",
+    "../examples/terrain-submissions.ts"
+  ]
 }

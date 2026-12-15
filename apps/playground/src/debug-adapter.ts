@@ -53,7 +53,11 @@ export class WebAudioSynthBackend implements IAudioBackend {
       this.masterGainNode.connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      const ctx = this.ctx;
+      // Closing the page rejects a pending autoplay resume.
+      void ctx.resume().catch((error: unknown) => {
+        if (this.ctx === ctx) console.warn('Unable to resume Playground audio', error);
+      });
     }
     return this.ctx;
   }

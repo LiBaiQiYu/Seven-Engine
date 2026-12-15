@@ -1,3 +1,4 @@
+import type { PassTimer } from './pass-timer';
 import type { ClearOptions, FramebufferCopyOptions, FramebufferHandle } from '@ure/renderer-core';
 import type {
   GpuCanvasContextLike,
@@ -22,6 +23,10 @@ export class MainFrame {
   public get pass() {
     if (this.encoder && !this.current) this.open();
     return this.current;
+  }
+  public split() {
+    this.current?.end();
+    this.current = null;
   }
   public bind(target: FramebufferHandle | null) {
     if (!this.encoder) return;
@@ -58,6 +63,7 @@ export class MainFrame {
     private readonly device: GpuDeviceLike,
     private readonly context: GpuCanvasContextLike | null,
     private readonly store: WebGpuResourceStore,
+    private readonly timer: PassTimer | null = null,
   ) {}
   public begin(
     color: GpuTextureLike,
@@ -72,7 +78,8 @@ export class MainFrame {
     this.depth = depth?.createView() ?? null;
     this.width = width;
     this.height = height;
-    this.encoder = this.device.createCommandEncoder({ label: 'ure.main-frame' });
+    const raw = this.device.createCommandEncoder({ label: 'ure.main-frame' });
+    this.encoder = this.timer?.wrap('main-frame', raw) ?? raw;
     this.open(clear);
   }
   private open(clear?: ClearOptions) {

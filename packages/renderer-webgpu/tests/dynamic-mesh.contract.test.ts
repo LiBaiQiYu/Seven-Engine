@@ -63,18 +63,26 @@ it('releases replaced buffers and routes updates to the restored device', () => 
   renderer.uploadMesh(box, true);
   for (const buffer of original) expect(first.spy.liveBuffers.has(buffer)).toBe(false);
   const oldWrite = vi.spyOn(first.device.queue, 'writeBuffer');
-  expect(renderer.updateMeshVertices(box.id, 0, data)).toBe(true);
+  const pose = data.slice();
+  pose[0] = 77;
+  expect(renderer.updateMeshVertices(box.id, 0, pose)).toBe(true);
+  const expected = pose.slice();
+  pose.fill(-10);
   backend.simulateDeviceLost();
-  renderer.updateMeshVertices(box.id, 0, data);
+  const duringLoss = renderer.updateMeshVertices(box.id, 0, data);
   expect(oldWrite).toHaveBeenCalledTimes(1);
   expect(first.spy.liveBuffers.size).toBe(0);
   const next = createMockWebGpuDevice();
   const write = vi.spyOn(next.device.queue, 'writeBuffer');
   backend.restoreWithDevice(next.device);
-  const restored = write.mock.calls.find((call) => call[2] === data)?.[0];
+  const creation = write.mock.calls.find(
+    (call) => call[2] instanceof Float32Array && call[2].length === data.length,
+  );
+  expect(creation?.[2]).toEqual(expected);
+  expect(duringLoss).toBe(false);
+  const restored = creation?.[0];
   expect(restored).toBeDefined();
   write.mockClear();
-  const pose = data.slice();
   expect(renderer.updateMeshVertices(box.id, 0, pose)).toBe(true);
   expect(write.mock.calls[0]?.[0]).toBe(restored);
   expect(write.mock.calls[0]?.[2]).toBe(pose);
@@ -84,4 +92,52 @@ it('releases replaced buffers and routes updates to the restored device', () => 
   renderer.dispose();
   backend.dispose();
   expect(next.spy.liveBuffers.size).toBe(0);
+});
+
+it.each([true, false])('retains only accepted prefixes over two losses (dynamic=%s)', (dynamic) => {
+  const first = createMockWebGpuDevice();
+  const backend = new WebGPUBackend(first);
+  backend.initialize(new CapabilityRegistry());
+  const renderer = new ForwardRenderer(backend);
+  const mesh = createBoxGeometry();
+  const source = mesh.primitives[0]?.vertices.data;
+  if (!source) throw new Error('Missing vertices');
+  const original = source.slice();
+  const expected = source.slice();
+  renderer.uploadMesh(mesh, dynamic);
+  if (dynamic) source.fill(-33);
+  const view = Float32Array.of(-1, 77, 88, -2).subarray(1, 3);
+  expect(renderer.updateMeshVertices(mesh.id, 0, view)).toBe(true);
+  expected.set(view);
+  view.fill(-9);
+  expect(renderer.updateMeshVertices(mesh.id, 0, view.subarray(1))).toBe(true);
+  expected[0] = -9;
+  view.fill(0);
+  if (!dynamic) expect(source).toEqual(original);
+  const spy = vi.spyOn(backend, 'updateMeshVertices');
+  for (const index of [-1, 0.5, 1, NaN])
+    expect(renderer.updateMeshVertices(mesh.id, index, view)).toBe(false);
+  for (const length of [0, source.length + 1])
+    expect(renderer.updateMeshVertices(mesh.id, 0, new Float32Array(length))).toBe(false);
+  expect(spy).not.toHaveBeenCalled();
+  spy.mockReturnValueOnce(false);
+  expect(renderer.updateMeshVertices(mesh.id, 0, view)).toBe(false);
+  const create = vi.spyOn(backend, 'createMesh');
+  let live = first.spy.liveBuffers;
+  for (let i = 0; i < 2; i++) {
+    backend.simulateDeviceLost();
+    expect(live.size).toBe(0);
+    expect(renderer.updateMeshVertices(mesh.id, 0, view)).toBe(false);
+    const next = createMockWebGpuDevice();
+    live = next.spy.liveBuffers;
+    backend.restoreWithDevice(next.device);
+    const restored = create.mock.calls[i]?.[0].primitives[0]?.vertexData;
+    expect(restored).toEqual(expected);
+    expect(restored).toBe(create.mock.calls[0]?.[0].primitives[0]?.vertexData);
+  }
+  renderer.destroyMesh(mesh.id);
+  renderer.destroyMesh(mesh.id);
+  renderer.dispose();
+  backend.dispose();
+  expect(live.size).toBe(0);
 });

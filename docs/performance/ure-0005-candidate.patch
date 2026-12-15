@@ -1,0 +1,1361 @@
+diff --git A/packages/physics/src/broad-phase.ts B/packages/physics/src/broad-phase.ts
+index 3cc5d0f..b38dafd 100644
+--- A/packages/physics/src/broad-phase.ts
++++ B/packages/physics/src/broad-phase.ts
+@@ -1,7 +1,7 @@
+ import type { BroadPhasePair, IBroadPhase } from './contracts';
+ import type { RigidBody } from './rigid-body';
+ 
+-function canCollide(a: RigidBody, b: RigidBody): boolean {
++export function canCollide(a: RigidBody, b: RigidBody): boolean {
+   if (a.type === 'static' && b.type === 'static') return false;
+   const hasTrigger = a.isTrigger || b.isTrigger;
+   if (!a.isDynamic && !b.isDynamic && !hasTrigger) return false;
+diff --git A/packages/physics/src/physics-world.ts B/packages/physics/src/physics-world.ts
+index a857025..ced740b 100644
+--- A/packages/physics/src/physics-world.ts
++++ B/packages/physics/src/physics-world.ts
+@@ -23,6 +23,7 @@ import { DefaultNarrowPhase } from './narrow-phase';
+ import { raycastBody } from './raycast';
+ import { RigidBody, type RigidBodyOptions } from './rigid-body';
+ import { SequentialImpulseSolver } from './solver';
++import { SphereBoxSweep } from './sphere-box-sweep';
+ 
+ function nowMs(): number {
+   const perf = (globalThis as { performance?: { now?: () => number } }).performance;
+@@ -30,6 +31,8 @@ function nowMs(): number {
+ }
+ 
+ export interface PhysicsWorldOptions {
++  /** Clamp fast dynamic spheres to their first solid static box hit. Off by default (ADR-0072). */
++  readonly sphereBoxSweep?: boolean | undefined;
+   /** Override default gravity (`(0, -9.81, 0)`). Pass `null` to disable built-in gravity field. */
+   readonly gravity?: Vec3Like | null | undefined;
+   readonly broadPhase?: IBroadPhase | undefined;
+@@ -53,6 +56,7 @@ export class PhysicsWorld implements IPhysicsWorld {
+   public readonly narrowPhase: INarrowPhase;
+   public readonly solver: ICollisionSolver;
+ 
++  private readonly sweep: SphereBoxSweep | undefined;
+   private readonly bodies: RigidBody[] = [];
+   private readonly bodiesById = new Map<string, RigidBody>();
+   private readonly forceFields: ForceField[] = [];
+@@ -78,6 +82,7 @@ export class PhysicsWorld implements IPhysicsWorld {
+   };
+ 
+   public constructor(options: PhysicsWorldOptions = {}) {
++    this.sweep = options.sphereBoxSweep ? new SphereBoxSweep() : undefined;
+     this.broadPhase = options.broadPhase ?? new SweepAndPruneBroadPhase();
+     this.narrowPhase = options.narrowPhase ?? new DefaultNarrowPhase();
+     this.solver =
+@@ -159,6 +164,7 @@ export class PhysicsWorld implements IPhysicsWorld {
+ 
+     // 2. BroadPhase
+     const bpStart = nowMs();
++    this.sweep?.apply(this.bodies);
+     const pairCount = this.broadPhase.computePairs(this.bodies, this.pairBuffer);
+     const bpTime = nowMs() - bpStart;
+ 
+diff --git B/packages/physics/src/sphere-box-sweep.ts B/packages/physics/src/sphere-box-sweep.ts
+new file mode 100644
+index 0000000..e04742a
+--- /dev/null
++++ B/packages/physics/src/sphere-box-sweep.ts
+@@ -0,0 +1,142 @@
++import { Vector3, type Vec3Like, clamp } from '@ure/math';
++import { canCollide } from './broad-phase';
++import type { RigidBody } from './rigid-body';
++
++function toLocal(out: Vector3, box: RigidBody, x: number, y: number, z: number): void {
++  const m = box.orientationMatrix.elements;
++  out.set(
++    x * (m[0] ?? 0) + y * (m[1] ?? 0) + z * (m[2] ?? 0),
++    x * (m[3] ?? 0) + y * (m[4] ?? 0) + z * (m[5] ?? 0),
++    x * (m[6] ?? 0) + y * (m[7] ?? 0) + z * (m[8] ?? 0),
++  );
++}
++
++/** Per-world scratch for the optional, first-impact-only sweep (ADR-0072). */
++export class SphereBoxSweep {
++  private readonly origin = new Vector3();
++  private readonly delta = new Vector3();
++  private readonly cuts = new Float64Array(8);
++  private count = 0;
++
++  public apply(bodies: readonly RigidBody[]): void {
++    for (let i = 0; i < bodies.length; i++) {
++      const ball = bodies[i];
++      if (!ball?.isDynamic || ball.sleeping || ball.isTrigger || ball.shape.kind !== 'sphere')
++        continue;
++      const a = ball.previousPosition,
++        b = ball.position,
++        r = ball.shape.radius;
++      const dx = b.x - a.x,
++        dy = b.y - a.y,
++        dz = b.z - a.z;
++      const lengthSq = dx * dx + dy * dy + dz * dz;
++      if (lengthSq <= r * r) continue;
++      const minX = Math.min(a.x, b.x) - r,
++        maxX = Math.max(a.x, b.x) + r;
++      const minY = Math.min(a.y, b.y) - r,
++        maxY = Math.max(a.y, b.y) + r;
++      const minZ = Math.min(a.z, b.z) - r,
++        maxZ = Math.max(a.z, b.z) + r;
++      const bias = (r * 1e-6) / Math.sqrt(lengthSq);
++      let first = 1;
++      for (let j = 0; j < bodies.length; j++) {
++        const box = bodies[j];
++        if (
++          !box ||
++          box.type !== 'static' ||
++          box.isTrigger ||
++          box.shape.kind !== 'box' ||
++          !canCollide(ball, box)
++        )
++          continue;
++        const { min, max } = box.worldAABB;
++        if (
++          min.x > maxX ||
++          max.x < minX ||
++          min.y > maxY ||
++          max.y < minY ||
++          min.z > maxZ ||
++          max.z < minZ
++        )
++          continue;
++        toLocal(this.origin, box, a.x - box.position.x, a.y - box.position.y, a.z - box.position.z);
++        toLocal(this.delta, box, dx, dy, dz);
++        first = Math.min(first, this.entry(box.shape.halfExtents, r, bias));
++      }
++      if (first < 1) {
++        b.set(a.x + dx * first, a.y + dy * first, a.z + dz * first);
++        ball.updateDerivedState();
++      }
++    }
++  }
++
++  private insert(t: number): void {
++    if (!(t > 0 && t < 1)) return;
++    let i = this.count++;
++    while (i > 0 && (this.cuts[i - 1] ?? 0) > t) {
++      this.cuts[i] = this.cuts[i - 1] ?? 0;
++      i--;
++    }
++    this.cuts[i] = t;
++  }
++
++  private entry(h: Vec3Like, r: number, bias: number): number {
++    const p = this.origin,
++      d = this.delta;
++    const x = p.x - clamp(p.x, -h.x, h.x),
++      y = p.y - clamp(p.y, -h.y, h.y),
++      z = p.z - clamp(p.z, -h.z, h.z);
++    const rr = r * r;
++    if (x * x + y * y + z * z <= rr) {
++      // Preserve a separating trajectory. A center inside the box has no unique entry face.
++      return x * d.x + y * d.y + z * d.z < 0 ? bias : 1;
++    }
++
++    this.count = 1;
++    this.cuts[0] = 0;
++    if (d.x !== 0) {
++      this.insert((-h.x - p.x) / d.x);
++      this.insert((h.x - p.x) / d.x);
++    }
++    if (d.y !== 0) {
++      this.insert((-h.y - p.y) / d.y);
++      this.insert((h.y - p.y) / d.y);
++    }
++    if (d.z !== 0) {
++      this.insert((-h.z - p.z) / d.z);
++      this.insert((h.z - p.z) / d.z);
++    }
++    this.cuts[this.count] = 1;
++    for (let i = 0; i < this.count; i++) {
++      const lo = this.cuts[i] ?? 0,
++        hi = this.cuts[i + 1] ?? 1;
++      if (hi <= lo) continue;
++      // On each interval the same coordinates lie outside the box.
++      const mid = (lo + hi) * 0.5;
++      const vx = Math.abs(p.x + d.x * mid) > h.x ? d.x : 0;
++      const vy = Math.abs(p.y + d.y * mid) > h.y ? d.y : 0;
++      const vz = Math.abs(p.z + d.z * mid) > h.z ? d.z : 0;
++      const speedSq = vx * vx + vy * vy + vz * vz;
++      if (!speedSq) continue;
++      const sx = p.x + d.x * lo,
++        sy = p.y + d.y * lo,
++        sz = p.z + d.z * lo;
++      const rx = sx - clamp(sx, -h.x, h.x),
++        ry = sy - clamp(sy, -h.y, h.y),
++        rz = sz - clamp(sz, -h.z, h.z);
++      const center = -(rx * vx + ry * vy + rz * vz) / speedSq;
++      if (center <= 0) continue;
++      const closest = Math.min(center, hi - lo);
++      const ex = rx + vx * closest,
++        ey = ry + vy * closest,
++        ez = rz + vz * closest;
++      const depth = rr - (ex * ex + ey * ey + ez * ez);
++      if (depth <= rr * 1e-12) continue;
++      // Solve backwards from the closest point, including a minimum clipped by a face.
++      const tail = center - closest;
++      const root = center - Math.sqrt(tail * tail + depth / speedSq);
++      return lo + Math.min(closest, Math.max(0, root) + bias);
++    }
++    return 1;
++  }
++}
+diff --git A/packages/renderer-core/src/handles.ts B/packages/renderer-core/src/handles.ts
+index b924b8f..3308829 100644
+--- A/packages/renderer-core/src/handles.ts
++++ B/packages/renderer-core/src/handles.ts
+@@ -223,7 +223,7 @@ export function meshToGpuMeshDesc(mesh: Mesh, dynamic: boolean = false): GpuMesh
+     id: mesh.id,
+     primitives: mesh.primitives.map((prim) => ({
+       topology: prim.topology,
+-      vertexData: prim.vertices.data,
++      vertexData: dynamic ? prim.vertices.data.slice() : prim.vertices.data,
+       vertexCount: prim.vertexCount,
+       triangleCount: prim.triangleCount,
+       strideBytes: prim.vertices.strideBytes,
+diff --git A/packages/renderer-core/src/mock-backend.ts B/packages/renderer-core/src/mock-backend.ts
+index e2aa35c..0703584 100644
+--- A/packages/renderer-core/src/mock-backend.ts
++++ B/packages/renderer-core/src/mock-backend.ts
+@@ -165,9 +165,10 @@ export class MockRenderBackend implements IRenderBackend {
+     handle: MeshHandle,
+     _primitiveIndex: number,
+     _vertexData: Float32Array,
+-  ): void {
+-    if (this._contextLost || !this.liveMeshes.has(handle.id)) return;
++  ): boolean {
++    if (this._contextLost || !this.liveMeshes.has(handle.id)) return false;
+     this.meshVertexUpdates++;
++    return true;
+   }
+ 
+   public destroyMesh(handle: MeshHandle): void {
+diff --git A/packages/renderer-core/src/render-backend.ts B/packages/renderer-core/src/render-backend.ts
+index 1b44044..e1a2598 100644
+--- A/packages/renderer-core/src/render-backend.ts
++++ B/packages/renderer-core/src/render-backend.ts
+@@ -253,7 +253,7 @@ export interface FrameRenderStats {
+   geometryMemoryBytes: number;
+   textureMemoryBytes: number;
+   renderSubmitTimeMs: number;
+-  /** Async hardware GPU frame duration in ms (`null` when `EXT_disjoint_timer_query_webgl2` unavailable). */
++  /** Async hardware GPU frame duration in ms (`null` when timing is disabled or unavailable). */
+   gpuFrameTimeMs: number | null;
+   gpuTimingSupported: boolean;
+   renderTargetSwitches: number;
+@@ -339,6 +339,12 @@ export function resetPerFrameStats(stats: FrameRenderStats): void {
+   stats.sceneColorPyramidMips = 0;
+ }
+ 
++type VertexWriter<Result> = (
++  handle: MeshHandle,
++  primitiveIndex: number,
++  vertexData: Float32Array,
++) => Result;
++
+ /**
+  * Backend-agnostic GPU rendering contract implemented by `@ure/renderer-webgl2` (M1/M2),
+  * `MockRenderBackend` (headless testing), and future `@ure/renderer-webgpu` (M7).
+@@ -352,8 +358,8 @@ export interface IRenderBackend {
+   resize(physicalWidth: number, physicalHeight: number): void;
+ 
+   createMesh(desc: GpuMeshDesc): MeshHandle;
+-  /** Optional zero-allocation in-place vertex buffer stream update (`gl.bufferSubData`) for PBD cloth/morphs. */
+-  updateMeshVertices?(handle: MeshHandle, primitiveIndex: number, vertexData: Float32Array): void;
++  /** Synchronously consume the prefix. Return false on rejection. Legacy void implies acceptance. */
++  updateMeshVertices?: VertexWriter<boolean> | VertexWriter<void>;
+   destroyMesh(handle: MeshHandle): void;
+ 
+   createTexture(desc: TextureDesc): TextureHandle;
+diff --git A/packages/renderer-core/src/renderer.ts B/packages/renderer-core/src/renderer.ts
+index aecc399..ea504ef 100644
+--- A/packages/renderer-core/src/renderer.ts
++++ B/packages/renderer-core/src/renderer.ts
+@@ -148,6 +148,9 @@ export class ForwardRenderer {
+     return this.resources.uploadMesh(mesh, dynamic);
+   }
+ 
++  /** Upload a nonempty prefix and retain it for recovery. Input may be reused on return.
++   * Use dynamic upload for mutable geometry. Static source arrays must stay immutable.
++   */
+   public updateMeshVertices(id: string, primitiveIndex: number, vertexData: Float32Array): boolean {
+     return this.resources.updateMeshVertices(id, primitiveIndex, vertexData);
+   }
+diff --git A/packages/renderer-core/src/resource-tracker.ts B/packages/renderer-core/src/resource-tracker.ts
+index c2c8c60..5fa2147 100644
+--- A/packages/renderer-core/src/resource-tracker.ts
++++ B/packages/renderer-core/src/resource-tracker.ts
+@@ -92,8 +92,31 @@ export class RendererResourceTracker {
+ 
+   public updateMeshVertices(id: string, primitiveIndex: number, vertexData: Float32Array): boolean {
+     const handle = this.meshHandles.get(id);
+-    if (!handle || !this.backend.updateMeshVertices) return false;
+-    this.backend.updateMeshVertices(handle, primitiveIndex, vertexData);
++    const desc = this.meshDescriptors.get(id);
++    const prim = desc?.primitives[primitiveIndex];
++    if (
++      !handle ||
++      !desc ||
++      !prim ||
++      !Number.isInteger(primitiveIndex) ||
++      !vertexData.length ||
++      vertexData.length > prim.vertexData.length ||
++      this.backend.isContextLost ||
++      !this.backend.updateMeshVertices
++    )
++      return false;
++    if (this.backend.updateMeshVertices(handle, primitiveIndex, vertexData) === false) return false;
++
++    if (prim.dynamic) {
++      prim.vertexData.set(vertexData);
++    } else {
++      // Static geometry is borrowed. Promote only the first time this primitive changes.
++      const owned = prim.vertexData.slice();
++      owned.set(vertexData);
++      const primitives = desc.primitives.slice();
++      primitives[primitiveIndex] = { ...prim, dynamic: true, vertexData: owned };
++      this.meshDescriptors.set(id, { ...desc, primitives });
++    }
+     return true;
+   }
+ 
+diff --git A/packages/renderer-webgl2/src/gl-resources.ts B/packages/renderer-webgl2/src/gl-resources.ts
+index 79d05cc..6770873 100644
+--- A/packages/renderer-webgl2/src/gl-resources.ts
++++ B/packages/renderer-webgl2/src/gl-resources.ts
+@@ -4,6 +4,7 @@ import { toGlMinFilter, toGlTopology, toGlWrap } from './gl-utils';
+ 
+ export interface GlPrimitiveRecord {
+   readonly vao: WebGLVertexArrayObject;
++  readonly vertexBytes: number;
+   readonly vbo: WebGLBuffer;
+   readonly skinVbo: WebGLBuffer | null;
+   readonly ibo: WebGLBuffer | null;
+@@ -115,6 +116,7 @@ export function createGlMesh(gl: WebGL2RenderingContext, desc: GpuMeshDesc): GlM
+     primitives.push({
+       vao,
+       vbo,
++      vertexBytes: prim.vertexData.byteLength,
+       skinVbo,
+       ibo,
+       hasSkinning: skinVbo !== null,
+@@ -142,12 +144,13 @@ export function updateGlMeshVertices(
+   record: GlMeshRecord,
+   primitiveIndex: number,
+   vertexData: Float32Array,
+-): void {
++): boolean {
+   const prim = record.primitives[primitiveIndex];
+-  if (!prim) return;
++  if (!prim || !vertexData.byteLength || vertexData.byteLength > prim.vertexBytes) return false;
+   gl.bindBuffer(gl.ARRAY_BUFFER, prim.vbo);
+   gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertexData);
+   gl.bindBuffer(gl.ARRAY_BUFFER, null);
++  return true;
+ }
+ 
+ export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): GlTextureRecord {
+diff --git A/packages/renderer-webgl2/src/gl-ssr-pipeline.ts B/packages/renderer-webgl2/src/gl-ssr-pipeline.ts
+index 115cad7..3577aaf 100644
+--- A/packages/renderer-webgl2/src/gl-ssr-pipeline.ts
++++ B/packages/renderer-webgl2/src/gl-ssr-pipeline.ts
+@@ -32,6 +32,7 @@ export class GlSsrPipeline {
+ 
+   private readonly prevViewProjection = new Float32Array(16);
+   private hasHistory = false;
++  private previousHiZ = false;
+   private historyWriteB = false;
+   private frameIndex = 0;
+ 
+@@ -73,6 +74,10 @@ export class GlSsrPipeline {
+       builtIn.hiZDownsampleProgram,
+       hasFloatColorBuffer,
+     );
++    // ADR-0043: only accumulate frames traced with the same depth traversal.
++    const useHiZ = config.hiZEnabled && hiZBuilt;
++    if (this.previousHiZ !== useHiZ) this.resetHistory();
++    this.previousHiZ = useHiZ;
+     const hiZTex = hiZBuilt && this.hiZ.texture ? this.hiZ.texture : sceneDepthTex;
+ 
+     invertColumnMajorMat4(camera.viewProjectionMatrix.elements, sInvViewProj);
+@@ -117,10 +122,7 @@ export class GlSsrPipeline {
+       camera.far,
+     );
+     gl.uniform1i(getCachedUniformLocation(gl, traceProg, 'u_isOrtho'), isOrtho);
+-    gl.uniform1i(
+-      getCachedUniformLocation(gl, traceProg, 'u_hiZEnabled'),
+-      config.hiZEnabled && hiZBuilt ? 1 : 0,
+-    );
++    gl.uniform1i(getCachedUniformLocation(gl, traceProg, 'u_hiZEnabled'), useHiZ ? 1 : 0);
+     gl.uniform1i(getCachedUniformLocation(gl, traceProg, 'u_hiZMaxMip'), this.hiZ.maxMip);
+     gl.uniform1i(getCachedUniformLocation(gl, traceProg, 'u_hiZIsFloat'), this.hiZ.isFloat ? 1 : 0);
+     gl.uniform1i(getCachedUniformLocation(gl, traceProg, 'u_maxSteps'), config.maxSteps);
+@@ -255,7 +257,7 @@ export class GlSsrPipeline {
+     this.unbindUnits(gl, 5);
+ 
+     this.prevViewProjection.set(camera.viewProjectionMatrix.elements);
+-    this.hasHistory = true;
++    this.hasHistory = config.debugView === 'final' || config.debugView === 'ssr-only';
+     this.historyWriteB = !this.historyWriteB;
+     this.frameIndex++;
+     return this.ssrCompositeTarget.colorTextures[0];
+diff --git A/packages/renderer-webgl2/src/gl-state.ts B/packages/renderer-webgl2/src/gl-state.ts
+index 972027d..eff4d04 100644
+--- A/packages/renderer-webgl2/src/gl-state.ts
++++ B/packages/renderer-webgl2/src/gl-state.ts
+@@ -93,11 +93,11 @@ export class GlStateAndResources {
+     handle: MeshHandle,
+     primitiveIndex: number,
+     vertexData: Float32Array,
+-  ): void {
+-    if (!gl || contextLost) return;
++  ): boolean {
++    if (!gl || contextLost) return false;
+     const record = this.meshes.get(handle.id);
+-    if (!record) return;
+-    updateGlMeshVertices(gl, record, primitiveIndex, vertexData);
++    if (!record) return false;
++    return updateGlMeshVertices(gl, record, primitiveIndex, vertexData);
+   }
+ 
+   public destroyMesh(
+diff --git A/packages/renderer-webgl2/src/webgl2-backend.ts B/packages/renderer-webgl2/src/webgl2-backend.ts
+index 3a4a46f..e427ae8 100644
+--- A/packages/renderer-webgl2/src/webgl2-backend.ts
++++ B/packages/renderer-webgl2/src/webgl2-backend.ts
+@@ -162,8 +162,14 @@ export class WebGL2Backend implements IRenderBackend {
+     handle: MeshHandle,
+     primitiveIndex: number,
+     vertexData: Float32Array,
+-  ): void {
+-    this.store.updateMeshVertices(this.gl, this._contextLost, handle, primitiveIndex, vertexData);
++  ): boolean {
++    return this.store.updateMeshVertices(
++      this.gl,
++      this._contextLost,
++      handle,
++      primitiveIndex,
++      vertexData,
++    );
+   }
+   public destroyMesh(handle: MeshHandle): void {
+     this.store.destroyMesh(this.gl, this._contextLost, handle);
+diff --git A/packages/renderer-webgpu/src/browser-session.ts B/packages/renderer-webgpu/src/browser-session.ts
+index 536c76f..51fce2e 100644
+--- A/packages/renderer-webgpu/src/browser-session.ts
++++ B/packages/renderer-webgpu/src/browser-session.ts
+@@ -11,7 +11,8 @@ interface BrowserDevice extends GpuDeviceLike {
+ }
+ interface BrowserGpu {
+   requestAdapter(): Promise<{
+-    requestDevice(): Promise<BrowserDevice>;
++    features?: { has(name: string): boolean };
++    requestDevice(options?: { requiredFeatures: string[] }): Promise<BrowserDevice>;
+     info?: { description?: string; vendor?: string };
+   } | null>;
+   getPreferredCanvasFormat(): string;
+@@ -42,6 +43,7 @@ function isContext(value: unknown): value is GpuCanvasContextLike {
+ export async function openWebGpuSession(
+   canvas: { getContext(kind: 'webgpu'): unknown },
+   report: (message: string) => void,
++  timing = false,
+ ) {
+   const nav: unknown = Reflect.get(globalThis, 'navigator');
+   if (!nav || typeof nav !== 'object' || !('gpu' in nav) || !isGpu(nav.gpu))
+@@ -52,21 +54,61 @@ export async function openWebGpuSession(
+   const context = canvas.getContext('webgpu');
+   if (!isContext(context)) throw new Error('无法创建 WebGPU 画布');
+   const presentationFormat = gpu.getPreferredCanvasFormat();
+-  const device = await adapter.requestDevice();
++  const request = (source: NonNullable<Awaited<ReturnType<BrowserGpu['requestAdapter']>>>) =>
++    timing && source.features?.has('timestamp-query')
++      ? source.requestDevice({ requiredFeatures: ['timestamp-query'] })
++      : source.requestDevice();
++  let device = await request(adapter);
++  let adapterName = adapter.info?.description || adapter.info?.vendor || presentationFormat;
+   let closed = false;
+-  device.addEventListener('uncapturederror', (event) => {
+-    if (!closed) report(event.error.message);
+-  });
++  const watch = (current: BrowserDevice) => {
++    current.addEventListener('uncapturederror', (event) => {
++      if (!closed && current === device) report(event.error.message);
++    });
++  };
++  watch(device);
+   const backend = new WebGPUBackend({ device, context, presentationFormat });
++  let pending: Promise<void> | undefined;
++  async function replaceDevice() {
++    const next = await gpu.requestAdapter();
++    if (closed) return;
++    if (!next) throw new Error('没有可用的 WebGPU 适配器');
++    const replacement = await request(next);
++    if (closed || !backend.isContextLost) {
++      replacement.destroy();
++      return;
++    }
++    watch(replacement);
++    try {
++      backend.restoreWithDevice(replacement);
++    } catch (error) {
++      replacement.destroy();
++      throw error;
++    }
++    device.destroy();
++    device = replacement;
++    adapterName = next.info?.description || next.info?.vendor || presentationFormat;
++  }
+   return {
+     backend,
+-    adapter: adapter.info?.description || adapter.info?.vendor || presentationFormat,
++    get adapter() {
++      return adapterName;
++    },
++    /** Call after device loss. A fresh adapter is required for each replacement. */
++    recover(): Promise<void> {
++      if (closed || !backend.isContextLost) return Promise.resolve();
++      pending ??= replaceDevice().finally(() => {
++        pending = undefined;
++      });
++      return pending;
++    },
+     async validate(draw: () => void): Promise<void> {
+-      device.pushErrorScope('validation');
++      const current = device;
++      current.pushErrorScope('validation');
+       try {
+         draw();
+       } finally {
+-        const error = await device.popErrorScope();
++        const error = await current.popErrorScope();
+         if (error) report(error.message);
+       }
+     },
+diff --git A/packages/renderer-webgpu/src/gpu-types.ts B/packages/renderer-webgpu/src/gpu-types.ts
+index d908f23..ff4919b 100644
+--- A/packages/renderer-webgpu/src/gpu-types.ts
++++ B/packages/renderer-webgpu/src/gpu-types.ts
+@@ -5,6 +5,9 @@
+  */
+ 
+ export const GPU_BUFFER_USAGE = Object.freeze({
++  MAP_READ: 0x0001,
++  COPY_SRC: 0x0004,
++  QUERY_RESOLVE: 0x0200,
+   INDEX: 0x0010,
+   VERTEX: 0x0020,
+   UNIFORM: 0x0040,
+@@ -23,6 +26,9 @@ interface BlendComponent {
+   dstFactor: 'one-minus-src-alpha' | 'one';
+ }
+ export interface GpuBufferLike {
++  mapAsync?(mode: number): Promise<void>;
++  getMappedRange?(): ArrayBuffer;
++  unmap?(): void;
+   readonly size: number;
+   destroy(): void;
+ }
+@@ -80,12 +86,33 @@ export interface GpuCommandBufferLike {
+ }
+ 
+ export interface GpuCommandEncoderLike {
++  resolveQuerySet?(
++    set: GpuQuerySetLike,
++    first: number,
++    count: number,
++    output: GpuBufferLike,
++    offset: number,
++  ): void;
++  copyBufferToBuffer?(
++    src: GpuBufferLike,
++    offset: number,
++    dst: GpuBufferLike,
++    dstOffset: number,
++    size: number,
++  ): void;
+   copyTextureToTexture(
+     source: { texture: GpuTextureLike },
+     destination: { texture: GpuTextureLike },
+     size: { width: number; height: number },
+   ): void;
+   beginRenderPass(descriptor: {
++    timestampWrites?:
++      | {
++          querySet: GpuQuerySetLike;
++          beginningOfPassWriteIndex: number;
++          endOfPassWriteIndex: number;
++        }
++      | undefined;
+     readonly colorAttachments: readonly {
+       readonly view: GpuTextureViewLike;
+       readonly clearValue?: { r: number; g: number; b: number; a: number } | undefined;
+@@ -121,7 +148,12 @@ export interface GpuQueueLike {
+   submit(commandBuffers: readonly GpuCommandBufferLike[]): void;
+ }
+ 
++export interface GpuQuerySetLike {
++  destroy(): void;
++}
+ export interface GpuDeviceLike {
++  readonly features?: { has(name: string): boolean };
++  createQuerySet?(desc: { type: 'timestamp'; count: number }): GpuQuerySetLike;
+   createSampler(desc: {
+     mipmapFilter?: 'linear' | 'nearest';
+     lodMaxClamp?: number;
+@@ -167,6 +199,7 @@ export interface GpuDeviceLike {
+   readonly limits: {
+     readonly maxTextureDimension2D?: number | undefined;
+     readonly maxColorAttachments?: number | undefined;
++    readonly maxVertexAttributes?: number | undefined;
+     readonly maxVertexBuffers?: number | undefined;
+   };
+   readonly queue: GpuQueueLike;
+diff --git A/packages/renderer-webgpu/src/main-frame.ts B/packages/renderer-webgpu/src/main-frame.ts
+index 811b007..b000fc1 100644
+--- A/packages/renderer-webgpu/src/main-frame.ts
++++ B/packages/renderer-webgpu/src/main-frame.ts
+@@ -1,3 +1,4 @@
++import type { PassTimer } from './pass-timer';
+ import type { ClearOptions, FramebufferCopyOptions, FramebufferHandle } from '@ure/renderer-core';
+ import type {
+   GpuCanvasContextLike,
+@@ -23,6 +24,10 @@ export class MainFrame {
+     if (this.encoder && !this.current) this.open();
+     return this.current;
+   }
++  public split() {
++    this.current?.end();
++    this.current = null;
++  }
+   public bind(target: FramebufferHandle | null) {
+     if (!this.encoder) return;
+     const record = target ? this.store.framebuffers.get(target.id) : null;
+@@ -58,6 +63,7 @@ export class MainFrame {
+     private readonly device: GpuDeviceLike,
+     private readonly context: GpuCanvasContextLike | null,
+     private readonly store: WebGpuResourceStore,
++    private readonly timer: PassTimer | null = null,
+   ) {}
+   public begin(
+     color: GpuTextureLike,
+@@ -72,7 +78,8 @@ export class MainFrame {
+     this.depth = depth?.createView() ?? null;
+     this.width = width;
+     this.height = height;
+-    this.encoder = this.device.createCommandEncoder({ label: 'ure.main-frame' });
++    const raw = this.device.createCommandEncoder({ label: 'ure.main-frame' });
++    this.encoder = this.timer?.wrap('main-frame', raw) ?? raw;
+     this.open(clear);
+   }
+   private open(clear?: ClearOptions) {
+diff --git B/packages/renderer-webgpu/src/pass-timer.ts B/packages/renderer-webgpu/src/pass-timer.ts
+new file mode 100644
+index 0000000..1c3fa2f
+--- /dev/null
++++ B/packages/renderer-webgpu/src/pass-timer.ts
+@@ -0,0 +1,145 @@
++import {
++  GPU_BUFFER_USAGE as Usage,
++  type GpuDeviceLike,
++  type GpuCommandEncoderLike,
++  type GpuQuerySetLike,
++} from './gpu-types';
++
++const capacity = 256;
++type Descriptor = Parameters<GpuCommandEncoderLike['beginRenderPass']>[0];
++
++/** Sample only when the previous readback has completed. Never wait in the frame loop. */
++export class PassTimer {
++  static create(device: GpuDeviceLike) {
++    if (!device.features?.has('timestamp-query') || !device.createQuerySet) return null;
++    return new PassTimer(device, device.createQuerySet({ type: 'timestamp', count: capacity }));
++  }
++  private readonly encoders = new Map<string, TimedEncoder>();
++  readonly timings = new Map<string, number>();
++  frameMs: number | null = null;
++  name = 'clear';
++  private readonly resolve;
++  private readonly read;
++  private readonly writes;
++  private readonly names: string[] = [];
++  private count = 0;
++  private busy = false;
++  private disposed = false;
++  constructor(
++    private readonly device: GpuDeviceLike,
++    private readonly queries: GpuQuerySetLike,
++  ) {
++    this.resolve = device.createBuffer({
++      size: capacity * 8,
++      usage: Usage.QUERY_RESOLVE | Usage.COPY_SRC,
++    });
++    this.read = device.createBuffer({ size: capacity * 8, usage: Usage.COPY_DST | Usage.MAP_READ });
++    this.writes = Array.from({ length: capacity / 2 }, (_, i) => ({
++      querySet: queries,
++      beginningOfPassWriteIndex: 2 * i,
++      endOfPassWriteIndex: 2 * i + 1,
++    }));
++  }
++  get sampling() {
++    return !this.busy && !this.disposed;
++  }
++  wrap(stage: string, raw: GpuCommandEncoderLike): GpuCommandEncoderLike {
++    if (!this.sampling) return raw;
++    let encoder = this.encoders.get(stage);
++    if (!encoder) {
++      encoder = new TimedEncoder(raw, this);
++      this.encoders.set(stage, encoder);
++    } else encoder.raw = raw;
++    return encoder;
++  }
++  stamp(descriptor: Descriptor) {
++    const i = this.count++;
++    if (i < this.writes.length) this.names[i] = this.name;
++    descriptor.timestampWrites = this.writes[i];
++  }
++  finish() {
++    if (!this.sampling || !this.count) return;
++    const count = this.count;
++    this.count = 0;
++    if (count > capacity / 2) {
++      this.timings.clear();
++      this.frameMs = null;
++      return;
++    }
++    const encoder = this.device.createCommandEncoder({ label: 'ure.timestamps' });
++    const read = this.read;
++    if (
++      !encoder.resolveQuerySet ||
++      !encoder.copyBufferToBuffer ||
++      !read.mapAsync ||
++      !read.getMappedRange ||
++      !read.unmap
++    )
++      return;
++    encoder.resolveQuerySet(this.queries, 0, count * 2, this.resolve, 0);
++    encoder.copyBufferToBuffer(this.resolve, 0, read, 0, count * 16);
++    this.device.queue.submit([encoder.finish()]);
++    this.busy = true;
++    void read
++      .mapAsync(Usage.MAP_READ)
++      .then(
++        () => {
++          if (this.disposed) return;
++          try {
++            const range = read.getMappedRange?.();
++            if (!range) return;
++            const values = new BigUint64Array(range, 0, count * 2);
++            for (let i = 1; i < values.length; i += 2)
++              if ((values[i] ?? 0n) < (values[i - 1] ?? 0n)) return;
++            this.timings.clear();
++            let total = 0;
++            for (let i = 0; i < count; i++) {
++              const name = this.names[i] ?? 'clear';
++              const ms = Number((values[2 * i + 1] ?? 0n) - (values[2 * i] ?? 0n)) / 1e6;
++              this.timings.set(name, (this.timings.get(name) ?? 0) + ms);
++              total += ms;
++            }
++            this.frameMs = total;
++          } finally {
++            read.unmap?.();
++          }
++        },
++        () => {
++          this.frameMs = null;
++          this.timings.clear();
++        },
++      )
++      .finally(() => {
++        this.busy = false;
++      });
++  }
++  dispose() {
++    this.disposed = true;
++    this.encoders.clear();
++    this.queries.destroy();
++    this.resolve.destroy();
++    this.read.destroy();
++  }
++}
++
++// Stage descriptors may be cached and reused on a later frame or a replacement device.
++class TimedEncoder implements GpuCommandEncoderLike {
++  constructor(
++    public raw: GpuCommandEncoderLike,
++    private readonly timer: PassTimer,
++  ) {}
++  beginRenderPass(desc: Descriptor) {
++    this.timer.stamp(desc);
++    try {
++      return this.raw.beginRenderPass(desc);
++    } finally {
++      desc.timestampWrites = undefined;
++    }
++  }
++  copyTextureToTexture(...args: Parameters<GpuCommandEncoderLike['copyTextureToTexture']>) {
++    this.raw.copyTextureToTexture(...args);
++  }
++  finish() {
++    return this.raw.finish();
++  }
++}
+diff --git A/packages/renderer-webgpu/src/post-pass.ts B/packages/renderer-webgpu/src/post-pass.ts
+index 6b3439f..faea318 100644
+--- A/packages/renderer-webgpu/src/post-pass.ts
++++ B/packages/renderer-webgpu/src/post-pass.ts
+@@ -1,3 +1,4 @@
++import type { PassTimer } from './pass-timer';
+ import { TaaPass } from './taa-pass';
+ import { FogPass } from './fog-pass';
+ import { GtaoPass } from './gtao-pass';
+@@ -62,6 +63,7 @@ export class PostPass {
+     private readonly device: GpuDeviceLike,
+     private readonly format: string,
+     private readonly store: WebGpuResourceStore,
++    private readonly timer: PassTimer | null = null,
+   ) {
+     this.shader = device.createShaderModule({ label: 'ure.wgsl.post', code: WGSL_POST });
+     this.sampler = device.createSampler({
+@@ -236,7 +238,8 @@ export class PostPass {
+       d[78] = Number(Math.abs((lens.projectionMatrix.elements[15] ?? 0) - 1) < 1e-4);
+     }
+     this.device.queue.writeBuffer(this.buffer, 0, d);
+-    const enc = this.device.createCommandEncoder({ label: 'ure.postprocess' });
++    const raw = this.device.createCommandEncoder({ label: 'ure.postprocess' });
++    const enc = this.timer?.wrap('post-pass', raw) ?? raw;
+     if (this.submerged && depth) {
+       this.run(enc, 'underwater', 'fs_underwater', hdr, src, this.submerged.view, depth);
+       src = this.submerged.texture;
+diff --git A/packages/renderer-webgpu/src/shadow-pass.ts B/packages/renderer-webgpu/src/shadow-pass.ts
+index d130c75..8ba1bf2 100644
+--- A/packages/renderer-webgpu/src/shadow-pass.ts
++++ B/packages/renderer-webgpu/src/shadow-pass.ts
+@@ -1,3 +1,4 @@
++import type { PassTimer } from './pass-timer';
+ import type { VertexStreams } from './vertex-streams';
+ import { packFoliageWind, WIND_FLOATS } from './foliage-wind';
+ import type {
+@@ -23,10 +24,7 @@ interface Slot {
+ }
+ 
+ export class ShadowPass {
+-  private readonly pipelines = new Map<string, Pipeline>();
+-  private readonly cutPipelines = new Map<string, Pipeline>();
+-  private readonly windPipelines = new Map<string, Pipeline>();
+-  private readonly windCutPipelines = new Map<string, Pipeline>();
++  private readonly variants: Map<string, Pipeline>[] = [];
+   private readonly slots: Slot[] = [];
+   private readonly withWind = new Float32Array(36 + WIND_FLOATS);
+   private readonly scratch = this.withWind.subarray(0, -WIND_FLOATS);
+@@ -38,12 +36,14 @@ export class ShadowPass {
+     private readonly shader: GpuShaderModuleLike,
+     private readonly store: WebGpuResourceStore,
+     private readonly streams: VertexStreams,
++    private readonly timer: PassTimer | null = null,
+   ) {}
+   public begin(map: ShadowMapHandle, rect?: ShadowViewportRect) {
+     const view = this.store.shadowMaps.get(map.id)?.view;
+     if (!view) return;
+     this.cursor = 0;
+-    this.encoder = this.device.createCommandEncoder({ label: 'ure.shadow-pass' });
++    const raw = this.device.createCommandEncoder({ label: 'ure.shadow-pass' });
++    this.encoder = this.timer?.wrap('shadow-pass', raw) ?? raw;
+     this.pass = this.encoder.beginRenderPass({
+       colorAttachments: [],
+       depthStencilAttachment: {
+@@ -79,13 +79,10 @@ export class ShadowPass {
+       command.environment?.wind,
+       source.material?.foliageWind,
+     );
+-    const cache = foliage
+-      ? cut
+-        ? this.windCutPipelines
+-        : this.windPipelines
+-      : cut
+-        ? this.cutPipelines
+-        : this.pipelines;
++    const doubleSided = source.material?.cullMode === 'none';
++    // Separate raster state and shader variants even when meshes share a vertex layout.
++    const variant = (foliage ? 4 : 0) | (cut ? 2 : 0) | (doubleSided ? 1 : 0);
++    const cache = (this.variants[variant] ??= new Map<string, Pipeline>());
+     let pipeline = cache.get(layout.key);
+     if (!pipeline) {
+       pipeline = this.device.createRenderPipeline({
+@@ -99,7 +96,7 @@ export class ShadowPass {
+         ...(cut
+           ? { fragment: { module: this.shader, entryPoint: 'fs_shadow_dissolve', targets: [] } }
+           : {}),
+-        primitive: { topology: 'triangle-list', cullMode: 'back' },
++        primitive: { topology: 'triangle-list', cullMode: doubleSided ? 'none' : 'back' },
+         depthStencil: {
+           format: 'depth24plus',
+           depthWriteEnabled: true,
+@@ -155,9 +152,6 @@ export class ShadowPass {
+   public dispose() {
+     for (const slot of this.slots) slot.buffer.destroy();
+     this.slots.length = 0;
+-    this.pipelines.clear();
+-    this.cutPipelines.clear();
+-    this.windPipelines.clear();
+-    this.windCutPipelines.clear();
++    this.variants.length = 0;
+   }
+ }
+diff --git A/packages/renderer-webgpu/src/webgpu-backend.ts B/packages/renderer-webgpu/src/webgpu-backend.ts
+index 78c0fbd..18b4a04 100644
+--- A/packages/renderer-webgpu/src/webgpu-backend.ts
++++ B/packages/renderer-webgpu/src/webgpu-backend.ts
+@@ -1,3 +1,4 @@
++import { PassTimer } from './pass-timer';
+ import { type CapabilityRegistry, EngineError, type ViewportMetrics } from '@ure/core';
+ import type {
+   ClearOptions,
+@@ -61,6 +62,7 @@ export class WebGPUBackend implements IRenderBackend {
+   public readonly backendId = 'webgpu';
+   public readonly clipDepth = 'zero-to-one' as const;
+ 
++  private capabilities?: CapabilityRegistry;
+   private device: GpuDeviceLike | null;
+   private readonly context: GpuCanvasContextLike | null;
+   private readonly format: string;
+@@ -73,6 +75,7 @@ export class WebGPUBackend implements IRenderBackend {
+   private shadows: ShadowPass | null = null;
+   private meshPass: MeshPass | null = null;
+ 
++  private timer: PassTimer | null = null;
+   private frame: MainFrame | null = null;
+   private particles: BillboardPass | null = null;
+   private get activePass(): GpuRenderPassEncoderLike | null {
+@@ -104,7 +107,11 @@ export class WebGPUBackend implements IRenderBackend {
+   }
+ 
+   public initialize(capabilities: CapabilityRegistry): void {
+-    const device = this.requireDevice();
++    this.capabilities = capabilities;
++    this.prepareDevice(this.requireDevice());
++  }
++
++  private prepareDevice(device: GpuDeviceLike): void {
+     this.context?.configure({
+       device,
+       format: this.format,
+@@ -112,19 +119,18 @@ export class WebGPUBackend implements IRenderBackend {
+       alphaMode: 'opaque',
+     });
+ 
+-    capabilities.registerBackend(this.backendId, {
++    this.timer = PassTimer.create(device);
++    this.capabilities?.registerBackend(this.backendId, {
+       instancing: true,
++      gpuTiming: this.timer !== null,
+       maxTextureSize: device.limits.maxTextureDimension2D ?? 8192,
+       maxColorAttachments: device.limits.maxColorAttachments ?? 8,
+-      maxVertexAttribs: device.limits.maxVertexBuffers ?? 8,
++      maxVertexAttribs: device.limits.maxVertexAttributes ?? 16,
+       shadingLanguage: 'wgsl',
+       clipDepth: this.clipDepth,
+     });
+ 
+-    this.prepareDevice(device);
+-  }
+-  private prepareDevice(device: GpuDeviceLike): void {
+-    this.frame = new MainFrame(device, this.context, this.store);
++    this.frame = new MainFrame(device, this.context, this.store, this.timer);
+     this.particles = new BillboardPass(device, this.store);
+     this.shaderModules.length = 0;
+     const shader = device.createShaderModule({
+@@ -140,7 +146,7 @@ export class WebGPUBackend implements IRenderBackend {
+       label: 'ure.wgsl.shadow',
+       code: WGSL_SHADOW_DEPTH_SHADER,
+     });
+-    this.shadows = new ShadowPass(device, shadow, this.store, this.streams);
++    this.shadows = new ShadowPass(device, shadow, this.store, this.streams, this.timer);
+     this.shaderModules.push(meshShader, shadow, shader);
+ 
+     if (device.lost) {
+@@ -166,9 +172,9 @@ export class WebGPUBackend implements IRenderBackend {
+     handle: MeshHandle,
+     primitiveIndex: number,
+     vertexData: Float32Array,
+-  ): void {
+-    if (!this.device || this._contextLost) return;
+-    this.store.updateMeshVertices(this.device, handle, primitiveIndex, vertexData);
++  ): boolean {
++    if (!this.device || this._contextLost) return false;
++    return this.store.updateMeshVertices(this.device, handle, primitiveIndex, vertexData);
+   }
+   public destroyMesh(handle: MeshHandle): void {
+     if (!this._contextLost) this.store.destroyMesh(handle);
+@@ -321,7 +327,7 @@ export class WebGPUBackend implements IRenderBackend {
+     this.finishMainPass();
+     const source = this.store.framebuffers.get(sourceTarget.id);
+     if (!source) return;
+-    this.post ??= new PostPass(this.device, this.format, this.store);
++    this.post ??= new PostPass(this.device, this.format, this.store, this.timer);
+     this.renderTargetSwitches += this.post.draw(
+       source.colorTexture,
+       this.context.getCurrentTexture().createView(),
+@@ -338,8 +344,25 @@ export class WebGPUBackend implements IRenderBackend {
+     );
+   }
+ 
++  public beginPassTimer(name: string) {
++    if (!this.timer?.sampling) return;
++    this.frame?.split();
++    this.timer.name = name;
++  }
++  public endPassTimer(name: string) {
++    if (!this.timer?.sampling || this.timer.name !== name) return;
++    this.frame?.split();
++    this.timer.name = 'clear';
++  }
++  public getGpuPassTimings(): ReadonlyMap<string, number> | null {
++    return this.timer?.timings ?? null;
++  }
++  public getLastGpuFrameTimeMs() {
++    return this.timer?.frameMs ?? null;
++  }
+   public endFrame(): void {
+     this.finishMainPass();
++    this.timer?.finish();
+     this.renderTargetSwitches = 0;
+   }
+   private finishMainPass() {
+@@ -369,14 +392,14 @@ export class WebGPUBackend implements IRenderBackend {
+     if (!this._contextLost || this.disposed) return;
+     this.device = nextDevice;
+     this._contextLost = false;
+-    this.context?.configure({
+-      device: nextDevice,
+-      format: this.format,
+-      usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.TEXTURE_BINDING,
+-      alphaMode: 'opaque',
+-    });
+-    this.prepareDevice(nextDevice);
+-    for (const fn of this.restoredListeners) fn();
++    try {
++      this.prepareDevice(nextDevice);
++      for (const fn of this.restoredListeners) fn();
++    } catch (error) {
++      // Never submit frames with a partially rebuilt cache.
++      this.simulateDeviceLost();
++      throw error;
++    }
+   }
+ 
+   public dispose(): void {
+@@ -392,6 +415,8 @@ export class WebGPUBackend implements IRenderBackend {
+   }
+ 
+   private resetInternalState(): void {
++    this.timer?.dispose();
++    this.timer = null;
+     this.post?.dispose();
+     this.post = null;
+     this.sky?.dispose();
+diff --git A/packages/renderer-webgpu/src/webgpu-resources.ts B/packages/renderer-webgpu/src/webgpu-resources.ts
+index e5d0de2..e92d9bd 100644
+--- A/packages/renderer-webgpu/src/webgpu-resources.ts
++++ B/packages/renderer-webgpu/src/webgpu-resources.ts
+@@ -139,11 +139,12 @@ export class WebGpuResourceStore {
+     handle: MeshHandle,
+     primitiveIndex: number,
+     vertexData: Float32Array,
+-  ): void {
++  ): boolean {
+     const buffer = this.meshes.get(handle.id)?.primitives[primitiveIndex]?.vertexBuffer;
+-    if (!buffer || !vertexData.byteLength || vertexData.byteLength > buffer.size) return;
++    if (!buffer || !vertexData.byteLength || vertexData.byteLength > buffer.size) return false;
+     // Pass the view directly so a subarray only overwrites the corresponding prefix.
+     device.queue.writeBuffer(buffer, 0, vertexData);
++    return true;
+   }
+ 
+   public destroyMesh(handle: MeshHandle): void {
+diff --git B/packages/terrain/src/height-range.ts B/packages/terrain/src/height-range.ts
+new file mode 100644
+index 0000000..733cf9d
+--- /dev/null
++++ B/packages/terrain/src/height-range.ts
+@@ -0,0 +1,61 @@
++/** Per-row extrema keep peak removal local, including edits on a flat map. */
++export class HeightRange {
++  private readonly rows: Float32Array;
++  public min = Infinity;
++  public max = -Infinity;
++
++  public constructor(
++    private readonly heights: Float32Array,
++    private readonly width: number,
++    depth: number,
++  ) {
++    this.rows = new Float32Array(depth * 2);
++  }
++
++  public rebuild(): void {
++    for (let row = 0; row < this.rows.length / 2; row++) this.scanRow(row);
++    this.reduce();
++  }
++
++  public update(row: number, previous: number, value: number): void {
++    const i = row * 2;
++    const lo = this.rows[i] ?? Infinity;
++    const hi = this.rows[i + 1] ?? -Infinity;
++    if ((previous === lo && value > lo) || (previous === hi && value < hi)) {
++      this.scanRow(row);
++      if (previous === this.min || previous === this.max) {
++        this.reduce();
++        return;
++      }
++    } else {
++      this.rows[i] = Math.min(lo, value);
++      this.rows[i + 1] = Math.max(hi, value);
++    }
++    this.min = Math.min(this.min, value);
++    this.max = Math.max(this.max, value);
++  }
++
++  private scanRow(row: number): void {
++    let lo = Infinity;
++    let hi = -Infinity;
++    const end = (row + 1) * this.width;
++    for (let i = row * this.width; i < end; i++) {
++      const h = this.heights[i] ?? 0;
++      if (h < lo) lo = h;
++      if (h > hi) hi = h;
++    }
++    this.rows[2 * row] = lo;
++    this.rows[2 * row + 1] = hi;
++  }
++
++  private reduce(): void {
++    let lo = Infinity;
++    let hi = -Infinity;
++    for (let i = 0; i < this.rows.length; i += 2) {
++      lo = Math.min(lo, this.rows[i] ?? Infinity);
++      hi = Math.max(hi, this.rows[i + 1] ?? -Infinity);
++    }
++    this.min = Number.isFinite(lo) ? lo : 0;
++    this.max = Number.isFinite(hi) ? hi : 0;
++  }
++}
+diff --git A/packages/terrain/src/heightmap.ts B/packages/terrain/src/heightmap.ts
+index 3dde172..561cb94 100644
+--- A/packages/terrain/src/heightmap.ts
++++ B/packages/terrain/src/heightmap.ts
+@@ -1,5 +1,6 @@
+ import { EngineError } from '@ure/core';
+ import { AABB, SeededRandom, Vector3, clamp, smoothstep } from '@ure/math';
++import { HeightRange } from './height-range';
+ 
+ export interface HeightmapOptions {
+   readonly widthSamples: number;
+@@ -72,6 +73,30 @@ export class Heightmap {
+   public minHeight: number;
+   public maxHeight: number;
+ 
++  private readonly range: HeightRange;
++  private editRevision = 0;
++  private fullRevision = 0;
++  private readonly editedRows = new Map<number, Float64Array>();
++
++  public get revision(): number {
++    return this.editRevision;
++  }
++
++  /** Closed sample rectangle plus the four one-cell normal sampling strips. */
++  public hasEditsSince(revision: number, x0: number, z0: number, x1: number, z1: number): boolean {
++    if (revision < this.fullRevision) return true;
++    for (let z = Math.max(0, z0 - 1); z <= Math.min(z1 + 1, this.cellsZ); z++) {
++      const row = this.editedRows.get(z);
++      if (!row || (row[this.widthSamples] ?? 0) <= revision) continue;
++      const padding = z >= z0 && z <= z1 ? 1 : 0;
++      const end = Math.min(this.cellsX, x1 + padding);
++      for (let x = Math.max(0, x0 - padding); x <= end; x++) {
++        if ((row[x] ?? 0) > revision) return true;
++      }
++    }
++    return false;
++  }
++
+   public constructor(options: HeightmapOptions) {
+     if (options.widthSamples < 2 || options.depthSamples < 2) {
+       throw new EngineError('Heightmap requires at least 2x2 samples.', {
+@@ -100,21 +125,22 @@ export class Heightmap {
+     this.heights = options.heights;
+     this.minHeight = Infinity;
+     this.maxHeight = -Infinity;
++    this.range = new HeightRange(this.heights, this.widthSamples, this.depthSamples);
+     this.bounds = new AABB();
+-    this.recomputeBounds();
++    this.scanBounds();
+   }
+ 
++  /** Publish bulk edits made directly to heights, invalidating all chunk variants. */
+   public recomputeBounds(): void {
+-    let minH = Infinity;
+-    let maxH = -Infinity;
+-    const total = this.widthSamples * this.depthSamples;
+-    for (let i = 0; i < total; i++) {
+-      const h = this.heights[i] ?? 0;
+-      if (h < minH) minH = h;
+-      if (h > maxH) maxH = h;
+-    }
+-    this.minHeight = Number.isFinite(minH) ? minH : 0;
+-    this.maxHeight = Number.isFinite(maxH) ? maxH : 0;
++    this.scanBounds();
++    this.fullRevision = ++this.editRevision;
++    this.editedRows.clear();
++  }
++
++  private scanBounds(): void {
++    this.range.rebuild();
++    this.minHeight = this.range.min;
++    this.maxHeight = this.range.max;
+     this.bounds.min.set(this.originX, this.minHeight, this.originZ);
+     this.bounds.max.set(
+       this.originX + this.worldWidth,
+@@ -130,16 +156,29 @@ export class Heightmap {
+   }
+ 
+   public setSample(gx: number, gz: number, height: number): void {
+-    if (gx < 0 || gx >= this.widthSamples || gz < 0 || gz >= this.depthSamples) return;
+-    this.heights[gz * this.widthSamples + gx] = height;
+-    if (height < this.minHeight) {
+-      this.minHeight = height;
+-      this.bounds.min.y = height;
+-    }
+-    if (height > this.maxHeight) {
+-      this.maxHeight = height;
+-      this.bounds.max.y = height;
++    if (
++      !Number.isInteger(gx) ||
++      !Number.isInteger(gz) ||
++      gx < 0 ||
++      gx > this.cellsX ||
++      gz < 0 ||
++      gz > this.cellsZ
++    )
++      return;
++    const index = gz * this.widthSamples + gx;
++    const previous = this.heights[index];
++    const value = Math.fround(height);
++    if (previous === undefined || !Number.isFinite(value) || value === previous) return;
++    this.heights[index] = value;
++    let row = this.editedRows.get(gz);
++    if (!row) {
++      row = new Float64Array(this.widthSamples + 1);
++      this.editedRows.set(gz, row);
+     }
++    row[gx] = row[this.widthSamples] = ++this.editRevision;
++    this.range.update(gz, previous, value);
++    this.bounds.min.y = this.minHeight = this.range.min;
++    this.bounds.max.y = this.maxHeight = this.range.max;
+   }
+ 
+   public gridToWorldX(gx: number): number {
+diff --git A/packages/terrain/src/terrain-chunk.ts B/packages/terrain/src/terrain-chunk.ts
+index e187b71..47340ce 100644
+--- A/packages/terrain/src/terrain-chunk.ts
++++ B/packages/terrain/src/terrain-chunk.ts
+@@ -26,6 +26,12 @@ export class TerrainChunk implements TerrainChunkView {
+ 
+   private readonly meshCache = new Map<number, Mesh>();
+   private activeKey = -1;
++  private source: Heightmap;
++  private revision: number;
++
++  public get cachedMeshCount(): number {
++    return this.meshCache.size;
++  }
+ 
+   public constructor(
+     terrainId: string,
+@@ -44,6 +50,8 @@ export class TerrainChunk implements TerrainChunkView {
+     this.startCellZ = startCellZ;
+     this.cellsX = cellsX;
+     this.cellsZ = cellsZ;
++    this.source = heightmap;
++    this.revision = heightmap.revision;
+     this.bounds = new AABB();
+     this.recomputeBounds(heightmap);
+   }
+@@ -68,8 +76,33 @@ export class TerrainChunk implements TerrainChunkView {
+     this.bounds.max.set(heightmap.gridToWorldX(endX), maxY, heightmap.gridToWorldZ(endZ));
+   }
+ 
++  /** Synchronize bounds before streaming, even for unloaded chunks. */
++  public syncHeightmap(heightmap: Heightmap): void {
++    if (this.source === heightmap) {
++      if (this.revision === heightmap.revision) return;
++      const previous = this.revision;
++      this.revision = heightmap.revision;
++      if (
++        !heightmap.hasEditsSince(
++          previous,
++          this.startCellX,
++          this.startCellZ,
++          this.startCellX + this.cellsX,
++          this.startCellZ + this.cellsZ,
++        )
++      )
++        return;
++    } else {
++      this.source = heightmap;
++      this.revision = heightmap.revision;
++    }
++    this.clearMeshes();
++    this.recomputeBounds(heightmap);
++  }
++
+   /** Activate or build cached mesh for `(lod, stitchMask)`. Returns `true` when active mesh changed. */
+   public ensureMesh(heightmap: Heightmap, lod: number, stitchMask: number): boolean {
++    this.syncHeightmap(heightmap);
+     const key = (lod << 4) | (stitchMask & 0xf);
+     if (this.activeKey === key && this.mesh !== null) {
+       return false;
+@@ -98,6 +131,10 @@ export class TerrainChunk implements TerrainChunkView {
+   public unload(): void {
+     this.loaded = false;
+     this.visible = false;
++    this.clearMeshes();
++  }
++
++  private clearMeshes(): void {
+     this.mesh = null;
+     this.activeKey = -1;
+     this.meshCache.clear();
+diff --git A/packages/terrain/src/terrain.ts B/packages/terrain/src/terrain.ts
+index 3968c24..d41f9ad 100644
+--- A/packages/terrain/src/terrain.ts
++++ B/packages/terrain/src/terrain.ts
+@@ -137,6 +137,7 @@ export class Terrain implements ITerrain {
+       const chunk = this.chunks[i];
+       if (!chunk) continue;
+ 
++      chunk.syncHeightmap(this.heightmap);
+       const shouldLoad = this.streamer
+         ? this.streamer.shouldLoadChunk(chunk, cameraPosition)
+         : true;
+@@ -183,13 +184,10 @@ export class Terrain implements ITerrain {
+           const chunk = this.chunks[idx];
+           if (!chunk || !chunk.loaded) continue;
+           let curLod = this.desiredLods[idx] ?? 0;
+-          const neighbors: [number, number][] = [
+-            [cx, cz - 1],
+-            [cx + 1, cz],
+-            [cx, cz + 1],
+-            [cx - 1, cz],
+-          ];
+-          for (const [nx, nz] of neighbors) {
++          // Visit north, east, south, west without allocating tuples per chunk and pass.
++          for (let direction = 0; direction < 4; direction++) {
++            const nx = cx + (direction === 1 ? 1 : direction === 3 ? -1 : 0);
++            const nz = cz + (direction === 2 ? 1 : direction === 0 ? -1 : 0);
+             if (nx < 0 || nx >= this.chunksX || nz < 0 || nz >= this.chunksZ) continue;
+             const nIdx = nz * this.chunksX + nx;
+             if (!this.chunks[nIdx]?.loaded) continue;

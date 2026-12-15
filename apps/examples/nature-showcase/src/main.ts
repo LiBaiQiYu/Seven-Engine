@@ -344,6 +344,7 @@ async function bootstrap(): Promise<void> {
         });
       },
       update: (dt) => {
+        if (engine.resolve(RENDER_BACKEND_TOKEN).isContextLost) return;
         if (!meadow) return;
         const safeDt = Math.min(0.04, Math.max(0.001, dt));
         lastDt = safeDt;
@@ -449,6 +450,7 @@ async function bootstrap(): Promise<void> {
         camera.lookAt(camTarget);
       },
       render: () => {
+        if (engine.resolve(RENDER_BACKEND_TOKEN).isContextLost) return;
         if (!meadow) return;
         const scene = engine.resolve(SCENE_TOKEN);
         const renderer = engine.resolve(RENDERER_TOKEN);
@@ -663,6 +665,8 @@ async function bootstrap(): Promise<void> {
   });
 
   syncButtons();
+  // Layout can change while the device and scene assets load.
+  engine.resizeViewport(measureViewport(canvas));
   engine.start();
 }
 

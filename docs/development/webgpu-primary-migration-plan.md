@@ -6,6 +6,8 @@
 
 ---
 
+Stage 5 的跨设备证据见 [URE-0009 设备档案](ure-0009-device-coverage.md) 和[真机复测操作单](device-field-guide.md)。当前仅有 Windows / NVIDIA 的桌面实测，移动档位和第二款桌面 GPU 仍待验。继续默认 WebGL2。
+
 ## 1. 背景与现状基线
 
 - **架构解耦就绪**：仓库内其余 19 个 `@ure/*` 核心包（Math / Core / ECS / Scene / Camera / Input / Physics / Nav / Animation / Terrain / Water / Dynamics / Particles / Audio / Debug / Assets / VFX / Geometry / Renderer-Core）已严格隔离于 `IRenderBackend` 契约之后，**零 WebGL2 类型泄漏**，迁移至 WebGPU 时上层业务与玩法代码 **0 改动**。

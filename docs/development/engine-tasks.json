@@ -1,0 +1,421 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "URE-0001",
+      "title": "使动态网格在设备恢复后保留最后一次有效更新",
+      "priority": "P0",
+      "status": "done",
+      "note": "URE-0001 · 恢复最后一次有效的顶点更新，48ea5ce 加工作区 ADR-0069，双后端已验证，已在 URE-0003 开始前由 Codex 复读实现并重跑契约。场景剔除基准波动交 URE-0005 排查。",
+      "evidence": "docs/development/ure-0001-recovery.md",
+      "dependsOn": [],
+      "scope": "限定于渲染资源跟踪、两个后端的顶点更新语义与对应测试。保留包边界，不改布料求解和全局画质。",
+      "paths": [
+        "packages/renderer-core/src/resource-tracker.ts",
+        "packages/renderer-core/src/handles.ts",
+        "packages/renderer-webgl2/src/gl-state.ts",
+        "packages/renderer-webgpu/src/webgpu-resources.ts",
+        "packages/renderer-webgpu/tests/dynamic-mesh.contract.test.ts",
+        "packages/renderer-webgpu/tests/browser-session.contract.test.ts",
+        "apps/playground/tests/observe.ts"
+      ],
+      "acceptance": [
+        "先复现替换数组后恢复得到初始顶点的错误。声明数组所有权和允许的写入范围，覆盖复用输入数组、非零偏移子视图、前缀写入及未修改尾部。",
+        "无效索引、超长数据和设备已丢失时不报告虚假成功，不污染有效副本。连续恢复两次，检查重新创建时的数据，不能靠恢复后的逐帧重写掩盖。",
+        "在实际后端验证恢复。记录缓存占用、更新耗时和释放结果，稳定更新不新增逐帧分配。"
+      ],
+      "checks": [
+        "verify",
+        "bench",
+        "test:playground",
+        "test:nature",
+        "test:parity",
+        "test:app-parity"
+      ],
+      "rollback": "隔离变更，恢复原提交路径。若无法安全恢复动态内容，标记该资源需要应用重新生成，明确提示并停止提交过期数据。"
+    },
+    {
+      "id": "URE-0002",
+      "title": "让高度图修改同步更新相关地形块",
+      "priority": "P0",
+      "status": "done",
+      "note": "URE-0002 · 修改高度后同步相关地形块，48ea5ce 加工作区 ADR-0070，CPU 侧已验证，已在 URE-0003 开始前由 Codex 复读实现并重跑契约。应用上传归 URE-0003。",
+      "evidence": "docs/development/ure-0002-terrain.md",
+      "dependsOn": [],
+      "scope": "在 terrain 包内解决 CPU 高度、法线、包围盒与 LOD 网格的一致性。渲染上传单独跟踪。",
+      "paths": [
+        "packages/terrain/src/heightmap.ts",
+        "packages/terrain/src/terrain-chunk.ts",
+        "packages/terrain/src/terrain.ts",
+        "packages/terrain/src/height-range.ts",
+        "packages/terrain/tests/terrain-edits.contract.test.ts",
+        "tests/performance/terrain.bench.ts",
+        "packages/terrain/tests/terrain.contract.test.ts"
+      ],
+      "acceptance": [
+        "在平地中心通过 setSample 将高度从 0 改为 5，保持相同 LOD 和拼接条件。检查高度查询、射线、顶点及包围盒都包含新高度。",
+        "覆盖跨块边界和法线采样邻域、升高后降回、往返 LOD、卸载再加载。未受影响的块不重建，缓存有明确上限。",
+        "记录连续编辑与静态帧基准。若增加版本字段或改变缓存布局，同步 ADR。"
+      ],
+      "checks": ["verify", "bench"],
+      "rollback": "回退局部失效优化，临时使用受影响区域的完整重建。无法保证一致时停用动态编辑，保留静态地形。"
+    },
+    {
+      "id": "URE-0003",
+      "title": "验证地形编辑从 CPU 网格到实际显示的一致性",
+      "priority": "P1",
+      "status": "done",
+      "dependsOn": ["URE-0002"],
+      "scope": "检查适配器与上传缓存的版本同步。可独立重建网格，若选用动态顶点更新则先将 URE-0001 加入依赖。terrain 不能引用渲染后端。",
+      "paths": [
+        "apps/examples/elevation-arena/src/arena-map.ts",
+        "apps/the-seven-world/src/map-terrain.ts",
+        "packages/renderer-core/src/resource-tracker.ts",
+        "apps/examples/terrain-submissions.ts",
+        "tests/integration/terrain-submissions.test.ts",
+        "tools/test-terrain-edits.mjs"
+      ],
+      "acceptance": [
+        "在真实入口修改一个已上传的块。验证同一网格 ID 不会命中旧内容，地形拾取、可见表面与包围盒一致。",
+        "双后端重复编辑、切换 LOD、恢复设备。旧句柄和临时缓冲区数量在预先声明的预算内。"
+      ],
+      "checks": [
+        "verify",
+        "bench",
+        "test:arena",
+        "test:world",
+        "test:app-parity",
+        "test:terrain-edits"
+      ],
+      "rollback": "撤回适配器切换，保留已验证的 CPU 修复，关闭尚不能同步显示的编辑入口。",
+      "note": "URE-0003 · 48ea5ce + 工作区 · 2026-12-15 Codex 同会话复核。两应用双端各 20 轮地形编辑，拾取、LOD、设备恢复和缓冲预算通过。 见 engine-review-2026-12-15.md。",
+      "evidence": "docs/development/ure-0003-terrain-submissions.md"
+    },
+    {
+      "id": "URE-0004",
+      "title": "为快速运动穿越薄障碍建立可重复的物理回归",
+      "priority": "P1",
+      "status": "done",
+      "dependsOn": [],
+      "scope": "现有离散检测未承诺连续检测。按 P1 扩展球体与静态盒体的支持范围，保留离散路径，不扩展到所有形状。",
+      "paths": [
+        "packages/physics/src/physics-world.ts",
+        "packages/physics/src/integrator.ts",
+        "packages/physics/tests/physics.contract.test.ts",
+        "packages/physics/src/sphere-box-sweep.ts",
+        "packages/physics/tests/sphere-sweep.contract.test.ts",
+        "tests/performance/physics.bench.ts"
+      ],
+      "acceptance": [
+        "固定 1/60 秒、无重力、半径 0.1 的球从 x=-1 以 120 单位/秒向中心位于原点、x 半长 0.05 的盒体运动。复现漏接触，在支持路径下验证没有穿过、响应方向及事件顺序。",
+        "覆盖未命中、擦边、初始重叠、连续帧与触发器语义。相同种子可重放，低速离散用例不退化。",
+        "比较启用前后成本与最坏工作量。变更物理管线前补 ADR。"
+      ],
+      "checks": ["verify", "bench"],
+      "rollback": "显式关闭新算法，保留已有低速路径，公开未覆盖的速度和形状范围。",
+      "note": "URE-0004 · 48ea5ce + 工作区 · 2026-12-15 Codex 同会话复核。球盒首次命中、事件、触发与关闭路径通过，仍默认关闭。 见 engine-review-2026-12-15.md。",
+      "evidence": "docs/development/ure-0004-sphere-sweep.md"
+    },
+    {
+      "id": "URE-0005",
+      "title": "复核 CPU 吞吐波动并建立可重复的基线",
+      "priority": "P1",
+      "status": "done",
+      "dependsOn": [],
+      "scope": "仅调查和记录性能。当前已知下降尚未归因，不在同次变更内调整算法或放宽阈值。",
+      "paths": [
+        "docs/architecture/webgpu-progress.md",
+        "docs/performance",
+        "tests/performance",
+        "vitest.config.ts",
+        "tools/compare-cpu.mjs",
+        "tools/cpu-report.mjs",
+        "tools/cpu-report.test.mjs",
+        "tools/replay-cpu-archive.mjs",
+        "tools/cpu-archive.test.mjs",
+        "docs/performance/ure-0005-meta.json",
+        "docs/performance/ure-0005-candidate.patch",
+        "docs/performance/ure-0005-lock.patch"
+      ],
+      "acceptance": [
+        "记录可重建的基准与候选版本，在同机同电源状态下先做同版本噪声测量，再做至少五组交错比较。",
+        "逐项列出中位数、波动、重复异常和受影响代码。缺少旧环境时明确报告无法归因，另立当前基线。"
+      ],
+      "checks": ["verify", "bench", "check:cpu-archive"],
+      "rollback": "保留原始历史基线，撤回不可重现的比较结论。",
+      "note": "URE-0005 · 48ea5ce + 工作区 · 2026-12-15 Codex 同会话复核。两份 CSV 共 29 行复算，历史锁与 A → B → A 摘要匹配。噪声及休眠负载见 URE-0012。 见 engine-review-2026-12-15.md。",
+      "evidence": "docs/development/ure-0005-cpu.md"
+    },
+    {
+      "id": "URE-0006",
+      "title": "减少空间哈希广相检测的稳态分配",
+      "priority": "P1",
+      "status": "done",
+      "dependsOn": [],
+      "scope": "限定在 SpatialHashBroadPhase 与对应契约、基准。保持候选对和过滤语义。",
+      "paths": [
+        "packages/physics/src/broad-phase.ts",
+        "packages/physics/tests/physics.contract.test.ts",
+        "tests/performance",
+        "packages/physics/src/spatial-hash-grid.ts",
+        "packages/physics/tests/spatial-hash.contract.test.ts",
+        "tools/bench-spatial-hash.mjs"
+      ],
+      "acceptance": [
+        "用固定种子的负坐标、跨格、密集与稀疏样本对比参考实现，候选对不丢失、不重复。",
+        "在容量稳定后验证每步数组、桶和字符串键分配，测量峰值常驻容量、耗时和释放。"
+      ],
+      "checks": ["verify", "bench"],
+      "rollback": "恢复原广相实现和对应配置，重放相同输入。",
+      "note": "URE-0006 · 48ea5ce + 工作区 · 2026-12-15 Codex 同会话复核。三种密度重放顺序一致，每组容量 82944 B，释放归零。默认 SAP。 见 engine-review-2026-12-15.md。",
+      "evidence": "docs/development/ure-0006-spatial-hash.md"
+    },
+    {
+      "id": "URE-0007",
+      "title": "建立双实例和反复装卸的生命周期回归",
+      "priority": "P1",
+      "status": "done",
+      "dependsOn": [],
+      "scope": "选核心、渲染和一个可重复挂载的应用入口。只处理可复现的生命周期问题。",
+      "paths": [
+        "packages/core/src/engine.ts",
+        "packages/core/src/module-manager.ts",
+        "packages/core/src/resource.ts",
+        "packages/core/tests/module-manager-engine.test.ts",
+        "packages/renderer-core/src/renderer.ts",
+        "packages/renderer-core/src/resource-tracker.ts",
+        "apps/examples/example-backend.ts",
+        "apps/the-seven-world/index.html",
+        "apps/the-seven-world/src",
+        "tests/integration/engine-isolation.test.ts",
+        "tools/test-world-lifecycle.mjs",
+        "package.json",
+        "docs/adr/0074-disposal-during-initialization.md"
+      ],
+      "acceptance": [
+        "两个实例使用独立时钟和资源。释放 A 后 B 继续更新和绘制，迟到回调不能写入已释放实例。",
+        "对同一入口反复加载、取消、释放，比较监听器、任务、资源计数和缓存上限，保留首末轮数据。"
+      ],
+      "checks": [
+        "verify",
+        "game:seven-world:build",
+        "test:world-lifecycle",
+        "test:parity",
+        "test:app-parity",
+        "test:world"
+      ],
+      "rollback": "回退生命周期改动，停用有残留的热切换路径并记录受影响入口。",
+      "note": "URE-0007 · 48ea5ce + 工作区 · 2026-12-15 Codex 同会话复核。双实例及两端各三次装卸、两次延迟取消重放通过。 见 engine-review-2026-12-15.md。",
+      "evidence": "docs/development/ure-0007-lifecycle.md"
+    },
+    {
+      "id": "URE-0008",
+      "title": "让架构和兼容性检查可在干净环境重复运行",
+      "priority": "P1",
+      "status": "done",
+      "dependsOn": [],
+      "scope": "从本地验证脚本和一个代表性旧消费者夹具开始。接入具体 CI 服务须结合仓库实际托管方式，不发布制品。",
+      "paths": [
+        "tools/check-architecture.mjs",
+        "tsconfig.json",
+        "package.json",
+        "vitest.config.ts",
+        "tools/clean-check.mjs",
+        "tools/architecture.test.mjs",
+        "tools/compatibility.test.mjs",
+        "tools/fixtures/core-0.1/consumer.ts",
+        ".github/workflows/engine-checks.yml",
+        "docs/development/agent-iteration.md"
+      ],
+      "acceptance": [
+        "在干净依赖环境运行基础门禁、计划校验和应用构建，分别报告结果。",
+        "用隔离夹具证明越界导入、错误依赖方向、关键导出删除会被发现。缺少 GPU 的作业明确标为待验，不能伪造真机结果。"
+      ],
+      "checks": ["verify", "check:clean"],
+      "rollback": "保留原有本地门禁，撤回新接入的检查步骤并登记遗漏案例。",
+      "note": "URE-0008 · 48ea5ce + 工作区 · 2026-12-15 Codex 同会话复核。隔离安装、基础门禁、计划、旧消费者和全应用构建本地复核。托管作业未运行。 见 engine-review-2026-12-15.md。",
+      "evidence": "docs/development/ure-0008-clean-checks.md"
+    },
+    {
+      "id": "URE-0009",
+      "title": "补齐全尺寸真机验证档案",
+      "priority": "P1",
+      "status": "blocked",
+      "dependsOn": [],
+      "scope": "使用既有场景，登记真实设备与降级路径。未获得设备时只完成准备工作，保留待验状态。",
+      "paths": [
+        "docs/development/webgpu-primary-migration-plan.md",
+        "docs/architecture/webgpu-progress.md",
+        "tools/test-example.mjs",
+        "tools/test-gpu-timing.mjs",
+        "tools/browser-check.mjs",
+        "tools/test-world.mjs",
+        "tools/test-devices.mjs",
+        "tools/device-world.mjs",
+        "apps/the-seven-world/tests/device-probe.ts",
+        "apps/the-seven-world/tests/device-export.ts",
+        "package.json",
+        "docs/development/device-field-guide.md",
+        "docs/performance/ure-0009-desktop.json"
+      ],
+      "acceptance": [
+        "记录至少一个中端和一个高端移动设备以及不同桌面 GPU 的硬件、浏览器、可用后端和画质。覆盖横竖屏、安全区、DPR、拾取、长时间运行和恢复。",
+        "对照目标帧预算和降级行为。明确未覆盖的平台、测试方式与复测前提，不用桌面缩窗填补移动数据。"
+      ],
+      "checks": [
+        "verify",
+        "game:seven-world:build",
+        "test:world",
+        "test:devices",
+        "test:device-export"
+      ],
+      "rollback": "缩回到已验证的支持声明，保留默认兼容后端。",
+      "note": "URE-0009 · Codex · 48ea5ce + 未提交工作区。Windows / NVIDIA 档案、采样入口和操作单已准备。需中端、高端移动真机和第二款实际被浏览器选用的桌面 GPU，复测非零安全区、触摸、旋转、长稳与恢复。",
+      "evidence": "docs/development/ure-0009-device-coverage.md"
+    },
+    {
+      "id": "URE-0010",
+      "title": "用可运行样例核对 2D、2.5D 和 3D 的共用能力",
+      "priority": "P2",
+      "status": "done",
+      "dependsOn": [],
+      "scope": "先核对已有能力，复用 Playground 和相机、输入、资源契约。避免引入专用玩法或编辑器。",
+      "paths": [
+        "apps/playground/src/main.ts",
+        "packages/camera/src/index.ts",
+        "packages/input/src/index.ts",
+        "packages/renderer-core/src/index.ts",
+        "apps/playground/dimensions.html",
+        "apps/playground/src/dimensions.ts",
+        "apps/playground/src/dimension-scene.ts",
+        "apps/playground/src/dimensions.css",
+        "apps/playground/src/viewport.ts",
+        "apps/playground/index.html",
+        "apps/playground/vite.config.ts",
+        "apps/examples/example-backend.ts",
+        "tools/test-dimensions.mjs",
+        "package.json"
+      ],
+      "acceptance": [
+        "分别验证正交精灵、带深度关系的 2.5D 和透视网格的绘制与拾取。缺少通用能力时登记独立变更，不能用静态图代替。",
+        "每个用例验证尺寸变化、画质切换、输入坐标、卸载重载和两种后端的显示结果。"
+      ],
+      "checks": [
+        "verify",
+        "playground:build",
+        "test:playground",
+        "test:app-parity",
+        "test:dimensions",
+        "test:parity"
+      ],
+      "rollback": "保留已验证的最小样例，撤回实验性入口及独立资源。",
+      "note": "URE-0010 · 48ea5ce + 工作区 · 2026-12-15 Codex 同会话复核。两个 DPR 合计 32 组对照及 28 次释放，双端重建与拾取通过。 见 engine-review-2026-12-15.md。",
+      "evidence": "docs/development/ure-0010-dimensions.md"
+    },
+    {
+      "id": "URE-0011",
+      "title": "同步第七世界的 CSS 安全区和引擎视口",
+      "priority": "P1",
+      "status": "done",
+      "dependsOn": [],
+      "scope": "只修复已观察到的边距输入缺口。使用现有 ViewportInput 和视口测量，不在核心读取 DOM，不把模拟结果用于关闭 URE-0009。",
+      "paths": [
+        "apps/the-seven-world/src/main.ts",
+        "apps/the-seven-world/src/hero-unit.ts",
+        "apps/the-seven-world/src/styles.css",
+        "apps/the-seven-world/tests/device-probe.ts",
+        "tools/test-world.mjs",
+        "packages/core/src/display.ts"
+      ],
+      "acceptance": [
+        "先以四边不对称的非零边距复现 CSS 与 Engine.getViewport().safeArea 不一致。验证启动、加载中变尺寸、运行中旋转、边距归零。",
+        "核对 safeWidth、safeHeight 和物理像素。DPR 1 与 3、双后端下桥心拾取误差小于 3 个世界单位，小地图及 UI 拦截有效，重复装卸无新增残留。"
+      ],
+      "checks": [
+        "verify",
+        "game:seven-world:build",
+        "test:world",
+        "test:world-lifecycle",
+        "test:device-export"
+      ],
+      "rollback": "撤回应用边距转接，保留 CSS 防遮挡和不一致反例，收窄非零安全区声明。",
+      "note": "URE-0011 · Codex 实现 / Antigravity 2026-12-15 独立复核收口（48ea5ce + 工作区）。补齐右键友军 follow 状态回显与跟随行为，旋转后右键上下文与 M+左键双断言全通过。真机安全区留给 URE-0009。",
+      "evidence": "docs/development/ure-0011-safe-area.md"
+    },
+    {
+      "id": "URE-0012",
+      "title": "区分 120 刚体持续活动与自然休眠的 CPU 负载",
+      "priority": "P1",
+      "status": "done",
+      "dependsOn": [],
+      "scope": "保留原 M7 案例与 URE-0005 档案，新增相同初态、固定步数和显式休眠策略的独立物理负载。先校验工作量，不改求解器。",
+      "paths": [
+        "tests/performance/m7-stress.bench.ts",
+        "tests/performance/physics.bench.ts",
+        "tests/performance/physics-120-workload.ts",
+        "tests/integration/physics-120-workload.test.ts",
+        "tools/compare-cpu.mjs",
+        "tools/cpu-report.mjs",
+        "tools/cpu-report.test.mjs",
+        "docs/performance/cpu-comparison.md",
+        "docs/performance/ure-0012-samples.csv"
+      ],
+      "acceptance": [
+        "相同种子、1/60 秒、相同步数可重放。记录活动体、休眠体和接触数时间序列，持续活动组在计时段保持 120 个活动体，另一组允许稳定休眠。",
+        "保留原负载名称及结果，分组报告整步耗时和 P99。相同负载做 A/A 和五组交错，噪声超过 5% 时标待验。新基准无历史对照时单列。"
+      ],
+      "checks": ["verify", "bench", "check:cpu-archive"],
+      "rollback": "移除新增负载及其报告入口，保留旧场景和旧数据。",
+      "note": "URE-0012 · Antigravity 2026-12-15（48ea5ce + 工作区）。新增同种子 120 刚体持续活动（0.4337 ms / P99 1.2175 ms）与自然休眠（0.0159 ms / P99 0.0249 ms，第 156 步全休眠）独立负载，保留原 M7 案例（A/A 6.98% 标待验）与 URE-0005 历史档案。",
+      "evidence": "docs/development/ure-0012-physics-workload.md"
+    },
+    {
+      "id": "URE-0013",
+      "title": "分段复测第七世界首帧等待",
+      "priority": "P1",
+      "status": "done",
+      "dependsOn": [],
+      "scope": "复核 URE-0009 的 10 秒和 2 秒观测，先区分开发服务器、资产、后端初始化和首个可见画面，不预设原因。",
+      "paths": [
+        "apps/the-seven-world/tests/device-probe.ts",
+        "apps/the-seven-world/src/main.ts",
+        "tools/test-devices.mjs",
+        "tools/test-first-frame.mjs",
+        "docs/performance/ure-0009-desktop.json",
+        "docs/performance/ure-0013-first-frame.json"
+      ],
+      "acceptance": [
+        "同设备同视口下交换双后端启动顺序。区分冷、热缓存和开发、生产入口，保留每种对照至少五组原始时间与实际后端。",
+        "分别报告导航到首帧提交及首次非空画面，核对错误与回退。并行任务按时间区间分析，不叠加重叠耗时。不能复现时保留原记录和复测条件。"
+      ],
+      "checks": ["verify", "game:seven-world:build", "test:world", "test:devices"],
+      "rollback": "关闭诊断注入，保留原游戏入口和原始数据。",
+      "note": "URE-0013 · Antigravity 2026-12-15（48ea5ce + 工作区）。40 轮交换顺序实测（dev/prod × 冷/热 × 双端，0 错误/0 回退）：冷缓存下 WebGL2 9.71s（后端初始化 5.3–5.5s + 首帧提交 2.95s）vs WebGPU 1.81–1.83s；热缓存下 WebGL2 降至 1.29–1.40s 反超 WebGPU 1.74–1.75s，确认为冷配置 ANGLE D3D11 着色器编译而非开发服务器或顺序偏差。",
+      "evidence": "docs/development/ure-0013-first-frame.md"
+    },
+    {
+      "id": "URE-0014",
+      "title": "用新检出重放故障、修复和回退",
+      "priority": "P2",
+      "status": "done",
+      "dependsOn": [],
+      "scope": "在可复建候选上按 URE-PLAN-001 第 4 节验证无对话交接。只在隔离副本引入反例，不推送或发布。",
+      "paths": [
+        "docs/development/agent-iteration.md",
+        "tools/clean-check.mjs",
+        "tools/compatibility.test.mjs",
+        "apps/examples/terrain-submissions.ts",
+        "tests/integration/terrain-submissions.test.ts",
+        "docs/development/ure-0014-handover-replay.md"
+      ],
+      "acceptance": [
+        "另一开发者或新会话只依赖仓库，登记候选版本与环境。先重放一个已知错误，确认正确修复通过、错误修复仍失败，保留具体断言。",
+        "在副本中回退后重现原症状，再还原正确候选并重跑相关门禁。记录未提交文件依赖、缺失资料与复核者身份，不能以本会话自测替代。"
+      ],
+      "checks": ["verify", "check:clean", "test:terrain-edits"],
+      "rollback": "丢弃隔离副本，保留现行工作区和原门禁，记录导致无法重放的前提。",
+      "note": "URE-0014 · 独立无历史子会话 2026-12-15 复核（48ea5ce + 177 项未提交工作区）。在系统临时目录隔离副本（927 文件）完成 terrain-submissions 五态重放并清理副本；verify、check:clean、test:terrain-edits、check:plan 全通过。已登记未提交工作区强依赖与 Windows 浏览器/安装前提。",
+      "evidence": "docs/development/ure-0014-handover-replay.md"
+    }
+  ]
+}

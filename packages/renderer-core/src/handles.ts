@@ -223,7 +223,7 @@ export function meshToGpuMeshDesc(mesh: Mesh, dynamic: boolean = false): GpuMesh
     id: mesh.id,
     primitives: mesh.primitives.map((prim) => ({
       topology: prim.topology,
-      vertexData: prim.vertices.data,
+      vertexData: dynamic ? prim.vertices.data.slice() : prim.vertices.data,
       vertexCount: prim.vertexCount,
       triangleCount: prim.triangleCount,
       strideBytes: prim.vertices.strideBytes,

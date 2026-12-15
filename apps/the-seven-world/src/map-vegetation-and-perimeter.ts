@@ -120,6 +120,7 @@ function isNearWalkable(
  * rocky canyon outcrops, and 3-tier wind-swaying Pine & Oak forests (~9 total GPU draw calls!).
  */
 export async function buildVegetationAndPerimeter(
+  signal: AbortSignal,
   config: SevenWorldSceneConfig,
   terrainSys: SevenWorldTerrainSystem,
   renderer: ForwardRenderer,
@@ -138,12 +139,13 @@ export async function buildVegetationAndPerimeter(
   await Promise.all(
     vegGroups.map(async (grp) => {
       if (loadedVeg.has(grp.asset)) return;
-      const loaded = await loadBuildingGlb(grp.asset, renderer, sharedTextureCache);
+      const loaded = await loadBuildingGlb(signal, grp.asset, renderer, sharedTextureCache);
       loadedVeg.set(grp.asset, loaded);
       auditWarnings += loaded.auditWarnings;
     }),
   );
 
+  signal.throwIfAborted();
   const tintRng = new SeededRandom(4207);
   for (const grp of vegGroups) {
     const loaded = loadedVeg.get(grp.asset);

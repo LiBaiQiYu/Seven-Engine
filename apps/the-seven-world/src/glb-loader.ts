@@ -66,15 +66,17 @@ async function decodeImageToRgba8(
  * (so shared 1024² atlases like `LANE_atlas` upload to the GPU only once across all 6 unit/brush GLBs).
  */
 export async function loadBuildingGlb(
+  signal: AbortSignal,
   assetPath: string,
   renderer: ForwardRenderer,
   sharedTextureCache?: Map<string, TextureHandle>,
 ): Promise<LoadedBuildingAsset> {
-  const res = await fetch(`/${assetPath}`);
+  const res = await fetch(`/${assetPath}`, { signal });
   if (!res.ok) {
     throw new Error(`Failed to fetch GLB asset "/${assetPath}" (HTTP ${res.status}).`);
   }
   const buffer = await res.arrayBuffer();
+  signal.throwIfAborted();
   const gltf = parseGlb(buffer, `sw:${assetPath}`);
   const audit = inspectGltfAsset(gltf);
 
@@ -90,6 +92,7 @@ export async function loadBuildingGlb(
     }),
   );
 
+  signal.throwIfAborted();
   const textures: TextureHandle[] = [];
   for (let i = 0; i < gltf.textures.length; i++) {
     const tex = gltf.textures[i];

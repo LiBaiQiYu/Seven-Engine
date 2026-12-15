@@ -165,9 +165,10 @@ export class MockRenderBackend implements IRenderBackend {
     handle: MeshHandle,
     _primitiveIndex: number,
     _vertexData: Float32Array,
-  ): void {
-    if (this._contextLost || !this.liveMeshes.has(handle.id)) return;
+  ): boolean {
+    if (this._contextLost || !this.liveMeshes.has(handle.id)) return false;
     this.meshVertexUpdates++;
+    return true;
   }
 
   public destroyMesh(handle: MeshHandle): void {

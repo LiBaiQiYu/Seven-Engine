@@ -4,6 +4,7 @@ import { toGlMinFilter, toGlTopology, toGlWrap } from './gl-utils';
 
 export interface GlPrimitiveRecord {
   readonly vao: WebGLVertexArrayObject;
+  readonly vertexBytes: number;
   readonly vbo: WebGLBuffer;
   readonly skinVbo: WebGLBuffer | null;
   readonly ibo: WebGLBuffer | null;
@@ -115,6 +116,7 @@ export function createGlMesh(gl: WebGL2RenderingContext, desc: GpuMeshDesc): GlM
     primitives.push({
       vao,
       vbo,
+      vertexBytes: prim.vertexData.byteLength,
       skinVbo,
       ibo,
       hasSkinning: skinVbo !== null,
@@ -142,12 +144,13 @@ export function updateGlMeshVertices(
   record: GlMeshRecord,
   primitiveIndex: number,
   vertexData: Float32Array,
-): void {
+): boolean {
   const prim = record.primitives[primitiveIndex];
-  if (!prim) return;
+  if (!prim || !vertexData.byteLength || vertexData.byteLength > prim.vertexBytes) return false;
   gl.bindBuffer(gl.ARRAY_BUFFER, prim.vbo);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertexData);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  return true;
 }
 
 export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): GlTextureRecord {

@@ -49,6 +49,7 @@ function getEl<T extends HTMLElement>(id: string): T {
 }
 
 export function createMobaHud(
+  signal: AbortSignal,
   router: SemanticActionRouter,
   abilityCtrl: AbilityInputController,
   cameraInput: CameraInputController,
@@ -82,6 +83,9 @@ export function createMobaHud(
   const btnRecall = getEl<HTMLButtonElement>('btn-cmd-recall');
   const btnRebind = getEl<HTMLButtonElement>('btn-rebind-mode');
 
+  for (const panel of [modalShop, modalScoreboard, modalMenu, chatPanel, rebindBanner])
+    panel.classList.add('hidden');
+  chatLog.replaceChildren();
   let shopOpen = false;
   let scoreboardOpen = false;
   let menuOpen = false;
@@ -114,17 +118,21 @@ export function createMobaHud(
     const cd = document.createElement('span');
     cd.className = 'slot-cd';
     btn.append(kbd, icon, label, cd);
-    btn.addEventListener('click', () => {
-      if (rebindArmed) {
-        rebindTargetAction = ab.slot.actionId;
-        rebindTargetLabel = ab.name;
-        rebindBanner.textContent = `⌨ 请按下要绑定给「${ab.name}」的新按键（按 Esc 取消）…`;
-        rebindBanner.classList.remove('hidden');
-        router.setContextActive('ui', true);
-        return;
-      }
-      callbacks.onTriggerAbilityButton(ab);
-    });
+    btn.addEventListener(
+      'click',
+      () => {
+        if (rebindArmed) {
+          rebindTargetAction = ab.slot.actionId;
+          rebindTargetLabel = ab.name;
+          rebindBanner.textContent = `⌨ 请按下要绑定给「${ab.name}」的新按键（按 Esc 取消）…`;
+          rebindBanner.classList.remove('hidden');
+          router.setContextActive('ui', true);
+          return;
+        }
+        callbacks.onTriggerAbilityButton(ab);
+      },
+      { signal },
+    );
     abilityGrid.appendChild(btn);
     abilityButtons.set(ab.slot.abilityId, { btn, kbd, cd });
   }
@@ -149,7 +157,7 @@ export function createMobaHud(
     name.className = 'slot-name';
     name.textContent = `物${idx + 1}`;
     btn.append(kbd, name);
-    btn.addEventListener('click', () => callbacks.onTriggerItemButton(idx + 1));
+    btn.addEventListener('click', () => callbacks.onTriggerItemButton(idx + 1), { signal });
     itemGrid.appendChild(btn);
     itemButtons.push({ btn, kbd, actionId });
   });
@@ -197,7 +205,9 @@ export function createMobaHud(
     chatPanel.classList.remove('hidden');
     router.setContextActive('chat', true);
     chatInput.value = '';
-    window.setTimeout(() => chatInput.focus(), 0);
+    queueMicrotask(() => {
+      if (!signal.aborted && chatOpen) chatInput.focus();
+    });
   };
 
   const toggleShop = (force?: boolean): void => {
@@ -263,75 +273,107 @@ export function createMobaHud(
         `⌨ 已将「${label}」重绑至 [${formatInputBinding({ device: 'keyboard', code: e.code })}]！`,
       );
     },
-    true,
+    { capture: true, signal },
   );
 
   // Chat input submit / cancel
-  chatInput.addEventListener('keydown', (e) => {
-    e.stopPropagation();
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      const text = chatInput.value.trim();
-      if (text) {
-        appendChatLog(chatChannel === 'all' ? '全体' : '队内', `蓝方星辰使者: ${text}`);
+  chatInput.addEventListener(
+    'keydown',
+    (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const text = chatInput.value.trim();
+        if (text) {
+          appendChatLog(chatChannel === 'all' ? '全体' : '队内', `蓝方${hero.heroName}: ${text}`);
+        }
+        closeChat();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeChat();
       }
-      closeChat();
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      closeChat();
-    }
-  });
+    },
+    { signal },
+  );
 
   // Preset & cast mode controls
-  selPreset.addEventListener('change', () => {
-    const id = selPreset.value === 'lol' ? 'lol' : 'dota2';
-    router.applyPreset(id === 'lol' ? createLolInputPreset() : createDota2InputPreset());
-    syncKeycapLabels();
-    selPreset.blur();
-    callbacks.onPresetChanged(id);
-  });
+  selPreset.addEventListener(
+    'change',
+    () => {
+      const id = selPreset.value === 'lol' ? 'lol' : 'dota2';
+      router.applyPreset(id === 'lol' ? createLolInputPreset() : createDota2InputPreset());
+      syncKeycapLabels();
+      selPreset.blur();
+      callbacks.onPresetChanged(id);
+    },
+    { signal },
+  );
 
-  selCastMode.addEventListener('change', () => {
-    const mode = selCastMode.value as AbilityCastMode;
-    abilityCtrl.setDefaultCastMode(mode);
-    selCastMode.blur();
-    callbacks.onStatusMessage(
-      `🎯 施法模式切换为：${mode === 'normal-cast' ? '普通施法 (按键→左键确认)' : mode === 'quick-cast' ? '智能施法 (按键即释)' : '指示器施法 (按住预览→松开释放)'}`,
-    );
-  });
+  selCastMode.addEventListener(
+    'change',
+    () => {
+      const mode = selCastMode.value as AbilityCastMode;
+      abilityCtrl.setDefaultCastMode(mode);
+      selCastMode.blur();
+      callbacks.onStatusMessage(
+        `🎯 施法模式切换为：${mode === 'normal-cast' ? '普通施法 (按键→左键确认)' : mode === 'quick-cast' ? '智能施法 (按键即释)' : '指示器施法 (按住预览→松开释放)'}`,
+      );
+    },
+    { signal },
+  );
 
-  chkEdgeScroll.addEventListener('change', () => {
-    cameraInput.edgeScrollEnabled = chkEdgeScroll.checked;
-  });
+  chkEdgeScroll.addEventListener(
+    'change',
+    () => {
+      cameraInput.edgeScrollEnabled = chkEdgeScroll.checked;
+    },
+    { signal },
+  );
 
-  chkCamLock.addEventListener('change', () => {
-    cameraInput.setCameraLocked(chkCamLock.checked);
-  });
+  chkCamLock.addEventListener(
+    'change',
+    () => {
+      cameraInput.setCameraLocked(chkCamLock.checked);
+    },
+    { signal },
+  );
 
-  btnAttackMove.addEventListener('click', () => callbacks.onArmAttackMove());
-  btnStop.addEventListener('click', () => callbacks.onIssueStop());
-  btnHold.addEventListener('click', () => callbacks.onIssueHold());
-  btnRecall.addEventListener('click', () => callbacks.onTriggerRecall());
-  btnRebind.addEventListener('click', () => {
-    if (rebindArmed) {
-      cancelRebind();
-    } else {
-      rebindArmed = true;
-      btnRebind.classList.add('active-gold');
-      rebindBanner.textContent =
-        '⌨ 改键模式已开启：请点击下方任意技能图标（Q/W/E/R/D/F）重新绑定按键';
-      rebindBanner.classList.remove('hidden');
-    }
-  });
+  btnAttackMove.addEventListener('click', () => callbacks.onArmAttackMove(), { signal });
+  btnStop.addEventListener('click', () => callbacks.onIssueStop(), { signal });
+  btnHold.addEventListener('click', () => callbacks.onIssueHold(), { signal });
+  btnRecall.addEventListener('click', () => callbacks.onTriggerRecall(), { signal });
+  btnRebind.addEventListener(
+    'click',
+    () => {
+      if (rebindArmed) {
+        cancelRebind();
+      } else {
+        rebindArmed = true;
+        btnRebind.classList.add('active-gold');
+        rebindBanner.textContent =
+          '⌨ 改键模式已开启：请点击下方任意技能图标（Q/W/E/R/D/F）重新绑定按键';
+        rebindBanner.classList.remove('hidden');
+      }
+    },
+    { signal },
+  );
 
-  getEl<HTMLButtonElement>('btn-close-shop').addEventListener('click', () => toggleShop(false));
-  getEl<HTMLButtonElement>('btn-close-menu').addEventListener('click', () => toggleMenu(false));
+  getEl<HTMLButtonElement>('btn-close-shop').addEventListener('click', () => toggleShop(false), {
+    signal,
+  });
+  getEl<HTMLButtonElement>('btn-close-menu').addEventListener('click', () => toggleMenu(false), {
+    signal,
+  });
   document.querySelectorAll<HTMLButtonElement>('.shop-buy-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const itemName = btn.dataset['item'] ?? '神秘装备';
-      appendChatLog('商店', `购买了 [${itemName}]`);
-      callbacks.onStatusMessage(`🛒 已从商店购入 [${itemName}]（商店上下文拦截局内操作）`);
-    });
+    btn.addEventListener(
+      'click',
+      () => {
+        const itemName = btn.dataset['item'] ?? '神秘装备';
+        appendChatLog('商店', `购买了 [${itemName}]`);
+        callbacks.onStatusMessage(`🛒 已从商店购入 [${itemName}]（商店上下文拦截局内操作）`);
+      },
+      { signal },
+    );
   });
 
   syncKeycapLabels();

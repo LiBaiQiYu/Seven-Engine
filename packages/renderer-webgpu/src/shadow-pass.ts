@@ -1,3 +1,4 @@
+import type { PassTimer } from './pass-timer';
 import type { VertexStreams } from './vertex-streams';
 import { packFoliageWind, WIND_FLOATS } from './foliage-wind';
 import type {
@@ -23,10 +24,7 @@ interface Slot {
 }
 
 export class ShadowPass {
-  private readonly pipelines = new Map<string, Pipeline>();
-  private readonly cutPipelines = new Map<string, Pipeline>();
-  private readonly windPipelines = new Map<string, Pipeline>();
-  private readonly windCutPipelines = new Map<string, Pipeline>();
+  private readonly variants: Map<string, Pipeline>[] = [];
   private readonly slots: Slot[] = [];
   private readonly withWind = new Float32Array(36 + WIND_FLOATS);
   private readonly scratch = this.withWind.subarray(0, -WIND_FLOATS);
@@ -38,12 +36,14 @@ export class ShadowPass {
     private readonly shader: GpuShaderModuleLike,
     private readonly store: WebGpuResourceStore,
     private readonly streams: VertexStreams,
+    private readonly timer: PassTimer | null = null,
   ) {}
   public begin(map: ShadowMapHandle, rect?: ShadowViewportRect) {
     const view = this.store.shadowMaps.get(map.id)?.view;
     if (!view) return;
     this.cursor = 0;
-    this.encoder = this.device.createCommandEncoder({ label: 'ure.shadow-pass' });
+    const raw = this.device.createCommandEncoder({ label: 'ure.shadow-pass' });
+    this.encoder = this.timer?.wrap('shadow-pass', raw) ?? raw;
     this.pass = this.encoder.beginRenderPass({
       colorAttachments: [],
       depthStencilAttachment: {
@@ -79,13 +79,10 @@ export class ShadowPass {
       command.environment?.wind,
       source.material?.foliageWind,
     );
-    const cache = foliage
-      ? cut
-        ? this.windCutPipelines
-        : this.windPipelines
-      : cut
-        ? this.cutPipelines
-        : this.pipelines;
+    const doubleSided = source.material?.cullMode === 'none';
+    // Separate raster state and shader variants even when meshes share a vertex layout.
+    const variant = (foliage ? 4 : 0) | (cut ? 2 : 0) | (doubleSided ? 1 : 0);
+    const cache = (this.variants[variant] ??= new Map<string, Pipeline>());
     let pipeline = cache.get(layout.key);
     if (!pipeline) {
       pipeline = this.device.createRenderPipeline({
@@ -99,7 +96,7 @@ export class ShadowPass {
         ...(cut
           ? { fragment: { module: this.shader, entryPoint: 'fs_shadow_dissolve', targets: [] } }
           : {}),
-        primitive: { topology: 'triangle-list', cullMode: 'back' },
+        primitive: { topology: 'triangle-list', cullMode: doubleSided ? 'none' : 'back' },
         depthStencil: {
           format: 'depth24plus',
           depthWriteEnabled: true,
@@ -155,9 +152,6 @@ export class ShadowPass {
   public dispose() {
     for (const slot of this.slots) slot.buffer.destroy();
     this.slots.length = 0;
-    this.pipelines.clear();
-    this.cutPipelines.clear();
-    this.windPipelines.clear();
-    this.windCutPipelines.clear();
+    this.variants.length = 0;
   }
 }

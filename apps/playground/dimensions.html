@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>维度实验室 · URE Playground</title>
+    <link rel="stylesheet" href="/src/dimensions.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <a href="/index.html">← URE Playground</a><strong id="backend">初始化中</strong>
+      </header>
+      <h1>维度实验室</h1>
+      <nav aria-label="场景">
+        <button data-mode="2d">2D　精灵</button>
+        <button data-mode="layers">2.5D　叠层</button>
+        <button data-mode="mesh">3D　网格</button>
+      </nav>
+      <div id="stage"><canvas id="surface" aria-label="点选场景中的对象"></canvas></div>
+      <section aria-label="场景信息">
+        <span id="description"></span><output id="hit" aria-live="polite">未选择</output>
+      </section>
+      <footer>
+        <label
+          >后端
+          <select id="api">
+            <option value="webgl2">WebGL2</option>
+            <option value="webgpu">WebGPU</option>
+          </select></label
+        >
+        <label
+          >画质
+          <select id="quality">
+            <option value="balanced">均衡</option>
+            <option value="performance">性能</option>
+            <option value="quality">高清</option>
+          </select></label
+        >
+        <button id="swap" hidden>交换前后层</button>
+        <button id="reload">重新加载</button>
+        <small id="metrics"></small>
+      </footer>
+    </main>
+    <script type="module" src="/src/dimensions.ts"></script>
+  </body>
+</html>

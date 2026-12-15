@@ -1,9 +1,8 @@
 import { createBoxGeometry, createCylinderGeometry, createSphereGeometry } from '@ure/geometry';
-import { type Frustum, Matrix4, type Vec3Like, Vector3, clamp, smoothstep } from '@ure/math';
+import { type Frustum, type Vec3Like, Vector3, clamp, smoothstep } from '@ure/math';
 import {
   type ForwardRenderer,
   Material,
-  type MeshHandle,
   type RenderSubmissionItem,
   type TextureDesc,
   createProceduralPbrTextures,
@@ -14,6 +13,7 @@ import {
 } from '@ure/renderer-core';
 import type { Scene } from '@ure/scene';
 import { Heightmap, Terrain } from '@ure/terrain';
+import { createTerrainSubmissions } from '../../terrain-submissions';
 import {
   type WaterBodyInteraction,
   type WaterDisturbanceResult,
@@ -57,6 +57,7 @@ export interface ArenaMapData {
   readonly extraHeightAt: (x: number, z: number) => number;
   readonly isWalkable: (x: number, z: number) => boolean;
   readonly classifyElevation: (y: number) => string;
+  readonly dispose: () => void;
   readonly appendTerrainSubmissions: (
     cameraPos: Vector3,
     frustum: Frustum,
@@ -381,32 +382,11 @@ export function buildElevationArenaMap(
   });
   materials.set(terrainMat.id, terrainMat);
 
-  const chunkMeshHandles = new Map<string, MeshHandle>();
-  const identityMatrix = new Matrix4();
-
-  const appendTerrainSubmissions = (
-    cameraPos: Vector3,
-    frustum: Frustum,
-    out: RenderSubmissionItem[],
-  ): void => {
-    terrain.update(cameraPos, frustum);
-    for (const chunk of terrain.getVisibleChunks()) {
-      const mesh = chunk.mesh;
-      if (!mesh) continue;
-      let handle = chunkMeshHandles.get(mesh.id);
-      if (!handle) {
-        handle = renderer.uploadMesh(mesh);
-        chunkMeshHandles.set(mesh.id, handle);
-      }
-      out.push({
-        mesh: handle,
-        material: terrainMat,
-        worldMatrix: identityMatrix,
-        worldBounds: chunk.bounds,
-        castShadow: true,
-      });
-    }
-  };
+  const { appendTerrainSubmissions, dispose } = createTerrainSubmissions(
+    terrain,
+    renderer,
+    terrainMat,
+  );
 
   // Dota 2 ("Wandering Waters") MOBA readability river: restrained reflections, smooth downstream current & crisp wakes
   const riverWaterY = 0.28;
@@ -1003,5 +983,6 @@ export function buildElevationArenaMap(
     isWalkable,
     classifyElevation,
     appendTerrainSubmissions,
+    dispose,
   };
 }

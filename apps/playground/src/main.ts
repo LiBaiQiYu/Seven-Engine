@@ -15,7 +15,6 @@ import {
   InlineWorkerTransport,
   LogLevel,
   ScheduledFrameDriver,
-  type ViewportInput,
   WorkerComputePool,
 } from '@ure/core';
 import { DEBUG_TOKEN, DebugModule } from '@ure/debug';
@@ -26,12 +25,12 @@ import { PARTICLES_TOKEN, ParticleModule } from '@ure/particles';
 import { PHYSICS_TOKEN, PhysicsModule } from '@ure/physics';
 import {
   type InstancedBillboardBatch,
+  RENDER_BACKEND_TOKEN,
   RENDERER_TOKEN,
   type RenderSubmissionItem,
   RendererModule,
 } from '@ure/renderer-core';
-import { WebGL2BackendModule } from '@ure/renderer-webgl2';
-import { probeWebGPUSupport } from '@ure/renderer-webgpu';
+import { exampleBackend } from '../../examples/example-backend';
 import { SCENE_TOKEN, SceneModule, type VisibleRenderableItem } from '@ure/scene';
 import {
   STITCH_EAST,
@@ -49,32 +48,13 @@ import { PhysicsSandboxAdapter } from './physics-adapter';
 import { buildRenderSubmissions, buildShowcaseScene, mountGltfAsset } from './scene-builder';
 import { TerrainShowcaseAdapter } from './terrain-adapter';
 
-function readSafeAreaInsets(): { top: number; right: number; bottom: number; left: number } {
-  const style = getComputedStyle(document.documentElement);
-  const parsePx = (prop: string): number => Number.parseFloat(style.getPropertyValue(prop)) || 0;
-  return {
-    top: parsePx('--safe-top'),
-    right: parsePx('--safe-right'),
-    bottom: parsePx('--safe-bottom'),
-    left: parsePx('--safe-left'),
-  };
-}
-
-function measureCanvasViewport(canvas: HTMLCanvasElement): ViewportInput {
-  const rect = canvas.getBoundingClientRect();
-  return {
-    logicalWidth: Math.max(1, Math.round(rect.width || window.innerWidth)),
-    logicalHeight: Math.max(1, Math.round(rect.height || window.innerHeight)),
-    devicePixelRatio: window.devicePixelRatio || 1,
-    safeArea: readSafeAreaInsets(),
-  };
-}
+import { measureCanvasViewport } from './viewport';
 
 async function bootstrapPlayground(): Promise<void> {
-  const canvas = document.getElementById('ure-canvas') as HTMLCanvasElement | null;
-  if (!canvas) {
-    throw new Error('Missing #ure-canvas element.');
-  }
+  const initialCanvas = document.getElementById('ure-canvas');
+  const label = document.getElementById('stat-backend');
+  if (!(initialCanvas instanceof HTMLCanvasElement) || !label)
+    throw new Error('Missing Playground canvas or backend label');
 
   const frameDriver = new ScheduledFrameDriver(
     (cb) => window.requestAnimationFrame(cb),
@@ -85,7 +65,7 @@ async function bootstrapPlayground(): Promise<void> {
     config: {
       logLevel: LogLevel.Info,
       qualityTier: 'balanced',
-      initialViewport: measureCanvasViewport(canvas),
+      initialViewport: measureCanvasViewport(initialCanvas),
       dynamicResolutionEnabled: false,
     },
     frameDriver,
@@ -170,7 +150,14 @@ async function bootstrapPlayground(): Promise<void> {
     .registerModule(new AudioModule(new WebAudioSynthBackend()))
     .registerModule(new InputModule())
     .registerModule(new AssetsModule())
-    .registerModule(new WebGL2BackendModule({ canvas }))
+    .registerModule(
+      exampleBackend(
+        initialCanvas,
+        label,
+        new URLSearchParams(location.search).get('backend') === 'webgpu',
+        { recoverOnLoss: true },
+      ),
+    )
     .registerModule(new RendererModule())
     .registerModule({
       name: 'playground-loop',
@@ -184,6 +171,7 @@ async function bootstrapPlayground(): Promise<void> {
         AUDIO_TOKEN,
         INPUT_TOKEN,
         ASSETS_TOKEN,
+        RENDER_BACKEND_TOKEN,
         RENDERER_TOKEN,
       ],
       initialize: async (ctx) => {
@@ -194,6 +182,9 @@ async function bootstrapPlayground(): Promise<void> {
         const renderer = ctx.resolve(RENDERER_TOKEN);
         const assets = ctx.resolve(ASSETS_TOKEN);
 
+        const { clipDepth } = ctx.resolve(RENDER_BACKEND_TOKEN);
+        perspCamera.setClipDepth(clipDepth);
+        orthoCamera.setClipDepth(clipDepth);
         handles = buildShowcaseScene(scene, renderer, assets);
         debugAdapter.bootstrapSampleKtx2Asset(assets);
         physicsAdapter = new PhysicsSandboxAdapter(
@@ -386,6 +377,7 @@ async function bootstrapPlayground(): Promise<void> {
         const debug = engine.resolve(DEBUG_TOKEN);
         const assets = engine.resolve(ASSETS_TOKEN);
         const renderer = engine.resolve(RENDERER_TOKEN);
+        if (renderer.backend.isContextLost) return;
         const vp = engine.getViewport();
         const activeCam = getActiveCamera();
 
@@ -468,9 +460,19 @@ async function bootstrapPlayground(): Promise<void> {
     });
 
   await engine.initialize();
+  const canvas = document.getElementById('ure-canvas');
+  if (!(canvas instanceof HTMLCanvasElement)) throw new Error('Missing active viewport');
+  const backend = engine.resolve(RENDER_BACKEND_TOKEN);
+  const recovery = document.querySelector<HTMLButtonElement>('#btn-context-lost');
+  if (!recovery) throw new Error('Missing recovery button');
+  if (backend.backendId === 'webgpu') {
+    recovery.disabled = true;
+    recovery.textContent = 'WebGPU 自动恢复';
+    recovery.title = '设备丢失后自动申请新设备，WebGL2 上下文测试仅在 WebGL2 下可用';
+  }
 
   const input = engine.resolve(INPUT_TOKEN);
-  const unbindInput = bindDomInput(canvas, window, input);
+  const unbindInput = bindDomInput(canvas, window, input, { preventContextMenu: true });
 
   hud = new PlaygroundHud({
     onCameraModeChange: (mode) => {
@@ -698,25 +700,31 @@ async function bootstrapPlayground(): Promise<void> {
       hud?.setStatus(`压力测试已触发：+20 刚体 +${n} 粒子（观察 FPS 与 Profiler 波形）`);
     },
     onTestContextLost: () => {
+      if (backend.backendId !== 'webgl2' || recovery.disabled) return;
       const gl = canvas.getContext('webgl2');
       const loseExt = gl?.getExtension('WEBGL_lose_context');
       if (!loseExt) {
         hud?.setStatus('当前环境不支持 WEBGL_lose_context 扩展');
         return;
       }
-      const renderer = engine.resolve(RENDERER_TOKEN);
+      recovery.disabled = true;
       let restored = false;
-      const unsub = renderer.backend.onContextRestored(() => {
+      const unsub = backend.onContextRestored(() => {
         restored = true;
         unsub();
-        hud?.setStatus('WebGL2 Context Lost -> 自动重建 11 着色器与全部 GPU 资源完成 ✓');
+        recovery.disabled = false;
+        hud?.setStatus('WebGL2 上下文已恢复');
       });
       hud?.setStatus('正在模拟 WebGL2 Context Lost，400ms 后自动恢复...');
       loseExt.loseContext();
       window.setTimeout(() => {
         loseExt.restoreContext();
         window.setTimeout(() => {
-          if (!restored) unsub();
+          if (!restored) {
+            unsub();
+            recovery.disabled = false;
+            hud?.setStatus('WebGL2 上下文恢复超时');
+          }
         }, 1500);
       }, 400);
     },
@@ -789,10 +797,6 @@ async function bootstrapPlayground(): Promise<void> {
       loadedAnim.clipNames.find((c) => c.toLowerCase() === 'wave') ?? loadedAnim.clipNames[0];
     hud.syncAnimationClips(loadedAnim.clipNames, initial);
   }
-
-  void probeWebGPUSupport().then((report) => {
-    hud?.setBackendLabel(report.available ? 'WebGL2 · WGPU✓' : 'WebGL2 (WGPU N/A)');
-  });
 
   engine.start();
 

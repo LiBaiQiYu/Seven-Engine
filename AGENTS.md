@@ -2,6 +2,10 @@
 
 本文件为所有参与本仓库开发的 AI Coding Agent 与工程师提供高信噪比上下文。开始任何修改前，请先阅读本文件与 [URE-TD-001.md](./docs/architecture/URE-TD-001.md)。
 
+长期设计、开发、验收与维护遵循 [URE-PLAN-001](./docs/architecture/URE-PLAN-001.md)。开始一轮工作时按[迭代手册](./docs/development/agent-iteration.md)核对范围、契约与证据。用户指定的任务或在途专项优先。通用维护任务从[任务队列](./docs/development/engine-tasks.json)选择，运行 `node tools/engine-plan.mjs --next` 可只读查看首选项、依赖和在途工作。队列不授予 Git 操作或发布权限。
+
+2026-12-14 至 2027-01-12 的通用维护安排见[首期 30 天完善计划](./docs/development/engine-plan-2026-12.md)。期满后按队列和复审结果重新排期。
+
 ---
 
 ## 1. 核心架构目标
@@ -139,3 +143,13 @@ _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/chec
   - [ADR-0062](./docs/adr/0062-webgpu-nature-showcase.md) — WebGPU 自然示例与共享云影
   - [ADR-0063](./docs/adr/0063-webgpu-atmosphere-showcase.md) — WebGPU 大气示例、画质切换与台阶拾取
   - [ADR-0064](./docs/adr/0064-webgpu-ibl-probe.md) — WebGPU 解析 IBL 展示台与能力面板
+  - [ADR-0065](./docs/adr/0065-webgpu-elevation-arena.md) — WebGPU 地形竞技场、视野迷雾与地形拾取
+  - [ADR-0066](./docs/adr/0066-webgpu-playground-and-device-recovery.md) — Playground 主场景后端选择与 WebGPU 设备恢复
+  - [ADR-0067](./docs/adr/0067-webgpu-world-and-app-recovery.md) — 第七世界后端选择与应用恢复
+  - [ADR-0068](./docs/adr/0068-webgpu-pass-timing.md) — WebGPU 可选硬件计时与异步读回
+  - [ADR-0069](./docs/adr/0069-mesh-recovery.md) — 动态网格顶点更新所有权与设备恢复语义
+  - [ADR-0070](./docs/adr/0070-terrain-edit-invalidation.md) — 地形高度编辑版本失效与局部重建
+  - [ADR-0071](./docs/adr/0071-terrain-submissions.md) — 地形块渲染提交对象身份跟踪与旧句柄驱逐
+  - [ADR-0072](./docs/adr/0072-sphere-box-sweep.md) — 可选高速球体-静态盒体连续扫掠检测
+  - [ADR-0073](./docs/adr/0073-spatial-hash-storage.md) — 空间哈希广相扁平存储与零稳态分配
+  - [ADR-0074](./docs/adr/0074-disposal-during-initialization.md) — 异步初始化阶段取消与安全释放语义

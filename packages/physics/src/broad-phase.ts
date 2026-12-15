@@ -1,7 +1,8 @@
 import type { BroadPhasePair, IBroadPhase } from './contracts';
 import type { RigidBody } from './rigid-body';
+import { SpatialHashGrid, cellVisits, exceedsBudget, laterCell } from './spatial-hash-grid';
 
-function canCollide(a: RigidBody, b: RigidBody): boolean {
+export function canCollide(a: RigidBody, b: RigidBody): boolean {
   if (a.type === 'static' && b.type === 'static') return false;
   const hasTrigger = a.isTrigger || b.isTrigger;
   if (!a.isDynamic && !b.isDynamic && !hasTrigger) return false;
@@ -124,88 +125,108 @@ export class SpatialHashBroadPhase implements IBroadPhase {
   public readonly name = 'spatial-hash';
 
   private readonly invCellSize: number;
-  private readonly cells = new Map<string, number[]>();
-  private readonly seenPairs = new Set<number>();
+  private grid: SpatialHashGrid | undefined;
 
   public constructor(cellSize: number = 4) {
     this.invCellSize = 1 / Math.max(0.25, cellSize);
   }
 
+  /** Retained typed-array payload, excluding caller-owned pair slots. */
+  public get capacityBytes(): number {
+    return this.grid?.bytes ?? 0;
+  }
+
+  public release(): void {
+    this.grid = undefined;
+  }
+
   public computePairs(bodies: readonly RigidBody[], outPairs: BroadPhasePair[]): number {
-    this.cells.clear();
-    this.seenPairs.clear();
-
-    const planes: RigidBody[] = [];
-    const finite: RigidBody[] = [];
-
+    let visits = 0;
+    let count = 0;
+    const inv = this.invCellSize;
     for (let i = 0; i < bodies.length; i++) {
-      const b = bodies[i];
-      if (!b) continue;
-      if (isGlobalSurface(b)) {
-        planes.push(b);
-      } else {
-        finite.push(b);
+      const ground = bodies[i];
+      if (!ground) continue;
+      if (!isGlobalSurface(ground)) {
+        visits += cellVisits(ground, inv);
+        continue;
       }
-    }
-
-    let pairCount = 0;
-    for (const ground of planes) {
-      const isHf = ground.shape.kind === 'heightfield';
-      for (const body of finite) {
+      for (let j = 0; j < bodies.length; j++) {
+        const body = bodies[j];
         if (
+          body &&
+          !isGlobalSurface(body) &&
           canCollide(body, ground) &&
-          (!isHf || body.worldAABB.intersectsAABB(ground.worldAABB))
+          (ground.shape.kind !== 'heightfield' || body.worldAABB.intersectsAABB(ground.worldAABB))
         ) {
-          pairCount = pushPair(outPairs, pairCount, body, ground);
+          count = pushPair(outPairs, count, body, ground);
         }
       }
     }
-
-    const count = finite.length;
-    for (let idx = 0; idx < count; idx++) {
-      const body = finite[idx];
-      if (!body) continue;
-      const box = body.worldAABB;
-      const minX = Math.floor(box.min.x * this.invCellSize);
-      const maxX = Math.floor(box.max.x * this.invCellSize);
-      const minY = Math.floor(box.min.y * this.invCellSize);
-      const maxY = Math.floor(box.max.y * this.invCellSize);
-      const minZ = Math.floor(box.min.z * this.invCellSize);
-      const maxZ = Math.floor(box.max.z * this.invCellSize);
-
-      for (let gx = minX; gx <= maxX; gx++) {
-        for (let gy = minY; gy <= maxY; gy++) {
-          for (let gz = minZ; gz <= maxZ; gz++) {
-            const key = `${gx},${gy},${gz}`;
-            let bucket = this.cells.get(key);
-            if (!bucket) {
-              bucket = [];
-              this.cells.set(key, bucket);
-            }
-            for (let k = 0; k < bucket.length; k++) {
-              const otherIdx = bucket[k];
-              if (otherIdx === undefined) continue;
-              const lo = Math.min(idx, otherIdx);
-              const hi = Math.max(idx, otherIdx);
-              const pairKey = lo * count + hi;
-              if (this.seenPairs.has(pairKey)) continue;
-              this.seenPairs.add(pairKey);
-
-              const other = finite[otherIdx];
+    if (!visits) return count;
+    if (exceedsBudget(visits)) return this.direct(bodies, outPairs, count);
+    const grid = (this.grid =
+      this.grid?.prepare(visits, bodies.length) ?? new SpatialHashGrid(visits, bodies.length));
+    for (let i = 0; i < bodies.length; i++) {
+      const body = bodies[i];
+      if (!body || isGlobalSurface(body)) continue;
+      const { min, max } = body.worldAABB;
+      const x0 = Math.floor(min.x * inv),
+        y0 = Math.floor(min.y * inv),
+        z0 = Math.floor(min.z * inv);
+      const x1 = Math.floor(max.x * inv),
+        y1 = Math.floor(max.y * inv),
+        z1 = Math.floor(max.z * inv);
+      for (let x = x0; x <= x1; x++) {
+        for (let y = y0; y <= y1; y++) {
+          for (let z = z0; z <= z1; z++) {
+            let link = grid.append(x, y, z, i);
+            while (link) {
+              const j = grid.candidate(link, x, y, z, i);
+              link = grid.following(link);
+              if (j < 0) continue;
+              const other = bodies[j];
               if (
                 other &&
                 canCollide(body, other) &&
                 body.worldAABB.intersectsAABB(other.worldAABB)
               ) {
-                pairCount = pushPair(outPairs, pairCount, body, other);
+                count = pushPair(outPairs, count, body, other);
               }
             }
-            bucket.push(idx);
           }
         }
       }
     }
+    return count;
+  }
 
-    return pairCount;
+  private direct(bodies: readonly RigidBody[], out: BroadPhasePair[], count: number): number {
+    for (let i = 0; i < bodies.length; i++) {
+      const body = bodies[i];
+      if (!body || isGlobalSurface(body)) continue;
+      const start = count;
+      for (let j = 0; j < i; j++) {
+        const other = bodies[j];
+        if (
+          !other ||
+          isGlobalSurface(other) ||
+          !canCollide(body, other) ||
+          !body.worldAABB.intersectsAABB(other.worldAABB)
+        )
+          continue;
+        count = pushPair(out, count, body, other);
+        let k = count - 1;
+        const pair = out[k];
+        if (!pair) continue;
+        while (k > start) {
+          const prev = out[k - 1];
+          if (!prev || !laterCell(body, prev.bodyB, other, this.invCellSize)) break;
+          out[k--] = prev;
+        }
+        out[k] = pair;
+      }
+    }
+    return count;
   }
 }

@@ -6,8 +6,10 @@ export async function testExample(
   checks,
   summary,
   query = '',
-  { setup = '', windowSize } = {},
+  { setup = '', windowSize, dpr } = {},
 ) {
+  const playground = name === 'playground';
+  const standalone = playground || name === 'the-seven-world';
   const runner = `
 ${setup}
 const mode=new URLSearchParams(location.search).get('test')||'default';
@@ -16,6 +18,14 @@ if(mode==='denied')Object.defineProperty(navigator,'gpu',{value:{
  requestAdapter:async()=>({requestDevice:async()=>{throw new Error('Device denied');}}),
  getPreferredCanvasFormat:()=> 'bgra8unorm'
 }});
+const configured=[];
+if(mode==='gpu'&&!${playground}){
+ const configure=GPUCanvasContext.prototype.configure;
+ GPUCanvasContext.prototype.configure=function(config){
+  if(!configured.includes(config.device))configured.push(config.device);
+  return configure.call(this,config);
+ };
+}
 let finished=false;
 function send(status,message){
  if(finished)return;
@@ -31,9 +41,9 @@ const nextFrame=()=>new Promise(resolve=>{
 });
 async function run(){
  const expected={default:'WebGL2',gpu:'WebGPU',denied:'WebGL2（回退）',fallback:'WebGL2（回退）'}[mode];
- const label=document.querySelector('#backend');
+ const label=document.querySelector('${playground ? '#stat-backend' : '#backend'}');
  await nextFrame();
- const canvas=document.querySelector('#viewport');
+ const canvas=document.querySelector('${playground ? '#ure-canvas' : '#viewport'}');
  const read=document.createElement('canvas');
  read.width=64;read.height=40;
  const ctx=read.getContext('2d',{willReadFrequently:true});
@@ -65,16 +75,29 @@ async function run(){
   sessionStorage.setItem(mode,expected+' '+canvas.width+'x'+canvas.height+' frame interval median '+timings[15].toFixed(1)+'ms, p95 '+timings[28].toFixed(1)+'ms');
  }
 ${checks}
+ if(mode==='gpu'&&!${playground}){
+  if(configured.length!==1)throw new Error('Missing initial device');
+  configured[0].destroy();
+  await configured[0].lost;
+  for(let i=0;i<250&&configured.length<2;i++)await new Promise(resolve=>setTimeout(resolve,40));
+  if(configured.length!==2)throw new Error('Device recovery failed '+label.textContent+' '+label.title);
+  await sample();
+  if(!canvas.isConnected)throw new Error('Detached canvas');
+ }
  if(mode==='fallback')send('pass',${JSON.stringify(summary)}+' on WebGL2, WebGPU and fallback (device denied, API missing). '+sessionStorage.getItem('default')+' / '+sessionStorage.getItem('gpu'));
  else location.replace('?backend=webgpu&'+${JSON.stringify(query)}+'test='+({default:'gpu',gpu:'denied',denied:'fallback'})[mode]);
 }
 addEventListener('DOMContentLoaded',()=>run().catch(e=>send('fail',String(e))));
 `;
   await runBrowserCheck(
-    new URL('../apps/examples/' + name + '/package.json', import.meta.url),
+    new URL(
+      (standalone ? '../apps/' : '../apps/examples/') + name + '/package.json',
+      import.meta.url,
+    ),
     'index.html' + (query ? '?' + query : ''),
     runner,
-    60000,
+    standalone ? 120000 : 60000,
     windowSize,
+    { dpr },
   );
 }

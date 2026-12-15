@@ -82,6 +82,13 @@ body,
   letter-spacing: 0.02em;
 }
 
+#stat-backend {
+  color: var(--accent);
+}
+#btn-context-lost:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
 .hud-subtitle {
   color: var(--muted);
   font-size: 11px;

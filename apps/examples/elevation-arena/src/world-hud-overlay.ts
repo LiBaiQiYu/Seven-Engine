@@ -228,7 +228,7 @@ export class WorldHudOverlay {
     this.scratchWorld.set(wx, wy, wz);
     camera.worldToScreen(this.scratchWorld, viewport, this.scratchScreen);
     return (
-      this.scratchScreen.z >= 0 &&
+      this.scratchScreen.z >= (camera.clipDepth === 'zero-to-one' ? 0 : -1) &&
       this.scratchScreen.z <= 1 &&
       this.scratchScreen.x >= -100 &&
       this.scratchScreen.x <= viewport.logicalWidth + 100 &&

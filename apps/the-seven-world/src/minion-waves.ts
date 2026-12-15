@@ -180,6 +180,7 @@ export class MinionWaveSystem {
   }
 
   public static async create(
+    signal: AbortSignal,
     scene: Scene,
     renderer: ForwardRenderer,
     particles: IParticleSystem,
@@ -193,11 +194,17 @@ export class MinionWaveSystem {
     let warnings = 0;
     await Promise.all(
       roles.map(async (role) => {
-        const loaded = await loadBuildingGlb(ROLE_STATS[role].asset, renderer, sharedTextureCache);
+        const loaded = await loadBuildingGlb(
+          signal,
+          ROLE_STATS[role].asset,
+          renderer,
+          sharedTextureCache,
+        );
         map.set(role, loaded);
         warnings += loaded.auditWarnings;
       }),
     );
+    signal.throwIfAborted();
     return new MinionWaveSystem(
       scene,
       renderer,

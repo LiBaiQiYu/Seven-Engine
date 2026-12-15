@@ -71,6 +71,7 @@ interface GlSpyMetrics {
   tfBeginCalls: number;
   enableCalls: number;
   colorMaskHistory: boolean[];
+  historyFlags: number[];
   uniform3fvCount: number;
   matrixTransposeFlags: boolean[];
   shaderSources: string[];
@@ -100,6 +101,7 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     tfBeginCalls: 0,
     enableCalls: 0,
     colorMaskHistory: [],
+    historyFlags: [],
     uniform3fvCount: 0,
     matrixTransposeFlags: [],
     shaderSources: [],
@@ -374,7 +376,9 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     uniformMatrix3fv: (_loc: unknown, transpose: boolean) => {
       spy.matrixTransposeFlags.push(transpose);
     },
-    uniform1i: () => {},
+    uniform1i: (loc: { name: string } | null, value: number) => {
+      if (loc?.name === 'u_hasHistory') spy.historyFlags.push(value);
+    },
     uniform1f: () => {},
     uniform1fv: () => {},
     uniform2i: () => {},
@@ -892,6 +896,41 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     expect(spy.livePrograms.size).toBe(0);
   });
 
+  it('resets SSR history on trace mode changes and after debug views', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const backend = new WebGL2Backend({ gl });
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+    renderer.applyQualityProfile(QUALITY_PRESETS.quality);
+    renderer.environment.taa.enabled = false;
+    const ssr = renderer.environment.ssr;
+    ssr.enabled = true;
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+    const draw = (
+      hiZ: boolean,
+      view: 'final' | 'ssr-only' | 'hiz-depth' | 'normals-roughness' = 'final',
+    ) => {
+      ssr.hiZEnabled = hiZ;
+      ssr.debugView = view;
+      renderer.renderFrame(createCameraView(), vp, []);
+    };
+    draw(true);
+    draw(true, 'ssr-only');
+    draw(false);
+    draw(false);
+    draw(true);
+    expect(spy.historyFlags).toEqual([0, 1, 0, 1, 0]);
+    for (const view of ['hiz-depth', 'normals-roughness'] as const) {
+      draw(true, view);
+      draw(true);
+      expect(spy.historyFlags.at(-1)).toBe(0);
+    }
+    renderer.dispose();
+  });
+
   it('executes WebGL2 Hi-Z Pyramid + Roughness Bilateral Blur + Temporal SSR across multiple frames with zero GPU leaks (ADR-0018)', () => {
     const { gl, spy } = createFakeWebGL2Context();
     const backend = new WebGL2Backend({ gl });
@@ -1260,6 +1299,11 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     const clothHandle = renderer.uploadMesh(clothGeo, true);
     const liveBufsBefore = spy.liveBuffers.size;
     const updatedVerts = clothGeo.primitives[0]?.vertices.data ?? new Float32Array(0);
+    expect(backend.updateMeshVertices(clothHandle, -1, updatedVerts)).toBe(false);
+    expect(backend.updateMeshVertices(clothHandle, 0, new Float32Array(0))).toBe(false);
+    expect(
+      backend.updateMeshVertices(clothHandle, 0, new Float32Array(updatedVerts.length + 1)),
+    ).toBe(false);
     expect(renderer.updateMeshVertices(clothHandle.id, 0, updatedVerts)).toBe(true);
     expect(spy.bufferSubDataCalls).toBe(1);
     expect(spy.liveBuffers.size).toBe(liveBufsBefore);

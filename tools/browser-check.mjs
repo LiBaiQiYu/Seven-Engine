@@ -6,7 +6,14 @@ import { join, dirname } from 'node:path';
 import { URL, fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout, clearTimeout } from 'node:timers';
 
-export async function runBrowserCheck(app, page, runner, timeout = 45000, windowSize = '1440,900') {
+export async function runBrowserCheck(
+  app,
+  page,
+  runner,
+  timeout = 45000,
+  windowSize = '1440,900',
+  { dpr, lowPower = false } = {},
+) {
   const require = createRequire(app);
   const { createServer } = await import(pathToFileURL(require.resolve('vite')));
   const chrome =
@@ -66,6 +73,8 @@ export async function runBrowserCheck(app, page, runner, timeout = 45000, window
         '--no-default-browser-check',
         '--user-data-dir=' + profile,
         '--window-size=' + windowSize,
+        ...(dpr ? ['--force-device-scale-factor=' + dpr] : []),
+        ...(lowPower ? ['--force-low-power-gpu'] : []),
         url.href,
       ],
       { windowsHide: true, stdio: 'ignore' },

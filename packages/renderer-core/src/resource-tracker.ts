@@ -92,8 +92,31 @@ export class RendererResourceTracker {
 
   public updateMeshVertices(id: string, primitiveIndex: number, vertexData: Float32Array): boolean {
     const handle = this.meshHandles.get(id);
-    if (!handle || !this.backend.updateMeshVertices) return false;
-    this.backend.updateMeshVertices(handle, primitiveIndex, vertexData);
+    const desc = this.meshDescriptors.get(id);
+    const prim = desc?.primitives[primitiveIndex];
+    if (
+      !handle ||
+      !desc ||
+      !prim ||
+      !Number.isInteger(primitiveIndex) ||
+      !vertexData.length ||
+      vertexData.length > prim.vertexData.length ||
+      this.backend.isContextLost ||
+      !this.backend.updateMeshVertices
+    )
+      return false;
+    if (this.backend.updateMeshVertices(handle, primitiveIndex, vertexData) === false) return false;
+
+    if (prim.dynamic) {
+      prim.vertexData.set(vertexData);
+    } else {
+      // Static geometry is borrowed. Promote only the first time this primitive changes.
+      const owned = prim.vertexData.slice();
+      owned.set(vertexData);
+      const primitives = desc.primitives.slice();
+      primitives[primitiveIndex] = { ...prim, dynamic: true, vertexData: owned };
+      this.meshDescriptors.set(id, { ...desc, primitives });
+    }
     return true;
   }
 
@@ -327,6 +350,7 @@ export class RendererResourceTracker {
     this.stats.gpuMeshes = 0;
     this.stats.gpuTextures = 0;
     this.stats.gpuFramebuffers = 0;
+    this.stats.activeRenderTargets = 0;
     this.stats.geometryMemoryBytes = 0;
     this.stats.textureMemoryBytes = 0;
   }

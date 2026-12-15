@@ -1,15 +1,15 @@
-import { type Frustum, Matrix4, type Vector3 } from '@ure/math';
+import { type Frustum, type Vector3 } from '@ure/math';
 import { NavGrid } from '@ure/nav';
 import { type IPhysicsWorld, createBoxShape, createHeightfieldShape } from '@ure/physics';
 import {
   type ForwardRenderer,
   Material,
-  type MeshHandle,
   type RenderSubmissionItem,
   type TextureHandle,
   createTerrainAtlasTextures,
 } from '@ure/renderer-core';
 import { Heightmap, Terrain } from '@ure/terrain';
+import { createTerrainSubmissions } from '../../examples/terrain-submissions';
 import {
   type RiverWaterConfig,
   type SevenWorldSceneConfig,
@@ -41,11 +41,12 @@ export interface SevenWorldTerrainSystem {
 }
 
 async function decodeWalkableMaskPng(
+  signal: AbortSignal,
   url: string,
   width: number,
   height: number,
 ): Promise<Uint8Array> {
-  const res = await fetch(url);
+  const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`Failed to fetch walkable mask "${url}" (HTTP ${res.status}).`);
   const blob = await res.blob();
   const bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'none' });
@@ -68,6 +69,7 @@ async function decodeWalkableMaskPng(
 }
 
 export async function buildSevenWorldTerrain(
+  signal: AbortSignal,
   config: SevenWorldSceneConfig,
   renderer: ForwardRenderer,
   physics: IPhysicsWorld,
@@ -79,20 +81,22 @@ export async function buildSevenWorldTerrain(
 
   // 1. Load 16-bit LE height_16.raw (0.61mm precision, zero 8-bit stair-stepping!)
   const [rawHeightBuf, rawWeightsBuf, walkableMask] = await Promise.all([
-    fetch(`/${tCfg.heightRaw}`).then((r) => {
+    fetch(`/${tCfg.heightRaw}`, { signal }).then((r) => {
       if (!r.ok) throw new Error(`Failed to load ${tCfg.heightRaw}`);
       return r.arrayBuffer();
     }),
-    fetch(`/${tCfg.weights.raw}`).then((r) => {
+    fetch(`/${tCfg.weights.raw}`, { signal }).then((r) => {
       if (!r.ok) throw new Error(`Failed to load ${tCfg.weights.raw}`);
       return r.arrayBuffer();
     }),
     decodeWalkableMaskPng(
+      signal,
       `/${tCfg.walkable.file}`,
       tCfg.walkable.resolution[0],
       tCfg.walkable.resolution[1],
     ),
   ]);
+  signal.throwIfAborted();
 
   const u16 = new Uint16Array(rawHeightBuf);
   const heights = new Float32Array(u16.length);
@@ -335,31 +339,11 @@ export async function buildSevenWorldTerrain(
     };
   };
 
-  const chunkHandles = new Map<string, MeshHandle>();
-  const identity = new Matrix4();
-  const appendTerrainSubmissions = (
-    cameraPos: Vector3,
-    frustum: Frustum,
-    out: RenderSubmissionItem[],
-  ): void => {
-    terrain.update(cameraPos, frustum);
-    for (const chunk of terrain.getVisibleChunks()) {
-      const mesh = chunk.mesh;
-      if (!mesh) continue;
-      let handle = chunkHandles.get(mesh.id);
-      if (!handle) {
-        handle = renderer.uploadMesh(mesh);
-        chunkHandles.set(mesh.id, handle);
-      }
-      out.push({
-        mesh: handle,
-        material: terrainMat,
-        worldMatrix: identity,
-        worldBounds: chunk.bounds,
-        castShadow: true,
-      });
-    }
-  };
+  const { appendTerrainSubmissions, dispose } = createTerrainSubmissions(
+    terrain,
+    renderer,
+    terrainMat,
+  );
 
   return {
     heightmap,
@@ -373,8 +357,6 @@ export async function buildSevenWorldTerrain(
     isWalkableAt,
     findNearestWalkablePoint,
     appendTerrainSubmissions,
-    dispose: () => {
-      terrain.dispose();
-    },
+    dispose,
   };
 }

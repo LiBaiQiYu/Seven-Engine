@@ -12,6 +12,7 @@
  */
 
 import fs from 'node:fs';
+import ts from 'typescript';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -121,11 +122,23 @@ function listFilesRecursive(dir, ext) {
 
 function extractImportSpecifiers(source) {
   const specifiers = [];
-  const regex = /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g;
-  let match;
-  while ((match = regex.exec(source)) !== null) {
-    if (match[1]) specifiers.push(match[1]);
+  const file = ts.createSourceFile('module.ts', source, ts.ScriptTarget.Latest);
+  function visit(node) {
+    let spec;
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) spec = node.moduleSpecifier;
+    else if (ts.isExternalModuleReference(node)) spec = node.expression;
+    else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument))
+      spec = node.argument.literal;
+    else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
+    )
+      spec = node.arguments[0];
+    if (spec && ts.isStringLiteralLike(spec)) specifiers.push(spec.text);
+    ts.forEachChild(node, visit);
   }
+  visit(file);
   return specifiers;
 }
 
@@ -214,6 +227,7 @@ if (!fs.existsSync(packagesDir)) {
     const runtimeDeps = {
       ...(pkgJson.dependencies ?? {}),
       ...(pkgJson.peerDependencies ?? {}),
+      ...(pkgJson.optionalDependencies ?? {}),
     };
 
     const internalDeps = [];
@@ -287,7 +301,7 @@ if (!fs.existsSync(packagesDir)) {
             ? resolvedTarget
             : `${resolvedTarget}.ts`;
 
-          if (!normalizedTarget.startsWith(srcDir)) {
+          if (!normalizedTarget.startsWith(srcDir + path.sep)) {
             errors.push(`[BoundaryEscape] ${relFile} imports outside its package src/: "${spec}".`);
           } else {
             localEdges.push(path.relative(srcDir, normalizedTarget).replace(/\\/g, '/'));

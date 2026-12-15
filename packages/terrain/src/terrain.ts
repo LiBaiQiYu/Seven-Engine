@@ -137,6 +137,7 @@ export class Terrain implements ITerrain {
       const chunk = this.chunks[i];
       if (!chunk) continue;
 
+      chunk.syncHeightmap(this.heightmap);
       const shouldLoad = this.streamer
         ? this.streamer.shouldLoadChunk(chunk, cameraPosition)
         : true;
@@ -183,13 +184,10 @@ export class Terrain implements ITerrain {
           const chunk = this.chunks[idx];
           if (!chunk || !chunk.loaded) continue;
           let curLod = this.desiredLods[idx] ?? 0;
-          const neighbors: [number, number][] = [
-            [cx, cz - 1],
-            [cx + 1, cz],
-            [cx, cz + 1],
-            [cx - 1, cz],
-          ];
-          for (const [nx, nz] of neighbors) {
+          // Visit north, east, south, west without allocating tuples per chunk and pass.
+          for (let direction = 0; direction < 4; direction++) {
+            const nx = cx + (direction === 1 ? 1 : direction === 3 ? -1 : 0);
+            const nz = cz + (direction === 2 ? 1 : direction === 0 ? -1 : 0);
             if (nx < 0 || nx >= this.chunksX || nz < 0 || nz >= this.chunksZ) continue;
             const nIdx = nz * this.chunksX + nx;
             if (!this.chunks[nIdx]?.loaded) continue;

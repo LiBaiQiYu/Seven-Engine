@@ -4,11 +4,12 @@
 
 # Seven-Engine (URE)
 
-**Universal Realtime Engine — 自研零运行时依赖的通用实时 3D / 2.5D / 2D 游戏引擎**
+**Universal Realtime Engine — 面向未来 AI 与自动化编程的 AI Ready 零运行时依赖通用实时 3D / 2.5D / 2D 游戏引擎**
 
-基于 TypeScript Strict Mode 与双图形后端架构（默认采用 **WebGL2** 生产后端，同步提供可选 **WebGPU** 后端，支持启动失败回退、运行期设备丢失恢复与可选硬件通道计时），采用**模块化、面向数据、极低耦合、后端无关**的分层设计，面向桌面与移动端浏览器提供可确定性复现的实时渲染、物理模拟、空间寻路与光学特效基础设施。
+基于 TypeScript Strict Mode 与双图形后端架构（默认采用 **WebGL2** 生产后端，同步提供可选 **WebGPU** 后端，支持启动失败回退、运行期设备丢失恢复与可选硬件通道计时），Seven-Engine 以 **AI Ready** 为核心工程设计理念，将**模块化、面向数据、极低耦合、后端无关**的分层架构与机读规范、自动化门禁相结合，面向桌面与移动端浏览器提供人类工程师与 AI Agent 均可高效协作的实时渲染与模拟基础设施。
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](./LICENSE)
+[![AI Ready](https://img.shields.io/badge/Architecture-AI%20Ready-06B6D4?style=flat-square)](#ai-ready-架构理念)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x%20Strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](./tsconfig.base.json)
 [![Graphics](https://img.shields.io/badge/Graphics-WebGL2%20%7C%20WebGPU-0EA5E9?style=flat-square&logo=webgl&logoColor=white)](./packages/renderer-webgl2)
 [![Packages](https://img.shields.io/badge/Monorepo-21%20%40ure%2F*%20Packages-6366F1?style=flat-square)](./packages)
@@ -25,6 +26,7 @@
 </p>
 
 <p>
+  <a href="#ai-ready-架构理念">AI Ready</a> ·
   <a href="#实机效果展廊">实机效果展廊</a> ·
   <a href="#核心特性">核心特性</a> ·
   <a href="#快速上手">快速上手</a> ·
@@ -37,9 +39,23 @@
 
 <br />
 
-<img src="./docs/assets/branding/seven-engine-banner.jpg" width="100%" alt="Seven-Engine Hero Banner — Universal Realtime Engine" />
+<img src="./docs/assets/branding/seven-engine-ai-ready-poster.jpg" width="100%" alt="Seven-Engine (URE) — AI Ready 模块化确定性双后端实时引擎海报" />
 
 </div>
+
+---
+
+## AI Ready 架构理念
+
+Seven-Engine 将 **AI Ready** 确立为面向未来 AI 与自动化编程的顶层工程设计原则，使代码库在结构可读性、契约稳定性、自动化验证与无上下文交接四个维度均具备机器可验证的确定性：
+
+| 核心支柱                   | 工程规范与设计原则                                                                                                                                                                               | 自动化门禁与实测证据                                                                             |
+| :------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
+| **有界上下文与高可读结构** | 一文件一职责（建议 `<= 350` 行）、扁平包目录、强类型 `ModuleToken<T>` 服务注入，以及覆盖 21 个 `@ure/*` 包的严格单向依赖 DAG，确保人类与 AI Agent 均可在有限上下文窗口内精准定位并修改目标模块。 | `tools/check-architecture.mjs`（0 错误，阻断循环依赖与跨包深路径导入）                           |
+| **契约先行与组件可替换**   | 物理、渲染后端、音频、地形、动画等核心子系统仅通过包根稳定契约与黑盒 `*.contract.test.ts` 交互，内部算法或后端替换不破坏上层调用方。                                                             | 94 个 Vitest 套件 / 270 条用例 · `tools/compatibility.test.mjs`                                  |
+| **无头确定性与多实例隔离** | 零全局可变单例；通过可注入 `Clock`、`SeededRandom` 与 `ManualFrameDriver`，全部非 GPU 核心逻辑可在 Node/Vitest 下 100% 确定性重放与并发隔离测试。                                                | `tests/integration/engine-isolation.test.ts` · `tests/integration/physics-120-workload.test.ts`  |
+| **机读任务队列与长期记忆** | 通过结构化任务清单（`engine-tasks.json`）、长期能力记忆（`URE-MEMO-001`）、长期演进计划（`URE-PLAN-001`）与 74 篇 ADR（`ADR-0001`–`ADR-0074`）固化所有架构决策、验收命令与回退方案。             | `pnpm check:plan` · `tools/engine-plan.mjs --next`                                               |
+| **无对话交接可复验**       | 独立新会话或外部开发者仅依赖仓库内文档与脚本，即可在隔离副本中完整重放已知故障、验证正确修复、拦截错误修复、执行回退与还原。                                                                     | `pnpm check:clean` · [URE-0014 独立交接重放记录](./docs/development/ure-0014-handover-replay.md) |
 
 ---
 
@@ -210,7 +226,7 @@
 - **可插拔自研物理（`@ure/physics`）与骨骼动画（`@ure/animation`）**：固定步长刚体模拟、零稳态分配 Spatial Hash / SAP 宽相、可选高速球体-静态盒体连续扫掠、`HeightfieldCollider` 高度场碰撞、触发器事件与 `SingularityField` 引力牵引场；glTF 2.0 CPU/GPU 双路蒙皮、CrossFade 混合与声明式动画状态机 FSM（[ADR-0005](./docs/adr/0005-physics-architecture-and-pluggable-pipeline.md)、[ADR-0007](./docs/adr/0007-animation-architecture-and-skinning-pipeline.md)、[ADR-0012](./docs/adr/0012-ecs-architecture-heightfield-collider-and-collision-events.md)、[ADR-0013](./docs/adr/0013-animation-fsm-terrain-los-and-world-overlay-mask.md)、[ADR-0072](./docs/adr/0072-sphere-box-sweep.md)、[ADR-0073](./docs/adr/0073-spatial-hash-storage.md)）。
 - **稀疏集 ECS、资产管线、真实空间音频与世界 HUD**：`@ure/ecs` 连续内存稀疏集、`@ure/assets` 引用计数缓存（glTF/KTX2）、基于浏览器 `AudioContext` + `PannerNode` HRTF + 零资产程序化合成器的 `WebAudioBackend`（与无头 Mock 后端同契约）、受战争迷雾剔除的高清世界空间血条/飘字 HUD，以及 `@ure/debug` 剖析工具。
 
-### 4. Mobile-First 与 AI-Native 工程底座
+### 4. Mobile-First 与 AI Ready 工程底座
 
 - **全尺寸设备自适应**：全管线基于 `ViewportMetrics`（逻辑尺寸、受控 DPR、安全区、横竖屏）与 4 档 `QualityProfile` + 动态分辨率策略，严禁假设固定分辨率或直接耦合 `window`。
 - **零全局可变单例 & 无头确定性**：支持同进程多隔离 `Engine` 实例；通过可注入 `Clock`、`SeededRandom`、`ManualFrameDriver`，全部非 GPU 核心逻辑可在 Node/Vitest 下 100% 确定性验证。

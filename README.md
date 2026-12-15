@@ -4,11 +4,12 @@
 
 # Seven-Engine (URE)
 
-**Universal Realtime Engine — A Zero-Runtime-Dependency 3D / 2.5D / 2D Realtime Game Engine Built from Scratch**
+**Universal Realtime Engine — An AI Ready, Zero-Runtime-Dependency 3D / 2.5D / 2D Realtime Game Engine Built from Scratch**
 
-Built with TypeScript Strict Mode and dual graphics backends (**WebGL2** as the default production backend and **WebGPU** as an opt-in backend with startup fallback, device-loss recovery, and optional hardware pass timing), Seven-Engine adopts a **modular, data-oriented, loosely coupled, and backend-agnostic** layered architecture to provide deterministic simulation, realtime rendering, spatial navigation, and optical VFX infrastructure for desktop and mobile browsers.
+Built with TypeScript Strict Mode and dual graphics backends (**WebGL2** as the default production backend and **WebGPU** as an opt-in backend with startup fallback, device-loss recovery, and optional hardware pass timing), Seven-Engine is engineered around an **AI Ready** philosophy—combining a **modular, data-oriented, loosely coupled, and backend-agnostic** layered architecture with machine-readable specifications and automated verification gates for both human engineers and autonomous coding agents.
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](./LICENSE)
+[![AI Ready](https://img.shields.io/badge/Architecture-AI%20Ready-06B6D4?style=flat-square)](#ai-ready-engineering-philosophy)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x%20Strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](./tsconfig.base.json)
 [![Graphics](https://img.shields.io/badge/Graphics-WebGL2%20%7C%20WebGPU-0EA5E9?style=flat-square&logo=webgl&logoColor=white)](./packages/renderer-webgl2)
 [![Packages](https://img.shields.io/badge/Monorepo-21%20%40ure%2F*%20Packages-6366F1?style=flat-square)](./packages)
@@ -25,6 +26,7 @@ Built with TypeScript Strict Mode and dual graphics backends (**WebGL2** as the 
 </p>
 
 <p>
+  <a href="#ai-ready-engineering-philosophy">AI Ready</a> ·
   <a href="#showcase-gallery">Showcase Gallery</a> ·
   <a href="#key-features">Key Features</a> ·
   <a href="#quick-start">Quick Start</a> ·
@@ -37,9 +39,23 @@ Built with TypeScript Strict Mode and dual graphics backends (**WebGL2** as the 
 
 <br />
 
-<img src="./docs/assets/branding/seven-engine-banner.jpg" width="100%" alt="Seven-Engine Hero Banner — Universal Realtime Engine" />
+<img src="./docs/assets/branding/seven-engine-ai-ready-poster.jpg" width="100%" alt="Seven-Engine (URE) — AI Ready Modular Deterministic Dual-Backend Realtime Engine" />
 
 </div>
+
+---
+
+## AI Ready Engineering Philosophy
+
+Seven-Engine adopts **AI Ready** as a first-class engineering principle designed for future AI-assisted development and automated software engineering:
+
+| Pillar                                      | Engineering Specification                                                                                                                                                                                  | Automated Enforcement / Evidence                                                                |
+| :------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------- |
+| **Bounded Context & Structural Legibility** | Single-responsibility modules (recommended `<= 350` LOC), flat package layouts, typed `ModuleToken<T>` service resolution, and a strict unidirectional dependency DAG across 21 `@ure/*` packages.         | `tools/check-architecture.mjs` (0 errors, blocks cross-package deep imports)                    |
+| **Contract-First Replaceability**           | Core subsystems (physics, rendering backends, audio, terrain, animation) expose stable root contracts and black-box `*.contract.test.ts` suites, enabling internal replacement without breaking consumers. | 94 Vitest suites / 270 tests · `tools/compatibility.test.mjs`                                   |
+| **Headless Determinism**                    | Zero global mutable singletons; injectable `Clock`, `SeededRandom`, and `ManualFrameDriver` allow deterministic multi-instance execution and regression replay under Node/Vitest without GPU dependency.   | `tests/integration/engine-isolation.test.ts` · `tests/integration/physics-120-workload.test.ts` |
+| **Machine-Readable Governance & Memory**    | Structured task queue (`engine-tasks.json`), long-term architectural memory (`URE-MEMO-001`), lifecycle plan (`URE-PLAN-001`), and 74 ADRs (`ADR-0001`–`ADR-0074`) eliminate implicit tribal knowledge.    | `pnpm check:plan` · `tools/engine-plan.mjs --next`                                              |
+| **Verified Zero-History Handover**          | Any fresh session or independent developer can reproduce failures, validate fixes, detect incomplete patches, roll back, and restore solely from repository artifacts.                                     | `pnpm check:clean` · [URE-0014 Handover Replay](./docs/development/ure-0014-handover-replay.md) |
 
 ---
 
@@ -210,7 +226,7 @@ Built with TypeScript Strict Mode and dual graphics backends (**WebGL2** as the 
 - **Pluggable Custom Physics (`@ure/physics`) & Skeletal Animation (`@ure/animation`)**: Fixed-timestep rigid-body simulation with zero-steady-allocation Spatial Hash / SAP broad-phase, optional fast sphere-vs-static-box sweep detection, `HeightfieldCollider`, collision/trigger events, and `SingularityField` gravitational capture; glTF 2.0 dual CPU/GPU skinning, CrossFade blending, and declarative Animation FSM ([ADR-0005](./docs/adr/0005-physics-architecture-and-pluggable-pipeline.md), [ADR-0007](./docs/adr/0007-animation-architecture-and-skinning-pipeline.md), [ADR-0012](./docs/adr/0012-ecs-architecture-heightfield-collider-and-collision-events.md), [ADR-0013](./docs/adr/0013-animation-fsm-terrain-los-and-world-overlay-mask.md), [ADR-0072](./docs/adr/0072-sphere-box-sweep.md), [ADR-0073](./docs/adr/0073-spatial-hash-storage.md)).
 - **Sparse-Set ECS, Assets, Spatial Web Audio & World-Space HUD**: Contiguous sparse-set `@ure/ecs`, reference-counted `@ure/assets` (glTF/KTX2), real browser `WebAudioBackend` (`AudioContext` + `PannerNode` HRTF + zero-asset procedural PCM synth with headless mock parity), high-DPI fog-culled world-space combat HUD, and `@ure/debug` profiling tools.
 
-### 4. Mobile-First & AI-Native Engineering Foundation
+### 4. Mobile-First & AI Ready Engineering Foundation
 
 - **All-Screen Responsive Design**: All layout, camera, rendering, and input paths are driven by `ViewportMetrics` (logical size, clamped DPR, safe area, orientation) alongside 4 tiered `QualityProfile` presets and dynamic resolution scaling—never assuming fixed resolutions or coupling directly to `window`.
 - **Zero Global Mutable Singletons & Headless Determinism**: Multiple isolated `Engine` instances can run concurrently in the same process; injectable `Clock`, `SeededRandom`, and `ManualFrameDriver` make all non-GPU core logic 100% deterministic under Node/Vitest.

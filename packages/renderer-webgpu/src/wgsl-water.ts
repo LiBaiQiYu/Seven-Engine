@@ -50,7 +50,8 @@ struct Out {
  if(u.flags.w>0.5 && all(uv>=vec2f(0)) && all(uv<=vec2f(1))){
    shore=textureSampleLevel(field,fieldSampler,uv,0).a;
  }
- let damping=1.0-u.zenith.w*(1.0-shore);
+ var damping=1.0-u.zenith.w*(1.0-shore);
+ if(u.params[1].w>0.0){damping*=smoothstep(0.0,u.params[1].w,1.0-tex.y);}
  var disp=vec3f(0);
  var t=vec3f(1,0,0);
  var b=vec3f(0,0,1);
@@ -94,7 +95,7 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
   if(u.detail.w>0.5){return waterfall(i,V,L);}
   // Macro waves, capillary ripples and wake field.
   let macroN = normalize(i.normal);
-  let detailN = evaluateDetailWaveNormal(i.world.xz, u.eye.w, u.detail.x, u.detail.y, u.scroll.xy, u.scroll.zw, u.detail.z, camDist);
+  let detailN = evaluateDetailWaveNormal(i.world.xz, u.eye.w, u.detail.x, u.detail.y, u.scroll.xy, u.scroll.zw, u.detail.z, camDist/u.params[2].w);
   var N = blendNormalsWhiteout(macroN, detailN);
 
   if (u.flags.z == 1) {
@@ -285,6 +286,7 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
   if (u.flags.x == 1) {
     finalRgb = mix(rawBg, finalRgb, smoothstep(0.0, 0.11, shoreDepth));
   }
+  if(u.params[1].w>0.0){finalRgb=mix(u.horizon.rgb,finalRgb,smoothstep(0.0,u.params[1].w,1.0-i.uv.y));}
   let alpha=select(saturate(0.68+fresnel*0.3+totalFoam*0.3),1.0,u.flags.x==1);
   let rough=clamp(0.062+u.detail.z*0.13+totalFoam*0.34,0.062,0.38);
   let strength=u.params[0].w;

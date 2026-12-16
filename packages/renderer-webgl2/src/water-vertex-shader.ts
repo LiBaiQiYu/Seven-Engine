@@ -18,6 +18,7 @@ uniform mat4 u_viewProjection;
 uniform float u_waterTime;
 uniform int u_waterfallMode;
 uniform float u_waterfallFlowSpeed;
+uniform highp float u_horizonFade;
 uniform vec4 u_gerstnerWaves[4];
 uniform vec4 u_gerstnerParams[4];
 uniform float u_shoreWaveDamping;
@@ -75,6 +76,7 @@ void main() {
 
   float shoreScale = 1.0 - u_shoreWaveDamping * (1.0 - shoreFactor);
 
+  if(u_horizonFade>0.0)shoreScale*=smoothstep(0.0,u_horizonFade,1.0-a_uv.y);
   vec3 disp = vec3(0.0);
   vec3 T = vec3(1.0, 0.0, 0.0);
   vec3 B = vec3(0.0, 0.0, 1.0);

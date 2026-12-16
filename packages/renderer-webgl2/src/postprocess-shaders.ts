@@ -1,3 +1,8 @@
+import { GLSL_PAPER } from './glsl-paper';
+import { GLSL_SKY_NOISE } from './glsl-sky-noise';
+import { GLSL_SINGULARITY } from './glsl-singularity';
+import { GLSL_SEASCAPE } from './glsl-seascape';
+import { GLSL_SKYSCAPE } from './glsl-skyscape';
 import { FOLIAGE_WIND_VERTEX_CHUNK } from './foliage-wind-chunk';
 import { OUTPUT_ENCODING_CHUNK } from './shader-chunks';
 import { SKY_VOLUMETRIC_CLOUDS_CHUNK } from './sky-clouds-chunk';
@@ -90,6 +95,9 @@ uniform float u_sharpenStrength;
 uniform float u_chromaticAberration;
 uniform float u_filmGrain;
 uniform float u_grainTime;
+precision highp int;
+uniform float u_paperSketch;
+${GLSL_PAPER}
 uniform float u_temperature;
 uniform float u_tint;
 uniform sampler2D u_lutA;
@@ -198,6 +206,7 @@ void main() {
     finalSrgb = clamp(finalSrgb + vec3(g * u_filmGrain), 0.0, 1.0);
   }
 
+  if(u_paperSketch>0.0)finalSrgb=mix(finalSrgb,drawing(v_uv,vec2(textureSize(u_sceneColor,0))),min(1.0,u_paperSketch));
   outColor = vec4(finalSrgb, 1.0);
 }
 `;
@@ -218,6 +227,7 @@ void main() {
 
 export const SKY_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
+precision highp int;
 
 in vec2 v_ndc;
 
@@ -239,7 +249,40 @@ layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outSurface;
 ${OUTPUT_ENCODING_CHUNK}
 ${SKY_VOLUMETRIC_CLOUDS_CHUNK}
+${GLSL_SKY_NOISE}
+${GLSL_SEASCAPE}
+${GLSL_SKYSCAPE}
+uniform vec4 u_disk[200];
+uniform float u_spin;
+uniform int u_hasDisk;
+${GLSL_SINGULARITY}
+uniform vec4 u_lens;
+uniform vec4 u_flow;
+uniform vec4 u_seascape;
+uniform vec2 u_travel;
 void main() {
+  if(u_lens.x>0.0 && u_lens.w>0.0){
+    vec3 scene=singularity(v_ndc,u_lens,u_flow)*u_skyIntensity;
+    if(u_applyOutputEncoding==1)scene=applyToneMappingAndGamma(scene,u_toneMappingMode,u_exposure,u_gamma);
+    outColor=vec4(scene,1.0);
+    outSurface=vec4(0.5,0.5,1.0,0.0);
+    return;
+  }
+  if(u_seascape.x>0.0){
+    vec2 p=vec2(v_ndc.x*0.5*u_seascape.x,v_ndc.y*0.5+u_seascape.y-0.5);
+    vec2 sunPos=vec2((u_seascape.z-0.5)*u_seascape.x,u_seascape.w);
+    vec3 scene;
+    if(p.y>=0.0){
+      scene=skyscape(p,sunPos,u_travel.x,u_travel.y,u_skyHorizon,u_skyZenith,u_cloudsEnabled==1?u_cloudCoverage:0.0);
+    }else{
+      scene=seascape(vec2(p.x,-p.y),sunPos,u_travel.x,u_travel.y,u_skyHorizon,u_skyZenith);
+    }
+    scene*=u_skyIntensity;
+    if(u_applyOutputEncoding==1)scene=applyToneMappingAndGamma(scene,u_toneMappingMode,u_exposure,u_gamma);
+    outColor=vec4(scene,1.0);
+    outSurface=vec4(0.5,0.5,1.0,0.0);
+    return;
+  }
   vec4 nearP = u_invViewProjection * vec4(v_ndc, -1.0, 1.0);
   vec4 farP = u_invViewProjection * vec4(v_ndc, 1.0, 1.0);
   vec3 nearW = nearP.xyz / max(abs(nearP.w), 1e-5) * sign(nearP.w == 0.0 ? 1.0 : nearP.w);

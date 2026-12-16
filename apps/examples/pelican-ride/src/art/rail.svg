@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 568 1540 99"><defs>
+  <pattern id="brass-iron" width="70" height="72" patternUnits="userSpaceOnUse"><path d="M3 2V70M35 0V70M67 0V70M3 0L67 70M67 0L3 70" stroke="#52312d" stroke-width="3" fill="none" /><circle cx="35" cy="35" r="6" fill="#d99b53" stroke="#512d28" stroke-width="2" /></pattern>
+  </defs>
+<path d="M0 578H1600V664H0Z" fill="url(#brass-iron)" opacity=".68" />
+<path d="M0 579H1600M0 659H1600" stroke="#4e302d" stroke-width="12" />
+<path d="M0 572H1600M0 587H1600M0 650H1600" stroke="#ffcd7e" stroke-width="3" />
+</svg>

@@ -1,0 +1,1037 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>鹈鹕骑行纪元 · 视觉与制作设定集</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        font-size: 1vw;
+      }
+      body {
+        margin: 0;
+        color: #1c292e;
+        background: #111b20;
+        font:
+          1.42rem/1.62 'Microsoft YaHei',
+          'DengXian',
+          sans-serif;
+      }
+      section {
+        background: #f6f0e2;
+        width: 100rem;
+        height: 56.25rem;
+        margin: 0 auto 0.85rem;
+        position: relative;
+        overflow: hidden;
+        padding: 3rem 4rem;
+        break-after: page;
+      }
+      section:last-of-type {
+        break-after: auto;
+        margin-bottom: 0;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      p,
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+      }
+      img {
+        display: block;
+      }
+      header,
+      .kicker,
+      .date,
+      .cap,
+      .index,
+      .smallprint {
+        font:
+          600 1.1rem/1.5 Arial,
+          'Microsoft YaHei',
+          sans-serif;
+        letter-spacing: 0.13rem;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid #999486;
+        padding-bottom: 0.85rem;
+        margin-bottom: 1.55rem;
+      }
+      header b,
+      .date {
+        letter-spacing: 0.22rem;
+      }
+      header span {
+        color: var(--tone);
+      }
+      header a {
+        letter-spacing: 0.02rem;
+      }
+      .cover,
+      .last {
+        background: #10202b;
+        color: #f5e8cf;
+      }
+      .cover h1 {
+        font-size: 5.9rem;
+        line-height: 1.1;
+        margin-top: 1.6rem;
+        font-family: 'SimSun', 'Microsoft YaHei', serif;
+        letter-spacing: 0.34rem;
+      }
+      .name {
+        font: 1.55rem/1.1 Georgia;
+        letter-spacing: 0.69rem;
+        color: #f1c48a;
+        margin-top: 1rem;
+      }
+      .date {
+        position: absolute;
+        right: 4rem;
+        top: 3rem;
+      }
+      .kicker,
+      .date,
+      .index span {
+        color: #e5c292;
+      }
+      .logline {
+        position: absolute;
+        top: 7.8rem;
+        right: 4rem;
+        font-size: 1.65rem;
+        line-height: 1.8;
+        text-align: right;
+        color: #f4e6ca;
+      }
+      .strip {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 0.34rem;
+        margin-top: 2.4rem;
+      }
+      .strip img {
+        object-fit: cover;
+        width: 100%;
+        height: 26.5rem;
+      }
+      .strip a {
+        min-width: 0;
+        position: relative;
+      }
+      .strip strong {
+        display: block;
+        text-align: center;
+        padding: 0.65rem 0;
+        font: 500 1.2rem 'Microsoft YaHei';
+        letter-spacing: 0.1rem;
+      }
+      .index {
+        position: absolute;
+        bottom: 2.35rem;
+        left: 4rem;
+        right: 4rem;
+        border-top: 1px solid #58646b;
+        padding-top: 1.1rem;
+        display: flex;
+        justify-content: space-between;
+        letter-spacing: 0.06rem;
+      }
+      .index a {
+        opacity: 0.91;
+      }
+      a:hover {
+        color: #cc713a;
+      }
+      a:hover img {
+        filter: brightness(1.05);
+      }
+      h2 {
+        font:
+          700 3.35rem/1.25 'SimSun',
+          serif;
+        letter-spacing: 0.11rem;
+      }
+      .intro {
+        margin-top: 0.76rem;
+        font-size: 1.4rem;
+        color: #495654;
+      }
+      .cast {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 0.65rem;
+        margin-top: 3.9rem;
+      }
+      .cast img {
+        width: 100%;
+        border-bottom: 1px solid #b0a99d;
+        padding-bottom: 0.2rem;
+      }
+      .cast strong {
+        display: block;
+        margin: 0.95rem 0 0.42rem;
+        font-size: 1.47rem;
+      }
+      .cast p {
+        font-size: 1.15rem;
+      }
+      .quote {
+        position: absolute;
+        bottom: 8.3rem;
+        font-size: 1.55rem;
+      }
+      .quote b {
+        color: var(--tone);
+      }
+      .smallprint {
+        position: absolute;
+        bottom: 2.15rem;
+        left: 4rem;
+        right: 4rem;
+        border-top: 1px solid #a59984;
+        padding-top: 1.02rem;
+        font-size: 1.12rem;
+        letter-spacing: 0.03rem;
+        font-weight: 400;
+      }
+      .hero {
+        position: absolute;
+        top: 8.35rem;
+        left: 4rem;
+        width: 65rem;
+      }
+      .hero img {
+        width: 65rem;
+        height: 36.5625rem;
+      }
+      .beat {
+        display: flex;
+        justify-content: space-between;
+        padding-top: 0.93rem;
+        font-size: 1.28rem;
+      }
+      .beat b {
+        font: italic 1.65rem Georgia;
+        color: var(--tone);
+      }
+      aside {
+        position: absolute;
+        top: 7.83rem;
+        right: 4rem;
+        width: 24rem;
+      }
+      aside .num {
+        font: italic 3.2rem Georgia;
+        line-height: 1.05;
+        color: var(--tone);
+        float: right;
+      }
+      aside h2 {
+        font-size: 3.25rem;
+      }
+      aside .cap {
+        margin-top: 0.68rem;
+        padding-bottom: 1.14rem;
+        color: var(--tone);
+        border-bottom: 1px solid #c4b69d;
+      }
+      aside p {
+        margin-top: 1.26rem;
+        font-size: 1.42rem;
+        line-height: 1.64;
+      }
+      aside .cue {
+        color: var(--tone);
+      }
+      .pal {
+        display: flex;
+        margin-top: 1.5rem;
+      }
+      .pal i {
+        height: 1.1rem;
+        width: 20%;
+      }
+      .legend {
+        position: absolute;
+        bottom: 2.45rem;
+        left: 4rem;
+        font: 700 1.96rem SimSun;
+      }
+      .phase {
+        position: absolute;
+        top: 16.51rem;
+        width: 92rem;
+        height: 31.94rem;
+      }
+      .phase img,
+      .phase > div {
+        width: 100%;
+        height: 100%;
+        position: absolute;
+        inset: 0;
+      }
+      .phase > div {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        grid-template-rows: repeat(2, 1fr);
+      }
+      .phase span {
+        border-top: 1px solid #cbbba3;
+        padding: 0.5rem;
+        font: italic 1.35rem Georgia;
+        color: #734838;
+      }
+      .phase span:nth-child(4n + 2),
+      .phase span:nth-child(4n + 3),
+      .phase span:nth-child(4n + 4) {
+        border-left: 1px solid #cbbba3;
+      }
+      .key {
+        position: absolute;
+        right: 4.6rem;
+        top: 12rem;
+        font-size: 1.24rem;
+      }
+      .pairs {
+        margin-top: 1.2rem;
+      }
+      .pairs > div {
+        border-top: 1px solid #c3b79f;
+        height: 7.22rem;
+        display: grid;
+        align-items: center;
+        grid-template-columns: 5rem 10rem 3rem 10rem 14.5rem 31.3rem 18.2rem;
+      }
+      .pairs img {
+        width: 10rem;
+        height: 5.65rem;
+        object-fit: cover;
+      }
+      .pairs b {
+        font: italic 1.5rem Georgia;
+        color: #b25432;
+      }
+      .pairs strong {
+        font-size: 1.5rem;
+        padding-left: 1.65rem;
+      }
+      .pairs em {
+        text-align: center;
+      }
+      .pairs p,
+      .pairs span {
+        font-size: 1.25rem;
+      }
+      .pairs span {
+        text-align: right;
+        color: #9f4829;
+      }
+      .mock,
+      .phone {
+        position: absolute;
+        background-size: cover;
+        color: white;
+        font-size: 1.12rem;
+        text-shadow: 0 1px 5px #142332;
+      }
+      .mock {
+        top: 13.7rem;
+        left: 4rem;
+        width: 62rem;
+        height: 34.875rem;
+      }
+      .mocktop,
+      .mockfoot {
+        position: absolute;
+        left: 0;
+        width: 100%;
+        padding: 1.55rem 2rem;
+      }
+      .mocktop {
+        top: 0;
+        background: linear-gradient(#04162288, transparent);
+      }
+      .mockfoot {
+        bottom: 0;
+        background: linear-gradient(transparent, #021022ad);
+      }
+      .mock span {
+        float: right;
+      }
+      .mockfoot b {
+        color: #ffd18a;
+      }
+      .col {
+        position: absolute;
+        right: 4rem;
+        width: 26.3rem;
+        top: 13.72rem;
+      }
+      .col b,
+      .vertical h3 {
+        color: #9a4225;
+        font-size: 1.72rem;
+      }
+      .col p {
+        margin: 0.5rem 0 1.55rem;
+        line-height: 1.65;
+      }
+      .phone {
+        left: 10rem;
+        top: 12.45rem;
+        width: 20.8rem;
+        height: 36.978rem;
+        font-size: 0.94rem;
+      }
+      .phone .mocktop,
+      .phone .mockfoot {
+        padding: 1.3rem;
+      }
+      .phone .mockfoot {
+        text-align: center;
+      }
+      .phone span {
+        float: right;
+      }
+      .vertical {
+        position: absolute;
+        left: 39rem;
+        top: 13.5rem;
+        width: 49rem;
+      }
+      .vertical p {
+        font-size: 1.5rem;
+        margin: 0.5rem 0 2.35rem;
+        line-height: 1.75;
+      }
+      .last header span,
+      .steps b,
+      .steps em {
+        color: #e4bd7d;
+      }
+      .steps {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 3rem;
+        margin-top: 3rem;
+      }
+      .steps > div {
+        border-top: 1px solid #91795d;
+        padding-top: 1rem;
+      }
+      .steps b {
+        display: block;
+        font: italic 3rem Georgia;
+      }
+      .steps strong {
+        display: block;
+        font-size: 1.95rem;
+        margin: 0.6rem 0 1rem;
+      }
+      .steps p {
+        font-size: 1.48rem;
+        line-height: 1.8;
+        color: #d3d9d9;
+      }
+      .steps p {
+        min-height: 10.8rem;
+      }
+      .steps em {
+        display: block;
+        font: 1.1rem 'Microsoft YaHei';
+        margin-top: 1.6rem;
+      }
+      .rule {
+        position: absolute;
+        bottom: 7.7rem;
+        font: 2.35rem SimSun;
+        font-weight: bold;
+      }
+      .last .smallprint {
+        color: #b8c8c8;
+        border-color: #61747b;
+      }
+      @page {
+        size: 1600px 900px;
+        margin: 0;
+      }
+      @media print {
+        html {
+          font-size: 16px;
+        }
+        section {
+          margin: 0;
+        }
+        body {
+          print-color-adjust: exact;
+          -webkit-print-color-adjust: exact;
+        }
+      }
+      @media screen and (max-width: 960px) {
+        html {
+          font-size: clamp(10px, 2.75vw, 14px);
+        }
+        body {
+          font-size: 1.48rem;
+        }
+        section {
+          height: auto;
+          width: auto;
+          padding: 2rem 1.8rem 2.5rem;
+        }
+        header {
+          font-size: 1.02rem;
+          letter-spacing: 0.05rem;
+          gap: 0.7rem;
+        }
+        header b {
+          max-width: 9rem;
+          letter-spacing: 0.15rem;
+        }
+        header a {
+          white-space: nowrap;
+        }
+        h2,
+        aside h2 {
+          font-size: 2.45rem;
+        }
+        .date {
+          display: none;
+        }
+        .cover h1 {
+          font-size: 4.1rem;
+          letter-spacing: 0.12rem;
+        }
+        .name {
+          font-size: 1.23rem;
+          letter-spacing: 0.46rem;
+        }
+        .logline,
+        .index,
+        .smallprint,
+        .quote,
+        .legend,
+        .hero,
+        aside,
+        .key,
+        .col,
+        .vertical,
+        .mock,
+        .phone,
+        .rule {
+          position: static;
+          width: auto;
+          text-align: left;
+          margin-top: 1.7rem;
+        }
+        .logline {
+          font-size: 1.4rem;
+        }
+        .strip,
+        .cast {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          margin-top: 2rem;
+          gap: 1rem;
+        }
+        .strip a:last-child,
+        .cast div:last-child {
+          grid-column: 1/-1;
+        }
+        .strip img {
+          height: auto;
+          aspect-ratio: 3/4;
+        }
+        .strip a:last-child img {
+          aspect-ratio: 16/9;
+          content: url(boards/orbit-key.jpg);
+        }
+        .strip strong {
+          font-size: 1.24rem;
+        }
+        .cast div:last-child img {
+          max-width: 50%;
+        }
+        .cast p,
+        .smallprint {
+          font-size: 1.25rem;
+        }
+        .quote,
+        .legend,
+        .rule {
+          line-height: 1.65;
+          font-size: 1.67rem;
+        }
+        .index {
+          flex-wrap: wrap;
+          gap: 0.75rem;
+        }
+        .index span {
+          width: 100%;
+        }
+        .hero img {
+          width: 100%;
+          height: auto;
+        }
+        .beat {
+          font-size: 1.1rem;
+          gap: 0.35rem;
+        }
+        .beat b {
+          font-size: 1.12rem;
+        }
+        .num {
+          font-size: 2.5rem;
+        }
+        .phase {
+          position: relative;
+          top: auto;
+          width: 100%;
+          height: auto;
+          aspect-ratio: 2.88;
+          margin-top: 1.6rem;
+        }
+        .phase span {
+          font-size: 0.88rem;
+          padding: 0.1rem;
+        }
+        .pairs > div {
+          height: auto;
+          grid-template-columns: 4rem 1fr 2rem 1fr;
+          gap: 0.45rem;
+          padding: 1.2rem 0;
+        }
+        .pairs img {
+          width: 100%;
+          height: auto;
+        }
+        .pairs strong,
+        .pairs p,
+        .pairs span {
+          grid-column: 1/-1;
+          padding: 0;
+          text-align: left;
+        }
+        .pairs strong {
+          margin-top: 0.6rem;
+        }
+        .mock,
+        .phone {
+          position: relative;
+          inset: auto;
+          height: auto;
+          width: 100%;
+          aspect-ratio: 16/9;
+          font-size: 0.92rem;
+        }
+        .mocktop,
+        .mockfoot {
+          padding: 1rem;
+        }
+        .phone {
+          width: 72%;
+          margin: 1.8rem auto;
+          aspect-ratio: 9/16;
+          font-size: 1.1rem;
+        }
+        .steps {
+          grid-template-columns: 1fr;
+          gap: 1.4rem;
+        }
+        .steps p {
+          min-height: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <section class="cover" id="p1" style="--tone: #ad492a">
+      <div class="kicker"><b>SEVEN ENGINE</b>　 /　 ART DIRECTION　　 01</div>
+      <div class="date">VOL. 01　　　 2026.12</div>
+      <h1>鹈鹕骑行纪元</h1>
+      <div class="name">PELICAN CHRONICLE</div>
+      <div class="logline">一圈车轮，五个时代。<br />从岩壁上的日纹，骑向深空的光环。</div>
+      <div class="strip">
+        <a href="#p3"
+          ><img src="boards/rock-key.jpg" style="object-position: 23% center" /><strong
+            >I　远古岩画</strong
+          ></a
+        ><a href="#p4"
+          ><img src="boards/ink-key.jpg" style="object-position: 23% center" /><strong
+            >II　墨韵长卷</strong
+          ></a
+        ><a href="#p5"
+          ><img src="boards/brass-key.jpg" style="object-position: 22% center" /><strong
+            >III　蒸汽发条</strong
+          ></a
+        ><a href="#p6"
+          ><img src="boards/coast-key.jpg" style="object-position: 24% center" /><strong
+            >IV　蔚蓝海岸</strong
+          ></a
+        ><a href="#p7"
+          ><img src="boards/vertical.jpg" style="object-position: 50% center" /><strong
+            >V　星环奇点</strong
+          ></a
+        >
+      </div>
+      <div class="index">
+        <span>视觉与制作设定集</span><a href="#p2">02　骑手</a><a href="#p8">08　动作</a
+        ><a href="#p10">10　转场</a><a href="#p11">11　交互</a><a href="#p13">13　制作</a>
+      </div>
+    </section>
+    <section class="" id="p2" style="--tone: #ad492a">
+      <header>
+        <b>PELICAN CHRONICLE</b><span>CHARACTER　 /　 角色设定</span><a href="#p1">02　/　13</a>
+      </header>
+      <h2>同一只鹈鹕，五种用力方式</h2>
+      <p class="intro">把所有车轮放在同一条基线上。只看头、背和喙的轮廓，也要认得出它。</p>
+      <div class="cast">
+        <div>
+          <a href="boards/rider-I.svg"><img src="boards/rider-I.svg" /></a
+          ><strong>I　木架石轮车</strong>
+          <p>肩膀下沉，脚掌推过死点。</p>
+        </div>
+        <div>
+          <a href="boards/rider-II.svg"><img src="boards/rider-II.svg" /></a
+          ><strong>II　朱漆竹木车</strong>
+          <p>挺胸过桥，目光追着远塔。</p>
+        </div>
+        <div>
+          <a href="boards/rider-III.svg"><img src="boards/rider-III.svg" /></a
+          ><strong>III　黄铜高轮车</strong>
+          <p>坐高扶稳，双脚绕前轴。</p>
+        </div>
+        <div>
+          <a href="boards/rider-IV.svg"><img src="boards/rider-IV.svg" /></a
+          ><strong>IV　碳纤公路车</strong>
+          <p>身体收拢，肘部朝后弯。</p>
+        </div>
+        <div>
+          <a href="boards/rider-V.svg"><img src="boards/rider-V.svg" /></a
+          ><strong>V　悬浮光轮机车</strong>
+          <p>脚落支撑，手臂顺势压低。</p>
+        </div>
+      </div>
+      <div class="quote">
+        <b>不变的识别点</b>　微弯的长喙　 /　 饱满喉囊　 /　 后掠翼尖　 /　 注视前路的眼睛
+      </div>
+      <div class="smallprint">
+        形体对照　　前两章保留羽毛手绘轮廓。第四章引入拟人化骑行服，第五章把翼尖转成装甲。
+      </div>
+    </section>
+    <section class="board" id="p3" style="--tone: #d56436">
+      <header>
+        <b>PELICAN CHRONICLE</b><span>MURAL　 /　 00—12 s　　 主镜头 01</span
+        ><a href="#p1">03　/　13</a>
+      </header>
+      <div class="hero">
+        <a href="boards/rock-key.jpg"><img src="boards/rock-key.jpg" /></a>
+        <div class="beat">
+          <div><b>01</b>　转一圈</div>
+          <div><b>02</b>　与鹿并行</div>
+          <div><b>03</b>　洞口见光</div>
+        </div>
+      </div>
+      <aside>
+        <div class="num">I</div>
+        <h2>远古岩画</h2>
+        <div class="cap">木架石轮车　 /　 2D</div>
+        <p>先听石轮压过砂砾。近侧蹼掌下压时肩膀稍沉，鹈鹕盯着岩壁上一群与它同向奔跑的鹿。</p>
+        <p>
+          正交侧视。让岩画和路面共用一块石壁，地面裂痕经过时能读出车速。把洞口的亮度留给下一章。
+        </p>
+        <p class="cue">加速时先抬肩发力，石轮稍后跟上。扬尘只从后轮接触处出现。</p>
+        <div class="pal">
+          <i style="background: #321721"></i><i style="background: #843d29"></i
+          ><i style="background: #c36837"></i><i style="background: #edb566"></i
+          ><i style="background: #fff0bd"></i>
+        </div>
+      </aside>
+      <div class="legend">岩壁上，一只鹿先跑了起来。</div>
+    </section>
+    <section class="board" id="p4" style="--tone: #288277">
+      <header>
+        <b>PELICAN CHRONICLE</b><span>INK　 /　 14—26 s　　 主镜头 02</span
+        ><a href="#p1">04　/　13</a>
+      </header>
+      <div class="hero">
+        <a href="boards/ink-key.jpg"><img src="boards/ink-key.jpg" /></a>
+        <div class="beat">
+          <div><b>01</b>　走进纸白</div>
+          <div><b>02</b>　前轮越顶</div>
+          <div><b>03</b>　灯火相接</div>
+        </div>
+      </div>
+      <aside>
+        <div class="num">II</div>
+        <h2>墨韵长卷</h2>
+        <div class="cap">朱漆竹木车　 /　 2.5D</div>
+        <p>上坡时身体靠向车把。前轮越过拱顶，后轮仍在爬坡，灯笼随后往前荡。</p>
+        <p>远塔与山岚疏淡，桥后灯笼、石栏、前景枝条各走一层。水中倒影跟随桥拱，留一块纸白给喙。</p>
+        <p class="cue">松开加速后滑下桥拱。围巾先落，灯穗多摆半次。</p>
+        <div class="pal">
+          <i style="background: #102f2f"></i><i style="background: #507668"></i
+          ><i style="background: #a5b69b"></i><i style="background: #f5e6c2"></i
+          ><i style="background: #d65b30"></i>
+        </div>
+      </aside>
+      <div class="legend">越过桥顶，才看见雾里的塔。</div>
+    </section>
+    <section class="board" id="p5" style="--tone: #ae6729">
+      <header>
+        <b>PELICAN CHRONICLE</b><span>STEAM　 /　 28—41 s　　 主镜头 03</span
+        ><a href="#p1">05　/　13</a>
+      </header>
+      <div class="hero">
+        <a href="boards/brass-key.jpg"><img src="boards/brass-key.jpg" /></a>
+        <div class="beat">
+          <div><b>01</b>　轴心特写</div>
+          <div><b>02</b>　绕出侧面</div>
+          <div><b>03</b>　白汽掠过</div>
+        </div>
+      </div>
+      <aside>
+        <div class="num">III</div>
+        <h2>蒸汽发条</h2>
+        <div class="cap">黄铜高轮车　 /　 3D</div>
+        <p>前轴每转一圈，骑手也踩完一圈。小后轮飞转，护目镜里先出现一盏近灯的高光。</p>
+        <p>
+          先侧视，让观众认出石桥变成的铁拱。随后镜头绕向斜前方，露出两腿的间距和辐条背后的城市。
+        </p>
+        <p class="cue">拖动镜头可以看见管道的喷口，松手后柔和归位。</p>
+        <div class="pal">
+          <i style="background: #211825"></i><i style="background: #5b3b2b"></i
+          ><i style="background: #ad6e38"></i><i style="background: #e6ad5c"></i
+          ><i style="background: #fff3bd"></i>
+        </div>
+      </aside>
+      <div class="legend">一盏灯，从纸上走到了身后。</div>
+    </section>
+    <section class="board" id="p6" style="--tone: #276a94">
+      <header>
+        <b>PELICAN CHRONICLE</b><span>COAST　 /　 43—56 s　　 主镜头 04</span
+        ><a href="#p1">06　/　13</a>
+      </header>
+      <div class="hero">
+        <a href="boards/coast-key.jpg"><img src="boards/coast-key.jpg" /></a>
+        <div class="beat">
+          <div><b>01</b>　海面初现</div>
+          <div><b>02</b>　伏身加速</div>
+          <div><b>03</b>　标线亮起</div>
+        </div>
+      </div>
+      <aside>
+        <div class="num">IV</div>
+        <h2>蔚蓝海岸</h2>
+        <div class="cap">碳纤公路车　 /　 3D</div>
+        <p>海风吹开白汽，骑手伏低。先见脚下浪花，再抬高视线，看见绕过灯塔的桥。</p>
+        <p>近栏杆扫过，礁石旁浪花破开，远岬融入海霭。云影先经过路面，再经过背部和车架。</p>
+        <p class="cue">长按加速时握下把，镜头稍微拉远，弯道出口始终在画内。</p>
+        <div class="pal">
+          <i style="background: #142d46"></i><i style="background: #176c96"></i
+          ><i style="background: #55bccb"></i><i style="background: #f1cd8f"></i
+          ><i style="background: #fff6d7"></i>
+        </div>
+      </aside>
+      <div class="legend">沿着浪线，骑到下一处海湾。</div>
+    </section>
+    <section class="board" id="p7" style="--tone: #227396">
+      <header>
+        <b>PELICAN CHRONICLE</b><span>SINGULARITY　 /　 58—74 s　　 主镜头 05</span
+        ><a href="#p1">07　/　13</a>
+      </header>
+      <div class="hero">
+        <a href="boards/orbit-key.jpg"><img src="boards/orbit-key.jpg" /></a>
+        <div class="beat">
+          <div><b>01</b>　换到脚托</div>
+          <div><b>02</b>　压弯入轨</div>
+          <div><b>03</b>　光环收拢</div>
+        </div>
+      </div>
+      <aside>
+        <div class="num">V</div>
+        <h2>星环奇点</h2>
+        <div class="cap">悬浮光轮机车　 /　 3D</div>
+        <p>最后一次踩踏后，双脚收回脚托。骑手沿轨道压弯，抬头时才看清完整的暗核。</p>
+        <p>冷色轨迹向远处收束。让吸积盘在暗核两侧弯折，喙形面甲只留一线暖色反射。</p>
+        <p class="cue">升浮时改变车与轨道的间隙。松开后恢复巡航，轮廓始终可辨。</p>
+        <div class="pal">
+          <i style="background: #070b1d"></i><i style="background: #192b5d"></i
+          ><i style="background: #06afb7"></i><i style="background: #8bfcff"></i
+          ><i style="background: #ffba6b"></i>
+        </div>
+      </aside>
+      <div class="legend">路消失了，那个圆却还在。</div>
+    </section>
+    <section class="pose" id="p8" style="--tone: #ad492a">
+      <header>
+        <b>PELICAN CHRONICLE</b><span>MOTION STUDY　 /　 远古岩画</span><a href="#p1">08　/　13</a>
+      </header>
+      <h2>脚掌带动石轮</h2>
+      <p class="intro">石轮的裂纹用来判断滚动。图中曲柄转一圈，两轮各转 1.75 圈。</p>
+      <div class="key">
+        <b style="color: #ca3e25">●　近侧脚掌</b>　　 <b style="color: #08737b">●　远侧脚掌</b>
+      </div>
+      <div class="phase">
+        <img src="boards/rock-phase.png" />
+        <div>
+          <span>0°</span><span>45°</span><span>90°</span><span>135°</span><span>180°</span
+          ><span>225°</span><span>270°</span><span>315°</span>
+        </div>
+      </div>
+      <div class="smallprint">
+        从左上角按行阅读　　最高点 0°　 →　 前压 90°　 →　 越底 180°　 →　 后收 270°　　 /　　
+        上身固定用于对位。圆点标出被遮挡的脚掌。
+      </div>
+    </section>
+    <section class="pose" id="p9" style="--tone: #ad492a">
+      <header>
+        <b>PELICAN CHRONICLE</b><span>MOTION STUDY　 /　 蒸汽发条</span><a href="#p1">09　/　13</a>
+      </header>
+      <h2>曲柄跟着大轮转</h2>
+      <p class="intro">图稿前后轮半径比为 145∶58。前轮转一圈，后轮转两圈半。</p>
+      <div class="key">
+        <b style="color: #ca3e25">●　近侧脚掌</b>　　 <b style="color: #08737b">●　远侧脚掌</b>
+      </div>
+      <div class="phase">
+        <img src="boards/brass-phase.png" />
+        <div>
+          <span>0°</span><span>45°</span><span>90°</span><span>135°</span><span>180°</span
+          ><span>225°</span><span>270°</span><span>315°</span>
+        </div>
+      </div>
+      <div class="smallprint">
+        从左上角按行阅读　　最高点 0°　 →　 前压 90°　 →　 越底 180°　 →　 后收 270°　　 /　　
+        上身固定用于对位。圆点标出被遮挡的脚掌。
+      </div>
+    </section>
+    <section class="cuts" id="p10" style="--tone: #ad492a">
+      <header>
+        <b>PELICAN CHRONICLE</b><span>MATCH CUTS　 /　 连续构图</span><a href="#p1">10　/　13</a>
+      </header>
+      <h2>一条路，五次交接</h2>
+      <div class="pairs">
+        <div>
+          <b>12 s</b><img src="boards/rock-key.jpg" style="object-position: 80% 40%" /><em>→</em
+          ><img src="boards/ink-key.jpg" /><strong>日纹化墨</strong>
+          <p>岩壁的亮斑铺开，石轮外缘换成竹轮。</p>
+          <span>保留近脚相位</span>
+        </div>
+        <div>
+          <b>26 s</b><img src="boards/ink-key.jpg" style="object-position: 18% 42%" /><em>→</em
+          ><img src="boards/brass-key.jpg" /><strong>灯笼变煤气灯</strong>
+          <p>同一盏暖灯从纸上凸起，露出灯架背面。</p>
+          <span>先换材质，再转相机</span>
+        </div>
+        <div>
+          <b>41 s</b><img src="boards/brass-key.jpg" style="object-position: 77% 55%" /><em>→</em
+          ><img src="boards/coast-key.jpg" /><strong>蒸汽化海浪</strong>
+          <p>气阀吐出白汽，画面下缘出现碎浪。</p>
+          <span>从高坐过渡到下把</span>
+        </div>
+        <div>
+          <b>56 s</b><img src="boards/coast-key.jpg" style="object-position: 86% 56%" /><em>→</em
+          ><img src="boards/orbit-key.jpg" /><strong>道路变光轨</strong>
+          <p>沿弯道逐段点亮标线，脚掌收向脚托。</p>
+          <span>先落脚，再升浮</span>
+        </div>
+        <div>
+          <b>74 s</b><img src="boards/orbit-key.jpg" style="object-position: 83% 30%" /><em>→</em
+          ><img src="boards/rock-key.jpg" /><strong>光环回到岩壁</strong>
+          <p>金色极细光弧收拢，留下刻在石上的一圈。</p>
+          <span>第一脚接回开场</span>
+        </div>
+      </div>
+      <div class="smallprint">
+        每段 2 秒　　前 0.5 秒找到下一章的形状，中间 1 秒交接角色与路面，末 0.5
+        秒建立新视角。上方配对为前后章节构图参考。
+      </div>
+    </section>
+    <section class="ui" id="p11" style="--tone: #ad492a">
+      <header>
+        <b>PELICAN CHRONICLE</b><span>DIRECTION　 /　 横屏交互</span><a href="#p1">11　/　13</a>
+      </header>
+      <h2>让观众随时接手</h2>
+      <div class="mock" style="background-image: url(boards/coast-key.jpg)">
+        <div class="mocktop">IV　蔚蓝海岸<span>Ⅱ</span></div>
+        <div class="mockfoot">Ⅰ　　 Ⅱ　　 Ⅲ　　 <b>Ⅳ</b>　　 Ⅴ<span>按住加速　　 ↑ 跃起</span></div>
+      </div>
+      <div class="col">
+        <b>观赏</b>
+        <p>沙砾声一响就开始。无操作时控件淡出，只在入章时显示短章名。</p>
+        <b>骑行</b>
+        <p>按住加速，松开巡航。减速时留在本章，给观众时间看灯火和云影。</p>
+        <b>观察</b>
+        <p>拖拽进入观察。三维可绕车，平面可放大。归位后由观众决定何时继续。</p>
+      </div>
+      <div class="smallprint">
+        横屏操作示意　 /　
+        控件唤起态　　　暂停与停留分开。章内停留继续骑行，暂停冻结表演与章节时间。
+      </div>
+    </section>
+    <section class="ui" id="p12" style="--tone: #ad492a">
+      <header>
+        <b>PELICAN CHRONICLE</b><span>DIRECTION　 /　 竖屏交互</span><a href="#p1">12　/　13</a>
+      </header>
+      <h2>窄屏重新安排视线</h2>
+      <div class="phone" style="background-image: url(boards/vertical.jpg)">
+        <div class="mocktop">Ⅴ　星环奇点<span>Ⅱ</span></div>
+        <div class="mockfoot">减速　　　　升浮　　　　加速</div>
+      </div>
+      <div class="vertical">
+        <h3>把去处放在骑手上方</h3>
+        <p>
+          光轨从左下穿过轮底，再向上汇入暗核。机车和吸积盘之间保留一段暗场，让眼睛顺着弧线移动。
+        </p>
+        <h3>三处留白</h3>
+        <p>
+          顶部避开系统安全区。中部保留转向和跳跃的余量。底部控制区独立于双轮与脚托，可用拇指单手操作。
+        </p>
+        <h3>动效减弱</h3>
+        <p>
+          保留踩踏、车轮和路面相对运动，关掉强烈旋转、闪烁和突然推近。转场改用短叠化，章序保持一致。
+        </p>
+      </div>
+      <div class="smallprint">
+        竖屏动线研究　 /　 独立构图　　　控制区随设备实际边距调整。此处为静态示意。
+      </div>
+    </section>
+    <section class="last" id="p13" style="--tone: #ad492a">
+      <header>
+        <b>PELICAN CHRONICLE</b><span>PRODUCTION　 /　 制作顺序</span><a href="#p1">13　/　13</a>
+      </header>
+      <h2>每一步，都有一段能检查的画面</h2>
+      <div class="steps">
+        <div>
+          <b>01</b><strong>先验证重量</strong>
+          <p>岩画、蒸汽各交一段 8 秒无特效侧视。看清近远脚、座垫、车把和车轮四种接触。</p>
+          <em>两张八相位表　 /　 慢放　 /　 十圈里程</em>
+        </div>
+        <div>
+          <b>02</b><strong>再验证空间</strong>
+          <p>长卷进入蒸汽。固定桥面，先让灯笼变成煤气灯，再绕出侧面，看到辐条后的街道。</p>
+          <em>灰模转台　 /　 蒙皮　 /　 连续镜头</em>
+        </div>
+        <div>
+          <b>03</b><strong>最后看完整旅程</strong>
+          <p>静音看完 76 秒，再试加速、停留、跳跃和任意换章。移动端保留角色表演与地标方向。</p>
+          <em>宽窄屏　 /　 两种后端　 /　 恢复重放</em>
+        </div>
+      </div>
+      <div class="rule">先看脚掌是否真的踩下去，再看这条路通向哪里。</div>
+      <div class="smallprint">
+        本册为视觉设计与制作目标。后三章为色彩、轮廓与构图预演。三维模型、骨骼动画、运行效果与设备性能待制作后验收。
+      </div>
+    </section>
+  </body>
+</html>

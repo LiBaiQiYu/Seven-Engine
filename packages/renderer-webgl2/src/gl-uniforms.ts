@@ -14,6 +14,7 @@ import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
  */
 export class UniformUploadScratch {
   public readonly identityMat4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  public readonly disk = new Float32Array(800);
   public readonly invViewProjection = new Float32Array(16);
 }
 
@@ -338,6 +339,7 @@ export function uploadPostProcessUniforms(
   gl.uniform1f(loc('u_sharpenStrength'), sharpenStrength);
   gl.uniform1f(loc('u_chromaticAberration'), config.chromaticAberration ?? 0);
   gl.uniform1f(loc('u_filmGrain'), config.filmGrain ?? 0);
+  gl.uniform1f(loc('u_paperSketch'), config.paperSketch ?? 0);
   gl.uniform1f(loc('u_grainTime'), config.grainTime ?? 0);
   gl.uniform1f(loc('u_temperature'), config.temperature ?? 0);
   gl.uniform1f(loc('u_tint'), config.tint ?? 0);

@@ -6,6 +6,10 @@ import type { TextureHandle } from './handles';
  * Matches `@ure/water` `packGerstnerUniforms` (`16` floats = 4 directional Gerstner waves) bit-for-bit.
  */
 export interface WaterMaterialParams {
+  /** Optional orthographic sea horizon. Fraction of UV height fading toward v=1. */
+  horizonFade?: number;
+  /** World units per meter for optical microdetail attenuation. */
+  unitsPerMeter?: number;
   /** Animation clock in seconds driving Gerstner waves, caustics, normal scroll, and surf wash. */
   time: number;
   /** Packed 4 × vec4 `(dirX, dirZ, steepness, wavelength)` matching `@ure/water`. */
@@ -122,6 +126,8 @@ export function createDefaultWaterMaterialParams(
 
   return {
     time: overrides?.time ?? 0,
+    horizonFade: overrides?.horizonFade ?? 0,
+    unitsPerMeter: overrides?.unitsPerMeter ?? 1,
     gerstnerWaves: waves,
     gerstnerParams: params,
     shallowColor: copyRgb(overrides?.shallowColor ?? { r: 0.06, g: 0.56, b: 0.62, a: 1 }),

@@ -1,3 +1,7 @@
+export { ThinDisk } from './thin-disk';
+export { StokesRay } from './stokes-ray';
+export { KerrTorus } from './kerr-torus';
+
 export {
   type BodyType,
   type BoxShape,

@@ -1,3 +1,4 @@
+import { packDiskDensity, packKerrVolume } from '@ure/renderer-core';
 import type { DrawSkyCommand } from '@ure/renderer-core';
 import {
   GPU_BUFFER_USAGE,
@@ -10,7 +11,7 @@ import { WGSL_SKY } from './wgsl-sky';
 type Entry = { pipeline: ReturnType<GpuDeviceLike['createRenderPipeline']>; group: object };
 
 export class SkyPass {
-  private readonly data = new Float32Array(44);
+  private readonly data = new Float32Array(860);
   private readonly buffer;
   private shader?: GpuShaderModuleLike;
   private inverse?: DrawSkyCommand['camera']['viewProjectionMatrix'];
@@ -108,6 +109,28 @@ export class SkyPass {
           : 0;
     d[41] = post.exposure;
     d[42] = post.gamma;
+    const sea = sky.seascape;
+    d[44] = sea?.aspect ?? 0;
+    d[45] = sea?.horizon ?? 0;
+    d[46] = sea?.sunX ?? 0;
+    d[47] = sea?.sunHeight ?? 0;
+    d[48] = sea?.seconds ?? 0;
+    d[49] = sea?.drift ?? 0;
+    const lens = sky.singularity;
+    d[52] = lens?.aspect ?? 0;
+    d[53] = lens?.centerX ?? 0;
+    d[54] = lens?.centerY ?? 0;
+    d[55] = lens?.radius ?? 0;
+    d[56] = lens?.angle ?? 0;
+    d[57] = lens?.seconds ?? 0;
+    d[58] = lens?.drift ?? 0;
+    d[59] = lens?.strength ?? 0;
+    d[51] = lens?.spin ?? 0;
+    d[50] = packKerrVolume(d, 60, lens?.volume, lens?.intensity)
+      ? 2
+      : packDiskDensity(d, 60, lens?.density)
+        ? 1
+        : 0;
     const entry = this.resolve();
     this.device.queue.writeBuffer(this.buffer, 0, d);
     pass.setPipeline(entry.pipeline);

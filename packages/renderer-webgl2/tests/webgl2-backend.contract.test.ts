@@ -69,6 +69,7 @@ interface GlSpyMetrics {
   blendFuncSeparateCalls: number;
   scissorCalls: number;
   tfBeginCalls: number;
+  floatProbes: number;
   enableCalls: number;
   colorMaskHistory: boolean[];
   historyFlags: number[];
@@ -99,6 +100,7 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     blendFuncSeparateCalls: 0,
     scissorCalls: 0,
     tfBeginCalls: 0,
+    floatProbes: 0,
     enableCalls: 0,
     colorMaskHistory: [],
     historyFlags: [],
@@ -205,10 +207,12 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
       if (pname === 0x8cdf) return 8;
       return 24;
     },
-    getExtension: (name: string) =>
-      name === 'EXT_disjoint_timer_query_webgl2'
+    getExtension: (name: string) => {
+      if (name === 'EXT_color_buffer_float') spy.floatProbes++;
+      return name === 'EXT_disjoint_timer_query_webgl2'
         ? { TIME_ELAPSED_EXT: 0x88bf, GPU_DISJOINT_EXT: 0x8fbb }
-        : {},
+        : {};
+    },
     createQuery: () => {
       const q = {};
       spy.liveQueries.add(q);
@@ -544,8 +548,10 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     spy.liveRenderbuffers.clear();
     expect(prevented).toBe(true);
     expect(backend.isContextLost).toBe(true);
+    const probesBefore = spy.floatProbes;
 
     emit('webglcontextrestored', {} as Event);
+    expect(spy.floatProbes).toBeGreaterThan(probesBefore);
     expect(backend.isContextLost).toBe(false);
     renderer.environment.shadows.enabled = true;
     renderer.environment.postProcess.enabled = true;
@@ -1647,7 +1653,9 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     spy.liveRenderbuffers.clear();
     expect(prevented).toBe(true);
     expect(backend.isContextLost).toBe(true);
+    const probesBefore = spy.floatProbes;
     emit('webglcontextrestored', {} as Event);
+    expect(spy.floatProbes).toBeGreaterThan(probesBefore);
     expect(backend.isContextLost).toBe(false);
     renderer.renderFrame(createCameraView(), vp, [
       { mesh, material: terrainMat, worldMatrix: new Matrix4() },

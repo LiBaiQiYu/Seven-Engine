@@ -4,6 +4,7 @@ import { WGSL_HIZ_DEBUG } from './hiz';
 import { WGSL_SURFACE_DEBUG } from './wgsl-surface';
 import { WGSL_UNDERWATER } from './wgsl-underwater';
 import { WGSL_WARP } from './wgsl-distortion';
+import { WGSL_PAPER } from './wgsl-paper';
 export const WGSL_POST = /* wgsl */ `
 struct Settings {
   tone:vec4f, grade:vec4f, bloom:vec4f, lens:vec4f, lut:vec4f,ring:vec4f,
@@ -56,6 +57,7 @@ fn lookup(tex:texture_2d<f32>,color:vec3f)->vec3f{
   let b=vec2f((min(slice+1.0,size-1.0)+uv.x)/size,uv.y);
   return mix(textureSampleLevel(tex,linearSampler,a,0).rgb,textureSampleLevel(tex,linearSampler,b,0).rgb,fract(pos.z));
 }
+${WGSL_PAPER}
 @fragment fn fs_composite(input:Out)->@location(0) vec4f{
   let uv=input.uv;
   let centered=uv*2.0-1.0;
@@ -106,6 +108,7 @@ fn lookup(tex:texture_2d<f32>,color:vec3f)->vec3f{
     p+=dot(p,p.yzx+33.33);
     x=saturate(x+(fract((p.x+p.y)*p.z)-0.5)*u.lens.y);
   }
+  if(u.lut.w>0.0){x=mix(x,drawing(vec2f(uv.x,1.0-uv.y),vec2f(textureDimensions(src))),min(1.0,u.lut.w));}
   return vec4f(x,1);
 }
 fn luma(c:vec3f)->f32{return dot(c,vec3f(0.299,0.587,0.114));}

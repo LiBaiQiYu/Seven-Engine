@@ -68,6 +68,8 @@ export interface PostProcessConfig {
   filmGrain?: number | undefined;
   /** Elapsed time in seconds animating film grain phase. */
   grainTime?: number | undefined;
+  /** Display-space charcoal and ochre drawing on textured paper, 0..1. */
+  paperSketch?: number | undefined;
   /** Color grading white-balance temperature shift `[-1, +1]` (cool -> warm, default `0`). */
   temperature?: number | undefined;
   /** Color grading green/magenta tint shift `[-1, +1]` (default `0`). */

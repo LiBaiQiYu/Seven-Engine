@@ -2,7 +2,14 @@
 
 > **用途**：长期记忆文档。新会话接手渲染、WebGPU 或工程质量任务时，先读本文 + [AGENTS.md](../../AGENTS.md) + [URE-TD-001](./URE-TD-001.md) + [URE-PLAN-001](./URE-PLAN-001.md)，避免重复调研。
 >
-> **2026-12-15 交接（最新状态）**：
+> **2026-12-16 交接（最新状态）**
+>
+> - **鹈鹕骑行纪元** 已接入 [五章交互示例](../../apps/examples/pelican-ride/README.md)。运行 `pnpm demo:ride`，端口 5184，默认优先 WebGPU，`?backend=webgl2` 可切换，`?era=rock|ink|brass|coast|orbit` 选择单章。设计稿在 `apps/examples/pelican-chronicle/docs`，开发入口在 `apps/examples/pelican-ride/src`。文档 MP4 由 Git LFS 管理，播放前可运行 `git lfs pull`，运行示例无需样片。
+> - **引擎增量** 见 ADR-0075 至 0080。平面双骨 IK、程序海天、奇点光线积分、Kerr 环面与辐射近似、纸面后处理、二维湿颜料场、正交海面渐隐均有对应实现。详见[能力核对](../../apps/examples/pelican-ride/docs/capabilities.md)。当前为实时视觉模拟，飞船由分镜与引力场共同控制，未验证科研精度。
+> - **验证** 21 个引擎包，80 篇 ADR，107 个测试文件共 319 项通过。`pnpm build`、`pnpm demo:ride:build`、`pnpm verify`、`pnpm test:ride` 与 `pnpm bench` 均通过。WebGL2 和 WebGPU 最差超容差像素比例 0.2268%。本机 Chrome NVIDIA 1280×720 五章短时采样约 65–67 FPS，录制采用 30 Hz 固定步进。
+> - **未闭环** 继续保留 URE-0009。桌面竖屏检查不能替代物理移动设备与第二款 GPU 验收。后续重点检查海面远端与船体采样、墨迹回跳和恢复、跨设备帧时间。
+>
+> **2026-12-15 交接（历史基线）**：
 >
 > - **代码与验证基线**：分支 `codex/webgpu-iteration`，21 个 `@ure/*` 核心包，94 个测试文件 / 270 条自动化测试全绿，74 篇 ADR（`ADR-0001`–`ADR-0074`），已接入本地干净环境校验 `pnpm check:clean` 与 GitHub Actions 工作流（`.github/workflows/engine-checks.yml`）。
 > - **WebGPU 双后端对等（第 1–40 轮，ADR-0029–0068）**：Playground、8 个独立示例与《第七世界》共 10 个应用入口均支持默认 WebGL2、显式 `?backend=webgpu`、可选 `&gpuTiming=1` 硬件通道计时、启动失败回退与运行期设备丢失恢复。详细进度见 [迁移进度与下一步](./webgpu-progress.md#交接与恢复)。

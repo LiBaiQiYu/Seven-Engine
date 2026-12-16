@@ -1,0 +1,1 @@
+apps/examples/pelican-ride/docs/*.mp4 filter=lfs diff=lfs merge=lfs -text

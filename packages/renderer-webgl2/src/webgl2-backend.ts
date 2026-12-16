@@ -89,6 +89,9 @@ export class WebGL2Backend implements IRenderBackend {
     if (!this._contextLost || this.disposed) return;
     this._contextLost = false;
     const gl = this.requireGl();
+    // Extension activation belongs to the lost context. Re-enable float
+    // attachments before listeners rebuild HDR targets and bloom buffers.
+    this.hasFloatColorBuffer = probeWebGL2Capabilities(gl)['floatColorBuffer'] === true;
     this.builtIn = createBuiltInResources(gl);
     this.subs.initialize(gl);
     this.store.resetCache();

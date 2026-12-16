@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-241 -241 482 482"><defs>
+  <linearGradient id="brass-wheel" x1=".15" y1="0" x2=".76" y2=".9"><stop stop-color="#ffd981" /><stop offset=".22" stop-color="#b46a33" /><stop offset=".44" stop-color="#ffcc69" /><stop offset=".63" stop-color="#d39449" /><stop offset="1" stop-color="#92502c" /></linearGradient>
+  <g id="brass-spoke">
+    <path d="M-20 -42L-11 -168L-27 -193H27L11 -168L20 -42Z" />
+    <path d="M-4 -61L0 -161L5 -61Z" fill="#442528" />
+  </g>
+  <g id="brass-gear">
+    <g fill="none" stroke="#31232b">
+      <circle r="194" stroke-width="41" /><circle r="217" stroke-width="36" stroke-dasharray="20.8 21.8" />
+    </g>
+    <g fill="url(#brass-wheel)" stroke="#41272a" stroke-width="5">
+      <use xlink:href="#brass-spoke" /><use xlink:href="#brass-spoke" transform="rotate(45)" /><use xlink:href="#brass-spoke" transform="rotate(90)" /><use xlink:href="#brass-spoke" transform="rotate(135)" /><use xlink:href="#brass-spoke" transform="rotate(180)" /><use xlink:href="#brass-spoke" transform="rotate(225)" /><use xlink:href="#brass-spoke" transform="rotate(270)" /><use xlink:href="#brass-spoke" transform="rotate(315)" />
+      <circle r="58" /><circle r="35" fill="#694131" /><path d="M-21 0L-11 -18H11L21 0L11 18H-11Z" />
+    </g>
+    <g fill="none">
+      <circle r="193" stroke="url(#brass-wheel)" stroke-width="33" />
+      <circle r="217" stroke="url(#brass-wheel)" stroke-width="26" stroke-dasharray="16 26.608" />
+      <circle r="184" stroke="#75432d" stroke-width="3" />
+      <circle r="204" stroke="#ffeea7" stroke-width="2" />
+      <circle r="193" stroke="#633d2f" stroke-linecap="round" stroke-width="6" stroke-dasharray=".1 37.8" />
+      <circle r="46" stroke="#452b28" stroke-width="7" stroke-linecap="round" stroke-dasharray=".1 36" />
+    </g>
+  </g>
+  </defs>
+<use xlink:href="#brass-gear" /></svg>

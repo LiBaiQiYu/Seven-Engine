@@ -16,6 +16,7 @@ export {
   type WaterDisturbanceTier,
   evaluateWaterBodyDisturbance,
 } from './body-interaction';
+export { PigmentField } from './pigment';
 export { WaterRippleField, type WaterRippleFieldOptions } from './ripple-field';
 export {
   type WaterGridMeshOptions,

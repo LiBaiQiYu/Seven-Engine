@@ -117,6 +117,11 @@ export function uploadWaterUniforms(
     w.waterfallFoamIntensity,
   );
   gl.uniform4fv(getCachedUniformLocation(gl, prog, 'u_gerstnerWaves'), w.gerstnerWaves);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_horizonFade'), w.horizonFade ?? 0);
+  gl.uniform1f(
+    getCachedUniformLocation(gl, prog, 'u_unitsPerMeter'),
+    Math.max(0.0001, w.unitsPerMeter ?? 1),
+  );
   gl.uniform4fv(getCachedUniformLocation(gl, prog, 'u_gerstnerParams'), w.gerstnerParams);
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_shoreWaveDamping'), w.shoreWaveDamping);
 

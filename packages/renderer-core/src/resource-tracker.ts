@@ -153,7 +153,7 @@ export class RendererResourceTracker {
     const handle = this.textureHandles.get(id);
     const desc = this.textureDescriptors.get(id);
     if (!handle || !desc) return false;
-    this.textureDescriptors.set(id, { ...desc, data });
+    if (desc.data !== data) this.textureDescriptors.set(id, { ...desc, data });
     this.backend.updateTexture(handle, data);
     return true;
   }

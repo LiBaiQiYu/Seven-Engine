@@ -29,6 +29,8 @@ export class WaterUniforms {
     d.set(w.gerstnerWaves, 64);
     d.set(w.gerstnerParams, 80); // params[0].w is unused by wave evaluation.
     d[83] = cmd.material.ssrIntensity;
+    d[87] = w.horizonFade ?? 0;
+    d[91] = Math.max(0.0001, w.unitsPerMeter ?? 1);
     put(d, 96, eye.x, eye.y, eye.z, w.time);
     put(d, 100, l.x, l.y, l.z, sun.intensity);
     color(d, 104, sun.color, cmd.material.normalScale);

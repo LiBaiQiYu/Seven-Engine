@@ -1,0 +1,184 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="900" viewBox="0 0 1600 900">
+  <title>星环奇点 · 光路尽头</title>
+  <defs>
+    <linearGradient id="orbit-night" x1=".28" y1=".02" x2=".67" y2="1">
+      <stop stop-color="#061022"/><stop offset=".44" stop-color="#050815"/><stop offset=".76" stop-color="#0b1231"/><stop offset="1" stop-color="#020512"/>
+    </linearGradient>
+    <radialGradient id="orbit-haze">
+      <stop stop-color="#57c3ff" stop-opacity=".37"/><stop offset=".21" stop-color="#356ad2" stop-opacity=".46"/><stop offset=".52" stop-color="#2a3b90" stop-opacity=".44"/><stop offset="1" stop-color="#172455" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orbit-veil">
+      <stop stop-color="#b268ab" stop-opacity=".38"/><stop offset=".44" stop-color="#583179" stop-opacity=".3"/><stop offset="1" stop-color="#32154e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="orbit-filament" x1="0" x2="1" y1=".55" y2=".48">
+      <stop stop-color="#493599" stop-opacity="0"/><stop offset=".3" stop-color="#786fc7" stop-opacity=".33"/><stop offset=".58" stop-color="#497fde" stop-opacity=".49"/><stop offset="1" stop-color="#638efa" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="orbit-diamond">
+      <stop stop-color="#fff"/><stop offset=".1" stop-color="#b7edff"/><stop offset=".3" stop-color="#82c9ff" stop-opacity=".54"/><stop offset="1" stop-color="#6394ff" stop-opacity="0"/>
+    </radialGradient>
+    <g id="orbit-flare">
+      <circle r="17" fill="url(#orbit-diamond)"/>
+      <path fill="#daefff" d="M-32 0 -2.8-.9 0-19 1.4-1.3 32 0 1.4 1.2 0 19 -1.4 1.1Z"/>
+      <path fill="#fff" d="M-8-7Q0 0 8-7Q0 0 8 7Q0 0-8 7Q0 0-8-7"/>
+      <circle r="2.9" fill="#fff"/>
+    </g>
+    <pattern id="orbit-stars" patternUnits="userSpaceOnUse" width="413" height="327">
+      <path stroke="#c4ddff" stroke-width="1.55" stroke-linecap="round" d="M3 49h.1M177 127h.1M228 252h.1M344 72h.1M294 26h.1M131 303h.1M97 317h.1M364 144h.1M313 260h.1M380 263h.1M108 96h.1M43 201h.1M115 263h.1M235 46h.1M250 105h.1M37 27h.1M328 209h.1M208 153h.1M385 12h.1"/>
+      <path stroke="#a8a8f7" stroke-width="1.1" stroke-linecap="round" d="M11 90h.1M171 15h.1M56 188h.1M171 219h.1M201 192h.1M282 117h.1M400 117h.1M226 158h.1M260 226h.1M314 130h.1M46 70h.1M396 302h.1M350 192h.1M263 313h.1M80 88h.1M339 113h.1M147 168h.1M108 245h.1M30 268h.1M307 42h.1M88 303h.1M403 260h.1M235 7h.1M239 311h.1"/>
+      <path stroke="#ffdbb0" stroke-width="1.3" stroke-linecap="round" d="M24 24h.1M60 135h.1M84 213h.1M362 236h.1M401 60h.1M183 219h.1M276 137h.1M151 89h.1M321 62h.1M286 283h.1"/>
+    </pattern>
+    <radialGradient id="orbit-corona">
+      <stop offset=".27" stop-color="#ffca84" stop-opacity=".98"/><stop offset=".38" stop-color="#ff924b" stop-opacity=".55"/><stop offset=".55" stop-color="#ff704a" stop-opacity=".22"/><stop offset=".7" stop-color="#df6255" stop-opacity=".09"/><stop offset="1" stop-color="#ed5438" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orbit-core" cx=".44" cy=".56" r=".57">
+      <stop offset=".4" stop-color="#020309"/><stop offset=".68" stop-color="#0d0b12"/><stop offset=".86" stop-color="#251316"/><stop offset=".96" stop-color="#682e1b"/><stop offset="1" stop-color="#a54b27"/>
+    </radialGradient>
+    <linearGradient id="orbit-flame" x1="0" x2="1" y1="0" y2="0">
+      <stop stop-color="#bd5143" stop-opacity="0"/><stop offset=".12" stop-color="#ff8750"/><stop offset=".26" stop-color="#ffbf77"/><stop offset=".54" stop-color="#fff8c9"/><stop offset=".74" stop-color="#fff3be"/><stop offset=".88" stop-color="#f87e44"/><stop offset="1" stop-color="#d8433b" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="orbit-arc" x1="0" x2="1" y1="0" y2=".16">
+      <stop stop-color="#b54b37" stop-opacity=".02"/><stop offset=".19" stop-color="#ff884a"/><stop offset=".34" stop-color="#ffeaaf"/><stop offset=".59" stop-color="#fffde1"/><stop offset=".76" stop-color="#ffc26b"/><stop offset=".94" stop-color="#ea663b"/><stop offset="1" stop-color="#b34132" stop-opacity=".06"/>
+    </linearGradient>
+    <linearGradient id="orbit-heat" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="#fe723e" stop-opacity="0"/><stop offset=".27" stop-color="#e77943" stop-opacity=".34"/><stop offset=".48" stop-color="#ffc366"/><stop offset=".58" stop-color="#fff5bb"/><stop offset=".73" stop-color="#f18d42" stop-opacity=".65"/><stop offset="1" stop-color="#cf482d" stop-opacity="0"/>
+    </linearGradient>
+    <path id="orbit-back" d="M-383 25C-271 19-210 13-166-70C-98-201 82-207 155-83C202-3 190 6 410 12"/>
+    <path id="orbit-cross" d="M-410 1C-287 34-75 45 74 39C205 36 353 29 398 2"/>
+    <filter id="orbit-blur" color-interpolation-filters="sRGB" x="-30%" y="-90%" width="160%" height="280%"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="orbit-fine" color-interpolation-filters="sRGB" x="-18%" y="-50%" width="136%" height="200%"><feGaussianBlur stdDeviation="2.8"/></filter>
+    <linearGradient id="orbit-deck" x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#a6feff" stop-opacity=".97"/><stop offset=".32" stop-color="#2eb9dd" stop-opacity=".68"/><stop offset=".73" stop-color="#3fd3ed" stop-opacity=".51"/><stop offset=".98" stop-color="#066291" stop-opacity=".7"/>
+    </linearGradient>
+    <linearGradient id="orbit-floor" x1="0" x2="0" y1="646" y2="746" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#006fb4" stop-opacity="0"/><stop offset=".14" stop-color="#76edff" stop-opacity=".42"/><stop offset=".32" stop-color="#2891d0" stop-opacity=".17"/><stop offset=".51" stop-color="#42cbf5" stop-opacity=".37"/><stop offset=".7" stop-color="#00417c" stop-opacity=".21"/><stop offset=".87" stop-color="#9eefef" stop-opacity=".88"/><stop offset="1" stop-color="#368ee4" stop-opacity=".44"/>
+    </linearGradient>
+    <linearGradient id="orbit-truss" x1="0" x2="0" y1="562" y2="803" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#15adc4" stop-opacity=".5"/><stop offset=".5" stop-color="#076aa5" stop-opacity=".35"/><stop offset=".72" stop-color="#2cbeda" stop-opacity=".65"/><stop offset=".77" stop-color="#083266" stop-opacity=".58"/><stop offset="1" stop-color="#166397" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="orbit-pulse">
+      <stop stop-color="#1dc9fa" stop-opacity="0"/><stop offset=".64" stop-color="#50e4ff"/><stop offset="1" stop-color="#f4ffff"/>
+    </linearGradient>
+    <path id="orbit-far" d="M-24 652H770C1230 652 1535 541 1230 303"/>
+    <path id="orbit-near" d="M-24 740H770C1310 740 1640 527 1230 303"/>
+    <path id="orbit-line" d="M-24 695H770C1270 695 1586 534 1230 303"/>
+  </defs>
+  <rect width="1600" height="900" fill="url(#orbit-night)"/>
+  <g>
+    <ellipse fill="url(#orbit-haze)" cx="170" cy="100" rx="735" ry="202" transform="rotate(-20 170 100)"/>
+    <ellipse fill="url(#orbit-veil)" cx="373" cy="61" rx="642" ry="91" transform="rotate(-16 373 61)"/>
+    <ellipse fill="url(#orbit-haze)" cx="1509" cy="611" rx="652" ry="180" transform="rotate(-46 1509 611)"/>
+    <ellipse fill="url(#orbit-veil)" cx="1389" cy="711" rx="735" ry="101" transform="rotate(-43 1389 711)"/>
+    <ellipse fill="url(#orbit-haze)" cx="562" cy="698" rx="883" ry="209"/>
+    <g fill="url(#orbit-filament)">
+      <path d="M-71 237Q133 60 202 99C352 29 281 93 490 11L699-24C472 5 477 61 320 61Q175 135-71 237"/>
+      <path d="M-41 226C119 193 212 74 319 72S430 16 588 22Q374 91 226 124Q107 224-41 226" opacity=".55"/>
+      <path d="M-54 320C56 225 55 260 106 196S166 223 247 113C213 190 210 197 185 189Q96 249-54 320" opacity=".48"/>
+      <path d="M-32 211C113 82 89 94 238 88Q454-2 517-16C366 36 336 80 128 107Q49 127-32 211" opacity=".48"/>
+      <path d="M994 952C1284 835 1131 798 1331 758Q1480 551 1625 439C1520 589 1529 539 1455 677S1287 715 1204 838Q1100 931 994 952"/>
+      <path d="M1038 926C1246 873 1287 679 1389 715C1476 679 1469 555 1679 418Q1468 629 1456 684C1403 749 1342 668 1265 812Q1186 902 1038 926" opacity=".68"/>
+      <path d="M1177 937C1397 742 1341 863 1481 641C1435 757 1482 714 1668 530Q1431 826 1371 804Q1288 855 1177 937" opacity=".52"/>
+    </g>
+    <path d="M-14 182C182 64 171 129 281 68S396 38 556-32M-19 276Q135 154 153 170Q307 66 363 84M1120 944C1273 866 1209 793 1369 759S1534 560 1676 417M1271 914C1416 760 1482 783 1527 672" fill="none" stroke="#83b4d5" stroke-opacity=".18" stroke-width="1.2"/>
+  </g>
+  <rect width="1600" height="900" fill="url(#orbit-stars)" opacity=".9"/>
+  <rect width="2150" height="1490" x="-223" y="-327" fill="url(#orbit-stars)" transform="rotate(41 750 450) scale(.9)" opacity=".54"/>
+  <g fill="url(#orbit-stars)" transform="scale(.53)" opacity=".85">
+    <path d="M0 524L0 100L660 0H1040ZM0 1650L0 1390L1072 1515L784 1635ZM2090 1720L3030 730V1095L2380 1720Z"/>
+  </g>
+  <g fill="#cde9ff">
+    <circle cx="127" cy="172" r="2.2"/><circle cx="1066" cy="622" r="1.6"/><circle cx="1407" cy="91" r="2.2"/><circle cx="1167" cy="55" r="1.6"/><circle cx="1478" cy="546" r="1.8"/><circle cx="285" cy="106" r="2.4"/><circle cx="327" cy="79" r="1.6"/><circle cx="1495" cy="774" r="1.6"/><circle cx="570" cy="535" r="1.4"/><circle cx="721" cy="133" r="1.6"/><circle cx="54" cy="582" r="1.5"/><circle cx="922" cy="461" r="2"/><circle cx="406" cy="286" r="1.8"/>
+    <g fill="#ffd59d"><circle cx="784" cy="74" r="2.2"/><circle cx="136" cy="388" r="1.6"/><circle cx="1403" cy="677" r="2.3"/><circle cx="1221" cy="844" r="1.8"/><circle cx="528" cy="81" r="1.8"/></g>
+    <use xlink:href="#orbit-flare" transform="translate(100 219) scale(.64)"/>
+    <use xlink:href="#orbit-flare" transform="translate(431 63) scale(.8)"/>
+    <use xlink:href="#orbit-flare" transform="translate(860 149) scale(.58)"/>
+    <use xlink:href="#orbit-flare" transform="translate(856 535) scale(.44)"/>
+    <use xlink:href="#orbit-flare" transform="translate(1544 355) scale(.6)"/>
+    <use xlink:href="#orbit-flare" transform="translate(1374 736) scale(.9)"/>
+    <use xlink:href="#orbit-flare" transform="translate(216 527) scale(.38)"/>
+    <use xlink:href="#orbit-flare" transform="translate(757 834) scale(.54)"/>
+  </g>
+  <g transform="translate(1166 286) rotate(-15)">
+    <circle r="443" fill="url(#orbit-corona)" opacity=".69"/>
+    <ellipse rx="648" ry="119" cy="20" fill="url(#orbit-corona)" opacity=".64"/>
+    <g stroke="#bbd9ff" fill="none">
+      <path d="M-269-28A271 271 0 0 1-56-264M-295-113A316 316 0 0 1-107-297M103-241A256 256 0 0 1 243-93M-203 171A260 260 0 0 0 185 180M-216 184A272 272 0 0 0-65 272" stroke-opacity=".16" stroke-width=".9"/>
+      <path d="M-232-101Q-216-134-201-152M-159-195Q-144-208-129-214M-116-223l16-8M-212 108l9 15M-138 215l36 16M86-248l23 9M171 176l17-22M211 142l6-11" stroke-opacity=".67" stroke-width="1.5"/>
+    </g>
+    <g fill="none" stroke="url(#orbit-arc)">
+      <path stroke-width="20" d="M-334 23Q-202 36-134 116C-61 197 64 177 129 118Q198 41 325 21" opacity=".67" filter="url(#orbit-blur)"/>
+      <path stroke-width="3" d="M-321 33Q-225 32-139 120C-54 218 94 171 135 117Q213 40 365 18"/>
+      <path stroke-width="1.2" d="M-325 29Q-223 24-145 122C-51 234 110 171 139 119Q215 39 321 28M-309 19Q-209 42-138 115C-54 211 85 175 132 111Q213 34 340 17"/>
+      <use xlink:href="#orbit-back" stroke-width="48" filter="url(#orbit-blur)" opacity=".62"/>
+      <use xlink:href="#orbit-back" stroke-width="32" filter="url(#orbit-fine)" opacity=".75"/>
+      <use xlink:href="#orbit-back" stroke-width="10"/>
+      <use xlink:href="#orbit-back" stroke-width="3" transform="scale(1.06 1.12)"/>
+      <use xlink:href="#orbit-back" stroke-width="1.4" transform="scale(.97 1.21)" opacity=".5"/>
+      <use xlink:href="#orbit-back" stroke-width="1.3" transform="scale(1.02 1.075)"/>
+      <use xlink:href="#orbit-back" stroke-width="2.6" transform="scale(.95 .94)"/>
+      <path d="M-380 1C-275-17-245 5-183-81C-89-238 93-208 157-108C208-24 241 0 393-6" stroke-width="2" opacity=".5"/>
+      <path d="M-351 8C-169-3-255-95-96-178M-176-103Q-124-182-37-192M63-188C229-143 155-14 340-16M164-114C213-21 260-11 344-9M-99 162Q-26 216 68 176" stroke-width="1.1"/>
+      <ellipse rx="358" ry="35" stroke-width="5" opacity=".8"/>
+      <ellipse rx="416" ry="26" stroke-width="2" opacity=".76"/>
+      <ellipse rx="445" ry="30" stroke-width=".9" opacity=".75"/>
+      <ellipse rx="403" ry="45" stroke-width="1" opacity=".73"/>
+      <ellipse rx="326" ry="38" stroke-width="1"/>
+    </g>
+    <circle r="142" fill="none" stroke="#ffb55f" stroke-width="23" opacity=".91" filter="url(#orbit-blur)"/>
+    <circle r="140" fill="none" stroke="#ffdc8e" stroke-width="6" filter="url(#orbit-fine)"/>
+    <circle r="137" fill="url(#orbit-core)" stroke="#fff2c0" stroke-width="2.2"/>
+    <circle r="133" stroke="#ffad55" stroke-width=".94" fill="none"/>
+    <circle r="130" stroke="#fff5c8" stroke-width="1.2" fill="none"/>
+    <circle r="155" stroke="#ffe09c" stroke-width="1" fill="none" opacity=".82" stroke-dasharray="111 6 59 24 13 21 92"/>
+    <g fill="none" stroke="url(#orbit-flame)">
+      <use xlink:href="#orbit-cross" stroke-width="45" opacity=".41" filter="url(#orbit-blur)"/>
+      <use xlink:href="#orbit-cross" stroke-width="18" opacity=".94" filter="url(#orbit-fine)"/>
+      <use xlink:href="#orbit-cross" stroke-width="7"/>
+      <use xlink:href="#orbit-cross" stroke-width="2" transform="scale(1 .83)"/>
+      <use xlink:href="#orbit-cross" stroke-width="1.3" transform="scale(.91 .7)"/>
+      <use xlink:href="#orbit-cross" stroke-width="2" transform="scale(1.15 1.23)"/>
+      <use xlink:href="#orbit-cross" stroke-width="1.2" transform="scale(1.08 1.37)"/>
+      <path stroke-width="2" d="M-420 5Q-342 67-72 60M12 57C144 65 367 42 414 1M-347 15Q-128 39 152 26M54 32Q279 30 350 12"/>
+      <path stroke-width="1.3" d="M-375-14Q-470 16-238 44M-271 58Q-147 72-44 65M39 63Q177 64 256 48M285 40Q505 12 388-12"/>
+      <path stroke-width="2.4" opacity=".73" d="M-206-18Q-256 37 35 35M220-20Q275 17 124 28M-348 18Q-48 77 302 28"/>
+    </g>
+    <path d="M-404-3C-364 27-196 23-8 25S364 28 398-5C413 33 281 52 6 57S-420 24-404-3" fill="url(#orbit-heat)" opacity=".7"/>
+    <path d="M-282 26Q-100 56 261 28Q-58 60-282 26" fill="#fffde5"/>
+    <path d="M-250 26Q-196 31-143 32M-153 48Q-123 52-71 52M-78 40Q-52 42 81 40M148 37Q243 32 256 27M-100-132Q-61-161-8-164" stroke-width="2.3" fill="none" stroke="#fffbed" stroke-linecap="round"/>
+  </g>
+  <g>
+    <path d="M-24 740H770C1310 740 1640 527 1230 303C1661 533 1324 786 770 786H-24Z" fill="url(#orbit-truss)"/>
+    <path d="M-24 652H770C1230 652 1535 541 1230 303C1640 527 1310 740 770 740H-24Z" fill="url(#orbit-deck)"/>
+    <path d="M-24 652H770C1230 652 1535 541 1230 303C1640 527 1310 740 770 740H-24Z" fill="url(#orbit-floor)"/>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path stroke="#2390ba" stroke-width="2" d="M-30 794H770C1326 794 1667 535 1230 303" opacity=".51"/>
+      <path stroke="#53ecff" stroke-width="2" d="M-30 783H770C1324 783 1660 532 1230 303" opacity=".61"/>
+      <path stroke="#5cd5fc" stroke-width="1.5" d="M-30 766H770C1315 766 1649 530 1230 303" opacity=".68"/>
+      <path stroke="#10b2c7" stroke-width="4" d="M-30 754H770C1312 754 1642 529 1230 303" opacity=".7"/>
+      <path stroke="#056199" stroke-width="3" opacity=".7" d="M35 740L72 781H211L248 740M263 740L300 781H449L486 740M501 740L538 781H685L722 740M743 740L780 781L904 777L933 732M944 730L982 769L1088 748L1099 709M1108 708L1140 734L1221 701L1224 665M1232 662L1260 681L1316 642L1319 612"/>
+      <path stroke="#7dcfef" stroke-width="1.25" opacity=".55" d="M34 745L67 780H155M261 745L294 780H378M499 745L532 780H614M740 745L773 781L832 780M934 735L973 772L1043 760M1104 714L1136 740L1183 722M1235 668L1259 686L1284 669"/>
+      <g stroke="#2478b3" stroke-width="2" opacity=".88">
+        <path d="M80 652L-3 740M230 652L179 740M380 652L361 740M530 652L543 740M680 652L725 740M836 651L905 734M963 645L1037 718M1063 633L1141 696M1145 618L1226 665M1208 599L1287 633M1256 579L1331 601M1294 553L1361 567M1321 528L1382 534M1337 505L1390 502M1344 480L1389 473M1346 456L1383 445M1341 435L1374 423M1334 413L1362 402M1324 393L1346 382"/>
+      </g>
+      <use xlink:href="#orbit-near" stroke="#1edcfb" stroke-width="26" opacity=".6" filter="url(#orbit-blur)"/>
+      <use xlink:href="#orbit-far" stroke="#0bf4ff" stroke-width="24" opacity=".46" filter="url(#orbit-blur)"/>
+      <use xlink:href="#orbit-line" stroke="#63f7ff" stroke-width="15" opacity=".51" filter="url(#orbit-blur)"/>
+      <path stroke="#52f4ff" stroke-width="1.6" opacity=".76" d="M-24 665H770C1244 665 1551 539 1230 303M-24 674H770C1251 674 1560 536 1230 303M-24 708H770C1281 708 1598 531 1230 303M-24 728H770C1299 728 1623 529 1230 303"/>
+      <use xlink:href="#orbit-far" stroke="#48ccf8" stroke-width="8"/>
+      <use xlink:href="#orbit-far" stroke="#b9ffff" stroke-width="2.2"/>
+      <use xlink:href="#orbit-near" stroke="#58e9ff" stroke-width="10"/>
+      <use xlink:href="#orbit-near" stroke="#eeffff" stroke-width="3"/>
+      <use xlink:href="#orbit-line" stroke="#d2fbff" stroke-width="2" opacity=".97"/>
+      <path d="M-24 688H770C1267 688 1576 535 1230 303" stroke="#f4ffff" opacity=".86" stroke-width="1.8" stroke-dasharray="120 61 120 61 120 61 120 61 115 54 98 52 86 46 73 39 51 25 38 15 29 15 25 17 16 12 14 11 12 12 10 8 6 7 4 4 4 4 4 4 4 3 4 3"/>
+      <path d="M-24 716H770C1289 716 1609 531 1230 303" stroke="#99ecff" opacity=".56" stroke-width="3" stroke-dasharray="3 31"/>
+      <g stroke="url(#orbit-pulse)">
+        <path stroke-width="4" d="M-16 710L293 709.5M-20 669L188 668.5M120 730L368 729.5M674 734Q822 733 968 719M1033 632Q1214 616 1287 552M790 681Q936 678 1091 650"/>
+        <path stroke-width="1.3" d="M-58 754L279 753.6M-22 628L194 628.5M-8 607L112 607.5M110 813L446 813.5M560 816Q966 826 1217 720M-54 805L322 805.5"/>
+      </g>
+      <path d="M969 700C1260 655 1586 551 1230 303" stroke="#70fcff" stroke-width="2" opacity=".5"/>
+      <path d="M1243 311Q1412 408 1398 513M1422 474Q1429 433 1354 370" stroke="#57e4fc" opacity=".3"/>
+    </g>
+    <use xlink:href="#orbit-flare" transform="translate(968 719) scale(1.7 .58)"/>
+    <use xlink:href="#orbit-flare" transform="translate(188 669) scale(1.5 .46)"/>
+    <use xlink:href="#orbit-flare" transform="translate(1230 303) rotate(-15) scale(.83)"/>
+  </g>
+</svg>

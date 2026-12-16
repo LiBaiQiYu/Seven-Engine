@@ -79,6 +79,8 @@ export {
   createPointLight,
   createSpotLight,
 } from './lighting';
+export { packDiskDensity, packKerrVolume } from './sky-backdrops';
+export type { SeascapeConfig, SingularitySkyConfig } from './sky-backdrops';
 
 export {
   type DrawDebugLinesCommand,

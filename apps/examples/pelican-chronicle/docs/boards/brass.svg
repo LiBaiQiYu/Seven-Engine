@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1600 900" width="1600" height="900">
+<title>轮轴之城 · 西斜的光穿过铸铁桥廊</title>
+<defs>
+  <linearGradient id="brass-sky" x2="0" y2="1">
+    <stop stop-color="#985c48"/><stop offset=".28" stop-color="#f6b85e"/><stop offset=".58" stop-color="#ffe9ac"/><stop offset="1" stop-color="#a76d46"/>
+  </linearGradient>
+  <radialGradient id="brass-sun"><stop stop-color="#fffde1"/><stop offset=".28" stop-color="#ffefac" stop-opacity=".93"/><stop offset=".66" stop-color="#ffe492" stop-opacity=".4"/><stop offset="1" stop-color="#fff5b9" stop-opacity="0"/></radialGradient>
+  <linearGradient id="brass-steel"><stop stop-color="#211e29"/><stop offset=".26" stop-color="#613d31"/><stop offset=".4" stop-color="#936043"/><stop offset=".43" stop-color="#422d2e"/><stop offset=".74" stop-color="#312630"/><stop offset=".96" stop-color="#765039"/><stop offset="1" stop-color="#fac670"/></linearGradient>
+  <linearGradient id="brass-wheel" x1=".15" y1="0" x2=".76" y2=".9"><stop stop-color="#ffd981"/><stop offset=".22" stop-color="#b46a33"/><stop offset=".44" stop-color="#ffcc69"/><stop offset=".63" stop-color="#d39449"/><stop offset="1" stop-color="#92502c"/></linearGradient>
+  <linearGradient id="brass-brick" x2="0" y2="1"><stop stop-color="#392633"/><stop offset=".33" stop-color="#8e4834"/><stop offset="1" stop-color="#512b2b"/></linearGradient>
+  <linearGradient id="brass-smoke" x1="0" y1="1" x2=".6" y2="0"><stop stop-color="#ffedc1" stop-opacity=".86"/><stop offset=".56" stop-color="#fff7d4" stop-opacity=".62"/><stop offset="1" stop-color="#fff4c9" stop-opacity=".12"/></linearGradient>
+  <linearGradient id="brass-beam" x1=".9" y1=".12" x2=".14" y2="1"><stop stop-color="#fff4b4" stop-opacity=".38"/><stop offset="1" stop-color="#fff5be" stop-opacity="0"/></linearGradient>
+  <linearGradient id="brass-deck"><stop stop-color="#92603c"/><stop offset=".19" stop-color="#dfa859"/><stop offset=".5" stop-color="#fbda8a"/><stop offset=".77" stop-color="#bd7b45"/><stop offset="1" stop-color="#855739"/></linearGradient>
+  <pattern id="brass-bond" width="52" height="24" patternUnits="userSpaceOnUse"><path d="M0 1H52M0 13H52M12 1V13M38 13V25" stroke="#241923" opacity=".6" fill="none" stroke-width="2"/><path d="M0 3H51M0 15H51" stroke="#e9ae70" stroke-opacity=".26"/></pattern>
+  <pattern id="brass-windows" width="15" height="29" patternUnits="userSpaceOnUse"><path d="M2 25V9Q7 1 12 9V25Z" fill="#ffdc8e"/><path d="M7 7V25M2 15H12" stroke="#975843" stroke-width="1.6"/></pattern>
+  <pattern id="brass-iron" width="70" height="72" patternUnits="userSpaceOnUse"><path d="M3 2V70M35 0V70M67 0V70M3 0L67 70M67 0L3 70" stroke="#52312d" stroke-width="3" fill="none"/><circle cx="35" cy="35" r="6" fill="#d99b53" stroke="#512d28" stroke-width="2"/></pattern>
+  <pattern id="brass-stones" width="135" height="34" patternUnits="userSpaceOnUse" patternTransform="skewX(-36)">
+    <path d="M0 0H135M0 17H135M36 0V17M100 17V34" stroke="#643934" opacity=".56" stroke-width="1.5" fill="none"/>
+    <path d="M4 2H33M43 2H132M71 19H99M104 19H135M0 19H64" stroke="#ffe1a4" opacity=".68" fill="none"/>
+  </pattern>
+  <g id="brass-factory">
+    <path d="M0 150V55L22 46V29H33V44L52 40V60L97 40V60L131 43L134 -26H146L150 42H165L169 3H179L182 55H196V150Z"/>
+    <path d="M131 -27H149M166 3H182M128 19H151M166 29H181" stroke="currentColor" stroke-width="5"/>
+    <path d="M6 79H191V141H6Z" fill="url(#brass-windows)" opacity=".55"/>
+  </g>
+  <g id="brass-spoke">
+    <path d="M-20 -42L-11 -168L-27 -193H27L11 -168L20 -42Z"/>
+    <path d="M-4 -61L0 -161L5 -61Z" fill="#442528"/>
+  </g>
+  <g id="brass-gear">
+    <g fill="none" stroke="#31232b">
+      <circle r="194" stroke-width="41"/><circle r="217" stroke-width="36" stroke-dasharray="20.8 21.8"/>
+    </g>
+    <g fill="url(#brass-wheel)" stroke="#41272a" stroke-width="5">
+      <use xlink:href="#brass-spoke"/><use xlink:href="#brass-spoke" transform="rotate(45)"/><use xlink:href="#brass-spoke" transform="rotate(90)"/><use xlink:href="#brass-spoke" transform="rotate(135)"/><use xlink:href="#brass-spoke" transform="rotate(180)"/><use xlink:href="#brass-spoke" transform="rotate(225)"/><use xlink:href="#brass-spoke" transform="rotate(270)"/><use xlink:href="#brass-spoke" transform="rotate(315)"/>
+      <circle r="58"/><circle r="35" fill="#694131"/><path d="M-21 0L-11 -18H11L21 0L11 18H-11Z"/>
+    </g>
+    <g fill="none">
+      <circle r="193" stroke="url(#brass-wheel)" stroke-width="33"/>
+      <circle r="217" stroke="url(#brass-wheel)" stroke-width="26" stroke-dasharray="16 26.608"/>
+      <circle r="184" stroke="#75432d" stroke-width="3"/>
+      <circle r="204" stroke="#ffeea7" stroke-width="2"/>
+      <circle r="193" stroke="#633d2f" stroke-linecap="round" stroke-width="6" stroke-dasharray=".1 37.8"/>
+      <circle r="46" stroke="#452b28" stroke-width="7" stroke-linecap="round" stroke-dasharray=".1 36"/>
+    </g>
+  </g>
+  <g id="brass-column">
+    <path d="M-32 0H32V620H-32Z" fill="url(#brass-steel)" stroke="#2a1f28" stroke-width="5"/>
+    <path d="M-22 46V488M19 46V488M25 46V488M-9 46V488" stroke="#d9944b" opacity=".67" stroke-width="3"/>
+    <path d="M-47 0L-49 15L-35 34H35L49 15L47 0ZM-51 643V574L-39 551L-35 513H35L39 551L51 574V643Z" fill="url(#brass-steel)" stroke="#2c1e24" stroke-width="5"/>
+    <path d="M-40 37H40M-36 48H36M-40 504H40M-45 519H45M-47 556H47M-58 586H58M-60 629H60" stroke="#ce8846" stroke-width="7"/>
+    <path d="M-19 68V474" stroke="#edb66a" stroke-width="6" stroke-linecap="round" stroke-dasharray=".1 32"/>
+  </g>
+  <g id="brass-lantern">
+    <circle cy="45" r="142" fill="url(#brass-sun)" opacity=".78"/>
+    <path d="M0 -255V-21M-8 -20Q0 -38 8 -20L11 -11L41 6L31 12H-31L-41 6L-11 -11Z" stroke="#37222a" stroke-width="5" fill="url(#brass-steel)"/>
+    <path d="M-31 13L-19 81L0 94L19 81L31 13L0 20Z" fill="#ffec94" stroke="#603826" stroke-width="4"/>
+    <path d="M0 20V88L16 78L26 18Z" fill="#fffddb"/>
+    <path d="M-32 13L-10 23H11L32 13M-10 23L-6 85M10 23L6 85M-18 79L0 88L18 79L0 106Z" stroke="#6b4029" stroke-width="3" fill="none"/>
+    <circle cy="108" r="5" fill="#351f27"/>
+  </g>
+  <g id="brass-arch">
+    <path d="M-265 182A265 159 0 0 1 265 182" stroke="#221c27" stroke-width="60" fill="none"/>
+    <path d="M-265 182A265 159 0 0 1 265 182" stroke="#d88a49" stroke-width="34" stroke-dasharray="21 4" fill="none"/>
+    <path d="M-265 182A265 159 0 0 1 265 182" stroke="#71382f" stroke-width="28" stroke-dasharray="18 7" fill="none"/>
+    <path d="M-28 -4L-16 52H16L28 -4Z" stroke="#361d25" fill="#b16e3c" stroke-width="5"/>
+  </g>
+</defs>
+<rect width="1600" height="900" fill="url(#brass-sky)"/>
+<circle cx="910" cy="234" r="525" fill="url(#brass-sun)"/>
+<g fill="#fff4c2" opacity=".52">
+  <path d="M154 250L258 230L369 228L435 214L544 211L412 223L383 238Z"/>
+  <path d="M617 280L844 243L859 245L1040 233L1060 248L1329 234L1192 262L930 267L815 260Z"/>
+  <path d="M812 186L932 157L1113 139L1157 115L1461 80L1377 164L1165 173L1026 157Z"/>
+</g>
+<circle cx="915" cy="250" r="69" fill="#fffbd2"/>
+<g fill="#b87c47" color="#b87c47" opacity=".36">
+  <use xlink:href="#brass-factory" transform="translate(70 390) scale(1.3)"/>
+  <use xlink:href="#brass-factory" transform="translate(315 470) scale(.85)"/>
+  <use xlink:href="#brass-factory" transform="translate(445 418) scale(1.3)"/>
+  <use xlink:href="#brass-factory" transform="translate(698 457)"/>
+  <use xlink:href="#brass-factory" transform="translate(864 349) scale(1.8)"/>
+  <path d="M603 381Q562 365 548 381Q519 349 474 366Q419 344 389 371Q469 370 512 390L606 393Z"/>
+  <path d="M828 422Q811 392 783 399Q764 382 751 394Q712 355 662 377Q599 352 520 361Q627 370 673 398L726 402Q750 421 828 422Z"/>
+</g>
+<g fill="#945839" color="#945839" opacity=".65">
+  <use xlink:href="#brass-factory" transform="translate(-20 377) scale(2)"/>
+  <use xlink:href="#brass-factory" transform="translate(322 527) scale(1.2)"/>
+  <use xlink:href="#brass-factory" transform="translate(537 526) scale(1.1)"/>
+  <use xlink:href="#brass-factory" transform="translate(799 421) scale(1.8)"/>
+  <path d="M922 600V410H925V346L955 291L961 228L968 291L998 346V405L1005 414V600Z"/>
+  <path d="M917 345H1003M920 406H1003" stroke="#784933" stroke-width="9"/>
+  <circle cx="961" cy="376" r="24" fill="#fbd08a" stroke="#633528" stroke-width="6"/>
+  <path d="M949 361L961 376L976 366" stroke="#6e3928" stroke-width="3" fill="none"/>
+</g>
+<path d="M0 676V529Q235 463 457 555T851 529L1132 465L1600 558V690H0Z" fill="#d0894b" opacity=".31"/>
+<circle cx="530" cy="392" r="432" fill="url(#brass-sun)" opacity=".55"/>
+<path d="M10 0H342L731 660L0 659ZM99 0H1273L891 645L731 660Z" fill="url(#brass-beam)" opacity=".34"/>
+<g fill="#463132" stroke="#2e2026" stroke-width="6">
+  <path d="M1156 0H1600V702H1551V137H1353V645H1165Z"/>
+  <path d="M1595 254Q1469 176 1295 242L1285 190Q1449 112 1604 176ZM-34 290L236 36H295L-10 363Z"/>
+</g>
+<use xlink:href="#brass-gear" transform="translate(1500 333) rotate(13) scale(1.38)"/>
+<use xlink:href="#brass-gear" transform="translate(1247 596) rotate(26) scale(.39)"/>
+<path d="M1246 630Q1246 150 1080 39L1560 -8L1321 468Z" fill="#342629"/>
+<use xlink:href="#brass-column" transform="translate(1345 29)"/>
+<path d="M-5 0H1607V113H1354Q1324 357 1240 472L1204 446C1170 156 948 67 711 67S248 206 185 470H50V384L-5 348Z" fill="#2d242a"/>
+<path d="M-13 33H1620M0 46H1600" stroke="#bb7540" stroke-width="5"/>
+<path d="M115 500C135 -135 1206 -135 1262 500" stroke="#754731" stroke-width="99" fill="none"/>
+<path d="M115 500C135 -135 1206 -135 1262 500" stroke="#251f27" stroke-width="83" fill="none"/>
+<path d="M115 500C135 -135 1206 -135 1262 500" stroke="#955b37" stroke-width="65" stroke-dasharray="5 27" fill="none"/>
+<path d="M166 490C213 -72 1162 -67 1218 494" stroke="#d79852" stroke-width="11" fill="none"/>
+<path d="M173 500C217 -57 1153 -52 1211 501" stroke="#ffe38b" stroke-width="3" fill="none"/>
+<path d="M67 496C77 -183 1260 -193 1311 497" fill="none" stroke="#efb75d" stroke-width="4"/>
+<path d="M115 500C135 -135 1206 -135 1262 500" stroke="#db9950" stroke-width="7" stroke-linecap="round" stroke-dasharray=".1 31.9" fill="none"/>
+<path d="M63 72H335L291 108H64ZM1093 79H1600V105H1136Z" fill="url(#brass-wheel)"/>
+<path d="M441 0L594 0L128 632H-64ZM609 0L661 0L361 687H200ZM867 0H1000L626 670H338Z" fill="url(#brass-beam)" opacity=".76"/>
+<use xlink:href="#brass-column" transform="translate(111 21)"/>
+<use xlink:href="#brass-column" transform="translate(1252 23)"/>
+<use xlink:href="#brass-gear" transform="translate(52 495) scale(.93)"/>
+<use xlink:href="#brass-gear" transform="translate(1096 532) rotate(12) scale(.67)"/>
+<use xlink:href="#brass-gear" transform="translate(1261 356) rotate(5) scale(.415)"/>
+<use xlink:href="#brass-lantern" transform="translate(279 259) scale(1.08)"/>
+<use xlink:href="#brass-lantern" transform="translate(1052 196) scale(1.10)"/>
+<use xlink:href="#brass-lantern" transform="translate(1433 183) scale(1.57)"/>
+<g fill="none" stroke-linejoin="round">
+  <path d="M1608 547H1480Q1442 547 1442 508V466H1400M1608 620H1148Q1108 620 1108 587V568Q1108 540 1083 540H1016" stroke="#392129" stroke-width="29"/>
+  <path d="M1608 542H1480Q1442 542 1442 503V461H1400M1608 615H1148Q1108 615 1108 582V563Q1108 535 1083 535H1016" stroke="#b66734" stroke-width="16"/>
+  <path d="M1608 537H1480Q1442 537 1442 498V456H1400M1608 610H1148Q1108 610 1108 577V558Q1108 530 1083 530H1016" stroke="#f6bb64" stroke-width="4"/>
+  <path d="M1017 517V556M1035 517V556M1400 442V485M1384 442V485" stroke="#3c2a29" stroke-width="9"/>
+</g>
+<g fill="url(#brass-smoke)">
+  <path d="M1016 531Q985 528 966 502Q977 456 923 454Q919 419 878 424Q915 365 850 351Q824 314 787 338Q741 318 723 342Q802 355 785 396Q738 436 794 470Q787 497 827 505Q835 552 901 538Q951 563 1016 542Z"/>
+  <path d="M1381 457Q1345 457 1347 423Q1338 373 1307 396Q1270 380 1252 410Q1194 406 1202 447Q1127 477 1178 512Q1229 521 1242 487Q1298 512 1320 470Q1354 479 1381 469Z"/>
+</g>
+<path d="M0 578H1600V664H0Z" fill="url(#brass-iron)" opacity=".68"/>
+<path d="M0 579H1600M0 659H1600" stroke="#4e302d" stroke-width="12"/>
+<path d="M0 572H1600M0 587H1600M0 650H1600" stroke="#ffcd7e" stroke-width="3"/>
+<path d="M0 666H1600V754H0Z" fill="url(#brass-deck)"/>
+<path d="M0 666H1600V750H0Z" fill="url(#brass-stones)"/>
+<path d="M0 665H262L201 750H0ZM958 665H995L942 750H881ZM1138 665H1398L1371 750H1067ZM1458 665H1600V750H1412Z" fill="#4d2d2b" opacity=".39"/>
+<path d="M0 742H1600V900H0Z" fill="#281e26"/>
+<path d="M0 746H1600V900H1573A246 116 0 0 0 1082 900H1054A254 116 0 0 0 546 900H516A249 116 0 0 0 18 900H0Z" fill="url(#brass-brick)"/>
+<path d="M0 746H1600V900H0Z" fill="url(#brass-bond)"/>
+<use xlink:href="#brass-arch" transform="translate(268 775)"/>
+<use xlink:href="#brass-arch" transform="translate(800 775)"/>
+<use xlink:href="#brass-arch" transform="translate(1332 775)"/>
+<path d="M0 757H1600" stroke="#261e25" stroke-width="28"/>
+<path d="M0 741H1600M0 770H1600" stroke="#df9851" stroke-width="5"/>
+<path d="M0 755H1600" stroke="#af7143" stroke-width="6" stroke-linecap="round" stroke-dasharray=".1 30"/>
+<g fill="#fff5b2"><circle cx="204" cy="455" r="3"/><circle cx="320" cy="408" r="2"/><circle cx="290" cy="505" r="4"/><circle cx="1013" cy="401" r="3"/><circle cx="862" cy="466" r="2"/><circle cx="878" cy="351" r="3"/><circle cx="935" cy="409" r="4"/><circle cx="1184" cy="306" r="3"/><circle cx="1170" cy="329" r="2"/><circle cx="105" cy="181" r="3"/><circle cx="247" cy="354" r="2"/><circle cx="1094" cy="352" r="3"/><circle cx="385" cy="257" r="3"/><circle cx="507" cy="189" r="2"/></g>
+</svg>

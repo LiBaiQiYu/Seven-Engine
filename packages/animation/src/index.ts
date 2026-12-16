@@ -30,6 +30,7 @@ export {
 } from './pose';
 export { SkeletonInstance } from './skeleton-instance';
 export { CpuSkinner } from './skinner';
+export { TwoBoneIK2D } from './two-bone-ik-2d';
 export {
   type AnimationStateDefinition,
   AnimationStateMachine,

@@ -204,6 +204,7 @@ export class PostPass {
     d[15] = h;
     d[16] = c.lutSize ?? 16;
     d[17] = a ? (c.lutIntensity ?? 1) : 0;
+    d[19] = c.paperSketch ?? 0;
     d[18] = b ? (c.lutBlend ?? 0) : 0;
     const field = distortion && this.store.framebuffers.get(distortion.target.id);
     this.warped = this.target(this.warped, w, h, hdr, !!field);

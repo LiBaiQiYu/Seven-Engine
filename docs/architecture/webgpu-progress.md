@@ -4,6 +4,8 @@
 
 ## 交接与恢复
 
+2026-12-16 新增[鹈鹕骑行纪元](../../apps/examples/pelican-ride/README.md)，该示例默认优先 WebGPU，保留 WebGL2 回退。变更见 ADR-0075 至 0080。涉及墨场、海面、星环、蒙皮或后处理时追加运行 `pnpm demo:ride:build` 和 `pnpm test:ride`，覆盖五章逐帧对照、循环、上下文恢复和交互。详见[最新记忆](./URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md)。
+
 2026-12-14，分支 `codex/webgpu-iteration`。第 30 至 36 轮已提交到 `48ea5ce`，第 37 至 40 轮见 ADR-0065 至 0068 和下方验证记录。跨设备开发请确认本地包含这些文件。新环境使用 Node.js 22+ 和 pnpm 10+，依次运行 `pnpm install --frozen-lockfile`、`pnpm verify` 和 `pnpm demo:parity`。继续前检查分支、工作区和在途任务，保留现有修改。不要自动提交、推送、合并或切换分支。
 
 地形运行时编辑见 [ADR-0071](../adr/0071-terrain-submissions.md) 与[双后端验收记录](../development/ure-0003-terrain-submissions.md)。修改竞技场或第七世界的地形提交时运行 `pnpm test:terrain-edits`。

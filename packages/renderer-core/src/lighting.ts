@@ -1,3 +1,4 @@
+import type { SeascapeConfig, SingularitySkyConfig } from './sky-backdrops';
 import { type ColorLike, Matrix4, type Vec3Like, Vector3 } from '@ure/math';
 import type { DebugViewMode, PostProcessConfig, RefractionConfig, TextureHandle } from './handles';
 import { type LightProbeGiConfig, createDefaultLightProbeGiConfig } from './light-probes';
@@ -109,6 +110,10 @@ export interface IShadowProjectionStrategy {
 }
 
 export interface SkyConfig {
+  /** When present with a positive aspect and radius, takes precedence over seascape. */
+  singularity?: SingularitySkyConfig | undefined;
+  /** Omit both backdrops for the normal world-space sky dome (ADR-0076). */
+  seascape?: SeascapeConfig | undefined;
   enabled: boolean;
   readonly zenithColor: ColorLike;
   readonly horizonColor: ColorLike;

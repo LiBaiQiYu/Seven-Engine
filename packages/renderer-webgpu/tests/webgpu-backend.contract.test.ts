@@ -43,6 +43,72 @@ function createZeroToOneCamera(): RenderCameraView {
 }
 
 describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks', () => {
+  it('updates sea travel independently and clears both sky backdrops on returning to the dome', () => {
+    const { device, context } = createMockWebGpuDevice();
+    const uniforms: Float32Array[] = [];
+    const lenses: Float32Array[] = [];
+    device.queue.writeBuffer = (_buffer, _offset, data) => {
+      if (data instanceof Float32Array && data.length === 860) {
+        uniforms.push(data.slice(44, 50));
+        lenses.push(data.slice(52, 60));
+      }
+    };
+    const backend = new WebGPUBackend({ device, context });
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+    const env = renderer.environment;
+    env.sky.enabled = true;
+    env.postProcess.enabled = env.shadows.enabled = false;
+    const camera = createZeroToOneCamera();
+    const viewport = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.balanced,
+    );
+    try {
+      const sea = {
+        aspect: 4 / 3,
+        horizon: 0.42,
+        sunX: 0.65,
+        sunHeight: 0.22,
+        seconds: 1,
+        drift: 3,
+      };
+      env.sky.seascape = sea;
+      renderer.renderFrame(camera, viewport, []);
+      sea.seconds = 2;
+      renderer.renderFrame(camera, viewport, []);
+      env.sky.seascape = undefined;
+      env.sky.singularity = {
+        aspect: 4 / 3,
+        centerX: 0.7,
+        centerY: 0.3,
+        radius: 0.16,
+        angle: 0.2,
+        seconds: 66,
+        drift: 0.25,
+        strength: 1,
+      };
+      renderer.renderFrame(camera, viewport, []);
+      env.sky.singularity = undefined;
+      renderer.renderFrame(camera, viewport, []);
+      expect(lenses).toEqual([
+        new Float32Array(8),
+        new Float32Array(8),
+        new Float32Array([4 / 3, 0.7, 0.3, 0.16, 0.2, 66, 0.25, 1]),
+        new Float32Array(8),
+      ]);
+      expect(uniforms).toEqual([
+        new Float32Array([4 / 3, 0.42, 0.65, 0.22, 1, 3]),
+        new Float32Array([4 / 3, 0.42, 0.65, 0.22, 2, 3]),
+        new Float32Array(6),
+        new Float32Array(6),
+      ]);
+    } finally {
+      renderer.dispose();
+      backend.dispose();
+    }
+  });
+
   it('binds a cached line pipeline, isolates batches and rebuilds after device loss', () => {
     const { device, context, spy } = createMockWebGpuDevice();
     const backend = new WebGPUBackend({ device, context });

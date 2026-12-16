@@ -1,3 +1,4 @@
+import { packDiskDensity, packKerrVolume } from '@ure/renderer-core';
 import type { DrawSkyCommand } from '@ure/renderer-core';
 import type { GlBuiltInResources } from './gl-programs';
 import type { GlStateAndResources } from './gl-state';
@@ -84,6 +85,38 @@ export function executeSkyPass(
 
   const env = command.environment;
   const sky = env.sky;
+  const lens = sky.singularity;
+  gl.uniform4f(
+    getCachedUniformLocation(gl, prog, 'u_lens'),
+    lens?.aspect ?? 0,
+    lens?.centerX ?? 0,
+    lens?.centerY ?? 0,
+    lens?.radius ?? 0,
+  );
+  gl.uniform4f(
+    getCachedUniformLocation(gl, prog, 'u_flow'),
+    lens?.angle ?? 0,
+    lens?.seconds ?? 0,
+    lens?.drift ?? 0,
+    lens?.strength ?? 0,
+  );
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_spin'), lens?.spin ?? 0);
+  const hasDisk = packKerrVolume(scratch.disk, 0, lens?.volume, lens?.intensity)
+    ? 2
+    : packDiskDensity(scratch.disk, 0, lens?.density)
+      ? 1
+      : 0;
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasDisk'), hasDisk);
+  if (hasDisk) gl.uniform4fv(getCachedUniformLocation(gl, prog, 'u_disk[0]'), scratch.disk);
+  const sea = sky.seascape;
+  gl.uniform4f(
+    getCachedUniformLocation(gl, prog, 'u_seascape'),
+    sea?.aspect ?? 0,
+    sea?.horizon ?? 0,
+    sea?.sunX ?? 0,
+    sea?.sunHeight ?? 0,
+  );
+  gl.uniform2f(getCachedUniformLocation(gl, prog, 'u_travel'), sea?.seconds ?? 0, sea?.drift ?? 0);
   gl.uniformMatrix4fv(
     getCachedUniformLocation(gl, prog, 'u_invViewProjection'),
     false,

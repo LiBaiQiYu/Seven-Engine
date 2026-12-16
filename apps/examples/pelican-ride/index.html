@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>鹈鹕骑行纪元 · Seven Engine</title>
+    <link rel="icon" href="./src/art/sun.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body data-state="loading">
+    <canvas id="surface" aria-label="鹈鹕骑行侧视动画"></canvas>
+    <div id="status" role="status">正在装配车轮…</div>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 52 52" aria-hidden="true">
+          <circle cx="26" cy="26" r="21" stroke-dasharray="1 6.33" stroke-width="6" />
+          <circle cx="26" cy="26" r="15.5" />
+          <path d="M41 25c0 12-21 15-22 1-1-9 12-10 12-2 0 4-5 4-5 1" />
+        </svg>
+        <div>
+          <h1>鹈鹕骑行纪元</h1>
+          <small>PELICAN CHRONICLE</small>
+        </div>
+      </div>
+      <nav aria-label="切换时代">
+        <button id="rock" aria-pressed="true"><i>Ⅰ</i>远古岩画</button>
+        <button id="ink" aria-pressed="false"><i>Ⅱ</i>水墨长卷</button>
+        <button id="brass" aria-pressed="false"><i>Ⅲ</i>蒸汽发条</button>
+        <button id="coast" aria-pressed="false"><i>Ⅳ</i>海岸公路</button>
+        <button id="orbit" aria-pressed="false"><i>Ⅴ</i>星环奇点</button>
+      </nav>
+    </header>
+    <footer>
+      <div class="tools">
+        <button id="play" aria-label="暂停" title="暂停或播放 (P)">
+          <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+            <path id="pause-icon" d="M6 4h4v16H6zm8 0h4v16h-4z" />
+            <path id="play-icon" d="M6 3v18l15-9z" />
+          </svg>
+        </button>
+        <button id="step" aria-label="逐帧" title="前进一帧 (.)">
+          <svg viewBox="0 0 24 24"><path d="M5 5v14l11-7zM19 5v14" /></svg>
+        </button>
+        <button id="slow" aria-pressed="false" title="四分之一速 (S)">¼×</button>
+        <label id="rate-label" for="rpm">踏频</label>
+        <input id="rpm" aria-label="目标踏频" type="range" min="0" max="96" value="48" />
+        <span class="number"><b id="reading">48</b> <span id="rate-unit">RPM</span></span>
+      </div>
+      <div class="options">
+        <span id="backend"></span>
+        <button id="restart" title="回到起点，恢复巡航踏频 (R)" aria-label="回到起点">
+          <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.6 7M4 4v6h6" /></svg>
+        </button>
+        <button id="clean" title="隐藏界面 (H)，点击画面恢复" aria-label="隐藏界面">
+          <svg viewBox="0 0 24 24">
+            <path d="M2 12q10-15 20 0-10 15-20 0Z" />
+            <circle cx="12" cy="12" r="3.5" />
+          </svg>
+        </button>
+        <button id="full" title="全屏 (F)" aria-label="切换全屏">
+          <svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" /></svg>
+        </button>
+      </div>
+    </footer>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

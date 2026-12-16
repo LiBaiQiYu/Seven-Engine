@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1600 695"><defs>
+  <linearGradient id="brass-sky" x2="0" y2="1">
+    <stop stop-color="#3f3145" /><stop offset=".28" stop-color="#df8341" /><stop offset=".58" stop-color="#ffc974" /><stop offset="1" stop-color="#623a40" />
+  </linearGradient>
+  <radialGradient id="brass-sun"><stop stop-color="#fffde1" /><stop offset=".28" stop-color="#ffefac" stop-opacity=".93" /><stop offset=".66" stop-color="#ffe492" stop-opacity=".4" /><stop offset="1" stop-color="#fff5b9" stop-opacity="0" /></radialGradient>
+  <linearGradient id="brass-beam" x1=".9" y1=".12" x2=".14" y2="1"><stop stop-color="#fff4b4" stop-opacity=".38" /><stop offset="1" stop-color="#fff5be" stop-opacity="0" /></linearGradient>
+  <pattern id="brass-windows" width="15" height="29" patternUnits="userSpaceOnUse"><path d="M2 25V9Q7 1 12 9V25Z" fill="#ffdc8e" /><path d="M7 7V25M2 15H12" stroke="#975843" stroke-width="1.6" /></pattern>
+  <g id="brass-factory">
+    <path d="M0 150V55L22 46V29H33V44L52 40V60L97 40V60L131 43L134 -26H146L150 42H165L169 3H179L182 55H196V150Z" />
+    <path d="M131 -27H149M166 3H182M128 19H151M166 29H181" stroke="currentColor" stroke-width="5" />
+    <path d="M6 79H191V141H6Z" fill="url(#brass-windows)" opacity=".55" />
+  </g>
+  </defs>
+<rect width="1600" height="900" fill="url(#brass-sky)" />
+<circle cx="910" cy="234" r="525" fill="url(#brass-sun)" />
+<g fill="#fff4c2" opacity=".52">
+  <path d="M154 250L258 230L369 228L435 214L544 211L412 223L383 238Z" />
+  <path d="M617 280L844 243L859 245L1040 233L1060 248L1329 234L1192 262L930 267L815 260Z" />
+  <path d="M812 186L932 157L1113 139L1157 115L1461 80L1377 164L1165 173L1026 157Z" />
+</g>
+<circle cx="915" cy="250" r="69" fill="#fffbd2" />
+<g fill="#b87c47" color="#b87c47" opacity=".36">
+  <use xlink:href="#brass-factory" transform="translate(70 390) scale(1.3)" />
+  <use xlink:href="#brass-factory" transform="translate(315 470) scale(.85)" />
+  <use xlink:href="#brass-factory" transform="translate(445 418) scale(1.3)" />
+  <use xlink:href="#brass-factory" transform="translate(698 457)" />
+  <use xlink:href="#brass-factory" transform="translate(864 349) scale(1.8)" />
+  <path d="M603 381Q562 365 548 381Q519 349 474 366Q419 344 389 371Q469 370 512 390L606 393Z" />
+  <path d="M828 422Q811 392 783 399Q764 382 751 394Q712 355 662 377Q599 352 520 361Q627 370 673 398L726 402Q750 421 828 422Z" />
+</g>
+<g fill="#945839" color="#945839" opacity=".65">
+  <use xlink:href="#brass-factory" transform="translate(-20 377) scale(2)" />
+  <use xlink:href="#brass-factory" transform="translate(322 527) scale(1.2)" />
+  <use xlink:href="#brass-factory" transform="translate(537 526) scale(1.1)" />
+  <use xlink:href="#brass-factory" transform="translate(799 421) scale(1.8)" />
+  <path d="M922 600V410H925V346L955 291L961 228L968 291L998 346V405L1005 414V600Z" />
+  <path d="M917 345H1003M920 406H1003" stroke="#784933" stroke-width="9" />
+  <circle cx="961" cy="376" r="24" fill="#fbd08a" stroke="#633528" stroke-width="6" />
+  <path d="M949 361L961 376L976 366" stroke="#6e3928" stroke-width="3" fill="none" />
+</g>
+<path d="M0 676V529Q235 463 457 555T851 529L1132 465L1600 558V690H0Z" fill="#d0894b" opacity=".31" />
+<circle cx="530" cy="392" r="432" fill="url(#brass-sun)" opacity=".55" />
+<path d="M10 0H342L731 660L0 659ZM99 0H1273L891 645L731 660Z" fill="url(#brass-beam)" opacity=".34" />
+</svg>

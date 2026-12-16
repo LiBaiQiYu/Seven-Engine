@@ -39,6 +39,8 @@ uniform vec3 u_sunColor;
 uniform float u_sunIntensity;
 uniform vec3 u_skyZenith;
 uniform vec3 u_skyHorizon;
+uniform highp float u_horizonFade;
+uniform float u_unitsPerMeter;
 uniform vec3 u_skyGround;
 uniform vec3 u_ambientSky;
 uniform vec3 u_ambientGround;
@@ -144,7 +146,7 @@ void main() {
 
   // 1. Multi-Scale Liquid Normals: Gerstner macro + 3-octave asymmetric capillary ripples + live wake field
   vec3 macroN = normalize(v_worldNormal);
-  vec3 detailN = evaluateDetailWaveNormal(v_worldPos.xz, u_waterTime, u_normalDetailScaleA, u_normalDetailScaleB, u_normalScrollA, u_normalScrollB, u_normalDetailStrength, camDist);
+  vec3 detailN = evaluateDetailWaveNormal(v_worldPos.xz, u_waterTime, u_normalDetailScaleA, u_normalDetailScaleB, u_normalScrollA, u_normalScrollB, u_normalDetailStrength, camDist/u_unitsPerMeter);
   vec3 N = blendNormalsWhiteout(macroN, detailN);
 
   if (u_hasNormalMap == 1) {
@@ -349,6 +351,7 @@ void main() {
   if (u_hasSceneColorCopy == 1) {
     finalRgb = mix(rawBg, finalRgb, smoothstep(0.0, 0.11, shoreDepth));
   }
+  if(u_horizonFade>0.0)finalRgb=mix(u_skyHorizon,finalRgb,smoothstep(0.0,u_horizonFade,1.0-v_uv.y));
   finalRgb = applyWorldOverlay(finalRgb, v_worldPos);
   if (u_applyOutputEncoding == 1) {
     finalRgb = applyToneMappingAndGamma(finalRgb, u_toneMappingMode, u_exposure, u_gamma);

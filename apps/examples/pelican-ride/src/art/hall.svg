@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1600 695"><defs>
+  <radialGradient id="brass-sun"><stop stop-color="#fffde1" /><stop offset=".28" stop-color="#ffefac" stop-opacity=".93" /><stop offset=".66" stop-color="#ffe492" stop-opacity=".4" /><stop offset="1" stop-color="#fff5b9" stop-opacity="0" /></radialGradient>
+  <linearGradient id="brass-steel"><stop stop-color="#211e29" /><stop offset=".26" stop-color="#613d31" /><stop offset=".4" stop-color="#936043" /><stop offset=".43" stop-color="#422d2e" /><stop offset=".74" stop-color="#312630" /><stop offset=".96" stop-color="#765039" /><stop offset="1" stop-color="#fac670" /></linearGradient>
+  <linearGradient id="brass-wheel" x1=".15" y1="0" x2=".76" y2=".9"><stop stop-color="#ffd981" /><stop offset=".22" stop-color="#b46a33" /><stop offset=".44" stop-color="#ffcc69" /><stop offset=".63" stop-color="#d39449" /><stop offset="1" stop-color="#92502c" /></linearGradient>
+  <linearGradient id="brass-beam" x1=".9" y1=".12" x2=".14" y2="1"><stop stop-color="#fff4b4" stop-opacity=".38" /><stop offset="1" stop-color="#fff5be" stop-opacity="0" /></linearGradient>
+  <g id="brass-spoke">
+    <path d="M-20 -42L-11 -168L-27 -193H27L11 -168L20 -42Z" />
+    <path d="M-4 -61L0 -161L5 -61Z" fill="#442528" />
+  </g>
+  <g id="brass-gear">
+    <g fill="none" stroke="#31232b">
+      <circle r="194" stroke-width="41" /><circle r="217" stroke-width="36" stroke-dasharray="20.8 21.8" />
+    </g>
+    <g fill="url(#brass-wheel)" stroke="#41272a" stroke-width="5">
+      <use xlink:href="#brass-spoke" /><use xlink:href="#brass-spoke" transform="rotate(45)" /><use xlink:href="#brass-spoke" transform="rotate(90)" /><use xlink:href="#brass-spoke" transform="rotate(135)" /><use xlink:href="#brass-spoke" transform="rotate(180)" /><use xlink:href="#brass-spoke" transform="rotate(225)" /><use xlink:href="#brass-spoke" transform="rotate(270)" /><use xlink:href="#brass-spoke" transform="rotate(315)" />
+      <circle r="58" /><circle r="35" fill="#694131" /><path d="M-21 0L-11 -18H11L21 0L11 18H-11Z" />
+    </g>
+    <g fill="none">
+      <circle r="193" stroke="url(#brass-wheel)" stroke-width="33" />
+      <circle r="217" stroke="url(#brass-wheel)" stroke-width="26" stroke-dasharray="16 26.608" />
+      <circle r="184" stroke="#75432d" stroke-width="3" />
+      <circle r="204" stroke="#ffeea7" stroke-width="2" />
+      <circle r="193" stroke="#633d2f" stroke-linecap="round" stroke-width="6" stroke-dasharray=".1 37.8" />
+      <circle r="46" stroke="#452b28" stroke-width="7" stroke-linecap="round" stroke-dasharray=".1 36" />
+    </g>
+  </g>
+  <g id="brass-column">
+    <path d="M-32 0H32V620H-32Z" fill="url(#brass-steel)" stroke="#2a1f28" stroke-width="5" />
+    <path d="M-22 46V488M19 46V488M25 46V488M-9 46V488" stroke="#d9944b" opacity=".67" stroke-width="3" />
+    <path d="M-47 0L-49 15L-35 34H35L49 15L47 0ZM-51 643V574L-39 551L-35 513H35L39 551L51 574V643Z" fill="url(#brass-steel)" stroke="#2c1e24" stroke-width="5" />
+    <path d="M-40 37H40M-36 48H36M-40 504H40M-45 519H45M-47 556H47M-58 586H58M-60 629H60" stroke="#ce8846" stroke-width="7" />
+    <path d="M-19 68V474" stroke="#edb66a" stroke-width="6" stroke-linecap="round" stroke-dasharray=".1 32" />
+  </g>
+  <g id="brass-lantern">
+    <circle cy="45" r="142" fill="url(#brass-sun)" opacity=".78" />
+    <path d="M0 -255V-21M-8 -20Q0 -38 8 -20L11 -11L41 6L31 12H-31L-41 6L-11 -11Z" stroke="#37222a" stroke-width="5" fill="url(#brass-steel)" />
+    <path d="M-31 13L-19 81L0 94L19 81L31 13L0 20Z" fill="#ffec94" stroke="#603826" stroke-width="4" />
+    <path d="M0 20V88L16 78L26 18Z" fill="#fffddb" />
+    <path d="M-32 13L-10 23H11L32 13M-10 23L-6 85M10 23L6 85M-18 79L0 88L18 79L0 106Z" stroke="#6b4029" stroke-width="3" fill="none" />
+    <circle cy="108" r="5" fill="#351f27" />
+  </g>
+  </defs>
+<g fill="#463132" stroke="#2e2026" stroke-width="6">
+  <path d="M1156 0H1600V702H1551V137H1353V645H1165Z" />
+  <path d="M1595 254Q1469 176 1295 242L1285 190Q1449 112 1604 176ZM-34 290L236 36H295L-10 363Z" />
+</g>
+<use xlink:href="#brass-gear" transform="translate(1500 333) rotate(13) scale(1.38)" />
+<use xlink:href="#brass-gear" transform="translate(1247 596) rotate(26) scale(.39)" />
+<path d="M1246 630Q1246 150 1080 39L1560 -8L1321 468Z" fill="#342629" />
+<use xlink:href="#brass-column" transform="translate(1345 29)" />
+<path d="M-5 0H1607V113H1354Q1324 357 1240 472L1204 446C1170 156 948 67 711 67S248 206 185 470H50V384L-5 348Z" fill="#2d242a" />
+<path d="M-13 33H1620M0 46H1600" stroke="#bb7540" stroke-width="5" />
+<path d="M115 500C135 -135 1206 -135 1262 500" stroke="#754731" stroke-width="99" fill="none" />
+<path d="M115 500C135 -135 1206 -135 1262 500" stroke="#251f27" stroke-width="83" fill="none" />
+<path d="M115 500C135 -135 1206 -135 1262 500" stroke="#955b37" stroke-width="65" stroke-dasharray="5 27" fill="none" />
+<path d="M166 490C213 -72 1162 -67 1218 494" stroke="#d79852" stroke-width="11" fill="none" />
+<path d="M173 500C217 -57 1153 -52 1211 501" stroke="#ffe38b" stroke-width="3" fill="none" />
+<path d="M67 496C77 -183 1260 -193 1311 497" fill="none" stroke="#efb75d" stroke-width="4" />
+<path d="M115 500C135 -135 1206 -135 1262 500" stroke="#db9950" stroke-width="7" stroke-linecap="round" stroke-dasharray=".1 31.9" fill="none" />
+<path d="M63 72H335L291 108H64ZM1093 79H1600V105H1136Z" fill="url(#brass-wheel)" />
+<path d="M441 0L594 0L128 632H-64ZM609 0L661 0L361 687H200ZM867 0H1000L626 670H338Z" fill="url(#brass-beam)" opacity=".76" />
+<use xlink:href="#brass-column" transform="translate(111 21)" />
+<use xlink:href="#brass-column" transform="translate(1252 23)" />
+<use xlink:href="#brass-lantern" transform="translate(279 259) scale(1.08)" />
+<use xlink:href="#brass-lantern" transform="translate(1052 196) scale(1.10)" />
+<use xlink:href="#brass-lantern" transform="translate(1433 183) scale(1.57)" />
+<g fill="none" stroke-linejoin="round">
+  <path d="M1608 547H1480Q1442 547 1442 508V466H1400M1608 620H1148Q1108 620 1108 587V568Q1108 540 1083 540H1016" stroke="#392129" stroke-width="29" />
+  <path d="M1608 542H1480Q1442 542 1442 503V461H1400M1608 615H1148Q1108 615 1108 582V563Q1108 535 1083 535H1016" stroke="#b66734" stroke-width="16" />
+  <path d="M1608 537H1480Q1442 537 1442 498V456H1400M1608 610H1148Q1108 610 1108 577V558Q1108 530 1083 530H1016" stroke="#f6bb64" stroke-width="4" />
+  <path d="M1017 517V556M1035 517V556M1400 442V485M1384 442V485" stroke="#3c2a29" stroke-width="9" />
+</g>
+</svg>

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1600 900">
+<defs>
+  <linearGradient id="coast-sky" x2=".1" y2="1">
+    <stop stop-color="#2f87c3"/><stop offset=".47" stop-color="#78bee8"/><stop offset=".85" stop-color="#c1e8f0"/><stop offset="1" stop-color="#ffefcd"/>
+  </linearGradient>
+  <linearGradient id="coast-water" x2="0" y2="1">
+    <stop stop-color="#559fc1"/><stop offset=".1" stop-color="#4aa7c9"/><stop offset=".36" stop-color="#2a99bb"/><stop offset=".65" stop-color="#167b98"/><stop offset="1" stop-color="#174769"/>
+  </linearGradient>
+  <linearGradient id="coast-surf" x2=".9" y2=".6">
+    <stop stop-color="#268fb4" stop-opacity="0"/><stop offset=".45" stop-color="#49c7c6"/><stop offset=".7" stop-color="#82ddce"/><stop offset="1" stop-color="#dcf2d0"/>
+  </linearGradient>
+  <linearGradient id="coast-cumulus" x2=".1" y2=".98">
+    <stop stop-color="#fffefa"/><stop offset=".5" stop-color="#f8f6e9"/><stop offset="1" stop-color="#d1e7ed"/>
+  </linearGradient>
+  <linearGradient id="coast-deck"><stop stop-color="#4b6c82"/><stop offset=".4" stop-color="#79888b"/><stop offset=".72" stop-color="#868581"/><stop offset="1" stop-color="#385779"/></linearGradient>
+  <linearGradient id="coast-wall" x2="0" y2="1"><stop stop-color="#ffe2af"/><stop offset=".4" stop-color="#eab57b"/><stop offset="1" stop-color="#c4895e"/></linearGradient>
+  <radialGradient id="coast-glow"><stop stop-color="#fffce2" stop-opacity=".72"/><stop offset="1" stop-color="#fffce2" stop-opacity="0"/></radialGradient>
+  <pattern id="coast-sparkle" width="264" height="84" patternUnits="userSpaceOnUse" patternTransform="skewX(21)">
+    <path d="M0 4H34L2 6ZM204 5L264 4V6ZM78 21L150 19L105 23ZM25 66L122 63L87 68H55ZM176 47L202 43L240 44L194 47ZM154 75L199 74L179 77ZM0 38L63 36L37 39Z" fill="#bdede4"/>
+    <path d="M75 31L118 27L161 30ZM117 54L208 52L155 56ZM6 14L63 10L46 14ZM226 18H260L237 20ZM205 67H248L217 71ZM10 80L94 76L73 80Z" fill="#1e6890"/>
+  </pattern>
+  <pattern id="coast-ripples" width="175" height="44" patternUnits="userSpaceOnUse">
+    <path d="M0 7L79 5L52 7H0M111 14L151 12L124 15ZM89 34L172 33L151 35ZM21 28L63 26L41 29Z" fill="#ecffff"/>
+  </pattern>
+  <g id="coast-rock">
+    <path d="M-29 4L2 -20L42 -29L59 -15L77 -19L107 3L76 6L47 14L19 8Z" fill="#335467"/>
+    <path d="M-29 4L2 -20L42 -29L61 -16L31 -17L16 -8L2 -11Z" fill="#dfab71"/>
+    <path d="M20 -11L36 -17L57 -14L37 -9L38 4L17 5Z" fill="#8f8172"/>
+    <path d="M-63 10L-22 1L13 5L-10 8L31 14L73 6L88 8L151 6L133 12L97 10L42 19L-3 17L6 14Z" fill="#f6fbef"/>
+  </g>
+  <g id="coast-pine">
+    <path d="M-2 2L3 -39L-12 -48L-19 -45L-18 -53L3 -43L0 -73L6 -70L7 -55L27 -67L33 -65L8 -51L4 3Z" fill="#4e5143"/>
+    <path d="M-50 -44Q-31 -66 -13 -55Q-8 -65 0 -58Q-9 -70 -29 -66Q-20 -80 -8 -77Q-1 -91 17 -82Q46 -85 51 -69Q72 -70 74 -59L47 -57L33 -61L2 -56L-7 -46L-29 -48Z" fill="#255955"/>
+    <path d="M-31 -65Q-20 -80 -8 -77Q-1 -91 17 -82Q38 -84 48 -73L16 -77L-2 -68L-15 -70ZM-48 -45Q-31 -66 -13 -55L-32 -54Z" fill="#829443"/>
+  </g>
+  <g id="coast-rail">
+    <path d="M-10 0L-14 75H11L13 0Z" fill="#253f55"/>
+    <path d="M-10 0L-14 75H-6L-2 0Z" fill="#e4dbb9"/>
+    <path d="M-19 70H15V76H-19Z" fill="#344954"/>
+  </g>
+  <pattern id="coast-struts" width="152" height="77" y="581" patternUnits="userSpaceOnUse"><use xlink:href="#coast-rail" x="30"/></pattern>
+  <g id="coast-bird"><path d="M-45 -9Q-14 -18 0 -1Q21 -22 46 -17Q17 -13 -1 6Q-15 -9 -45 -9Z" fill="#315673"/></g>
+</defs>
+<rect width="1600" height="405" fill="url(#coast-sky)"/>
+<g fill="#e7f4f6" opacity=".67">
+  <path d="M0 128L71 133L155 147L274 157L416 181L321 175L177 164L67 145L0 150ZM487 136Q626 121 748 72L902 21L783 82L695 101L634 121Z"/>
+  <path d="M580 205L732 190L826 165L920 151L863 179L779 181L751 195L655 202ZM75 216L220 221L258 229L103 224ZM0 37L76 64L149 86L47 64L0 58Z"/>
+</g>
+<path d="M0 299L264 310L393 311L460 320L566 322L653 313L923 306L1138 301L987 367L0 360Z" fill="#fffbe1" opacity=".49"/>
+<circle cx="540" cy="356" r="440" fill="url(#coast-glow)"/>
+<rect y="385" width="1600" height="515" fill="url(#coast-water)"/>
+<path d="M0 386H1600" stroke="#faebc7" stroke-width="3"/>
+<path d="M0 389H1600V650H0Z" fill="url(#coast-ripples)" opacity=".41"/>
+<path d="M0 441H1600V900H0Z" fill="url(#coast-sparkle)" opacity=".45"/>
+<path d="M0 396L371 400L611 399L877 395L1006 407L637 402L451 407L188 401ZM5 426L229 422L343 424L161 429L69 427ZM209 469L397 462L510 467L406 470ZM42 524L191 520L347 511L303 521L164 528Z" fill="#91d2db"/>
+<path d="M384 395H1600V651H878L341 516Z" fill="url(#coast-surf)"/>
+</svg>

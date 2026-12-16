@@ -26,6 +26,7 @@ import {
   RendererModule,
   bakeIrradianceVolume,
   createColorGradingLutDesc,
+  createDefaultEnvironment,
   createDissolveParams,
   createFoliageWindParams,
   createHologramParams,
@@ -72,6 +73,7 @@ interface GlSpyMetrics {
   floatProbes: number;
   enableCalls: number;
   colorMaskHistory: boolean[];
+  previousCameraX: number[];
   historyFlags: number[];
   uniform3fvCount: number;
   matrixTransposeFlags: boolean[];
@@ -103,6 +105,7 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     floatProbes: 0,
     enableCalls: 0,
     colorMaskHistory: [],
+    previousCameraX: [],
     historyFlags: [],
     uniform3fvCount: 0,
     matrixTransposeFlags: [],
@@ -374,7 +377,8 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     },
     disable: () => {},
 
-    uniformMatrix4fv: (_loc: unknown, transpose: boolean) => {
+    uniformMatrix4fv: (loc: { name: string } | null, transpose: boolean, data: Float32Array) => {
+      if (loc?.name === 'u_prevViewProjection') spy.previousCameraX.push(data[12] ?? Number.NaN);
       spy.matrixTransposeFlags.push(transpose);
     },
     uniformMatrix3fv: (_loc: unknown, transpose: boolean) => {
@@ -900,6 +904,86 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     expect(spy.liveTextures.size).toBe(0);
     expect(spy.liveRenderbuffers.size).toBe(0);
     expect(spy.livePrograms.size).toBe(0);
+  });
+
+  it('isolates TAA history across same-size renderer replacements on one backend', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const backend = new WebGL2Backend({ gl });
+    backend.initialize(new CapabilityRegistry());
+    const vp = computeViewportMetrics(
+      { logicalWidth: 629, logicalHeight: 393, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+    for (const offset of [0, 2]) {
+      const renderer = new ForwardRenderer(backend);
+      renderer.applyQualityProfile(QUALITY_PRESETS.quality);
+      renderer.environment.ssr.enabled = false;
+      renderer.environment.taa.enabled = true;
+      const camera = createCameraView();
+      camera.viewProjectionMatrix.elements[12] = offset;
+      const draw = () => renderer.renderFrame(camera, vp, []);
+      draw();
+      draw();
+      draw();
+      renderer.dispose();
+    }
+    expect(spy.historyFlags).toEqual([0, 1, 1, 0, 1, 1]);
+    expect(spy.previousCameraX).toEqual([0, 0, 0, 2, 2, 2]);
+    backend.dispose();
+    expect(spy.liveTextures.size).toBe(0);
+    expect(spy.liveFramebuffers.size).toBe(0);
+  });
+
+  it('invalidates TAA on either input change and reuses same-size history storage', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const backend = new WebGL2Backend({ gl });
+    backend.initialize(new CapabilityRegistry());
+    const vp = computeViewportMetrics(
+      { logicalWidth: 629, logicalHeight: 393, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+    const make = (id: string) =>
+      backend.createFramebuffer({ id, width: 629, height: 393, depthTexture: true });
+    const a = make('a');
+    const b = make('b');
+    const distortion = {
+      target: make('distortion'),
+      ringColor: { r: 1, g: 1, b: 1, a: 1 },
+      ringIntensity: 0,
+      chromatic: 0,
+    };
+    const { taa, postProcess } = createDefaultEnvironment();
+    taa.enabled = true;
+    const input = {
+      config: taa,
+      unjitteredCamera: createCameraView(),
+      jitterNdcX: 0,
+      jitterNdcY: 0,
+      frameIndex: 0,
+    };
+    const draw = (src: typeof a, resolve: boolean) =>
+      backend.renderPostProcess(
+        src,
+        vp,
+        postProcess,
+        resolve ? distortion : null,
+        null,
+        null,
+        null,
+        input,
+      );
+    draw(a, false);
+    draw(a, false);
+    const original = [...spy.liveTextures];
+    // Switch only color to the shared distortion resolve, then only depth to b.
+    draw(a, true);
+    draw(a, true);
+    draw(b, true);
+    draw(b, true);
+    expect(spy.historyFlags).toEqual([0, 1, 0, 1, 0, 1]);
+    expect(original.every((tex) => spy.liveTextures.has(tex))).toBe(true);
+    backend.dispose();
+    expect(spy.liveTextures.size).toBe(0);
   });
 
   it('resets SSR history on trace mode changes and after debug views', () => {

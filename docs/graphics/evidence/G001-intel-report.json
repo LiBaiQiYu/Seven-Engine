@@ -1,0 +1,294 @@
+{
+  "experiment": "G001",
+  "probeVersion": 1,
+  "inputSha256": "214d37afb6cc59e5d79888d22f0319eae731a0db569f58fcba306bf70f3de9c5",
+  "rawSha256": "fc3d33116458c7e90b6be6518a891aa4fa00268fc92f486eb51d2fbddbbe3995",
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+  "limits": {
+    "relative": 0.0005,
+    "integral": 0.001
+  },
+  "targets": [
+    {
+      "requested": "webgl2",
+      "actual": "webgl2",
+      "device": "ANGLE (Intel, Intel(R) Graphics (0x0000A7AA) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "precision": "highp 23 mantissa bits",
+      "format": "RGBA8UI",
+      "readback": "float32-bits",
+      "snippet": "const float PI = 3.14159265359;\nfloat distributionGGX(float NdotH, float roughness) {\n  float a = roughness * roughness;\n  float a2 = max(a * a, 0.0001);\n  float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;\n  return a2 / max(PI * denom * denom, 0.0001);\n}",
+      "source": "production",
+      "quantity": "linear-D",
+      "hardware": true,
+      "sha256": "2d79bf5665e5f144ad15b708e6e370c2782309486ed7ace39ce415cccca8da36",
+      "count": 90167,
+      "nonFinite": 0,
+      "negative": 0,
+      "decreasingPeaks": false,
+      "normalized": false,
+      "matchesLegacy": true,
+      "matchesStandard": false,
+      "standard": {
+        "absolute": {
+          "error": 124338.81040256427,
+          "r": 0.03999999910593033,
+          "x": 1,
+          "actual": 1,
+          "expected": 124339.81040256427
+        },
+        "relative": {
+          "error": 38.06250113799405,
+          "r": 0.03999999910593033,
+          "x": 0,
+          "actual": 0.0000318309866997879,
+          "expected": 8.148732357751555e-7
+        }
+      },
+      "archive": {
+        "absolute": {
+          "error": 0.0007382354995257856,
+          "r": 0.2750000059604645,
+          "x": 0.999826192855835,
+          "actual": 49.4952392578125,
+          "expected": 49.494501022312974
+        },
+        "relative": {
+          "error": 0.000019248549830223237,
+          "r": 0.20000000298023224,
+          "x": 0.9978929162025452,
+          "actual": 15.123690605163574,
+          "expected": 15.12398171987934
+        }
+      },
+      "cross": null,
+      "rows": [
+        {
+          "r": 0.04,
+          "peak": 1,
+          "area": 0.03503836692766072,
+          "expectedPeak": 124339.81040738821,
+          "legacyArea": 0.035038421594910836
+        },
+        {
+          "r": 0.042,
+          "peak": 1,
+          "area": 0.035038357631223704,
+          "expectedPeak": 102294.66610800367,
+          "legacyArea": 0.035038421594910836
+        },
+        {
+          "r": 0.1,
+          "peak": 1.0000001192092896,
+          "area": 0.03503836768096526,
+          "expectedPeak": 3183.098672110437,
+          "legacyArea": 0.03503842366484519
+        },
+        {
+          "r": 0.2,
+          "peak": 16.000001907348633,
+          "area": 0.48593665360487387,
+          "expectedPeak": 198.9436670069023,
+          "legacyArea": 0.4859379853048239
+        },
+        {
+          "r": 0.25,
+          "peak": 39.0625,
+          "area": 0.9049894235062682,
+          "expectedPeak": 81.48733086305042,
+          "legacyArea": 0.9049894398049093
+        },
+        {
+          "r": 0.274,
+          "peak": 56.364044189453125,
+          "area": 1.000000896855633,
+          "expectedPeak": 56.473921466488974,
+          "legacyArea": 0.999999047419872
+        },
+        {
+          "r": 0.275,
+          "peak": 55.65724182128906,
+          "area": 1.0000026728848999,
+          "expectedPeak": 55.65693859592205,
+          "legacyArea": 1
+        },
+        {
+          "r": 0.29,
+          "peak": 45.004764556884766,
+          "area": 1.00000024384922,
+          "expectedPeak": 45.00473260568619,
+          "legacyArea": 1
+        },
+        {
+          "r": 0.31,
+          "peak": 34.467041015625,
+          "area": 1.0000007284655577,
+          "expectedPeak": 34.46698844870934,
+          "legacyArea": 1
+        },
+        {
+          "r": 0.5,
+          "peak": 5.092957973480225,
+          "area": 0.9999999535189655,
+          "expectedPeak": 5.092958178940651,
+          "legacyArea": 1
+        },
+        {
+          "r": 1,
+          "peak": 0.31830987334251404,
+          "area": 0.9999999593596347,
+          "expectedPeak": 0.3183098861837907,
+          "legacyArea": 1
+        }
+      ]
+    },
+    {
+      "requested": "webgpu",
+      "actual": "webgpu",
+      "device": "intel gen-12lp",
+      "fallback": false,
+      "precision": "f32",
+      "format": "r32float",
+      "readback": "float32",
+      "snippet": "fn probeD(nh:f32,r:f32)->f32{\nlet a2=max(r*r*r*r,0.0001);\n    let denom=nh*nh*(a2-1.0)+1.0;\n    let d=a2/max(3.14159265*denom*denom,0.0001);\nreturn d;\n}",
+      "source": "production",
+      "quantity": "linear-D",
+      "hardware": true,
+      "sha256": "f5687b185ab321f16e51f98d07edd2c511f8edde4a76f5233669242029f61f80",
+      "count": 90167,
+      "nonFinite": 0,
+      "negative": 0,
+      "decreasingPeaks": false,
+      "normalized": false,
+      "matchesLegacy": true,
+      "matchesStandard": false,
+      "standard": {
+        "absolute": {
+          "error": 124338.81040256427,
+          "r": 0.03999999910593033,
+          "x": 1,
+          "actual": 1,
+          "expected": 124339.81040256427
+        },
+        "relative": {
+          "error": 38.06250113799405,
+          "r": 0.03999999910593033,
+          "x": 0,
+          "actual": 0.0000318309866997879,
+          "expected": 8.148732357751555e-7
+        }
+      },
+      "archive": {
+        "absolute": {
+          "error": 0.001085432989142987,
+          "r": 0.2750000059604645,
+          "x": 0.9998146891593933,
+          "actual": 49.12437438964844,
+          "expected": 49.123288956659295
+        },
+        "relative": {
+          "error": 0.000028163493051164578,
+          "r": 0.20000000298023224,
+          "x": 0.9978653788566589,
+          "actual": 14.841561317443848,
+          "expected": 14.841979319425276
+        }
+      },
+      "cross": null,
+      "rows": [
+        {
+          "r": 0.04,
+          "peak": 1,
+          "area": 0.035038366935966424,
+          "expectedPeak": 124339.81040738821,
+          "legacyArea": 0.035038421594910836
+        },
+        {
+          "r": 0.042,
+          "peak": 1,
+          "area": 0.035038357652579476,
+          "expectedPeak": 102294.66610800367,
+          "legacyArea": 0.035038421594910836
+        },
+        {
+          "r": 0.1,
+          "peak": 1,
+          "area": 0.035038364318831686,
+          "expectedPeak": 3183.098672110437,
+          "legacyArea": 0.03503842366484519
+        },
+        {
+          "r": 0.2,
+          "peak": 16,
+          "area": 0.4859365878685858,
+          "expectedPeak": 198.9436670069023,
+          "legacyArea": 0.4859379853048239
+        },
+        {
+          "r": 0.25,
+          "peak": 39.0625,
+          "area": 0.9049893727814188,
+          "expectedPeak": 81.48733086305042,
+          "legacyArea": 0.9049894398049093
+        },
+        {
+          "r": 0.274,
+          "peak": 56.36404800415039,
+          "area": 1.0000009638233616,
+          "expectedPeak": 56.473921466488974,
+          "legacyArea": 0.999999047419872
+        },
+        {
+          "r": 0.275,
+          "peak": 55.65724563598633,
+          "area": 1.0000026444860655,
+          "expectedPeak": 55.65693859592205,
+          "legacyArea": 1
+        },
+        {
+          "r": 0.29,
+          "peak": 45.004764556884766,
+          "area": 1.0000002211787413,
+          "expectedPeak": 45.00473260568619,
+          "legacyArea": 1
+        },
+        {
+          "r": 0.31,
+          "peak": 34.467041015625,
+          "area": 1.0000006894875118,
+          "expectedPeak": 34.46698844870934,
+          "legacyArea": 1
+        },
+        {
+          "r": 0.5,
+          "peak": 5.092957973480225,
+          "area": 0.9999999543639543,
+          "expectedPeak": 5.092958178940651,
+          "legacyArea": 1
+        },
+        {
+          "r": 1,
+          "peak": 0.31830987334251404,
+          "area": 0.9999999593596347,
+          "expectedPeak": 0.3183098861837907,
+          "legacyArea": 1
+        }
+      ]
+    }
+  ],
+  "cross": {
+    "absolute": {
+      "error": 0.00057220458984375,
+      "r": 0.27399998903274536,
+      "x": 0.9999919533729553,
+      "actual": 56.155391693115234,
+      "expected": 56.15481948852539
+    },
+    "relative": {
+      "error": 0.00001042284581767346,
+      "r": 0.20000000298023224,
+      "x": 0.9979585409164429,
+      "actual": 15.829068183898926,
+      "expected": 15.829233169555664
+    }
+  }
+}

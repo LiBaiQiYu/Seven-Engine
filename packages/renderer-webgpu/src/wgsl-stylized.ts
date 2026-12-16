@@ -27,7 +27,7 @@ fn gradientTint(y:f32)->vec3f{
  let tint=mix(u.relief.rgb,u.normalScale.rgb,t*t*(3.0-2.0*t));
  return mix(vec3f(1),tint,u.tiles.w);
 }
-fn styleLight(n:vec3f,v:vec3f,l:vec3f,sun:vec3f,ao:f32)->vec3f{
+fn styleLight(n:vec3f,v:vec3f,l:vec3f,sun:vec3f,ao:f32,alphaFloor:f32)->vec3f{
  let edge=1.0-saturate(dot(n,v));
  var sum=vec3f(0);
  if(u.blend.w>0.001){
@@ -40,10 +40,10 @@ fn styleLight(n:vec3f,v:vec3f,l:vec3f,sun:vec3f,ao:f32)->vec3f{
  if(u.pom.z>0.001){
   let r=clamp(u.pom.w,0.04,1.0);
   // Specular-only GGX lobe for the directional light.
-  sum+=brdf(n,v,l,vec3f(0),1.0,r,sun,vec3f(0.04))*u.pom.z;
+  sum+=brdf(n,v,l,vec3f(0),1.0,filterDirectRoughness(r, alphaFloor),sun,vec3f(0.04))*u.pom.z;
   let hemi=smoothstep(-0.25,0.55,reflect(-v,n).y);
   let env=mix(u.ground.rgb*0.7,u.sky.rgb*1.35,hemi);
-  let f=0.04+(max(1.0-r,0.04)-0.04)*pow(min(edge,0.999),5.0);
+  let f=fresnelSchlickRoughness(max(dot(n,v),0.001),vec3f(0.04),r).r;
   sum+=env*(f*u.pom.z*u.ground.w*(1.0-r*0.65)*ao);
  }
  return sum;

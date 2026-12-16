@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "G004",
+  "revision": 1,
+  "model": "gltf2-cook-torrance-metallic-roughness-brdf",
+  "inputs": {
+    "V": { "meaning": "unit-view-direction", "unit": "1" },
+    "L": { "meaning": "unit-light-direction", "unit": "1" },
+    "baseColor": { "meaning": "linear-rgb-albedo", "unit": "1", "range": [0, 1] },
+    "metallic": { "meaning": "metallic-factor", "unit": "1", "range": [0, 1] },
+    "roughness": { "meaning": "perceptual-roughness", "unit": "1", "range": [0.04, 1] }
+  },
+  "output": { "quantity": "brdf-rgb", "unit": "sr^-1", "finite": true, "min": 0 },
+  "reference": {
+    "precision": "float64",
+    "model": "(1 - F_dielectric(0.04, H.V)) * (1 - m) * baseColor / pi + D(N.H, r) * V_Smith(N.V, N.L, r) * F(F0, H.V)",
+    "reciprocity": true,
+    "energyConserving": true
+  },
+  "cpu": {
+    "precision": "float32",
+    "relativeErrorBelow": 0.00005,
+    "reciprocityErrorBelow": 0.00001,
+    "maxHemisphericalReflectance": 1
+  },
+  "counterexample": {
+    "description": "legacy kD = (1 - F(F0)) * (1 - m) mixes colored metallic F0 into dielectric diffuse, turning brass (m=0.84) diffuse body greenish (G > R)",
+    "brassBaseColor": [0.92, 0.5, 0.14],
+    "metallic": 0.84,
+    "roughness": 0.29
+  },
+  "gpu": {
+    "targets": ["webgl2", "webgpu"],
+    "readback": ["float32", "float32-bits"],
+    "onMissing": "unsupported",
+    "tolerance": null
+  }
+}

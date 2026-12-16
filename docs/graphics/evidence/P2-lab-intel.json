@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 1,
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "backends": {
+    "cpu": {
+      "available": true,
+      "device": "Float64 Ray-Sphere Reference",
+      "fallback": false,
+      "error": null
+    },
+    "three": {
+      "available": true,
+      "device": "ANGLE (Intel, Intel(R) Graphics (0x0000A7AA) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "error": null
+    },
+    "webgl2": {
+      "available": true,
+      "device": "ANGLE (Intel, Intel(R) Graphics (0x0000A7AA) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fallback": false,
+      "error": null
+    },
+    "webgpu": {
+      "available": true,
+      "device": "intel",
+      "fallback": false,
+      "error": null
+    }
+  },
+  "samples": [
+    {
+      "id": "encoding-greyscale",
+      "title": "01 · 输出编码灰阶",
+      "width": 256,
+      "height": 256,
+      "toneMapping": "none",
+      "cpuEncoding": "gamma22",
+      "metrics": {
+        "gl2-gpu": {
+          "mae": 0,
+          "rmse": 0,
+          "maxDiff": 0,
+          "exceed10Count": 0,
+          "exceed10Pct": 0,
+          "psnrDb": 99.99,
+          "activePixels": 6144,
+          "totalPixels": 65536
+        },
+        "gl2-cpu": {
+          "mae": 0.30120849609375,
+          "rmse": 4.682086718030354,
+          "maxDiff": 158,
+          "exceed10Count": 396,
+          "exceed10Pct": 0.604248046875,
+          "psnrDb": 34.722014546570385,
+          "activePixels": 6448,
+          "totalPixels": 65536
+        },
+        "gpu-cpu": {
+          "mae": 0.30120849609375,
+          "rmse": 4.682086718030354,
+          "maxDiff": 158,
+          "exceed10Count": 396,
+          "exceed10Pct": 0.604248046875,
+          "psnrDb": 34.722014546570385,
+          "activePixels": 6448,
+          "totalPixels": 65536
+        },
+        "three-cpu": {
+          "mae": 0.5714111328125,
+          "rmse": 4.8452933529128295,
+          "maxDiff": 158,
+          "exceed10Count": 388,
+          "exceed10Pct": 0.592041015625,
+          "psnrDb": 34.424402087467584,
+          "activePixels": 6448,
+          "totalPixels": 65536
+        },
+        "gl2-three": {
+          "mae": 0.2823486328125,
+          "rmse": 1.2519516015006331,
+          "maxDiff": 8,
+          "exceed10Count": 0,
+          "exceed10Pct": 0,
+          "psnrDb": 46.17905280766831,
+          "activePixels": 6144,
+          "totalPixels": 65536
+        }
+      },
+      "threeVsCpuSrgb": {
+        "mae": 0.28424072265625,
+        "rmse": 4.608911523308676,
+        "maxDiff": 160,
+        "exceed10Count": 376,
+        "exceed10Pct": 0.57373046875,
+        "psnrDb": 34.85883618651257,
+        "activePixels": 6448,
+        "totalPixels": 65536
+      }
+    },
+    {
+      "id": "pbr-sphere-metallic",
+      "title": "02 · G001 金属材质球",
+      "width": 256,
+      "height": 256,
+      "toneMapping": "reinhard",
+      "cpuEncoding": "gamma22",
+      "metrics": {
+        "gl2-gpu": {
+          "mae": 0.0004119873046874996,
+          "rmse": 0.02029747040119777,
+          "maxDiff": 1,
+          "exceed10Count": 0,
+          "exceed10Pct": 0,
+          "psnrDb": 81.98196527332624,
+          "activePixels": 40240,
+          "totalPixels": 65536
+        },
+        "gl2-cpu": {
+          "mae": 0.03316243489583255,
+          "rmse": 0.3079089844553609,
+          "maxDiff": 14,
+          "exceed10Count": 12,
+          "exceed10Pct": 0.018310546875,
+          "psnrDb": 58.36235638193317,
+          "activePixels": 40590,
+          "totalPixels": 65536
+        },
+        "gpu-cpu": {
+          "mae": 0.033299763997395024,
+          "rmse": 0.30963037912918934,
+          "maxDiff": 14,
+          "exceed10Count": 13,
+          "exceed10Pct": 0.01983642578125,
+          "psnrDb": 58.31393231775679,
+          "activePixels": 40590,
+          "totalPixels": 65536
+        },
+        "three-cpu": {
+          "mae": 2.6502583821616295,
+          "rmse": 3.715954667618362,
+          "maxDiff": 83,
+          "exceed10Count": 155,
+          "exceed10Pct": 0.23651123046875,
+          "psnrDb": 36.72939546415921,
+          "activePixels": 40590,
+          "totalPixels": 65536
+        },
+        "gl2-three": {
+          "mae": 2.6286926269532955,
+          "rmse": 3.6730009909193857,
+          "maxDiff": 73,
+          "exceed10Count": 110,
+          "exceed10Pct": 0.1678466796875,
+          "psnrDb": 36.830382698452986,
+          "activePixels": 40240,
+          "totalPixels": 65536
+        }
+      },
+      "threeVsCpuSrgb": null
+    },
+    {
+      "id": "pbr-sphere-dielectric",
+      "title": "03 · 电介质漫反射球",
+      "width": 256,
+      "height": 256,
+      "toneMapping": "reinhard",
+      "cpuEncoding": "gamma22",
+      "metrics": {
+        "gl2-gpu": {
+          "mae": 0.000025431315104166664,
+          "rmse": 0.005042947065374241,
+          "maxDiff": 1,
+          "exceed10Count": 0,
+          "exceed10Pct": 0,
+          "psnrDb": 94.07711541875253,
+          "activePixels": 40221,
+          "totalPixels": 65536
+        },
+        "gl2-cpu": {
+          "mae": 0.2135772705078315,
+          "rmse": 2.790272226850634,
+          "maxDiff": 104,
+          "exceed10Count": 353,
+          "exceed10Pct": 0.53863525390625,
+          "psnrDb": 39.217872081905305,
+          "activePixels": 40601,
+          "totalPixels": 65536
+        },
+        "gpu-cpu": {
+          "mae": 0.21357218424481064,
+          "rmse": 2.7902658468491586,
+          "maxDiff": 104,
+          "exceed10Count": 353,
+          "exceed10Pct": 0.53863525390625,
+          "psnrDb": 39.217891942351734,
+          "activePixels": 40601,
+          "totalPixels": 65536
+        },
+        "three-cpu": {
+          "mae": 1.2739766438801317,
+          "rmse": 3.290718296100915,
+          "maxDiff": 104,
+          "exceed10Count": 428,
+          "exceed10Pct": 0.653076171875,
+          "psnrDb": 37.784989491721156,
+          "activePixels": 40601,
+          "totalPixels": 65536
+        },
+        "gl2-three": {
+          "mae": 1.0908355712890165,
+          "rmse": 1.715730361158166,
+          "maxDiff": 9,
+          "exceed10Count": 0,
+          "exceed10Pct": 0,
+          "psnrDb": 43.441822878546326,
+          "activePixels": 40221,
+          "totalPixels": 65536
+        }
+      },
+      "threeVsCpuSrgb": null
+    },
+    {
+      "id": "roughness-ladder",
+      "title": "04 · 粗糙度阶梯 5 球",
+      "width": 256,
+      "height": 256,
+      "toneMapping": "reinhard",
+      "cpuEncoding": "gamma22",
+      "metrics": {
+        "gl2-gpu": {
+          "mae": 0.0001881917317708334,
+          "rmse": 0.01371829915736034,
+          "maxDiff": 1,
+          "exceed10Count": 0,
+          "exceed10Pct": 0,
+          "psnrDb": 85.38479822144276,
+          "activePixels": 5753,
+          "totalPixels": 65536
+        },
+        "gl2-cpu": {
+          "mae": 0.17796834309895904,
+          "rmse": 2.3352972575777127,
+          "maxDiff": 134,
+          "exceed10Count": 313,
+          "exceed10Pct": 0.47760009765625,
+          "psnrDb": 40.76396022233649,
+          "activePixels": 6067,
+          "totalPixels": 65536
+        },
+        "gpu-cpu": {
+          "mae": 0.1779123942057299,
+          "rmse": 2.335176375791489,
+          "maxDiff": 134,
+          "exceed10Count": 313,
+          "exceed10Pct": 0.47760009765625,
+          "psnrDb": 40.764409840913565,
+          "activePixels": 6067,
+          "totalPixels": 65536
+        },
+        "three-cpu": {
+          "mae": 0.9352620442708319,
+          "rmse": 3.98398052581556,
+          "maxDiff": 81,
+          "exceed10Count": 4383,
+          "exceed10Pct": 6.68792724609375,
+          "psnrDb": 36.12445947123379,
+          "activePixels": 6067,
+          "totalPixels": 65536
+        },
+        "gl2-three": {
+          "mae": 0.8129679361979183,
+          "rmse": 3.4989651557936416,
+          "maxDiff": 69,
+          "exceed10Count": 4136,
+          "exceed10Pct": 6.31103515625,
+          "psnrDb": 37.25201125643107,
+          "activePixels": 5753,
+          "totalPixels": 65536
+        }
+      },
+      "threeVsCpuSrgb": null
+    }
+  ]
+}

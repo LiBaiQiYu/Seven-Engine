@@ -2,7 +2,14 @@
 
 > **用途**：长期记忆文档。新会话接手渲染、WebGPU 或工程质量任务时，先读本文 + [AGENTS.md](../../AGENTS.md) + [URE-TD-001](./URE-TD-001.md) + [URE-PLAN-001](./URE-PLAN-001.md)，避免重复调研。
 >
-> **2026-12-16 交接（最新状态）**
+> **2026-12-16 · Seven Graphics 专项交接**
+>
+> - [研发路线与接手命令](../graphics/README.md)覆盖 P0–P8 和 G001–G010。优先稳定数学语义、行为契约和独立验证，允许编译工具及硬件实现分别演进。保留双后端。[ADR-0081](../adr/0081-graphics-contracts.md) 仍为提案，尚未选择编译器或发布独立图形包。
+> - [P0 / URE-0016](../graphics/P0-boundaries.md) 记录分层、升级、回退与接手证据。`pnpm check:graphics` 检查 G001 v1 的 CPU 报告及采集路径条件，已接入 `verify`。该阶段与下方历史 WebGPU Phase 0、队列优先级相互独立。
+> - 首项 [G001 / URE-0015](../graphics/G001-ggx.md) 已在 Intel 上读回 WebGL2 和 WebGPU 各 90,167 点。粗糙度 0.2 时峰值约 16，投影积分约 0.48594，应为 1。[原始数据与判据](../graphics/G001-ggx.md)可重放。同机 [URE-0017](../development/ure-0017-lattice.md) 在 TAA 前定位到浮点哈希差异。生产格点改用整数混合，各端 65,536 点与 CPU 逐位一致，659 步画面对照通过。[URE-0018](../development/ure-0018-taa-history.md) 补齐同尺寸附件更换时的 WebGL2 历史与相机重置。[URE-0019](../development/ure-0019-ggx.md) 修正 GGX 后 r=0.2 的峰值约 198.944，积分约 0.999999，[URE-0020](../development/ure-0020-specular-aa.md) 几何滤波在 Intel 移动光源测试中将最差相邻帧峰值跳变从 113 降至 27，[URE-0021](../development/ure-0021-specular-hdr-ref.md) 建立独立 Float64 线性 HDR 多采样参考与双端无损读回/硬件 GPU 计时（7 组用例 1,155 帧实测：中近距与平移线性辐射误差 `0.41–0.63`、`hdrRmse` 降 `8–258×`、双端显示差 `≤ 0.28/255`、单次 `512²` GPU 增量 `+8.2/+9.7 µs`，同时量化远景强光 `ldrArea50` 扩张 `1.1 → 3.7 px`；维持 `2v` 默认并暂不加质量开关）。接手见 [AI 开发交接](../graphics/HANDOFF.md)。当前状态查[队列](../development/engine-tasks.json)，URE-0009 真机验收独立保留。
+> - [P2 Graphics Lab / URE-0022](../development/ure-0022-graphics-lab.md) 已在 `apps/examples/studio-compare/lab.html` 落地四路同步对照（CPU Float64 / Three.js r180 / Seven WebGL2 / Seven WebGPU）、差异热力图、像素探针与 `pnpm test:graphics-lab` 自动采集，保留原 `index.html` 双视图收音机。**P3 进行中**：[G002 / URE-0023](../graphics/G002-fresnel.md) 建立 Schlick 菲涅耳契约并统一 WebGPU 具名五次多项式（Intel 双端 41,050 点最大误差 `2.78e-7`、端间 `5.96e-8`）；[G003 / URE-0024](../graphics/G003-smith.md) 归档旧可分离 Schlick-GGX 掠射崩塌反例并将双端直接光 PBR/清漆升级至高度相关 Smith GGX `visibilitySmithGGX`（4,032 点相对误差 `1.84e-7`、P2 Lab 金属球对 Three.js 超 10 占比降 10 倍 `0.168%→0.017%`）；[G004/G005 / URE-0025](../graphics/G004-G005-brdf-lambert.md) 归档旧半金属 `kD` 偏绿反例并将双端直接光/IBL/GI/地形升级至 glTF 2.0 无色电介质 `fDiel` 混合（48 通道相对误差 `2.42e-5`、P2 Lab 阶梯对 Three.js 超 10 降 12.6 倍 `6.311%→0.499%`，PSNR `+5.83 dB`）。下方历史命令与测试成绩按原版本理解。
+>
+> **2026-12-16 · 鹈鹕骑行与引擎历史基线**
 >
 > - **鹈鹕骑行纪元** 已接入 [五章交互示例](../../apps/examples/pelican-ride/README.md)。运行 `pnpm demo:ride`，端口 5184，默认优先 WebGPU，`?backend=webgl2` 可切换，`?era=rock|ink|brass|coast|orbit` 选择单章。设计稿在 `apps/examples/pelican-chronicle/docs`，开发入口在 `apps/examples/pelican-ride/src`。文档 MP4 由 Git LFS 管理，播放前可运行 `git lfs pull`，运行示例无需样片。
 > - **引擎增量** 见 ADR-0075 至 0080。平面双骨 IK、程序海天、奇点光线积分、Kerr 环面与辐射近似、纸面后处理、二维湿颜料场、正交海面渐隐均有对应实现。详见[能力核对](../../apps/examples/pelican-ride/docs/capabilities.md)。当前为实时视觉模拟，飞船由分镜与引力场共同控制，未验证科研精度。

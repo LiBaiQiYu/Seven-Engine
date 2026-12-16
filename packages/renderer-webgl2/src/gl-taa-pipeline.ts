@@ -19,6 +19,8 @@ export class GlTaaDofPipeline {
   private dofTarget: GlFramebufferRecord | null = null;
 
   private readonly prevViewProjection = new Float32Array(16);
+  private historyColorSource: WebGLTexture | null = null;
+  private historyDepthSource: WebGLTexture | null = null;
   private hasHistory = false;
   private hasPreviousCamera = false;
   private writeB = false;
@@ -41,6 +43,14 @@ export class GlTaaDofPipeline {
     this.ensureHistoryTargets(gl, fullW, fullH, hasFloatColorBuffer);
     if (!this.historyA?.colorTextures[0] || !this.historyB?.colorTextures[0]) {
       return { texture: sceneColorTex, targetSwitches: 0 };
+    }
+
+    // A new renderer can replace both attachments without changing the viewport.
+    // Reuse the storage, but never reproject another input's color or camera.
+    if (this.historyColorSource !== sceneColorTex || this.historyDepthSource !== sceneDepthTex) {
+      this.resetHistory();
+      this.historyColorSource = sceneColorTex;
+      this.historyDepthSource = sceneDepthTex;
     }
 
     const readHist = this.writeB ? this.historyA : this.historyB;
@@ -162,6 +172,8 @@ export class GlTaaDofPipeline {
   }
 
   public resetHistory(): void {
+    this.historyColorSource = null;
+    this.historyDepthSource = null;
     this.hasPreviousCamera = false;
     this.hasHistory = false;
   }

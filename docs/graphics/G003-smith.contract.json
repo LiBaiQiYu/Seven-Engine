@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "G003",
+  "revision": 1,
+  "model": "height-correlated-smith-ggx-visibility",
+  "inputs": {
+    "r": { "meaning": "perceptual-roughness", "unit": "1", "range": [0.04, 1] },
+    "ndotv": { "meaning": "clamped-N-dot-V", "unit": "1", "range": [0.001, 1] },
+    "ndotl": { "meaning": "clamped-N-dot-L", "unit": "1", "range": [0.001, 1] }
+  },
+  "output": {
+    "quantity": "V",
+    "definition": "G2(ndotv, ndotl, alpha) / (4 * ndotv * ndotl)",
+    "unit": "1",
+    "finite": true,
+    "min": 0
+  },
+  "reference": {
+    "precision": "float64",
+    "alpha": "r^2",
+    "formula": "0.5 / (ndotl * sqrt(ndotv^2 + a^2 * (1 - ndotv^2)) + ndotv * sqrt(ndotl^2 + a^2 * (1 - ndotl^2)))",
+    "normalIncidenceV": 0.25,
+    "maxG2": 1
+  },
+  "cpu": {
+    "precision": "float32",
+    "roughness": [0.04, 0.1, 0.2, 0.29, 0.5, 0.75, 1],
+    "relativeErrorBelow": 0.00001,
+    "grazingLimitTolerance": 0.001
+  },
+  "counterexample": {
+    "description": "legacy separable Schlick-GGX (k=(r+1)^2/8) with max(4*nv*nl, 0.001) collapses at grazing angles and over-darkens smooth metals",
+    "grazingCase": { "r": 0.5, "ndotv": 0.001, "ndotl": 0.01 },
+    "brassCase": { "r": 0.29, "ndotv": 0.5, "ndotl": 0.5 }
+  },
+  "gpu": {
+    "targets": ["webgl2", "webgpu"],
+    "readback": ["float32", "float32-bits"],
+    "onMissing": "unsupported",
+    "tolerance": null
+  }
+}

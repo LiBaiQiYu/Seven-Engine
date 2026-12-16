@@ -1,0 +1,482 @@
+{
+  "experiment": "G004-G005",
+  "probeVersion": 1,
+  "inputSha256": "6da6d0bb4c5ea5ddae7ab84cf07208dc5708dd8a7cc0454193b3d56df9c7c6b6",
+  "rawSha256": "f315e9a2628284f9890c2f4c81ab58465c059be9f35935e3e5fee6ce4319d7d6",
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "limits": {
+    "relative": 0.00005,
+    "reciprocity": 0.00001,
+    "lambertIntegral": 0.0005
+  },
+  "targets": [
+    {
+      "requested": "webgl2",
+      "actual": "webgl2",
+      "device": "ANGLE (Intel, Intel(R) Graphics (0x0000A7AA) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "precision": "highp 23 mantissa bits",
+      "format": "RGBA8UI",
+      "readback": "float32-bits",
+      "snippet": "const float PI = 3.14159265359;\nfloat distributionGGX(float NdotH, float roughness) {\n  float a = roughness * roughness;\n  // G001: r >= 0.04. Factor 1-x² to avoid cancellation at the peak.\n  float a2 = a * a;\n  float x = clamp(NdotH, 0.0, 1.0);\n  float denom = (1.0 - x) * (1.0 + x) + a2 * x * x;\n  return a2 / (PI * denom * denom);\n}\nfloat visibilitySmithGGX(float NdotV, float NdotL, float roughness) {\n  float a = roughness * roughness;\n  float a2 = a * a;\n  float ggxV = NdotL * sqrt(NdotV * NdotV + a2 * (1.0 - NdotV) * (1.0 + NdotV));\n  float ggxL = NdotV * sqrt(NdotL * NdotL + a2 * (1.0 - NdotL) * (1.0 + NdotL));\n  return 0.5 / max(ggxV + ggxL, 1e-7);\n}\nvec3 fresnelSchlick(float cosTheta, vec3 F0) {\n  float t = clamp(1.0 - cosTheta, 0.0, 1.0);\n  float t2 = t * t;\n  return F0 + (1.0 - F0) * (t2 * t2 * t);\n}\nvec3 evaluateDirectPbr(\n  vec3 N,\n  vec3 V,\n  vec3 L,\n  vec3 radiance,\n  vec3 albedo,\n  float metallic,\n  float roughness,\n  vec3 F0\n) {\n  float NdotL = max(dot(N, L), 0.0);\n  if (NdotL <= 0.0) {\n    return vec3(0.0);\n  }\n  float NdotV = max(dot(N, V), 0.001);\n  vec3 H = normalize(V + L);\n  float NdotH = max(dot(N, H), 0.0);\n  float HdotV = max(dot(H, V), 0.0);\n\n  float D = distributionGGX(NdotH, roughness);\n  float vis = visibilitySmithGGX(NdotV, NdotL, roughness);\n  vec3 F = fresnelSchlick(HdotV, F0);\n  // G004/G005: glTF 2.0 dielectric-metallic blend keeps diffuse achromatic (F0 = 0.04).\n  float fDiel = fresnelSchlick(HdotV, vec3(0.04)).r;\n\n  vec3 specular = (D * vis) * F;\n  float kD = (1.0 - fDiel) * (1.0 - metallic);\n  vec3 diffuse = (kD * albedo) / PI;\n  return (diffuse + specular) * radiance * NdotL;\n}\nfloat evalBrdfCase(int idx, int slot) {\n  bool swapDir = slot >= 3;\n  int ch = slot % 3;\n  vec3 N = vec3(0.0, 1.0, 0.0);\n  vec3 V = vec3(0.0, 1.0, 0.0);\n  vec3 L = vec3(0.0, 1.0, 0.0);\n  vec3 base = vec3(0.0);\n  float metal = 0.0;\n  float rough = 0.5;\n  if (idx == 0) { V = vec3(0.34289780745545134, 0.9393727128473789, 0); L = vec3(-0.10480410936672575, 0.5816830894638836, 0.8066355323760533); base = vec3(0.62, 0.28, 0.14); metal = 0.000000; rough = 0.350000; }\n  else if (idx == 1) { V = vec3(0.19866933079506122, 0.9800665778412416, 0); L = vec3(0.567383163943949, 0.4084874408841574, 0.7149925565436788); base = vec3(0.92, 0.5, 0.14); metal = 0.840000; rough = 0.290000; }\n  else if (idx == 2) { V = vec3(0.5226872289306592, 0.8525245220595057, 0); L = vec3(-0.5791768394454021, 0.8138784566625339, 0.04643324703966797); base = vec3(0.92, 0.5, 0.14); metal = 0.840000; rough = 0.290000; }\n  else if (idx == 3) { V = vec3(0.43496553411123023, 0.9004471023526769, 0); L = vec3(-0.4612020718170289, 0.8869949227792842, 0.02307933958006203); base = vec3(0.52, 0.21, 0.06); metal = 1.000000; rough = 0.100000; }\n  else if (idx == 4) { V = vec3(0.24740395925452294, 0.9689124217106447, 0); L = vec3(-0.5937900939970288, 0.4535961214255773, 0.6645779735280675); base = vec3(1, 1, 1); metal = 1.000000; rough = 0.750000; }\n  else if (idx == 5) { V = vec3(0.09983341664682815, 0.9950041652780258, 0); L = vec3(0.2599395422585156, 0.6967067093471654, 0.6686039152750137); base = vec3(1, 1, 1); metal = 0.000000; rough = 1.000000; }\n  else if (idx == 6) { V = vec3(0.19866933079506122, 0.9800665778412416, 0); L = vec3(0.43186238438518243, 0.8253356149096783, 0.36375266832671915); base = vec3(0.5, 0.18, 0.04); metal = 0.000000; rough = 1.000000; }\n  else if (idx == 7) { V = vec3(0.9757233578266591, 0.2190066870930415, 0); L = vec3(-0.33368819787986154, 0.9210609940028851, 0.20074568967254985); base = vec3(0.85, 0.85, 0.85); metal = 0.000000; rough = 0.500000; }\n  if (swapDir) { vec3 tmp = V; V = L; L = tmp; }\n  vec3 F0 = mix(vec3(0.04), base, metal);\n  vec3 lo = evaluateDirectPbr(N, V, L, vec3(1.0), base, metal, rough, F0) / max(dot(N, L), 1e-6);\n  return ch == 0 ? lo.r : (ch == 1 ? lo.g : lo.b);\n}",
+      "source": "production",
+      "quantity": "brdf-rgb",
+      "hardware": true,
+      "sha256": "9a303abbf4acd8e100bd0d9c54218947143776dc61471f58718634b085887bc8",
+      "count": 48,
+      "nonFinite": 0,
+      "negative": 0,
+      "reciprocal": true,
+      "maxReciprocity": 1.1071896912667977e-7,
+      "maxRelStandard": 0.000024225253921970235,
+      "maxRelLegacy": 1.88315276050918,
+      "maxPeerRel": null,
+      "matchesStandard": true,
+      "matchesLegacy": false,
+      "rows": [
+        {
+          "id": "diel-asym",
+          "actualForward": [
+            0.1908896416425705,
+            0.08699731528759003,
+            0.04421811178326607
+          ],
+          "actualSwapped": [
+            0.1908896416425705,
+            0.08699731528759003,
+            0.04421811178326607
+          ],
+          "expectedStandard": [
+            0.1908896614645779,
+            0.08699731592788121,
+            0.044218114824535505
+          ],
+          "expectedLegacy": [
+            0.1908896614645779,
+            0.08699731592788121,
+            0.044218114824535505
+          ],
+          "reciprocityRelErr": 0,
+          "standardRelErr": 1.0384013070432446e-7,
+          "legacyRelErr": 1.0384013070432446e-7
+        },
+        {
+          "id": "brass-offpeak",
+          "actualForward": [
+            0.05302562564611435,
+            0.028848621994256973,
+            0.008125473745167255
+          ],
+          "actualSwapped": [
+            0.05302562564611435,
+            0.028848620131611824,
+            0.008125473745167255
+          ],
+          "expectedStandard": [
+            0.053025620856595776,
+            0.028848618135726683,
+            0.008125472946410325
+          ],
+          "expectedLegacy": [
+            0.018391542193813466,
+            0.0190093912428908,
+            0.007526563483368142
+          ],
+          "reciprocityRelErr": 6.456617406549825e-8,
+          "standardRelErr": 1.337509572300686e-7,
+          "legacyRelErr": 1.88315276050918
+        },
+        {
+          "id": "brass-peak",
+          "actualForward": [
+            7.8693528175354,
+            4.306734085083008,
+            1.2530606985092163
+          ],
+          "actualSwapped": [
+            7.869352340698242,
+            4.30673360824585,
+            1.2530606985092163
+          ],
+          "expectedStandard": [
+            7.869232590375338,
+            4.3066681890712815,
+            1.2530415593820898
+          ],
+          "expectedLegacy": [
+            7.834601580596336,
+            4.2968298340204285,
+            1.2524427029876901
+          ],
+          "reciprocityRelErr": 1.1071896912667977e-7,
+          "standardRelErr": 0.000015300926106536686,
+          "legacyRelErr": 0.00443560997730017
+        },
+        {
+          "id": "metal-smooth",
+          "actualForward": [
+            22.301603317260742,
+            9.006760597229004,
+            2.573772430419922
+          ],
+          "actualSwapped": [
+            22.301603317260742,
+            9.006760597229004,
+            2.5737721920013428
+          ],
+          "expectedStandard": [
+            22.302143323200102,
+            9.006978710993474,
+            2.5738345437967194
+          ],
+          "expectedLegacy": [
+            22.302143323200102,
+            9.006978710993474,
+            2.5738345437967194
+          ],
+          "reciprocityRelErr": 9.263390045042307e-8,
+          "standardRelErr": 0.000024225253921970235,
+          "legacyRelErr": 0.000024225253921970235
+        },
+        {
+          "id": "metal-rough",
+          "actualForward": [
+            0.21197742223739624,
+            0.21197742223739624,
+            0.21197742223739624
+          ],
+          "actualSwapped": [
+            0.21197743713855743,
+            0.21197743713855743,
+            0.21197743713855743
+          ],
+          "expectedStandard": [
+            0.21197743521562276,
+            0.21197743521562276,
+            0.21197743521562276
+          ],
+          "expectedLegacy": [
+            0.21197743521562276,
+            0.21197743521562276,
+            0.21197743521562276
+          ],
+          "reciprocityRelErr": 7.029597769930404e-8,
+          "standardRelErr": 6.122456622820076e-8,
+          "legacyRelErr": 6.122456622820076e-8
+        },
+        {
+          "id": "lambert-white",
+          "actualForward": [
+            0.3093402087688446,
+            0.3093402087688446,
+            0.3093402087688446
+          ],
+          "actualSwapped": [
+            0.309340238571167,
+            0.309340238571167,
+            0.309340238571167
+          ],
+          "expectedStandard": [
+            0.30934021999163924,
+            0.30934021999163924,
+            0.30934021999163924
+          ],
+          "expectedLegacy": [
+            0.30934021999163924,
+            0.30934021999163924,
+            0.30934021999163924
+          ],
+          "reciprocityRelErr": 9.634156398582777e-8,
+          "standardRelErr": 6.006179135109718e-8,
+          "legacyRelErr": 6.006179135109718e-8
+        },
+        {
+          "id": "lambert-mid",
+          "actualForward": [
+            0.1563149243593216,
+            0.05853014066815376,
+            0.015749292448163033
+          ],
+          "actualSwapped": [
+            0.1563149094581604,
+            0.058530136942863464,
+            0.015749292448163033
+          ],
+          "expectedStandard": [
+            0.1563149380824725,
+            0.058530142370117014,
+            0.015749294245961488
+          ],
+          "expectedLegacy": [
+            0.1563149380824725,
+            0.058530142370117014,
+            0.015749294245961488
+          ],
+          "reciprocityRelErr": 9.532782141514722e-8,
+          "standardRelErr": 1.831194922149746e-7,
+          "legacyRelErr": 1.831194922149746e-7
+        },
+        {
+          "id": "diel-grazing",
+          "actualForward": [
+            0.26798948645591736,
+            0.26798948645591736,
+            0.26798948645591736
+          ],
+          "actualSwapped": [
+            0.26798948645591736,
+            0.26798948645591736,
+            0.26798948645591736
+          ],
+          "expectedStandard": [
+            0.2679894877024667,
+            0.2679894877024667,
+            0.2679894877024667
+          ],
+          "expectedLegacy": [
+            0.2679894877024667,
+            0.2679894877024667,
+            0.2679894877024667
+          ],
+          "reciprocityRelErr": 0,
+          "standardRelErr": 4.651486050510485e-9,
+          "legacyRelErr": 4.651486050510485e-9
+        }
+      ]
+    },
+    {
+      "requested": "webgpu",
+      "actual": "webgpu",
+      "device": "intel gen-12lp",
+      "fallback": false,
+      "precision": "f32",
+      "format": "r32float",
+      "readback": "float32",
+      "snippet": "fn visibilitySmithGGX(nv:f32,nl:f32,r:f32)->f32{\n  let a=r*r;\n  let a2=a*a;\n  let ggxV=nl*sqrt(nv*nv+a2*(1.0-nv)*(1.0+nv));\n  let ggxL=nv*sqrt(nl*nl+a2*(1.0-nl)*(1.0+nl));\n  return 0.5/max(ggxV+ggxL,1e-7);\n}\nfn distributionGGX(nh:f32,r:f32)->f32{\n  let a=r*r;\n  let a2=a*a;\n  let x=clamp(nh,0.0,1.0);\n  let denom=(1.0-x)*(1.0+x)+a2*x*x;\n  return a2/(3.14159265*denom*denom);\n}\nfn fresnelSchlick(cosTheta:f32,f0:vec3f)->vec3f{\n  let t=saturate(1.0-cosTheta);\n  let t2=t*t;\n  return f0+(1.0-f0)*(t2*t2*t);\n}\nfn brdf(n:vec3f,v:vec3f,l:vec3f,base:vec3f,metal:f32,r:f32,radiance:vec3f,f0:vec3f)->vec3f{\n  let nv=max(dot(n,v),0.001);\n  let nl=max(dot(n,l),0.0);\n  var direct=vec3f(0);\n  if(nl>0.0){\n    let h=normalize(v+l);\n    let nh=max(dot(n,h),0.0);\n    let d=distributionGGX(nh,r);\n    let vis=visibilitySmithGGX(nv,nl,r);\n    let hv=max(dot(h,v),0.0);\n    let f=fresnelSchlick(hv,f0);\n    let fDiel=fresnelSchlick(hv,vec3f(0.04)).r;\n    let spec=(d*vis)*f;\n    let diffuse=(1.0-fDiel)*(1.0-metal)*base/3.14159265;\n    direct=(diffuse+spec)*radiance*nl;\n  }\n  return direct;\n}\nfn evalBrdfCase(idx:i32, slot:i32)->f32 {\n  let swapDir = slot >= 3;\n  let ch = slot % 3;\n  let n = vec3f(0.0, 1.0, 0.0);\n  var v = vec3f(0.0, 1.0, 0.0);\n  var l = vec3f(0.0, 1.0, 0.0);\n  var base = vec3f(0.0);\n  var metal = 0.0;\n  var rough = 0.5;\n  if (idx == 0) { v = vec3f(0.34289780745545134, 0.9393727128473789, 0); l = vec3f(-0.10480410936672575, 0.5816830894638836, 0.8066355323760533); base = vec3f(0.62, 0.28, 0.14); metal = 0.000000; rough = 0.350000; }\n  else if (idx == 1) { v = vec3f(0.19866933079506122, 0.9800665778412416, 0); l = vec3f(0.567383163943949, 0.4084874408841574, 0.7149925565436788); base = vec3f(0.92, 0.5, 0.14); metal = 0.840000; rough = 0.290000; }\n  else if (idx == 2) { v = vec3f(0.5226872289306592, 0.8525245220595057, 0); l = vec3f(-0.5791768394454021, 0.8138784566625339, 0.04643324703966797); base = vec3f(0.92, 0.5, 0.14); metal = 0.840000; rough = 0.290000; }\n  else if (idx == 3) { v = vec3f(0.43496553411123023, 0.9004471023526769, 0); l = vec3f(-0.4612020718170289, 0.8869949227792842, 0.02307933958006203); base = vec3f(0.52, 0.21, 0.06); metal = 1.000000; rough = 0.100000; }\n  else if (idx == 4) { v = vec3f(0.24740395925452294, 0.9689124217106447, 0); l = vec3f(-0.5937900939970288, 0.4535961214255773, 0.6645779735280675); base = vec3f(1, 1, 1); metal = 1.000000; rough = 0.750000; }\n  else if (idx == 5) { v = vec3f(0.09983341664682815, 0.9950041652780258, 0); l = vec3f(0.2599395422585156, 0.6967067093471654, 0.6686039152750137); base = vec3f(1, 1, 1); metal = 0.000000; rough = 1.000000; }\n  else if (idx == 6) { v = vec3f(0.19866933079506122, 0.9800665778412416, 0); l = vec3f(0.43186238438518243, 0.8253356149096783, 0.36375266832671915); base = vec3f(0.5, 0.18, 0.04); metal = 0.000000; rough = 1.000000; }\n  else if (idx == 7) { v = vec3f(0.9757233578266591, 0.2190066870930415, 0); l = vec3f(-0.33368819787986154, 0.9210609940028851, 0.20074568967254985); base = vec3f(0.85, 0.85, 0.85); metal = 0.000000; rough = 0.500000; }\n  if (swapDir) { let tmp = v; v = l; l = tmp; }\n  let f0 = mix(vec3f(0.04), base, metal);\n  let lo = brdf(n, v, l, base, metal, rough, vec3f(1.0), f0) / max(dot(n, l), 1e-6);\n  return select(select(lo.z, lo.y, ch == 1), lo.x, ch == 0);\n}",
+      "source": "production",
+      "quantity": "brdf-rgb",
+      "hardware": true,
+      "sha256": "e49b6c9826f1d754142671f47a8ac672545add87a6e65524562add616df42246",
+      "count": 48,
+      "nonFinite": 0,
+      "negative": 0,
+      "reciprocal": true,
+      "maxReciprocity": 9.634157326752562e-8,
+      "maxRelStandard": 0.000024225253921970235,
+      "maxRelLegacy": 1.88315276050918,
+      "maxPeerRel": null,
+      "matchesStandard": true,
+      "matchesLegacy": false,
+      "rows": [
+        {
+          "id": "diel-asym",
+          "actualForward": [
+            0.1908896416425705,
+            0.08699731528759003,
+            0.04421811178326607
+          ],
+          "actualSwapped": [
+            0.1908896416425705,
+            0.08699731528759003,
+            0.04421811178326607
+          ],
+          "expectedStandard": [
+            0.1908896614645779,
+            0.08699731592788121,
+            0.044218114824535505
+          ],
+          "expectedLegacy": [
+            0.1908896614645779,
+            0.08699731592788121,
+            0.044218114824535505
+          ],
+          "reciprocityRelErr": 0,
+          "standardRelErr": 1.0384013070432446e-7,
+          "legacyRelErr": 1.0384013070432446e-7
+        },
+        {
+          "id": "brass-offpeak",
+          "actualForward": [
+            0.05302562564611435,
+            0.028848621994256973,
+            0.008125473745167255
+          ],
+          "actualSwapped": [
+            0.05302562564611435,
+            0.028848620131611824,
+            0.008125473745167255
+          ],
+          "expectedStandard": [
+            0.053025620856595776,
+            0.028848618135726683,
+            0.008125472946410325
+          ],
+          "expectedLegacy": [
+            0.018391542193813466,
+            0.0190093912428908,
+            0.007526563483368142
+          ],
+          "reciprocityRelErr": 6.456617406549825e-8,
+          "standardRelErr": 1.337509572300686e-7,
+          "legacyRelErr": 1.88315276050918
+        },
+        {
+          "id": "brass-peak",
+          "actualForward": [
+            7.869354724884033,
+            4.306735038757324,
+            1.2530609369277954
+          ],
+          "actualSwapped": [
+            7.869354724884033,
+            4.306735038757324,
+            1.2530609369277954
+          ],
+          "expectedStandard": [
+            7.869232590375338,
+            4.3066681890712815,
+            1.2530415593820898
+          ],
+          "expectedLegacy": [
+            7.834601580596336,
+            4.2968298340204285,
+            1.2524427029876901
+          ],
+          "reciprocityRelErr": 0,
+          "standardRelErr": 0.000015522367432995577,
+          "legacyRelErr": 0.004435853429199184
+        },
+        {
+          "id": "metal-smooth",
+          "actualForward": [
+            22.301603317260742,
+            9.006760597229004,
+            2.573772430419922
+          ],
+          "actualSwapped": [
+            22.301603317260742,
+            9.006760597229004,
+            2.5737721920013428
+          ],
+          "expectedStandard": [
+            22.302143323200102,
+            9.006978710993474,
+            2.5738345437967194
+          ],
+          "expectedLegacy": [
+            22.302143323200102,
+            9.006978710993474,
+            2.5738345437967194
+          ],
+          "reciprocityRelErr": 9.263390045042307e-8,
+          "standardRelErr": 0.000024225253921970235,
+          "legacyRelErr": 0.000024225253921970235
+        },
+        {
+          "id": "metal-rough",
+          "actualForward": [
+            0.21197740733623505,
+            0.21197740733623505,
+            0.21197740733623505
+          ],
+          "actualSwapped": [
+            0.21197742223739624,
+            0.21197742223739624,
+            0.21197742223739624
+          ],
+          "expectedStandard": [
+            0.21197743521562276,
+            0.21197743521562276,
+            0.21197743521562276
+          ],
+          "expectedLegacy": [
+            0.21197743521562276,
+            0.21197743521562276,
+            0.21197743521562276
+          ],
+          "reciprocityRelErr": 7.029598264082886e-8,
+          "standardRelErr": 1.3152054456518857e-7,
+          "legacyRelErr": 1.3152054456518857e-7
+        },
+        {
+          "id": "lambert-white",
+          "actualForward": [
+            0.3093401789665222,
+            0.3093401789665222,
+            0.3093401789665222
+          ],
+          "actualSwapped": [
+            0.3093402087688446,
+            0.3093402087688446,
+            0.3093402087688446
+          ],
+          "expectedStandard": [
+            0.30934021999163924,
+            0.30934021999163924,
+            0.30934021999163924
+          ],
+          "expectedLegacy": [
+            0.30934021999163924,
+            0.30934021999163924,
+            0.30934021999163924
+          ],
+          "reciprocityRelErr": 9.634157326752562e-8,
+          "standardRelErr": 1.3262134819345219e-7,
+          "legacyRelErr": 1.3262134819345219e-7
+        },
+        {
+          "id": "lambert-mid",
+          "actualForward": [
+            0.1563149243593216,
+            0.05853014439344406,
+            0.015749292448163033
+          ],
+          "actualSwapped": [
+            0.1563149094581604,
+            0.05853014066815376,
+            0.015749292448163033
+          ],
+          "expectedStandard": [
+            0.1563149380824725,
+            0.058530142370117014,
+            0.015749294245961488
+          ],
+          "expectedLegacy": [
+            0.1563149380824725,
+            0.058530142370117014,
+            0.015749294245961488
+          ],
+          "reciprocityRelErr": 9.532782141514722e-8,
+          "standardRelErr": 1.831194922149746e-7,
+          "legacyRelErr": 1.831194922149746e-7
+        },
+        {
+          "id": "diel-grazing",
+          "actualForward": [
+            0.26798945665359497,
+            0.26798945665359497,
+            0.26798945665359497
+          ],
+          "actualSwapped": [
+            0.26798945665359497,
+            0.26798945665359497,
+            0.26798945665359497
+          ],
+          "expectedStandard": [
+            0.2679894877024667,
+            0.2679894877024667,
+            0.2679894877024667
+          ],
+          "expectedLegacy": [
+            0.2679894877024667,
+            0.2679894877024667,
+            0.2679894877024667
+          ],
+          "reciprocityRelErr": 0,
+          "standardRelErr": 1.1585854362279523e-7,
+          "legacyRelErr": 1.1585854362279523e-7
+        }
+      ]
+    }
+  ],
+  "maxPeerRel": 3.3215683382791486e-7
+}

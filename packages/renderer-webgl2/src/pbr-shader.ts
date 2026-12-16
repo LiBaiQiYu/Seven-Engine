@@ -93,6 +93,9 @@ ${PARALLAX_OCCLUSION_CHUNK}
 ${STYLIZED_PBR_CHUNK}
 ${OUTPUT_ENCODING_CHUNK}
 void main() {
+  vec3 geomN = normalize(v_worldNormal);
+  if (!gl_FrontFacing) geomN = -geomN;
+  float alphaFloor = specularAlphaFloor(geomN);
   float dissolveEdge = 0.0;
   if (u_dissolveProgress > 0.001) {
     float dn = sfxFbm3(v_worldPos * u_dissolveNoiseScale);
@@ -100,8 +103,6 @@ void main() {
     dissolveEdge = 1.0 - smoothstep(0.0, max(u_dissolveEdgeWidth, 0.005), dn - u_dissolveProgress);
   }
 
-  vec3 geomN = normalize(v_worldNormal);
-  if (!gl_FrontFacing) geomN = -geomN;
   vec3 V = normalize(u_cameraPos - v_worldPos);
   vec3 sunL = normalize(u_sunDir);
   float wetMask = evaluateWetPuddleMask(v_worldPos, geomN, u_wetness, u_wetPuddleScale);
@@ -216,6 +217,7 @@ void main() {
   shadow *= evaluateWorldCloudShadow(v_worldPos, sunL) * pom.selfShadow;
 
   vec3 sunRadiance = u_sunColor * (u_sunIntensity * shadow);
+  float directRough = filterDirectRoughness(roughness, alphaFloor);
   vec3 Lo = evaluateDirectPbr(
     N,
     V,
@@ -223,12 +225,12 @@ void main() {
     sunRadiance,
     albedo.rgb,
     metallic,
-    roughness,
+    directRough,
     F0
   );
   Lo += evaluateSubsurfaceBounce(N, V, sunL, sunRadiance, albedo.rgb);
-  Lo += evaluateClearcoatDirect(N, V, sunL, sunRadiance);
-  Lo += evaluateDynamicLights(v_worldPos, N, V, albedo.rgb, metallic, roughness, F0, true);
+  Lo += evaluateClearcoatDirect(N, V, sunL, sunRadiance, alphaFloor);
+  Lo += evaluateDynamicLights(v_worldPos, N, V, albedo.rgb, metallic, directRough, F0, true);
 
   vec3 ambient = vec3(0.0);
   if (u_giEnabled == 1) {
@@ -251,8 +253,8 @@ void main() {
       ao
     );
     float NdotV = max(dot(N, V), 0.001);
-    vec3 Fgi = fresnelSchlickRoughness(NdotV, F0, roughness);
-    vec3 kDgi = (vec3(1.0) - Fgi) * (1.0 - metallic);
+    float fDielGi = fresnelSchlickRoughness(NdotV, vec3(0.04), roughness).r;
+    float kDgi = (1.0 - fDielGi) * (1.0 - metallic);
     ambient = kDgi * albedo.rgb * giIrr * ao + specOnly;
   } else {
     ambient = evaluateAnalyticIbl(
@@ -294,7 +296,8 @@ void main() {
   if (u_applyOutputEncoding == 1) {
     color = applyToneMappingAndGamma(color, u_toneMappingMode, u_exposure, u_gamma);
   }
-  outColor = vec4(color, outAlpha);
+  // Bound the final attachment value, never the GGX density.
+  outColor = vec4(min(color, vec3(65504.0)), outAlpha);
 
   // Pack world normal (octahedral), effective roughness, and SSR F0/reflectivity mask into ATTACHMENT1
   float emissiveLuma = dot(emissiveTerm, vec3(0.3, 0.59, 0.11));

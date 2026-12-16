@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>P2 · Seven Graphics Lab（四路对照台）</title>
+  </head>
+  <body>
+    <header>
+      <strong>SEVEN <span>GRAPHICS LAB · P2</span></strong>
+      <nav aria-label="页面导航">
+        <a href="./index.html">01 · 调频收音机</a>
+        <a href="./lab.html" class="active">02 · 四路实验台</a>
+      </nav>
+    </header>
+
+    <section class="toolbar">
+      <div id="sample-tabs" role="tablist" aria-label="固定实验样本"></div>
+      <button id="reset-btn">↺ 重置视角与参数</button>
+    </section>
+    <p id="sample-desc"></p>
+
+    <main class="grid">
+      <article class="card">
+        <div class="card-head"><span>1 · CPU 参考</span><code>Float64 SSAA</code></div>
+        <div class="canvas-wrap"><canvas id="cv-cpu" aria-label="CPU 独立参考"></canvas></div>
+        <div class="card-meta" id="meta-cpu">初始化中…</div>
+      </article>
+      <article class="card">
+        <div class="card-head"><span>2 · Three.js</span><code>r180 WebGL</code></div>
+        <div class="canvas-wrap"><canvas id="cv-three" aria-label="Three.js 渲染"></canvas></div>
+        <div class="card-meta" id="meta-three">初始化中…</div>
+      </article>
+      <article class="card">
+        <div class="card-head"><span>3 · Seven WebGL2</span><code>PBR Forward</code></div>
+        <div class="canvas-wrap">
+          <canvas id="cv-webgl2" aria-label="Seven WebGL2 渲染"></canvas>
+        </div>
+        <div class="card-meta" id="meta-webgl2">初始化中…</div>
+      </article>
+      <article class="card">
+        <div class="card-head"><span>4 · Seven WebGPU</span><code>PBR Forward</code></div>
+        <div class="canvas-wrap">
+          <canvas id="cv-webgpu" aria-label="Seven WebGPU 渲染"></canvas>
+        </div>
+        <div class="card-meta" id="meta-webgpu">初始化中…</div>
+      </article>
+      <article class="card">
+        <div class="card-head"><span>5 · 差异热力图</span><code>>10/255 紫红高亮</code></div>
+        <div class="canvas-wrap"><canvas id="cv-diff" aria-label="像素差异热力图"></canvas></div>
+        <div class="card-meta">拖动任意画布同步旋转 · 滚轮缩放</div>
+      </article>
+    </main>
+
+    <section class="controls">
+      <label>
+        差异对照
+        <select id="diff-pair">
+          <option value="gl2-gpu">Seven WebGL2 vs Seven WebGPU</option>
+          <option value="gl2-cpu">Seven WebGL2 vs CPU Ref</option>
+          <option value="gpu-cpu">Seven WebGPU vs CPU Ref</option>
+          <option value="three-cpu">Three.js vs CPU Ref</option>
+          <option value="gl2-three">Seven WebGL2 vs Three.js</option>
+        </select>
+      </label>
+      <label>
+        差异倍率
+        <select id="diff-gain">
+          <option value="1">1×</option>
+          <option value="4">4×</option>
+          <option value="10" selected>10×</option>
+          <option value="25">25×</option>
+        </select>
+      </label>
+      <label>
+        CPU 输出编码
+        <select id="cpu-encoding">
+          <option value="gamma22" selected>gamma 2.2 (Seven 约定)</option>
+          <option value="srgb">piecewise sRGB (Three.js 约定)</option>
+        </select>
+      </label>
+      <label>
+        粗糙度
+        <input id="roughness" type="range" min="0.04" max="1" step="0.01" value="0.2" />
+        <output id="roughness-out">0.20</output>
+      </label>
+      <label>
+        光源方位
+        <input id="light-az" type="range" min="-150" max="150" step="1" value="24" />
+        <output id="light-az-out">24°</output>
+      </label>
+      <label>
+        主光强度
+        <input id="sun-intensity" type="range" min="0" max="4" step="0.1" value="1.5" />
+        <output id="sun-intensity-out">1.50</output>
+      </label>
+    </section>
+
+    <div class="inspector">
+      <span id="pixel-inspector">将鼠标移至任意画布查看四路同步 RGB 像素值</span>
+      <span id="res-info"></span>
+    </div>
+
+    <table aria-label="四路数值差异指标">
+      <thead>
+        <tr>
+          <th>对比对</th>
+          <th>MAE (/255)</th>
+          <th>RMSE (/255)</th>
+          <th>最大通道差</th>
+          <th>超 10/255 占比</th>
+          <th>PSNR</th>
+        </tr>
+      </thead>
+      <tbody id="metrics-body"></tbody>
+    </table>
+
+    <div id="status">正在初始化四路渲染器…</div>
+    <script type="module" src="/src/lab-main.ts"></script>
+  </body>
+</html>

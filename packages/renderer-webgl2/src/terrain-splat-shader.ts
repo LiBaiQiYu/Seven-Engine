@@ -100,6 +100,7 @@ ${TERRAIN_POM_CHUNK}
 void main() {
   vec3 geomN = normalize(v_worldNormal);
   if (!gl_FrontFacing) geomN = -geomN;
+  float alphaFloor = specularAlphaFloor(geomN);
   vec3 V = normalize(u_cameraPos - v_worldPos);
   vec3 sunL = normalize(u_sunDir);
   float wetMask = evaluateWetPuddleMask(v_worldPos, geomN, u_wetness, u_wetPuddleScale);
@@ -243,8 +244,8 @@ void main() {
   // Large-scale painterly Macro Variation breaks tile repetition across wide MOBA sightlines
   if (u_macroVariationStrength > 0.001) {
     vec2 mp = v_worldPos.xz * u_macroScale;
-    float mA = wetNoise2(mp);
-    float mB = wetNoise2(mp * 2.4 + vec2(7.3, -5.1));
+    float mA = latticeNoise(mp);
+    float mB = latticeNoise(mp * 2.4 + vec2(7.3, -5.1));
     float macroVal = (mA * 0.65 + mB * 0.35) * 2.0 - 1.0;
     vec3 warmCool = mix(vec3(0.94, 0.99, 1.05), vec3(1.06, 1.01, 0.92), mB);
     albedo *= (1.0 + macroVal * u_macroVariationStrength) * mix(vec3(1.0), warmCool, u_macroVariationStrength * 1.15);
@@ -301,8 +302,9 @@ void main() {
   shadow *= evaluateWorldCloudShadow(v_worldPos, sunL) * pomSelfShadow;
 
   vec3 sunRadiance = u_sunColor * (u_sunIntensity * shadow);
-  vec3 Lo = evaluateDirectPbr(N, V, sunL, sunRadiance, albedo, metallic, roughness, F0);
-  Lo += evaluateDynamicLights(v_worldPos, N, V, albedo, metallic, roughness, F0, false);
+  float directRough = filterDirectRoughness(roughness, alphaFloor);
+  vec3 Lo = evaluateDirectPbr(N, V, sunL, sunRadiance, albedo, metallic, directRough, F0);
+  Lo += evaluateDynamicLights(v_worldPos, N, V, albedo, metallic, directRough, F0, false);
 
   vec3 ambient = vec3(0.0);
   if (u_giEnabled == 1) {
@@ -314,8 +316,8 @@ void main() {
       0.0, u_iblIntensity * specOccl, albedo, metallic, roughness, F0, ao
     );
     float NdotV = max(dot(N, V), 0.001);
-    vec3 Fgi = fresnelSchlickRoughness(NdotV, F0, roughness);
-    vec3 kDgi = (vec3(1.0) - Fgi) * (1.0 - metallic);
+    float fDielGi = fresnelSchlickRoughness(NdotV, vec3(0.04), roughness).r;
+    float kDgi = (1.0 - fDielGi) * (1.0 - metallic);
     ambient = kDgi * albedo * giIrr * ao + specOnly;
   } else {
     ambient = evaluateAnalyticIbl(
@@ -328,7 +330,8 @@ void main() {
   if (u_applyOutputEncoding == 1) {
     color = applyToneMappingAndGamma(color, u_toneMappingMode, u_exposure, u_gamma);
   }
-  outColor = vec4(color, u_baseColor.a);
+  // Bound the final attachment value, never the GGX density.
+  outColor = vec4(min(color, vec3(65504.0)), u_baseColor.a);
 
   float baseRefl = mix(0.05, 0.92, metallic);
   float wetRefl = max(baseRefl, wetMask * 0.44);

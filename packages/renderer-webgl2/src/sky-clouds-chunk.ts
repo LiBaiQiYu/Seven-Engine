@@ -11,27 +11,13 @@ uniform float u_cloudDensity;
 uniform float u_cloudSpeed;
 uniform float u_cloudTime;
 
-float cldHash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-}
-
-float cldNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(cldHash(i), cldHash(i + vec2(1.0, 0.0)), u.x),
-    mix(cldHash(i + vec2(0.0, 1.0)), cldHash(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
 
 float cldFbm(vec2 p) {
   float v = 0.0;
   float a = 0.52;
   mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
   for (int i = 0; i < 4; i++) {
-    v += a * cldNoise(p);
+    v += a * latticeNoise(p);
     p = rot * p * 2.07 + vec2(3.7, -2.3);
     a *= 0.5;
   }

@@ -76,7 +76,7 @@ vec3 applyStylizedVerticalGradient(vec3 albedo, float localY) {
   return albedo * mix(vec3(1.0), gradTint, u_stylizedGradStrength);
 }
 
-vec3 evaluateClearcoatDirect(vec3 N, vec3 V, vec3 L, vec3 radiance) {
+vec3 evaluateClearcoatDirect(vec3 N, vec3 V, vec3 L, vec3 radiance, float alphaFloor) {
   float coat = u_stylizedClearcoat.x;
   if (coat <= 0.001) return vec3(0.0);
   float NdotL = max(dot(N, L), 0.0);
@@ -86,10 +86,11 @@ vec3 evaluateClearcoatDirect(vec3 N, vec3 V, vec3 L, vec3 radiance) {
   vec3 H = normalize(V + L);
   float NdotH = max(dot(N, H), 0.0);
   float HdotV = max(dot(H, V), 0.0);
+  coatRough = filterDirectRoughness(coatRough, alphaFloor);
   float D = distributionGGX(NdotH, coatRough);
-  float G = geometrySmith(NdotV, NdotL, coatRough);
+  float vis = visibilitySmithGGX(NdotV, NdotL, coatRough);
   float F = fresnelSchlick(HdotV, vec3(0.04)).r;
-  float spec = (D * G * F) / max(4.0 * NdotV * NdotL, 0.001);
+  float spec = D * vis * F;
   return radiance * (spec * coat * NdotL);
 }
 

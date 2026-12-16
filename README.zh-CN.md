@@ -469,6 +469,7 @@ Seven-Engine/
 
 ## 文档与 ADR 索引
 
+- [Seven Graphics 研发路线与交接](./docs/graphics/README.md) · [G001 数学契约](./docs/graphics/G001-ggx.md) · [ADR-0081 提案](./docs/adr/0081-graphics-contracts.md)
 - [URE-PLAN-001 长期设计、开发与维护计划](./docs/architecture/URE-PLAN-001.md) · [开发者与 AI Agent 迭代手册](./docs/development/agent-iteration.md) · [当前任务队列](./docs/development/engine-tasks.json)
 - **能力缺口与 WebGPU 长期记忆**：[URE-MEMO-001](./docs/architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md) · [WebGPU 迁移进度](./docs/architecture/webgpu-progress.md)
 - **AI 工程协作规范与架构不变量**：[AGENTS.md](./AGENTS.md)

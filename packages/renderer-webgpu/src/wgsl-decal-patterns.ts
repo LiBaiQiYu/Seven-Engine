@@ -2,7 +2,7 @@ export const WGSL_DECAL_PATTERNS = /* wgsl */ `
 fn modulo(x:f32,y:f32)->f32{return x-y*floor(x/y);}
 fn gaussian(x:f32)->f32{return exp(-x*x);}
 fn decalFbm(p:vec2f)->f32{
-  return noise2(p)*0.56+noise2(p*2.13+vec2f(3.7,-1.9))*0.29+noise2(p*4.41-vec2f(1.3,5.2))*0.15;
+  return latticeNoise(p)*0.56+latticeNoise(p*2.13+vec2f(3.7,-1.9))*0.29+latticeNoise(p*4.41-vec2f(1.3,5.2))*0.15;
 }
 struct Stamp{base:vec3f,alpha:f32,emission:f32,coverage:f32}
 fn evaluateStamp(p:vec2f,r:f32,width:vec3f,dx:vec2f,dy:vec2f)->Stamp{

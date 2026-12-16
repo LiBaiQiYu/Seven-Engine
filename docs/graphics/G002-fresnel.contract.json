@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "G002",
+  "revision": 1,
+  "model": "schlick-fresnel",
+  "inputs": {
+    "f0": { "meaning": "normal-incidence-reflectance", "unit": "1", "range": [0, 1] },
+    "x": { "meaning": "cos-theta-H-dot-V", "unit": "1", "range": [0, 1] }
+  },
+  "output": { "quantity": "F", "unit": "1", "finite": true, "range": [0, 1] },
+  "reference": { "precision": "float64", "formula": "f0 + (1 - f0) * (1 - clamp(x, 0, 1))^5" },
+  "cpu": {
+    "precision": "float32",
+    "samplesPerF0": 4096,
+    "f0Values": [0, 0.02, 0.04, 0.075, 0.08, 0.21, 0.52, 0.85, 0.95, 1],
+    "absoluteErrorBelow": 0.000001,
+    "relativeErrorBelow": 0.00001
+  },
+  "counterexample": {
+    "description": "wrong exponent (power 4) or missing F0 clamping violates grazing/normal limits and exceeds budget",
+    "f0": 0.04,
+    "x": 0.25,
+    "expected": 0.2678125,
+    "wrongPow4": 0.34375
+  },
+  "gpu": {
+    "targets": ["webgl2", "webgpu"],
+    "readback": ["float32", "float32-bits"],
+    "onMissing": "unsupported",
+    "tolerance": null
+  }
+}

@@ -33,18 +33,18 @@ fn waterfall(i:Out,V:vec3f,L:vec3f)->SurfaceOut{
   let pFine = vec2f(uv.x * 29.0 + warpX * 1.2, accelV * 10.5 - t * 2.48);
   let pMist = vec2f(uv.x * 46.0, accelV * 16.0 - t * 3.15);
 
-  let nMacro = noise2(pMacro);
-  let nMid = noise2(pMid);
-  let nFine = noise2(pFine);
-  let nMist = noise2(pMist);
+  let nMacro = latticeNoise(pMacro);
+  let nMid = latticeNoise(pMid);
+  let nFine = latticeNoise(pFine);
+  let nMist = latticeNoise(pMist);
 
   let dnU =
-    (noise2(pMacro + vec2f(0.16, 0.0)) - nMacro) * 1.45 +
-    (noise2(pMid + vec2f(0.18, 0.0)) - nMid) * 1.85 +
-    (noise2(pFine + vec2f(0.22, 0.0)) - nFine) * 0.95;
+    (latticeNoise(pMacro + vec2f(0.16, 0.0)) - nMacro) * 1.45 +
+    (latticeNoise(pMid + vec2f(0.18, 0.0)) - nMid) * 1.85 +
+    (latticeNoise(pFine + vec2f(0.22, 0.0)) - nFine) * 0.95;
   let dnV =
-    (noise2(pMid + vec2f(0.0, 0.18)) - nMid) * 1.65 +
-    (noise2(pFine + vec2f(0.0, 0.22)) - nFine) * 1.15;
+    (latticeNoise(pMid + vec2f(0.0, 0.18)) - nMid) * 1.65 +
+    (latticeNoise(pFine + vec2f(0.0, 0.22)) - nFine) * 1.15;
 
   let upRef=select(vec3f(0,1,0),vec3f(0,0,1),abs(baseNormal.y)>0.96);
   let tRight = normalize(cross(upRef, baseNormal));

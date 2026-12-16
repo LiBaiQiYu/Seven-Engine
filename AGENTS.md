@@ -4,6 +4,10 @@
 
 长期设计、开发、验收与维护遵循 [URE-PLAN-001](./docs/architecture/URE-PLAN-001.md)。开始一轮工作时按[迭代手册](./docs/development/agent-iteration.md)核对范围、契约与证据。用户指定的任务或在途专项优先。通用维护任务从[任务队列](./docs/development/engine-tasks.json)选择，运行 `node tools/engine-plan.mjs --next` 可只读查看首选项、依赖和在途工作。队列不授予 Git 操作或发布权限。
 
+**2026-12-16 交接**　从 [Seven Graphics 当前进度与接手任务](./docs/graphics/HANDOFF.md) 恢复至 URE-0025（P3 / G004–G005），按任务队列复核历史证据。
+
+Seven Graphics 专项从[研发路线与交接](./docs/graphics/README.md)进入。[P0 分层与交接](./docs/graphics/P0-boundaries.md)定义实验边界，`pnpm check:graphics` 可重放契约反例。先区分已验证的数值、尚待验证的 GPU 行为和架构提案。实验编号与队列任务号分别记录，首项为 [G001 / URE-0015](./docs/graphics/G001-ggx.md)。
+
 2026-12-14 至 2027-01-12 的通用维护安排见[首期 30 天完善计划](./docs/development/engine-plan-2026-12.md)。期满后按队列和复审结果重新排期。
 
 ---
@@ -69,7 +73,7 @@ _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/chec
    ```bash
    pnpm verify
    ```
-   （包含：`check:arch` 架构边界检查 + `typecheck` + `lint` + `format:check` + `test`）
+   （包含：`check:arch` 架构边界检查 + `check:graphics` 图形契约 + `typecheck` + `lint` + `format:check` + `test`）
 4. **性能敏感改动**：修改 `@ure/math`、时间循环、物理、渲染提交等热点路径时，必须运行 `pnpm bench` 对比性能基线，确认无明显退化。
 
 ---
@@ -153,3 +157,10 @@ _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/chec
   - [ADR-0072](./docs/adr/0072-sphere-box-sweep.md) — 可选高速球体-静态盒体连续扫掠检测
   - [ADR-0073](./docs/adr/0073-spatial-hash-storage.md) — 空间哈希广相扁平存储与零稳态分配
   - [ADR-0074](./docs/adr/0074-disposal-during-initialization.md) — 异步初始化阶段取消与安全释放语义
+  - [ADR-0075](./docs/adr/0075-planar-two-bone-ik.md) — 平面双骨逆向运动学
+  - [ADR-0076](./docs/adr/0076-procedural-seascape.md) — 正交与侧视镜头的程序化海天背景
+  - [ADR-0077](./docs/adr/0077-singularity-sky.md) — 奇点天空与背景引力透镜
+  - [ADR-0078](./docs/adr/0078-null-geodesics-and-viscous-disk.md) — Schwarzschild 光线积分与黏性薄盘
+  - [ADR-0079](./docs/adr/0079-kerr-torus-and-transfer.md) — Kerr 固定背景、三维磁流体与辐射输运
+  - [ADR-0080](./docs/adr/0080-paper-pigment-and-coastal-water.md) — 纸面合成、湿颜料与正交海面
+  - [ADR-0081](./docs/adr/0081-graphics-contracts.md) — 分离图形算法契约、着色器编译与硬件执行（提案）

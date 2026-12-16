@@ -1,5 +1,6 @@
+import { WGSL_LATTICE_NOISE } from './wgsl-lattice-noise';
 import { WGSL_SURFACE } from './wgsl-surface';
-import { WGSL_ENCODING, WGSL_NOISE } from './wgsl-common';
+import { WGSL_ENCODING } from './wgsl-common';
 import { WGSL_DECAL_PATTERNS } from './wgsl-decal-patterns';
 export const WGSL_DECAL = /* wgsl */ `
 struct Decal{
@@ -13,7 +14,7 @@ struct Decal{
 @group(0) @binding(3) var linearSampler:sampler;
 ${WGSL_SURFACE}
 ${WGSL_ENCODING}
-${WGSL_NOISE}
+${WGSL_LATTICE_NOISE}
 ${WGSL_DECAL_PATTERNS}
 const corners=array<vec3f,8>(
   vec3f(-1,-1,1),vec3f(1,-1,1),vec3f(1,1,1),vec3f(-1,1,1),

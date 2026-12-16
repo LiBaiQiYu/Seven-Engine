@@ -1,0 +1,27 @@
+{
+  "name": "@ure/example-studio-compare",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5186",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4186",
+    "test": "node --experimental-strip-types --test test.mjs"
+  },
+  "dependencies": {
+    "@ure/camera": "workspace:*",
+    "@ure/core": "workspace:*",
+    "@ure/geometry": "workspace:*",
+    "@ure/math": "workspace:*",
+    "@ure/renderer-core": "workspace:*",
+    "@ure/renderer-webgl2": "workspace:*",
+    "@ure/renderer-webgpu": "workspace:*",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.180.0",
+    "vite": "^6.3.5"
+  }
+}

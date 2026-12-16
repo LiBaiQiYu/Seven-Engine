@@ -81,13 +81,37 @@ struct VertexOut {
   return VertexOut(u.vp*world,world.xyz,n,uv*u.uvTransform.xy+u.uvTransform.zw,i.tint,position.y);
 }
 
-fn geometry(x:f32,k:f32)->f32{
-  return x/max(x*(1.0-k)+k,0.0001);
+// G003: Heitz 2014 / glTF 2.0 height-correlated Smith GGX visibility V = G2 / (4*nv*nl).
+fn visibilitySmithGGX(nv:f32,nl:f32,r:f32)->f32{
+  let a=r*r;
+  let a2=a*a;
+  let ggxV=nl*sqrt(nv*nv+a2*(1.0-nv)*(1.0+nv));
+  let ggxL=nv*sqrt(nl*nl+a2*(1.0-nl)*(1.0+nl));
+  return 0.5/max(ggxV+ggxL,1e-7);
 }
 
 ${WGSL_WETNESS}
 ${WGSL_LIGHTING}
 ${WGSL_PROBES}
+// G001: r >= 0.04. Keep the two non-negative terms separate near x=1.
+fn distributionGGX(nh:f32,r:f32)->f32{
+  let a=r*r;
+  let a2=a*a;
+  let x=clamp(nh,0.0,1.0);
+  let denom=(1.0-x)*(1.0+x)+a2*x*x;
+  return a2/(3.14159265*denom*denom);
+}
+// G002: exact polynomial Schlick Fresnel (avoids transcendental pow at cosTheta=1).
+fn fresnelSchlick(cosTheta:f32,f0:vec3f)->vec3f{
+  let t=saturate(1.0-cosTheta);
+  let t2=t*t;
+  return f0+(1.0-f0)*(t2*t2*t);
+}
+fn fresnelSchlickRoughness(cosTheta:f32,f0:vec3f,r:f32)->vec3f{
+  let t=saturate(1.0-cosTheta);
+  let t2=t*t;
+  return f0+(max(vec3f(1.0-r),f0)-f0)*(t2*t2*t);
+}
 fn brdf(n:vec3f,v:vec3f,l:vec3f,base:vec3f,metal:f32,r:f32,radiance:vec3f,f0:vec3f)->vec3f{
   let nv=max(dot(n,v),0.001);
   let nl=max(dot(n,l),0.0);
@@ -95,26 +119,38 @@ fn brdf(n:vec3f,v:vec3f,l:vec3f,base:vec3f,metal:f32,r:f32,radiance:vec3f,f0:vec
   if(nl>0.0){
     let h=normalize(v+l);
     let nh=max(dot(n,h),0.0);
-    let a2=max(r*r*r*r,0.0001);
-    let denom=nh*nh*(a2-1.0)+1.0;
-    let d=a2/max(3.14159265*denom*denom,0.0001);
-    let k=(r+1.0)*(r+1.0)/8.0;
-    let g=geometry(nv,k)*geometry(nl,k);
-    let f=f0+(1.0-f0)*pow(saturate(1.0-dot(h,v)),5.0);
-    let spec=d*g*f/max(4.0*nv*nl,0.001);
-    let diffuse=(1.0-f)*(1.0-metal)*base/3.14159265;
+    let d=distributionGGX(nh,r);
+    let vis=visibilitySmithGGX(nv,nl,r);
+    let hv=max(dot(h,v),0.0);
+    let f=fresnelSchlick(hv,f0);
+    let fDiel=fresnelSchlick(hv,vec3f(0.04)).r;
+    let spec=(d*vis)*f;
+    let diffuse=(1.0-fDiel)*(1.0-metal)*base/3.14159265;
     direct=(diffuse+spec)*radiance*nl;
   }
   return direct;
 }
 
-fn shade(pos:vec3f,interpolated:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32,r:f32,ao:f32,geom:vec3f,microShadow:f32,wet:f32)->vec3f{
+// URE-0020: use geometric derivatives before discard, independent of normal maps.
+fn specularAlphaFloor(normal:vec3f)->f32{
+  let dx=dpdx(normal);
+  let dy=dpdy(normal);
+  return sqrt(min((dot(dx,dx)+dot(dy,dy))/6.0,0.01));
+}
+// Smoothly join the footprint floor to unfiltered alpha at alpha = 2*floor.
+fn filterDirectRoughness(r:f32,alphaFloor:f32)->f32{
+  let a=r*r;
+  let delta=max(2.0*alphaFloor-a,0.0);
+  return sqrt(a+delta*delta/max(4.0*alphaFloor,a));
+}
+fn shade(pos:vec3f,interpolated:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32,r:f32,ao:f32,geom:vec3f,microShadow:f32,wet:f32,alphaFloor:f32)->vec3f{
   let l=normalize(u.sun.xyz);
   let nv=max(dot(n,v),0.001);
   let f0=mix(vec3f(mix(0.04,0.075,wet)),base,metal);
   let sun=u.light.rgb*u.sun.w*microShadow*worldCloudShadow(pos,l)*visibility(pos,select(geom,interpolated,u.shadow.x==1.0),max(dot(geom,l),0.0));
-  let direct=brdf(n,v,l,base,metal,r,sun,f0)+subsurface(n,v,l,sun,base)+dynamicLights(pos,n,v,base,metal,r,f0);
-  let fresnel=f0+(max(vec3f(1.0-r),f0)-f0)*pow(saturate(1.0-nv),5.0);
+  let directRough=filterDirectRoughness(r, alphaFloor);
+  let direct=brdf(n,v,l,base,metal,directRough,sun,f0)+subsurface(n,v,l,sun,base)+dynamicLights(pos,n,v,base,metal,directRough,f0);
+  let fresnel=fresnelSchlickRoughness(nv,f0,r);
   var irradiance=mix(u.ground.rgb,u.sky.rgb,n.y*0.5+0.5)*u.sky.w;
   var specScale=u.ground.w;
   if(lights.grid.w>0.5){
@@ -122,7 +158,8 @@ fn shade(pos:vec3f,interpolated:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32,r:f32
     irradiance=gi.rgb;
     specScale*=gi.a;
   }
-  let indirect=(1.0-fresnel)*(1.0-metal)*base*irradiance;
+  let fDiel=fresnelSchlickRoughness(nv,vec3f(0.04),r).r;
+  let indirect=(1.0-fDiel)*(1.0-metal)*base*irradiance;
   let reflected=reflect(-v,n);
   let hemi=smoothstep(-0.35-r*0.45,0.45+r*0.45,reflected.y);
   let glow=mix(u.ground.rgb,u.sky.rgb,0.65)*1.15;
@@ -131,7 +168,7 @@ fn shade(pos:vec3f,interpolated:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32,r:f32
   let glint=pow(max(dot(reflected,l),0.0),mix(96.0,4.0,r*r))*(1.0-r*0.85)*0.65;
   let specular=fresnel*(env+u.light.rgb*glint)*specScale*mix(1.0,0.32,r*r);
   var result=direct+(indirect+specular)*ao;
-  if((u32(u.transition.w)&1u)!=0u){result+=styleLight(n,v,l,sun,ao);}
+  if((u32(u.transition.w)&1u)!=0u){result+=styleLight(n,v,l,sun,ao,alphaFloor);}
   return result;
 }
 
@@ -174,6 +211,7 @@ fn shade_normal(input:VertexOut,front:bool)->SurfaceOut{
   return surface(input,geom,n,hit);
 }
 fn surface(input:VertexOut,geom:vec3f,n:vec3f,hit:MeshHit)->SurfaceOut{
+  let alphaFloor=specularAlphaFloor(geom);
   var tex:vec4f;
   var mr:vec4f;
   var occ:f32;
@@ -222,7 +260,7 @@ fn surface(input:VertexOut,geom:vec3f,n:vec3f,hit:MeshHit)->SurfaceOut{
     rough=mix(rough,0.042,smoothstep(0.18,0.88,wet));
     shadedNormal=normalize(mix(n,vec3f(0,1,0),smoothstep(0.5,0.9,wet)*0.85));
   }
-  let color=shade(input.world,input.normal,shadedNormal,normalize(view),base,metal,rough,ao,geom,hit.shadow,wet);
+  let color=shade(input.world,input.normal,shadedNormal,normalize(view),base,metal,rough,ao,geom,hit.shadow,wet,alphaFloor);
   let reflectivity=max(mix(0.06,0.96,metal),wet*0.42);
   let mask=select(saturate(reflectivity*min(u.transition.z,1.5)),0.0,
     u.transition.z<=0.001||dot(emissive,vec3f(0.3,0.59,0.11))>0.65);
@@ -238,7 +276,7 @@ fn surface(input:VertexOut,geom:vec3f,n:vec3f,hit:MeshHit)->SurfaceOut{
     rgb=mix(rgb,projection,u.hologram.a);
     outAlpha=mix(alpha,clamp(0.24+rim*0.68+scan*0.16,0.18,0.96),u.hologram.a);
   }
-  return SurfaceOut(vec4f(encode(rgb),outAlpha),
+  return SurfaceOut(vec4f(min(encode(rgb),vec3f(65504.0)),outAlpha),
     packSurface(shadedNormal,rough,mask));
 }
 ${WGSL_TERRAIN}

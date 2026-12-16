@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>01 · 调频收音机 / Seven Studio</title>
+  </head>
+  <body>
+    <header>
+      <strong><i></i> SEVEN <span>STUDIO</span></strong
+      ><small
+        >WEBGL 2 &nbsp; / &nbsp; PBR &nbsp; · &nbsp;
+        <a href="./lab.html">P2 Graphics Lab →</a></small
+      >
+    </header>
+    <section>
+      <h1><em>01</em> 调频收音机</h1>
+      <nav aria-label="对比模式">
+        <button data-mode="pair" aria-pressed="true">并排</button
+        ><button data-mode="wipe">滑动对比</button><button data-mode="three">Three.js</button
+        ><button data-mode="seven">Seven</button>
+      </nav>
+    </section>
+    <main id="stage" class="pair">
+      <article id="a">
+        <canvas id="three" aria-label="Three.js 参考画面"></canvas><b>A &nbsp; Three.js</b>
+      </article>
+      <article id="b">
+        <canvas id="seven" aria-label="Seven Engine 画面"></canvas><b>B &nbsp; Seven Engine</b>
+      </article>
+      <input type="range" id="split" min="0" max="100" value="50" aria-label="对比分界线" />
+      <div id="status">正在初始化渲染器…</div>
+    </main>
+    <footer><span>拖动旋转 · 滚轮缩放</span><span id="res"></span></footer>
+    <aside>
+      <div id="sliders"></div>
+      <div id="actions">
+        <label><input id="shadow" type="checkbox" checked /> 投影</label
+        ><label><input id="studio" type="checkbox" /> 环境对照</label
+        ><button id="reset">↺ &nbsp;重置</button>
+      </div>
+    </aside>
+    <p id="note"></p>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

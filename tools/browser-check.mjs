@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -12,7 +13,7 @@ export async function runBrowserCheck(
   runner,
   timeout = 45000,
   windowSize = '1440,900',
-  { dpr, lowPower = false } = {},
+  { dpr, lowPower = false, onResult = (data) => console.log('PASS', data) } = {},
 ) {
   const require = createRequire(app);
   const { createServer } = await import(pathToFileURL(require.resolve('vite')));
@@ -25,7 +26,8 @@ export async function runBrowserCheck(
       '/usr/bin/google-chrome',
       '/usr/bin/chromium',
     ].find((path) => existsSync(path));
-  if (!chrome) throw new Error('Set CHROME_PATH to a Chrome or Edge executable.');
+  const manual = process.env.URE_BROWSER_MANUAL === '1';
+  if (!manual && !chrome) throw new Error('Set CHROME_PATH to a Chrome or Edge executable.');
 
   const { promise, resolve, reject } = Promise.withResolvers();
   const server = await createServer({
@@ -35,7 +37,20 @@ export async function runBrowserCheck(
       {
         name: 'ure-parity-test',
         transformIndexHtml() {
+          // Both backends must see the same DPR before either app module initializes.
+          const setup =
+            manual && page === 'parity.html'
+              ? [
+                  {
+                    tag: 'script',
+                    injectTo: 'head-prepend',
+                    children:
+                      "Object.defineProperty(globalThis,'devicePixelRatio',{configurable:true,value:1});",
+                  },
+                ]
+              : [];
           return [
+            ...setup,
             {
               tag: 'script',
               attrs: { type: 'module' },
@@ -46,6 +61,15 @@ export async function runBrowserCheck(
         },
         configureServer(vite) {
           vite.middlewares.use('/__result', (req, res) => {
+            // A previous Vite tab may reconnect when the port is reused.
+            if (
+              manual &&
+              req.headers.referer?.split('?')[0] !==
+                new URL(page, vite.resolvedUrls.local[0]).href.split('?')[0]
+            ) {
+              res.writeHead(409).end();
+              return;
+            }
             let data = '';
             req.on('data', (chunk) => {
               data += chunk;
@@ -60,29 +84,37 @@ export async function runBrowserCheck(
       },
     ],
   });
-  const profile = mkdtempSync(join(tmpdir(), 'ure-test-'));
+  const profile = manual ? undefined : mkdtempSync(join(tmpdir(), 'ure-test-'));
   let browser, timer;
   try {
     await server.listen();
     const url = new URL(page, server.resolvedUrls.local[0]);
-    browser = spawn(
-      chrome,
-      [
-        '--headless=new',
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--user-data-dir=' + profile,
-        '--window-size=' + windowSize,
-        ...(dpr ? ['--force-device-scale-factor=' + dpr] : []),
-        ...(lowPower ? ['--force-low-power-gpu'] : []),
+    if (manual) {
+      console.log(
+        'Open in a local browser:',
         url.href,
-      ],
-      { windowsHide: true, stdio: 'ignore' },
-    );
-    browser.on('error', reject);
-    browser.once('exit', (code) => reject(new Error('Browser closed: ' + code)));
+        page === 'parity.html' ? '(test page DPR 1)' : '(unmanaged viewport and GPU)',
+      );
+    } else {
+      browser = spawn(
+        chrome,
+        [
+          '--headless=new',
+          '--no-first-run',
+          '--no-default-browser-check',
+          '--user-data-dir=' + profile,
+          '--window-size=' + windowSize,
+          ...(dpr ? ['--force-device-scale-factor=' + dpr] : []),
+          ...(lowPower ? ['--force-low-power-gpu'] : []),
+          url.href,
+        ],
+        { windowsHide: true, stdio: 'ignore' },
+      );
+      browser.on('error', reject);
+      browser.once('exit', (code) => reject(new Error('Browser closed: ' + code)));
+    }
     timer = setTimeout(() => reject(new Error('Browser check timed out: ' + page)), timeout);
-    console.log('PASS', await promise);
+    await onResult(await promise);
   } finally {
     clearTimeout(timer);
     if (browser?.exitCode === null && browser.pid) {
@@ -92,7 +124,9 @@ export async function runBrowserCheck(
       });
     }
     await server.close();
-    if (dirname(profile) === tmpdir())
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+    if (profile && dirname(profile) === tmpdir()) {
+      // Edge subprocesses can retain locks briefly after the browser exits.
+      await rm(profile, { recursive: true, force: true, maxRetries: 8 });
+    }
   }
 }

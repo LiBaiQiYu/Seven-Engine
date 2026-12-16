@@ -5,7 +5,7 @@ fn fbm(start:vec2f)->f32{
   var a=0.52;
   let rot=mat2x2f(0.8,0.6,-0.6,0.8);
   for(var i=0;i<4;i++){
-    sum+=a*noise2(p);
+    sum+=a*latticeNoise(p);
     p=rot*p*2.07+vec2f(3.7,-2.3);
     a*=0.5;
   }

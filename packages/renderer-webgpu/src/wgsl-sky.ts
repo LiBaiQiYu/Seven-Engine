@@ -1,3 +1,4 @@
+import { WGSL_LATTICE_NOISE } from './wgsl-lattice-noise';
 import { WGSL_SKY_NOISE } from './wgsl-sky-noise';
 import { WGSL_SINGULARITY } from './wgsl-singularity';
 import { WGSL_SEASCAPE } from './wgsl-seascape';
@@ -14,6 +15,7 @@ struct Sky{
 @group(0) @binding(0) var<uniform> u:Sky;
 ${WGSL_ENCODING}
 ${WGSL_NOISE}
+${WGSL_LATTICE_NOISE}
 struct Out{ @builtin(position) position:vec4f, @location(0) ndc:vec2f }
 @vertex fn vs_sky(@builtin(vertex_index) i:u32)->Out{
   let p=vec2f(f32((i<<1u)&2u),f32(i&2u))*2.0-1.0;

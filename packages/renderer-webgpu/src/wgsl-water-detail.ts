@@ -71,9 +71,9 @@ fn evaluateWaterSpecularGGX(N:vec3f, V:vec3f, L:vec3f, roughness:f32)->f32 {
 // Porous, aerated cellular seafoam lace (breaks up solid white bands into organic bubbles)
 fn evaluateSeafoamNoise(xz:vec2f, scale:f32, time:f32)->f32 {
   let p = xz * max(scale, 0.05);
-  let n1 = noise2(p * 2.1 + vec2f(time * 0.20, -time * 0.14));
-  let n2 = noise2(p * 5.2 + vec2f(-time * 0.28, time * 0.24));
-  let n3 = noise2(p * 11.4 + vec2f(time * 0.36, time * 0.30));
+  let n1 = latticeNoise(p * 2.1 + vec2f(time * 0.20, -time * 0.14));
+  let n2 = latticeNoise(p * 5.2 + vec2f(-time * 0.28, time * 0.24));
+  let n3 = latticeNoise(p * 11.4 + vec2f(time * 0.36, time * 0.30));
   let fbm = n1 * 0.44 + n2 * 0.34 + n3 * 0.22;
   let pores = smoothstep(0.28, 0.72, n3);
   return smoothstep(0.36, 0.84, fbm) * (0.45 + 0.55 * pores);

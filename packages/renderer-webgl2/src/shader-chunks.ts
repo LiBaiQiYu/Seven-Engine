@@ -1,3 +1,5 @@
+import { GLSL_LATTICE_NOISE } from './glsl-lattice-noise';
+
 /**
  * Modular GLSL ES 3.00 shader chunks for M2 PBR, Normal Mapping, Directional Shadow PCF,
  * and Filmic Output Encoding (URE-TD-001 §9.5–§9.8, ADR-0006).
@@ -182,21 +184,37 @@ vec3 applyToneMappingAndGamma(vec3 linearColor, int mode, float exposure, float 
 export const PBR_BRDF_CHUNK = `
 const float PI = 3.14159265359;
 
+// URE-0020: twice the normal variance of a unit box pixel, capped in alpha².
+float specularAlphaFloor(vec3 normal) {
+  vec3 dx = dFdx(normal);
+  vec3 dy = dFdy(normal);
+  return sqrt(min((dot(dx, dx) + dot(dy, dy)) / 6.0, 0.01));
+}
+
+// C1 transition: alpha' = floor + alpha²/(4*floor) below 2*floor.
+// Above that point the correction is zero. alpha >= 0.04² guards flat pixels.
+float filterDirectRoughness(float r, float alphaFloor) {
+  float a = r * r;
+  float delta = max(2.0 * alphaFloor - a, 0.0);
+  return sqrt(a + delta * delta / max(4.0 * alphaFloor, a));
+}
+
 float distributionGGX(float NdotH, float roughness) {
   float a = roughness * roughness;
-  float a2 = max(a * a, 0.0001);
-  float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
-  return a2 / max(PI * denom * denom, 0.0001);
+  // G001: r >= 0.04. Factor 1-x² to avoid cancellation at the peak.
+  float a2 = a * a;
+  float x = clamp(NdotH, 0.0, 1.0);
+  float denom = (1.0 - x) * (1.0 + x) + a2 * x * x;
+  return a2 / (PI * denom * denom);
 }
 
-float geometrySchlickGGX(float NdotX, float roughness) {
-  float r = roughness + 1.0;
-  float k = (r * r) / 8.0;
-  return NdotX / max(NdotX * (1.0 - k) + k, 0.0001);
-}
-
-float geometrySmith(float NdotV, float NdotL, float roughness) {
-  return geometrySchlickGGX(NdotV, roughness) * geometrySchlickGGX(NdotL, roughness);
+// G003: Heitz 2014 / glTF 2.0 height-correlated Smith GGX visibility V = G2 / (4*NdotV*NdotL).
+float visibilitySmithGGX(float NdotV, float NdotL, float roughness) {
+  float a = roughness * roughness;
+  float a2 = a * a;
+  float ggxV = NdotL * sqrt(NdotV * NdotV + a2 * (1.0 - NdotV) * (1.0 + NdotV));
+  float ggxL = NdotV * sqrt(NdotL * NdotL + a2 * (1.0 - NdotL) * (1.0 + NdotL));
+  return 0.5 / max(ggxV + ggxL, 1e-7);
 }
 
 vec3 fresnelSchlick(float cosTheta, vec3 F0) {
@@ -231,11 +249,13 @@ vec3 evaluateDirectPbr(
   float HdotV = max(dot(H, V), 0.0);
 
   float D = distributionGGX(NdotH, roughness);
-  float G = geometrySmith(NdotV, NdotL, roughness);
+  float vis = visibilitySmithGGX(NdotV, NdotL, roughness);
   vec3 F = fresnelSchlick(HdotV, F0);
+  // G004/G005: glTF 2.0 dielectric-metallic blend keeps diffuse achromatic (F0 = 0.04).
+  float fDiel = fresnelSchlick(HdotV, vec3(0.04)).r;
 
-  vec3 specular = (D * G * F) / max(4.0 * NdotV * NdotL, 0.001);
-  vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+  vec3 specular = (D * vis) * F;
+  float kD = (1.0 - fDiel) * (1.0 - metallic);
   vec3 diffuse = (kD * albedo) / PI;
   return (diffuse + specular) * radiance * NdotL;
 }
@@ -257,7 +277,8 @@ vec3 evaluateAnalyticIbl(
 ) {
   float NdotV = max(dot(N, V), 0.001);
   vec3 F = fresnelSchlickRoughness(NdotV, F0, roughness);
-  vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+  float fDiel = fresnelSchlickRoughness(NdotV, vec3(0.04), roughness).r;
+  float kD = (1.0 - fDiel) * (1.0 - metallic);
 
   float hemi = N.y * 0.5 + 0.5;
   vec3 irradiance = mix(groundColor, skyColor, hemi) * ambientIntensity;
@@ -307,26 +328,13 @@ vec3 decodeOctNormal(vec2 e) {
 `;
 
 export const WET_PUDDLE_CHUNK = `
-float wetHash21(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float wetNoise2(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(wetHash21(i), wetHash21(i + vec2(1.0, 0.0)), u.x),
-    mix(wetHash21(i + vec2(0.0, 1.0)), wetHash21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
+${GLSL_LATTICE_NOISE}
 
 float evaluateWetPuddleMask(vec3 worldPos, vec3 N, float wetness, float puddleScale) {
   if (wetness <= 0.001) return 0.0;
   if (puddleScale <= 0.001) return wetness;
   vec2 p = worldPos.xz * puddleScale;
-  float n = wetNoise2(p) * 0.62 + wetNoise2(p * 2.35 + vec2(4.1, -2.7)) * 0.28 + wetNoise2(p * 5.2) * 0.1;
+  float n = latticeNoise(p) * 0.62 + latticeNoise(p * 2.35 + vec2(4.1, -2.7)) * 0.28 + latticeNoise(p * 5.2) * 0.1;
   float upMask = smoothstep(0.55, 0.92, N.y);
   float threshold = mix(0.86, 0.34, wetness);
   float puddle = smoothstep(threshold - 0.09, threshold + 0.09, n) * upMask;

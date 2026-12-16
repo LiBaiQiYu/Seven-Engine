@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>G002 · Schlick Fresnel GPU readback</title>
+  </head>
+  <body>
+    <pre id="status">G002 · measuring WebGL2 and WebGPU Schlick Fresnel…</pre>
+    <script type="module">
+      const status = document.getElementById('status');
+      try {
+        const { capture } = await import('../../../tools/graphics/fresnel-browser.mjs');
+        const results = await capture();
+        status.textContent = JSON.stringify(
+          results,
+          (key, value) => (key === 'bits' ? value.length : value),
+          2,
+        );
+        await fetch('/__result/pass', { method: 'POST', body: JSON.stringify(results) });
+      } catch (error) {
+        status.textContent = String(error?.stack ?? error);
+        await fetch('/__result/fail', { method: 'POST', body: String(error?.stack ?? error) });
+      }
+    </script>
+  </body>
+</html>

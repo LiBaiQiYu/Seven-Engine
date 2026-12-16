@@ -1,3 +1,4 @@
+import { GLSL_LATTICE_NOISE } from './glsl-lattice-noise';
 import { OCT_NORMAL_CHUNK, OUTPUT_ENCODING_CHUNK } from './shader-chunks';
 
 /**
@@ -61,23 +62,10 @@ uniform float u_gamma;
 ${OCT_NORMAL_CHUNK}
 ${OUTPUT_ENCODING_CHUNK}
 
-float decalHash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float decalNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(decalHash(i), decalHash(i + vec2(1.0, 0.0)), u.x),
-    mix(decalHash(i + vec2(0.0, 1.0)), decalHash(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
+${GLSL_LATTICE_NOISE}
 
 float decalFbm(vec2 p) {
-  return decalNoise(p) * 0.56 + decalNoise(p * 2.13 + vec2(3.7, -1.9)) * 0.29 + decalNoise(p * 4.41 - vec2(1.3, 5.2)) * 0.15;
+  return latticeNoise(p) * 0.56 + latticeNoise(p * 2.13 + vec2(3.7, -1.9)) * 0.29 + latticeNoise(p * 4.41 - vec2(1.3, 5.2)) * 0.15;
 }
 
 void main() {

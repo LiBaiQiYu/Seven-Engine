@@ -26,19 +26,19 @@ vec4 evaluateWaterfallShading(
   vec2 pFine  = vec2(uv.x * 29.0 + warpX * 1.2, accelV * 10.5 - t * 2.48);
   vec2 pMist  = vec2(uv.x * 46.0, accelV * 16.0 - t * 3.15);
 
-  float nMacro = valueNoiseWater(pMacro);
-  float nMid   = valueNoiseWater(pMid);
-  float nFine  = valueNoiseWater(pFine);
-  float nMist  = valueNoiseWater(pMist);
+  float nMacro = latticeNoise(pMacro);
+  float nMid   = latticeNoise(pMid);
+  float nFine  = latticeNoise(pFine);
+  float nMist  = latticeNoise(pMist);
 
   // Sculpted 3D liquid surface normal combining fluted mesh curvature + rushing stream derivatives
   float dnU =
-    (valueNoiseWater(pMacro + vec2(0.16, 0.0)) - nMacro) * 1.45 +
-    (valueNoiseWater(pMid + vec2(0.18, 0.0)) - nMid) * 1.85 +
-    (valueNoiseWater(pFine + vec2(0.22, 0.0)) - nFine) * 0.95;
+    (latticeNoise(pMacro + vec2(0.16, 0.0)) - nMacro) * 1.45 +
+    (latticeNoise(pMid + vec2(0.18, 0.0)) - nMid) * 1.85 +
+    (latticeNoise(pFine + vec2(0.22, 0.0)) - nFine) * 0.95;
   float dnV =
-    (valueNoiseWater(pMid + vec2(0.0, 0.18)) - nMid) * 1.65 +
-    (valueNoiseWater(pFine + vec2(0.0, 0.22)) - nFine) * 1.15;
+    (latticeNoise(pMid + vec2(0.0, 0.18)) - nMid) * 1.65 +
+    (latticeNoise(pFine + vec2(0.0, 0.22)) - nFine) * 1.15;
 
   vec3 upRef = abs(baseNormal.y) > 0.96 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
   vec3 tRight = normalize(cross(upRef, baseNormal));

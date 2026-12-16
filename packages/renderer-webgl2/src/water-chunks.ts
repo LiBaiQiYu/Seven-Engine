@@ -1,3 +1,5 @@
+import { GLSL_LATTICE_NOISE } from './glsl-lattice-noise';
+
 /**
  * Modular GLSL ES 3.00 physical liquid rendering chunks (ADR-0017 / ADR-0019):
  * - Whiteout multi-scale wave normal blending
@@ -8,16 +10,7 @@
  */
 
 export const WATER_NOISE_AND_CAUSTICS_CHUNK = `
-float valueNoiseWater(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453);
-  float b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
-  float c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
-  float d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
+${GLSL_LATTICE_NOISE}
 
 vec3 blendNormalsWhiteout(vec3 nBase, vec3 nDetail) {
   return normalize(vec3(
@@ -102,7 +95,7 @@ float organicCausticLayer(vec2 p, float time) {
   float f1 = pow(clamp(1.0 - w1, 0.0, 1.0), 3.2);
   float f2 = pow(clamp(1.0 - w2, 0.0, 1.0), 3.2);
   float filaments = f1 * f2 * 2.4 + (f1 + f2) * 0.36;
-  float breathe = smoothstep(0.18, 0.82, valueNoiseWater(p * 0.46 + vec2(time * 0.06, -time * 0.05)));
+  float breathe = smoothstep(0.18, 0.82, latticeNoise(p * 0.46 + vec2(time * 0.06, -time * 0.05)));
   return clamp(filaments * (0.42 + 0.58 * breathe), 0.0, 1.25);
 }
 
@@ -119,9 +112,9 @@ vec3 evaluateChromaticCaustics(vec2 xz, float time, float scale) {
 // Porous, aerated cellular seafoam lace (breaks up solid white bands into organic bubbles)
 float evaluateSeafoamNoise(vec2 xz, float scale, float time) {
   vec2 p = xz * max(scale, 0.05);
-  float n1 = valueNoiseWater(p * 2.1 + vec2(time * 0.20, -time * 0.14));
-  float n2 = valueNoiseWater(p * 5.2 + vec2(-time * 0.28, time * 0.24));
-  float n3 = valueNoiseWater(p * 11.4 + vec2(time * 0.36, time * 0.30));
+  float n1 = latticeNoise(p * 2.1 + vec2(time * 0.20, -time * 0.14));
+  float n2 = latticeNoise(p * 5.2 + vec2(-time * 0.28, time * 0.24));
+  float n3 = latticeNoise(p * 11.4 + vec2(time * 0.36, time * 0.30));
   float fbm = n1 * 0.44 + n2 * 0.34 + n3 * 0.22;
   float pores = smoothstep(0.28, 0.72, n3);
   return smoothstep(0.36, 0.84, fbm) * (0.45 + 0.55 * pores);

@@ -471,6 +471,7 @@ Seven-Engine/
 
 ## Documentation and ADR Index
 
+- [Seven Graphics roadmap and handover](./docs/graphics/README.md) · [GGX numerical contract](./docs/graphics/G001-ggx.md) · [ADR-0081 proposal](./docs/adr/0081-graphics-contracts.md)
 - [URE-PLAN-001 Long-term design, development and maintenance plan](./docs/architecture/URE-PLAN-001.md) · [Developer and AI agent workflow](./docs/development/agent-iteration.md) · [Current task queue](./docs/development/engine-tasks.json)
 - **Capability Gap & WebGPU Roadmap (Long-Term Memory)**: [URE-MEMO-001](./docs/architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md) · [WebGPU Parity Progress](./docs/architecture/webgpu-progress.md)
 - **AI-Native Engineering Constitution & Invariants**: [AGENTS.md](./AGENTS.md)

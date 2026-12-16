@@ -1,6 +1,9 @@
 import { WGSL_NOISE } from './wgsl-common';
+import { WGSL_LATTICE_NOISE } from './wgsl-lattice-noise';
+
 export const WGSL_CAUSTICS = /* wgsl */ `
 ${WGSL_NOISE}
+${WGSL_LATTICE_NOISE}
 // Crisp dual-interference sunlit caustic network (luminous ribbons with open clear troughs)
 fn organicCausticLayer(p:vec2f, time:f32)->f32 {
   let warp = vec2f(
@@ -13,7 +16,7 @@ fn organicCausticLayer(p:vec2f, time:f32)->f32 {
   let f1 = pow(clamp(1.0 - w1, 0.0, 1.0), 3.2);
   let f2 = pow(clamp(1.0 - w2, 0.0, 1.0), 3.2);
   let filaments = f1 * f2 * 2.4 + (f1 + f2) * 0.36;
-  let breathe = smoothstep(0.18, 0.82, noise2(p * 0.46 + vec2f(time * 0.06, -time * 0.05)));
+  let breathe = smoothstep(0.18, 0.82, latticeNoise(p * 0.46 + vec2f(time * 0.06, -time * 0.05)));
   return clamp(filaments * (0.42 + 0.58 * breathe), 0.0, 1.25);
 }
 

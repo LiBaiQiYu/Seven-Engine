@@ -76,6 +76,11 @@ it('alternates HDR history, excludes motion diagnostics and restores FXAA when T
   expect(sharp[0]).toBeCloseTo(taa.sharpenStrength);
   expect(sharp[2]).toBe(0);
   expect(previous.slice(1, 3)).toEqual([1, 2]);
+  vp.makeTranslation(3, 0, 0);
+  src = make(501);
+  draw();
+  expect(previous.at(-1)).toBe(3);
+  draw();
   src = make(503);
   draw();
   expect([...spy.liveTextures].filter((t) => t.width === 501)).toHaveLength(0);
@@ -89,7 +94,7 @@ it('alternates HDR history, excludes motion diagnostics and restores FXAA when T
   src = backend.createFramebuffer({ id: 'scene', width: 503, height: 301, depthAttachment: false });
   draw();
   expect(sharp.at(-1)).toBe(0);
-  expect(valid).toEqual([0, 1, 1, 0, 0, 1, 0]);
+  expect(valid).toEqual([0, 1, 1, 0, 0, 1, 0, 1, 0]);
   backend.dispose();
   expect(spy.liveTextures.size + spy.liveBuffers.size).toBe(0);
 });

@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "G001",
+  "revision": 1,
+  "model": "isotropic-ggx-ndf",
+  "inputs": {
+    "r": { "meaning": "perceptual-roughness", "unit": "1", "range": [0.04, 1] },
+    "x": { "meaning": "clamped-N-dot-H", "unit": "1", "range": [0, 1] }
+  },
+  "output": { "quantity": "D", "unit": "sr^-1", "finite": true, "min": 0 },
+  "reference": { "precision": "float64", "alpha": "r^2", "projectedIntegral": 1 },
+  "cpu": {
+    "precision": "float32",
+    "samplesPerRoughness": 8192,
+    "roughness": [0.04, 0.042, 0.1, 0.2, 0.25, 0.274, 0.275, 0.29, 0.31, 0.5, 1],
+    "relativeErrorBelow": 0.00001,
+    "integralErrorBelow": 0.001
+  },
+  "counterexample": {
+    "source": "cff6d56",
+    "r": 0.2,
+    "peak": 16,
+    "projectedIntegral": 0.4859379610956195
+  },
+  "gpu": {
+    "targets": ["webgl2", "webgpu"],
+    "readback": ["float32", "float32-bits"],
+    "onMissing": "unsupported",
+    "tolerance": null
+  }
+}

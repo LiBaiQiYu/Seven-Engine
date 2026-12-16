@@ -1,0 +1,266 @@
+{
+  "experiment": "G002",
+  "probeVersion": 1,
+  "inputSha256": "9422af08a443da2e75c34c281b756c20646db44a9c64855791c8a0672739e04e",
+  "rawSha256": "e207cbe8404c2f232888d46c34aed4218c5c4f3f3d90cf0e942a395567ebc609",
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "limits": {
+    "absolute": 0.000001,
+    "relative": 0.00001
+  },
+  "targets": [
+    {
+      "requested": "webgl2",
+      "actual": "webgl2",
+      "device": "ANGLE (Intel, Intel(R) Graphics (0x0000A7AA) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "precision": "highp 23 mantissa bits",
+      "format": "RGBA8UI",
+      "readback": "float32-bits",
+      "snippet": "vec3 fresnelSchlick(float cosTheta, vec3 F0) {\n  float t = clamp(1.0 - cosTheta, 0.0, 1.0);\n  float t2 = t * t;\n  return F0 + (1.0 - F0) * (t2 * t2 * t);\n}",
+      "source": "production",
+      "quantity": "schlick-F",
+      "hardware": true,
+      "sha256": "81c916608e340e8f14ed552b07e668dd4d37013bd9080251bf4d7120972365e9",
+      "count": 41050,
+      "nonFinite": 0,
+      "outOfRange": 0,
+      "nonMonotonic": 0,
+      "endpointsOk": true,
+      "matchesStandard": true,
+      "standard": {
+        "absolute": {
+          "error": 2.7764176546707375e-7,
+          "f0": 0.019999999552965164,
+          "x": 0.0011101067066192627,
+          "actual": 0.9945728182792664,
+          "expected": 0.9945725406375009
+        },
+        "relative": {
+          "error": 4.6124165913865347e-7,
+          "f0": 0,
+          "x": 0.4890740215778351,
+          "actual": 0.03481690213084221,
+          "expected": 0.03481688607184391
+        }
+      },
+      "cross": null,
+      "rows": [
+        {
+          "f0": 0,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.03125,
+          "normal": 0,
+          "clampHigh": 0
+        },
+        {
+          "f0": 0.02,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.05062500014901161,
+          "normal": 0.019999999552965164,
+          "clampHigh": 0.019999999552965164
+        },
+        {
+          "f0": 0.04,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.07000000029802322,
+          "normal": 0.03999999910593033,
+          "clampHigh": 0.03999999910593033
+        },
+        {
+          "f0": 0.075,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.10390625149011612,
+          "normal": 0.07500000298023224,
+          "clampHigh": 0.07500000298023224
+        },
+        {
+          "f0": 0.08,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.10875000059604645,
+          "normal": 0.07999999821186066,
+          "clampHigh": 0.07999999821186066
+        },
+        {
+          "f0": 0.21,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.23468749225139618,
+          "normal": 0.20999999344348907,
+          "clampHigh": 0.20999999344348907
+        },
+        {
+          "f0": 0.52,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.5349999666213989,
+          "normal": 0.5199999809265137,
+          "clampHigh": 0.5199999809265137
+        },
+        {
+          "f0": 0.85,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.854687511920929,
+          "normal": 0.8500000238418579,
+          "clampHigh": 0.8500000238418579
+        },
+        {
+          "f0": 0.95,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.9515624642372131,
+          "normal": 0.949999988079071,
+          "clampHigh": 0.949999988079071
+        },
+        {
+          "f0": 1,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 1,
+          "normal": 1,
+          "clampHigh": 1
+        }
+      ]
+    },
+    {
+      "requested": "webgpu",
+      "actual": "webgpu",
+      "device": "intel gen-12lp",
+      "fallback": false,
+      "precision": "f32",
+      "format": "r32float",
+      "readback": "float32",
+      "snippet": "fn fresnelSchlick(cosTheta:f32,f0:vec3f)->vec3f{\n  let t=saturate(1.0-cosTheta);\n  let t2=t*t;\n  return f0+(1.0-f0)*(t2*t2*t);\n}",
+      "source": "production",
+      "quantity": "schlick-F",
+      "hardware": true,
+      "sha256": "be77fcc241c6107142a067d2498f220f781c70f18e4297f5843848d272944a80",
+      "count": 41050,
+      "nonFinite": 0,
+      "outOfRange": 0,
+      "nonMonotonic": 0,
+      "endpointsOk": true,
+      "matchesStandard": true,
+      "standard": {
+        "absolute": {
+          "error": 2.6268229458281667e-7,
+          "f0": 0.019999999552965164,
+          "x": 0.006895095109939575,
+          "actual": 0.9666770100593567,
+          "expected": 0.9666767473770621
+        },
+        "relative": {
+          "error": 4.6124165913865347e-7,
+          "f0": 0,
+          "x": 0.4890740215778351,
+          "actual": 0.03481690213084221,
+          "expected": 0.03481688607184391
+        }
+      },
+      "cross": null,
+      "rows": [
+        {
+          "f0": 0,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.03125,
+          "normal": 0,
+          "clampHigh": 0
+        },
+        {
+          "f0": 0.02,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.05062500014901161,
+          "normal": 0.019999999552965164,
+          "clampHigh": 0.019999999552965164
+        },
+        {
+          "f0": 0.04,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.07000000029802322,
+          "normal": 0.03999999910593033,
+          "clampHigh": 0.03999999910593033
+        },
+        {
+          "f0": 0.075,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.10390625149011612,
+          "normal": 0.07500000298023224,
+          "clampHigh": 0.07500000298023224
+        },
+        {
+          "f0": 0.08,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.10875000059604645,
+          "normal": 0.07999999821186066,
+          "clampHigh": 0.07999999821186066
+        },
+        {
+          "f0": 0.21,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.23468749225139618,
+          "normal": 0.20999999344348907,
+          "clampHigh": 0.20999999344348907
+        },
+        {
+          "f0": 0.52,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.5349999666213989,
+          "normal": 0.5199999809265137,
+          "clampHigh": 0.5199999809265137
+        },
+        {
+          "f0": 0.85,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.854687511920929,
+          "normal": 0.8500000238418579,
+          "clampHigh": 0.8500000238418579
+        },
+        {
+          "f0": 0.95,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 0.9515624642372131,
+          "normal": 0.949999988079071,
+          "clampHigh": 0.949999988079071
+        },
+        {
+          "f0": 1,
+          "clampLow": 1,
+          "grazing": 1,
+          "midpoint": 1,
+          "normal": 1,
+          "clampHigh": 1
+        }
+      ]
+    }
+  ],
+  "cross": {
+    "absolute": {
+      "error": 5.960464477539063e-8,
+      "f0": 0.019999999552965164,
+      "x": 2.682209014892578e-7,
+      "actual": 0.9999988079071045,
+      "expected": 0.9999988675117493
+    },
+    "relative": {
+      "error": 1.1901700050736948e-7,
+      "f0": 0.07500000298023224,
+      "x": 0.2829003632068634,
+      "actual": 0.2504039406776428,
+      "expected": 0.25040391087532043
+    }
+  }
+}

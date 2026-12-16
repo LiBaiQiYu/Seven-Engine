@@ -15,6 +15,7 @@ fn heightWeights(raw:vec4f,heights:vec4f)->vec4f{
 }
 fn shade_terrain(input:VertexOut,front:bool)->SurfaceOut{
   let geom=normalize(select(-input.normal,input.normal,front));
+  let alphaFloor=specularAlphaFloor(geom);
   let view=u.camera.xyz-input.world;
   let v=normalize(view);
   // Match GL's upward screen derivative before building the cotangent frame.
@@ -73,8 +74,8 @@ fn shade_terrain(input:VertexOut,front:bool)->SurfaceOut{
   }
   if(u.blend.w>0.001){
     let p=input.world.xz*u.slope.z;
-    let b=noise2(p*2.4+vec2f(7.3,-5.1));
-    let value=(noise2(p)*0.65+b*0.35)*2.0-1.0;
+    let b=latticeNoise(p*2.4+vec2f(7.3,-5.1));
+    let value=(latticeNoise(p)*0.65+b*0.35)*2.0-1.0;
     let tint=mix(vec3f(0.94,0.99,1.05),vec3f(1.06,1.01,0.92),b);
     albedo*=(1.0+value*u.blend.w)*mix(vec3f(1),tint,u.blend.w*1.15);
   }
@@ -88,8 +89,8 @@ fn shade_terrain(input:VertexOut,front:bool)->SurfaceOut{
     return SurfaceOut(vec4f(vec3f(1.0-log(1.0+z*24.0)/log(25.0)),1),neutralSurface);
   }
   rough=clamp(rough*(0.45+u.params.y*0.65),0.06,1.0);
-  let color=shade(input.world,input.normal,n,v,albedo*u.base.rgb,saturate(u.params.x),rough,pom.ao,geom,pom.shadow,0.0);
+  let color=shade(input.world,input.normal,n,v,albedo*u.base.rgb,saturate(u.params.x),rough,pom.ao,geom,pom.shadow,0.0,alphaFloor);
   let reflectivity=select(saturate(mix(0.05,0.92,saturate(u.params.x))*min(u.transition.z,1.5)),0.0,u.transition.z<=0.001);
-  return SurfaceOut(vec4f(encode(applyWorldOverlay(color+u.emission.rgb,input.world)),u.base.a),packSurface(n,rough,reflectivity));
+  return SurfaceOut(vec4f(min(encode(applyWorldOverlay(color+u.emission.rgb,input.world)),vec3f(65504.0)),u.base.a),packSurface(n,rough,reflectivity));
 }
 `;

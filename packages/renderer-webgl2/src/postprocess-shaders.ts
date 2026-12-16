@@ -1,3 +1,4 @@
+import { GLSL_LATTICE_NOISE } from './glsl-lattice-noise';
 import { GLSL_PAPER } from './glsl-paper';
 import { GLSL_SKY_NOISE } from './glsl-sky-noise';
 import { GLSL_SINGULARITY } from './glsl-singularity';
@@ -248,6 +249,7 @@ uniform float u_gamma;
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outSurface;
 ${OUTPUT_ENCODING_CHUNK}
+${GLSL_LATTICE_NOISE}
 ${SKY_VOLUMETRIC_CLOUDS_CHUNK}
 ${GLSL_SKY_NOISE}
 ${GLSL_SEASCAPE}

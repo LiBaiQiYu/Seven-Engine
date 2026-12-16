@@ -1,0 +1,294 @@
+{
+  "experiment": "G003",
+  "probeVersion": 1,
+  "inputSha256": "ad82d3a3b87f6fcff278ac4da5d9e375f6e3af02740c1ae9290f8e7d551b0979",
+  "rawSha256": "a91a726f8bedcb014d9a3c07d304904e42468f43d538ee1c7db0d26b325e51ba",
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "limits": {
+    "relative": 0.00001,
+    "grazingLimitRel": 0.001
+  },
+  "targets": [
+    {
+      "requested": "webgl2",
+      "actual": "webgl2",
+      "device": "ANGLE (Intel, Intel(R) Graphics (0x0000A7AA) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "precision": "highp 23 mantissa bits",
+      "format": "RGBA8UI",
+      "readback": "float32-bits",
+      "snippet": "float geometrySchlickGGX(float NdotX, float roughness) {\n  float r = roughness + 1.0;\n  float k = (r * r) / 8.0;\n  return NdotX / max(NdotX * (1.0 - k) + k, 0.0001);\n}\nfloat geometrySmith(float NdotV, float NdotL, float roughness) {\n  return geometrySchlickGGX(NdotV, roughness) * geometrySchlickGGX(NdotL, roughness);\n}\nfloat visibilitySmithGGX(float NdotV, float NdotL, float roughness) {\n  return geometrySmith(NdotV, NdotL, roughness) / max(4.0 * NdotV * NdotL, 0.001);\n}\nfloat g003Roughness(){int idx=int(gl_FragCoord.y)*256+int(gl_FragCoord.x);int row=min(idx/576,6);float arr[7]=float[7](0.04,0.10,0.20,0.29,0.50,0.75,1.00);return arr[row];}",
+      "source": "production",
+      "quantity": "smith-V",
+      "hardware": true,
+      "sha256": "cd9efd17c18906896d486a88b6522dd6cfbaa689a1ac87e757cd32e3ac02087d",
+      "count": 4032,
+      "nonFinite": 0,
+      "negative": 0,
+      "g2OverOne": 0,
+      "normalOk": true,
+      "reciprocal": true,
+      "maxReciprocityErr": 0,
+      "matchesStandard": false,
+      "matchesLegacy": true,
+      "standard": {
+        "absolute": {
+          "error": 132499.72482508104,
+          "r": 0.03999999910593033,
+          "nv": 0.0010000000474974513,
+          "nl": 0.0010000000474974513,
+          "actual": 0.05401426553726196,
+          "expected": 132499.77883934657
+        },
+        "relative": {
+          "error": 0.9999995923444853,
+          "r": 0.03999999910593033,
+          "nv": 0.0010000000474974513,
+          "nl": 0.0010000000474974513,
+          "actual": 0.05401426553726196,
+          "expected": 132499.77883934657
+        }
+      },
+      "archive": {
+        "absolute": {
+          "error": 0.000001880209446802894,
+          "r": 0.03999999910593033,
+          "nv": 0.0020000000949949026,
+          "nl": 0.15000000596046448,
+          "actual": 6.891726493835449,
+          "expected": 6.891724613626002
+        },
+        "relative": {
+          "error": 3.199566300756844e-7,
+          "r": 0.03999999910593033,
+          "nv": 0.019999999552965164,
+          "nl": 0.6000000238418579,
+          "actual": 2.5064024925231934,
+          "expected": 2.506401690583355
+        }
+      },
+      "cross": null,
+      "rows": [
+        {
+          "r": 0.04,
+          "normalV": 0.25,
+          "grazingV": 0.510917067527771,
+          "expectedGrazingV": 17244.272803100936,
+          "legacyGrazingV": 0.5109170363692043,
+          "midV": 0.7759883999824524,
+          "expectedMidV": 0.9999961600221183,
+          "legacyMidV": 0.7759884105820485
+        },
+        {
+          "r": 0.1,
+          "normalV": 0.25,
+          "grazingV": 0.4115924835205078,
+          "expectedGrazingV": 4361.4608279503145,
+          "legacyGrazingV": 0.4115925184598969,
+          "midV": 0.754502534866333,
+          "expectedMidV": 0.9998500337415648,
+          "legacyMidV": 0.7545025529301224
+        },
+        {
+          "r": 0.2,
+          "normalV": 0.25,
+          "grazingV": 0.29385554790496826,
+          "expectedGrazingV": 1132.877729203761,
+          "legacyGrazingV": 0.29385556246834443,
+          "midV": 0.7181843519210815,
+          "expectedMidV": 0.9976086055845277,
+          "legacyMidV": 0.7181844297615625
+        },
+        {
+          "r": 0.29,
+          "normalV": 0.25,
+          "grazingV": 0.22179023921489716,
+          "expectedGrazingV": 540.1041957005199,
+          "legacyGrazingV": 0.22179022958034494,
+          "midV": 0.6852626800537109,
+          "expectedMidV": 0.9895566872395727,
+          "legacyMidV": 0.6852627797005756
+        },
+        {
+          "r": 0.5,
+          "normalV": 0.25,
+          "grazingV": 0.1229553073644638,
+          "expectedGrazingV": 181.80455112642449,
+          "legacyGrazingV": 0.12295531258806644,
+          "midV": 0.6091611385345459,
+          "expectedMidV": 0.917662935482247,
+          "legacyMidV": 0.6091612135633552
+        },
+        {
+          "r": 0.75,
+          "normalV": 0.25,
+          "grazingV": 0.06704742461442947,
+          "expectedGrazingV": 80.8072079336115,
+          "legacyGrazingV": 0.06704742571257563,
+          "midV": 0.5229659676551819,
+          "expectedMidV": 0.7162583696573523,
+          "legacyMidV": 0.5229659420983753
+        },
+        {
+          "r": 1,
+          "normalV": 0.25,
+          "grazingV": 0.03956439346075058,
+          "expectedGrazingV": 45.45454545454546,
+          "legacyGrazingV": 0.039564396000039574,
+          "midV": 0.444444477558136,
+          "expectedMidV": 0.5,
+          "legacyMidV": 0.4444444444444444
+        }
+      ]
+    },
+    {
+      "requested": "webgpu",
+      "actual": "webgpu",
+      "device": "intel gen-12lp",
+      "fallback": false,
+      "precision": "f32",
+      "format": "r32float",
+      "readback": "float32",
+      "snippet": "fn geometry(x:f32,k:f32)->f32{\n  return x/max(x*(1.0-k)+k,0.0001);\n}\nfn visibilitySmithGGX(nv:f32,nl:f32,r:f32)->f32{\n  let k=(r+1.0)*(r+1.0)/8.0;\n  return geometry(nv,k)*geometry(nl,k)/max(4.0*nv*nl,0.001);\n}\nfn g003Roughness(pos:vec4f)->f32{let idx=u32(pos.y)*256u+u32(pos.x);let row=min(idx/576u,6u);var arr=array<f32,7>(0.04,0.10,0.20,0.29,0.50,0.75,1.00);return arr[row];}",
+      "source": "production",
+      "quantity": "smith-V",
+      "hardware": true,
+      "sha256": "c7bef43b863d122b18346e0f6ff82cd7bf62a03cdd88787122018f4640aa94f1",
+      "count": 4032,
+      "nonFinite": 0,
+      "negative": 0,
+      "g2OverOne": 0,
+      "normalOk": true,
+      "reciprocal": true,
+      "maxReciprocityErr": 0,
+      "matchesStandard": false,
+      "matchesLegacy": true,
+      "standard": {
+        "absolute": {
+          "error": 132499.72482508104,
+          "r": 0.03999999910593033,
+          "nv": 0.0010000000474974513,
+          "nl": 0.0010000000474974513,
+          "actual": 0.05401426553726196,
+          "expected": 132499.77883934657
+        },
+        "relative": {
+          "error": 0.9999995923444853,
+          "r": 0.03999999910593033,
+          "nv": 0.0010000000474974513,
+          "nl": 0.0010000000474974513,
+          "actual": 0.05401426553726196,
+          "expected": 132499.77883934657
+        }
+      },
+      "archive": {
+        "absolute": {
+          "error": 0.000001880209446802894,
+          "r": 0.03999999910593033,
+          "nv": 0.0020000000949949026,
+          "nl": 0.15000000596046448,
+          "actual": 6.891726493835449,
+          "expected": 6.891724613626002
+        },
+        "relative": {
+          "error": 3.069550759022375e-7,
+          "r": 0.03999999910593033,
+          "nv": 0.0020000000949949026,
+          "nl": 0.699999988079071,
+          "actual": 2.4653725624084473,
+          "expected": 2.4653718056500575
+        }
+      },
+      "cross": null,
+      "rows": [
+        {
+          "r": 0.04,
+          "normalV": 0.25,
+          "grazingV": 0.510917067527771,
+          "expectedGrazingV": 17244.272803100936,
+          "legacyGrazingV": 0.5109170363692043,
+          "midV": 0.7759883999824524,
+          "expectedMidV": 0.9999961600221183,
+          "legacyMidV": 0.7759884105820485
+        },
+        {
+          "r": 0.1,
+          "normalV": 0.25,
+          "grazingV": 0.4115924835205078,
+          "expectedGrazingV": 4361.4608279503145,
+          "legacyGrazingV": 0.4115925184598969,
+          "midV": 0.754502534866333,
+          "expectedMidV": 0.9998500337415648,
+          "legacyMidV": 0.7545025529301224
+        },
+        {
+          "r": 0.2,
+          "normalV": 0.25,
+          "grazingV": 0.29385554790496826,
+          "expectedGrazingV": 1132.877729203761,
+          "legacyGrazingV": 0.29385556246834443,
+          "midV": 0.7181843519210815,
+          "expectedMidV": 0.9976086055845277,
+          "legacyMidV": 0.7181844297615625
+        },
+        {
+          "r": 0.29,
+          "normalV": 0.25,
+          "grazingV": 0.22179023921489716,
+          "expectedGrazingV": 540.1041957005199,
+          "legacyGrazingV": 0.22179022958034494,
+          "midV": 0.6852626800537109,
+          "expectedMidV": 0.9895566872395727,
+          "legacyMidV": 0.6852627797005756
+        },
+        {
+          "r": 0.5,
+          "normalV": 0.25,
+          "grazingV": 0.1229553073644638,
+          "expectedGrazingV": 181.80455112642449,
+          "legacyGrazingV": 0.12295531258806644,
+          "midV": 0.6091611385345459,
+          "expectedMidV": 0.917662935482247,
+          "legacyMidV": 0.6091612135633552
+        },
+        {
+          "r": 0.75,
+          "normalV": 0.25,
+          "grazingV": 0.06704742461442947,
+          "expectedGrazingV": 80.8072079336115,
+          "legacyGrazingV": 0.06704742571257563,
+          "midV": 0.5229659676551819,
+          "expectedMidV": 0.7162583696573523,
+          "legacyMidV": 0.5229659420983753
+        },
+        {
+          "r": 1,
+          "normalV": 0.25,
+          "grazingV": 0.03956439346075058,
+          "expectedGrazingV": 45.45454545454546,
+          "legacyGrazingV": 0.039564396000039574,
+          "midV": 0.444444477558136,
+          "expectedMidV": 0.5,
+          "legacyMidV": 0.4444444444444444
+        }
+      ]
+    }
+  ],
+  "cross": {
+    "absolute": {
+      "error": 9.5367431640625e-7,
+      "r": 0.28999999165534973,
+      "nv": 0.009999999776482582,
+      "nl": 0.07000000029802322,
+      "actual": 4.394620418548584,
+      "expected": 4.3946213722229
+    },
+    "relative": {
+      "error": 3.788260723003449e-7,
+      "r": 0.03999999910593033,
+      "nv": 0.6000000238418579,
+      "nl": 0.7799999713897705,
+      "actual": 0.4720210134983063,
+      "expected": 0.4720211923122406
+    }
+  }
+}

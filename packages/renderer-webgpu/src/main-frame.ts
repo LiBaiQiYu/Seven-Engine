@@ -40,6 +40,7 @@ export class MainFrame {
         ? record.colorView
         : color.createView({ baseMipLevel: 0, mipLevelCount: 1 });
     this.surface = record?.surfaceView ?? null;
+    this.emissionTarget = target?.id === '__ure_distortion_target__';
     this.depth = record
       ? record.depthView
       : (this.store.getBackbufferDepth()?.createView() ?? null);
@@ -52,6 +53,7 @@ export class MainFrame {
     this.open(options);
   }
   private encoder: GpuCommandEncoderLike | null = null;
+  private emissionTarget = false;
   private surface: GpuTextureViewLike | null = null;
   private color: GpuTextureViewLike | null = null;
   private depth: GpuTextureViewLike | null = null;
@@ -74,6 +76,7 @@ export class MainFrame {
     surface: GpuTextureViewLike | null,
   ) {
     this.surface = surface;
+    this.emissionTarget = false;
     this.color = color.createView({ baseMipLevel: 0, mipLevelCount: 1 });
     this.depth = depth?.createView() ?? null;
     this.width = width;
@@ -97,7 +100,9 @@ export class MainFrame {
           ? [
               {
                 view: this.surface,
-                clearValue: { r: 0.5, g: 0.5, b: 1, a: 0 },
+                clearValue: this.emissionTarget
+                  ? { r: 0, g: 0, b: 0, a: 0 }
+                  : { r: 0.5, g: 0.5, b: 1, a: 0 },
                 loadOp: clear?.clearColor ? ('clear' as const) : ('load' as const),
                 storeOp: 'store' as const,
               },

@@ -18,7 +18,7 @@ fn shade_lens(input:VertexOut,front:bool)->SurfaceOut{
   let camera=u.blend;
   let flags=u.slope;
   if(flags.w==3.0 && flags.x>0.5){return portalSurface(input.uv,input.clip.xy/u.transition.zw);}
-  let albedo=u.base.rgb*pow(textureSample(baseMap,baseSampler,input.uv).rgb,vec3f(2.2));
+  let albedo=u.base.rgb*srgbToLinear(textureSample(baseMap,baseSampler,input.uv).rgb);
   let geom=normalize(select(-input.normal,input.normal,front));
   var n=geom;
   if(flags.z>0.5){
@@ -43,7 +43,9 @@ fn shade_lens(input:VertexOut,front:bool)->SurfaceOut{
     let r=sin(input.world.y*8.0-wave.y*5.0+input.world.x*3.0);
     n=normalize(n+vec3f(r,0,-r)*(wave.z*0.09));
   }
-  let data=select(vec4f(0.5,0.5,select(0.15,0.0,shield),0),packSurface(n,0.06,0.22),water);
+  // Only high-transmission lenses use the zero-roughness marker for SSR.
+  let clearLens=flags.w==0.0 && optics.x>0.72;
+  let data=select(vec4f(0.5,0.5,select(0.15,0.0,clearLens),0),packSurface(n,0.06,0.22),water);
   let v=normalize(u.camera.xyz-input.world);
   let l=normalize(u.sun.xyz);
   let nv=saturate(dot(n,v));

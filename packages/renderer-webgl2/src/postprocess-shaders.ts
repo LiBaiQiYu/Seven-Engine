@@ -44,6 +44,7 @@ void main() {
     worldPos.xyz += computeFoliageWindOffset(localPos.xyz, worldPos.xyz, u_model[3].xyz);
   }
   v_worldPos = worldPos.xyz;
+  gl_PointSize = 1.0;
   gl_Position = u_lightViewProjection * worldPos;
 }
 `;
@@ -174,7 +175,7 @@ void main() {
 
   vec3 mapped = exposed;
   if (u_toneMappingMode == 1) {
-    mapped = exposed / (exposed + vec3(1.0));
+    mapped = toneMapReinhard(exposed);
   } else if (u_toneMappingMode == 2) {
     mapped = toneMapAces(exposed);
   }
@@ -188,7 +189,9 @@ void main() {
   float vig = 1.0 - dot(centered, centered) * u_vignette * 0.45;
   mapped *= clamp(vig, 0.25, 1.0);
 
-  vec3 finalSrgb = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / max(u_gamma, 0.1)));
+  vec3 finalSrgb = abs(u_gamma - 2.2) < 0.01
+    ? linearToSrgb(mapped)
+    : pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / max(u_gamma, 0.1)));
 
   // Dual 3D Color Grading LUT lookup with smooth GPU Day/Dusk/Night crossfade (ADR-0026)
   if (u_hasLutA == 1 && u_lutIntensity > 0.001) {

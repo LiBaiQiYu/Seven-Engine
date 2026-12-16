@@ -3,15 +3,39 @@ fn linearDepth(z:f32,camera:vec3f)->f32{
   let n=max(camera.x,0.001);
   let f=max(camera.y,n+0.01);
   if(camera.z>0.5){return mix(n,f,z);}
-  return (2.0*n*f)/max(f+n-(z*2.0-1.0)*(f-n),0.0001);
+  return (n*f)/max(f*(1.0-z)+n*z,1e-6);
+}
+`;
+export const WGSL_TONEMAP = /* wgsl */ `
+fn toneMapReinhard(x:vec3f)->vec3f{
+  let c=max(x,vec3f(0.0));
+  return c/(c+1.0);
+}
+fn toneMapAces(x:vec3f)->vec3f{
+  let v=min(max(x,vec3f(0.0)),vec3f(65504.0));
+  return saturate(v*(2.51*v+0.03)/(v*(2.43*v+0.59)+0.14));
 }
 `;
 export const WGSL_ENCODING = /* wgsl */ `
+${WGSL_TONEMAP}
+fn linearToSrgb(c:vec3f)->vec3f{
+  let x=saturate(c);
+  let lo=x*12.92;
+  let hi=1.055*pow(max(x,vec3f(0.0031308)),vec3f(1.0/2.4))-0.055;
+  return select(lo,hi,x>vec3f(0.0031308));
+}
+fn srgbToLinear(s:vec3f)->vec3f{
+  let x=saturate(s);
+  let lo=x/12.92;
+  let hi=pow(max((x+0.055)/1.055,vec3f(0.0)),vec3f(2.4));
+  return select(lo,hi,x>vec3f(0.04045));
+}
 fn encode(color:vec3f)->vec3f{
   if(u.encoding.x<0.0){return color;}
   var x=max(color*u.encoding.y,vec3f(0));
-  if(u.encoding.x==1.0){x=x/(x+1.0);}
-  if(u.encoding.x==2.0){x=x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14);}
+  if(u.encoding.x==1.0){x=toneMapReinhard(x);}
+  if(u.encoding.x==2.0){x=toneMapAces(x);}
+  if(abs(u.encoding.z-2.2)<0.01){return linearToSrgb(x);}
   return pow(saturate(x),vec3f(1.0/max(u.encoding.z,0.1)));
 }
 

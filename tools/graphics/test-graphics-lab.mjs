@@ -42,21 +42,35 @@ export function checkLabReport(report) {
     );
     assert.ok(parity.maxDiff <= 10, `${sample.id}: WebGL2 vs WebGPU maxDiff=${parity.maxDiff}`);
 
-    // Distinguishability: encoding-greyscale isolates Seven gamma 2.2 vs Three.js piecewise sRGB.
+    // Distinguishability / parity on encoding-greyscale:
+    // - Legacy pre-G006 archives (cpuEncoding='gamma22') isolate Seven gamma 2.2 vs Three.js sRGB.
+    // - Post-G006 captures (cpuEncoding='srgb') verify Seven matches Three.js piecewise sRGB.
     if (sample.id === 'encoding-greyscale') {
       assert.ok(sample.threeVsCpuSrgb, 'missing Three.js vs CPU sRGB check');
-      assert.ok(
-        sample.metrics['gl2-cpu'].mae < sample.metrics['three-cpu'].mae,
-        'expected Seven to match CPU gamma 2.2 closer than Three.js sRGB',
-      );
-      assert.ok(
-        sample.threeVsCpuSrgb.mae < sample.metrics['three-cpu'].mae,
-        'expected Three.js to match CPU sRGB closer than CPU gamma 2.2',
-      );
-      assert.ok(
-        sample.metrics['gl2-three'].maxDiff >= 6,
-        'expected measurable gamma 2.2 vs sRGB difference between Seven and Three.js',
-      );
+      if (sample.cpuEncoding === 'srgb') {
+        assert.ok(
+          sample.metrics['gl2-three'].maxDiff <= 1,
+          `expected Seven sRGB to match Three.js sRGB <= 1/255, got ${sample.metrics['gl2-three'].maxDiff}`,
+        );
+        assert.equal(sample.metrics['gl2-three'].exceed10Count, 0);
+        assert.ok(
+          Math.abs(sample.metrics['gl2-cpu'].mae - sample.threeVsCpuSrgb.mae) < 0.05,
+          'expected Seven and Three.js to match CPU piecewise sRGB identically',
+        );
+      } else {
+        assert.ok(
+          sample.metrics['gl2-cpu'].mae < sample.metrics['three-cpu'].mae,
+          'expected Seven to match CPU gamma 2.2 closer than Three.js sRGB',
+        );
+        assert.ok(
+          sample.threeVsCpuSrgb.mae < sample.metrics['three-cpu'].mae,
+          'expected Three.js to match CPU sRGB closer than CPU gamma 2.2',
+        );
+        assert.ok(
+          sample.metrics['gl2-three'].maxDiff >= 6,
+          'expected measurable gamma 2.2 vs sRGB difference between Seven and Three.js',
+        );
+      }
     }
   }
 }

@@ -13,6 +13,14 @@ Universal Realtime Engine (URE) 的 **WebGPU 图形后端原型**（M7 可行性
 
 ## 浏览器验收
 
+运行 `node tools/test-packed-vertices.mjs` 对照整数 UV 的归一化、原始数值与动态更新。非标准布局的转换成本见 [ADR-0085](../../docs/adr/0085-webgpu-packed-vertices.md)。
+
+运行 `node tools/test-mesh-topology.mjs` 验证仅含位置的点、独立线段、折线、16 位及 32 位索引折线与阴影管线。
+
+运行 `node tools/test-lit-basic.mjs` 对照基础光照和阴影。竞技场支持 WebGPU 硬件计时的版本可运行 `node tools/test-black-hole-timing.mjs --soak` 进行十分钟交替负载测试。
+
+在仓库根目录运行 `node tools/test-black-hole.mjs`，对照竞技场黑洞、吸积盘、光子环与无视界旋涡。
+
 运行 `pnpm playground` 打开主场景，添加 `?backend=webgpu` 请求 WebGPU。标题显示实际后端。WebGL2 可手动测试上下文恢复，WebGPU 丢失设备后会尝试申请新设备，失败时提示刷新。运行 `pnpm test:playground` 检查交互、画质、回退和恢复。双后端对照仍使用 `pnpm demo:parity`。详见 [ADR-0066](../../docs/adr/0066-webgpu-playground-and-device-recovery.md)。
 
 运行 `pnpm demo:arena` 打开地形竞技场。默认 WebGL2，添加 `?backend=webgpu` 请求 WebGPU，标题显示实际后端。右键移动，按 E 后左键放置守卫，点击小地图移动镜头。可切换视野迷雾、昼夜、GI、SSR 和 TAA。嵌入模式使用 `?embed=1&backend=webgpu`。运行 `pnpm test:arena` 检查宽窄屏、两种回退和嵌入页。详见 [ADR-0065](../../docs/adr/0065-webgpu-elevation-arena.md)。

@@ -77,6 +77,7 @@ describe('WebGPU mesh vertex streams', () => {
     const scatter: number[][] = [];
     const styles: number[][] = [];
     const wetUploads: number[][] = [];
+    const shading: number[][] = [];
     const instanceData = new Float32Array(2 * MESH_INSTANCE_FLOATS);
     packMeshInstance(instanceData, 0, new Matrix4());
     packMeshInstance(instanceData, 1, new Matrix4().makeTranslation(1, 0, 0));
@@ -120,6 +121,8 @@ describe('WebGPU mesh vertex streams', () => {
         wetUploads.push([data[164] ?? -1, data[165] ?? -1]);
       if (data instanceof Float32Array && size === 236)
         holograms.push([data[159] ?? -1, ...data.slice(228, 234)]);
+      if (data instanceof Float32Array && size === 168)
+        shading.push([data[75] ?? -1, data[68] ?? -1, data[69] ?? -1, data[156] ?? -2]);
       if (data === instanceData) batches++;
       if (data === pose) uploads.push(pose[12] ?? 0);
     };
@@ -256,6 +259,15 @@ describe('WebGPU mesh vertex streams', () => {
     draw();
     expect(styles.at(-1)?.slice(0, 2)).toEqual([228, 8]);
     expect(entries).toHaveLength(6);
+    material.dissolve.progress = 0;
+    material.shadingModel = 'lit-basic';
+    material.specularStrength = 0.625;
+    material.shininess = 48;
+    draw();
+    expect(shading.slice(-2)).toContainEqual([2, 0.625, 48, -1]);
+    material.shadingModel = 'pbr';
+    draw();
+    expect(shading.slice(-2).every(([mode]) => mode === 0)).toBe(true);
     renderer.dispose();
     backend.dispose();
     expect(spy.liveBuffers.size + spy.liveTextures.size).toBe(0);

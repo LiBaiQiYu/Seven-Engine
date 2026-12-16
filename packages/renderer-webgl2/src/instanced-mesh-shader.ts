@@ -33,6 +33,15 @@ out vec4 v_shadowCoord;
 out float v_localY;
 out vec4 v_instanceColor;
 ${FOLIAGE_WIND_VERTEX_CHUNK}
+// G007: exact inverse-transpose 3x3 normal matrix with identity fallback for singular matrices.
+mat3 normalMatrixFromMat3(mat3 m) {
+  vec3 c0 = cross(m[1], m[2]);
+  vec3 c1 = cross(m[2], m[0]);
+  vec3 c2 = cross(m[0], m[1]);
+  float det = dot(m[0], c0);
+  if (abs(det) <= 1e-12) return mat3(1.0);
+  return mat3(c0, c1, c2) / det;
+}
 void main() {
   mat4 instModel = mat4(a_instCol0, a_instCol1, a_instCol2, a_instCol3);
   vec4 localPos = vec4(a_position, 1.0);
@@ -44,13 +53,12 @@ void main() {
   v_localY = localPos.y;
   v_instanceColor = a_instColor;
 
-  // Exact non-uniform scale inverse-transpose normal transform without determinant NaN risk
-  mat3 m3 = mat3(instModel);
-  vec3 scaleSq = vec3(dot(m3[0], m3[0]), dot(m3[1], m3[1]), dot(m3[2], m3[2]));
-  vec3 wn = normalize(m3 * (a_normal / max(scaleSq, vec3(1e-6))));
+  // G007: exact inverse-transpose normal transform for non-uniform scale, shear, and mirror.
+  vec3 wn = normalize(normalMatrixFromMat3(mat3(instModel)) * a_normal);
   v_worldNormal = wn;
   v_uv = a_texcoord * u_uvScale + u_uvOffset;
   v_shadowCoord = u_lightViewProjection * vec4(worldPos.xyz + wn * u_shadowNormalBias, 1.0);
+  gl_PointSize = 1.0;
   gl_Position = u_viewProjection * worldPos;
 }
 `;
@@ -75,6 +83,7 @@ void main() {
     worldPos.xyz += computeFoliageWindOffset(localPos.xyz, worldPos.xyz, instModel[3].xyz);
   }
   v_worldPos = worldPos.xyz;
+  gl_PointSize = 1.0;
   gl_Position = u_lightViewProjection * worldPos;
 }
 `;

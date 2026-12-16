@@ -28,5 +28,6 @@ export {
   SHARED_VERTEX_SHADER,
   UNLIT_FRAGMENT_SHADER,
 } from './shaders';
+export { INSTANCED_MESH_VERTEX_SHADER } from './instanced-mesh-shader';
 export { WebGL2Backend, type WebGL2BackendOptions } from './webgl2-backend';
 export { WebGL2BackendModule } from './webgl2-module';

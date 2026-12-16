@@ -183,7 +183,11 @@ export interface GpuDeviceLike {
         blend?: { color: BlendComponent; alpha: BlendComponent };
       }[];
     };
-    primitive: { topology: 'line-list' | 'triangle-list'; cullMode?: 'back' | 'front' | 'none' };
+    primitive: {
+      topology: 'line-list' | 'line-strip' | 'point-list' | 'triangle-list';
+      stripIndexFormat?: 'uint16' | 'uint32';
+      cullMode?: 'back' | 'front' | 'none';
+    };
     depthStencil?: {
       format: 'depth24plus';
       depthWriteEnabled: boolean;
@@ -197,6 +201,7 @@ export interface GpuDeviceLike {
     entries: { binding: number; resource: object }[];
   }): object;
   readonly limits: {
+    readonly maxBufferSize?: number | undefined;
     readonly maxTextureDimension2D?: number | undefined;
     readonly maxColorAttachments?: number | undefined;
     readonly maxVertexAttributes?: number | undefined;

@@ -90,8 +90,8 @@ ${LIGHT_PROBE_GI_CHUNK}
 ${SURFACE_FX_CHUNK}
 ${LIGHTS_UBO_CHUNK}
 ${PARALLAX_OCCLUSION_CHUNK}
-${STYLIZED_PBR_CHUNK}
 ${OUTPUT_ENCODING_CHUNK}
+${STYLIZED_PBR_CHUNK}
 void main() {
   vec3 geomN = normalize(v_worldNormal);
   if (!gl_FrontFacing) geomN = -geomN;
@@ -121,7 +121,7 @@ void main() {
       albedo = vec4(u_baseColor.rgb * tri.rgb, u_baseColor.a * tri.a);
     } else {
       vec4 texColor = texture(u_baseColorMap, uv);
-      albedo = vec4(u_baseColor.rgb * pow(texColor.rgb, vec3(2.2)), u_baseColor.a * texColor.a);
+      albedo = vec4(u_baseColor.rgb * srgbToLinear(texColor.rgb), u_baseColor.a * texColor.a);
     }
   } else {
     albedo = u_baseColor;
@@ -277,7 +277,7 @@ void main() {
   ambient += evaluateClearcoatIbl(N, V, u_ambientSky, u_ambientGround, u_iblIntensity, ao);
   Lo += evaluateStylizedRimAndHighlight(N, V);
 
-  vec3 emissiveTex = u_hasEmissiveMap == 1 ? pow(texture(u_emissiveMap, uv).rgb, vec3(2.2)) : vec3(1.0);
+  vec3 emissiveTex = u_hasEmissiveMap == 1 ? srgbToLinear(texture(u_emissiveMap, uv).rgb) : vec3(1.0);
   vec3 emissiveTerm = u_emissive * emissiveTex + u_dissolveEdgeColor * (u_dissolveEdgeIntensity * dissolveEdge * dissolveEdge);
   vec3 color = applyWorldOverlay(ambient + Lo + emissiveTerm, v_worldPos);
 

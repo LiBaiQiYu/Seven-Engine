@@ -27,6 +27,8 @@ export function packMeshUniforms(
   shadows: boolean,
   t: TerrainSplatParams | null,
 ) {
+  // WebGL2 uses its PBR program for instanced batches.
+  const basic = !('batch' in command) && command.material.shadingModel === 'lit-basic';
   const m = 'batch' in command ? command.batch.material : command.material;
   dst[159] = 0;
   dst[157] = m.normalScale;
@@ -70,24 +72,25 @@ export function packMeshUniforms(
       vector(dst, 184, s.rimPower, s.rimSkyBias, s.clearcoat, s.clearcoatRoughness);
     }
   }
-  packSceneUniforms(dst, command, shadows);
+  packSceneUniforms(dst, command, shadows, basic);
   const base = m.baseColor,
     e = m.emissiveColor;
   vector(dst, 64, base.r, base.g, base.b, base.a);
   vector(
     dst,
     68,
-    m.metallic,
-    m.roughness,
+    basic ? m.specularStrength : m.metallic,
+    basic ? m.shininess : m.roughness,
     m.occlusionStrength,
     m.alphaMode === 'mask' ? m.alphaCutoff : 0,
   );
-  vector(dst, 72, e.r, e.g, e.b, m.shadingModel === 'unlit' ? 1 : 0);
+  vector(dst, 72, e.r, e.g, e.b, basic ? 2 : m.shadingModel === 'unlit' ? 1 : 0);
 }
 export function packSceneUniforms(
   dst: Float32Array,
   command: DrawPrimitiveCommand | DrawInstancedMeshCommand | DrawInstancedGrassCommand,
   shadows: boolean,
+  basic = false,
 ) {
   const { camera, environment } = command;
   const { sun, ambient, postProcess: post, debugViewMode } = environment;
@@ -97,11 +100,13 @@ export function packSceneUniforms(
     const normal = command.normalMatrix.elements;
     for (let i = 0; i < 9; i++) dst[32 + i + Math.floor(i / 3)] = normal[i] ?? 0;
   }
-  const csm = command.csm;
+  const csm = basic ? undefined : command.csm;
   const cfg = environment.shadows;
   const cascades = shadows ? (csm?.cascadeCount ?? 1) : 0;
   vector(dst, 144, cascades, cfg.bias, cfg.normalBias, cfg.pcfEnabled ? 1 : 0);
   if (shadows) {
+    // Basic lighting samples the entire atlas with the first light matrix.
+    dst[156] = basic && (command.csm?.cascadeCount ?? 1) > 1 ? -1 : 0;
     if (csm && cascades > 1) {
       dst.set(csm.matrices, 80);
       dst.set(csm.splitDepths, 148);
@@ -119,7 +124,6 @@ export function packSceneUniforms(
     ground = ambient.groundColor;
   vector(dst, 56, sky.r, sky.g, sky.b, ambient.intensity);
   vector(dst, 60, ground.r, ground.g, ground.b, ambient.iblIntensity);
-
   const mode = post.toneMapping === 'aces' ? 2 : post.toneMapping === 'reinhard' ? 1 : 0;
   vector(
     dst,

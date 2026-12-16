@@ -168,7 +168,7 @@ export class MeshPass {
     if (!primitive) return false;
     if (!primitive.layout)
       throw new Error(
-        'WebGPU mesh pass requires float32 triangle position, normal and UV attributes',
+        'WebGPU mesh pass requires float32 positions and optional float32 normals and UVs',
       );
     if (!('batch' in command) && !command.depthOnly && m.isWater && m.water) {
       this.water ??= new WaterPass(
@@ -209,9 +209,13 @@ export class MeshPass {
         : lens && command.hasSceneDepthCopy
           ? copy?.depthView
           : null;
-    const terrain = !lens && !distortion && m.isTerrainSplat ? m.terrainSplat : null;
+    const terrain =
+      !lens && !distortion && m.shadingModel === 'pbr' && m.isTerrainSplat ? m.terrainSplat : null;
     const normal =
-      !distortion && !terrain && m.normalTexture
+      !distortion &&
+      !terrain &&
+      (lens || 'batch' in command || m.shadingModel !== 'lit-basic') &&
+      m.normalTexture
         ? (this.store.textures.get(m.normalTexture.id) ?? null)
         : null;
     const foliage = packFoliageWind(this.withWind, command.environment.wind, m.foliageWind);
@@ -358,6 +362,8 @@ export class MeshPass {
       d[147] = m.distortionNoiseScale;
       d[148] = Number(!!sceneDepth);
       d[149] = m.distortionSwirl;
+      d[150] = m.distortionHorizonRadius;
+      color(d, 152, m.distortionRingColor, m.distortionRingIntensity);
     }
     if (lens) packLens(this.scratch, command, !!scene, !!sceneDepth, !!normal);
     // light.w is reset to zero by packMeshUniforms, so inactive overlays need no tail upload.
@@ -421,7 +427,13 @@ export class MeshPass {
     pass.setBindGroup(0, slot.group);
     if (batch) this.streams.bindInstances(pass, batch);
     else if (skin && pose) this.streams.bindSkin(pass, pipeline, skin, pose);
-    return this.store.drawPrimitive(pass, mesh.id, primitiveIndex, batch?.instanceCount ?? 1);
+    return this.store.drawPrimitive(
+      pass,
+      mesh.id,
+      primitiveIndex,
+      batch?.instanceCount ?? 1,
+      batch || skin ? 2 : 1,
+    );
   }
   public dispose() {
     for (const slot of this.slots) slot.buffer.destroy();

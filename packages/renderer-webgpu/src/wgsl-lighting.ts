@@ -88,7 +88,10 @@ fn sampleTile(i:i32,pos:vec3f,n:vec3f,nl:f32)->f32{
   for(var y=-radius;y<=radius;y++){
     for(var x=-radius;x<=radius;x++){
       let p=clamp(center+vec2i(x,y),vec2i(pad),vec2i(tile-1-pad));
-      let closest=textureLoad(atlas,origin+vec2i(p.x,tile-1-p.y),0);
+      // Atlas rows have GL ordering, but each tile is flipped independently.
+      var yTexel=tile-1-p.y;
+      if(!multi && u.transition.x<0.0){yTexel+=select(-tile/2,tile/2,yTexel<tile/2);}
+      let closest=textureLoad(atlas,origin+vec2i(p.x,yTexel),0);
       let weight=select(1.0,wx[x+1]*wy[y+1],tent);
       sum+=select(0.0,weight,depth<=closest);
     }

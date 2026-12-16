@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "G009",
+  "revision": 1,
+  "model": "reinhard-and-aces-narkowicz-2015",
+  "inputs": {
+    "radiance": { "meaning": "linear-hdr-channel", "unit": "1", "range": [0, 1e20] },
+    "exposure": { "meaning": "linear-exposure-multiplier", "unit": "1", "values": [0.5, 1.0, 2.0] }
+  },
+  "output": { "quantity": "tonemapped-linear", "unit": "1", "finite": true, "range": [0, 1] },
+  "reference": {
+    "precision": "float64",
+    "reinhard": "c / (c + 1)",
+    "aces": "clamp((v*(2.51*v+0.03)) / (v*(2.43*v+0.59)+0.14), 0, 1), v = min(max(x, 0), 65504)"
+  },
+  "cpu": {
+    "precision": "float32",
+    "exposures": [0.5, 1.0, 2.0],
+    "interiorPerCurve": 512,
+    "maxAbsoluteError": 0.000001
+  },
+  "counterexamples": {
+    "rawClamp": {
+      "description": "raw clamp(x, 0, 1) clips all highlights >= 1.0 with >0.5 error vs Reinhard at x=1",
+      "x": 1.0,
+      "reinhardExpected": 0.5,
+      "rawClampActual": 1.0
+    },
+    "unclampedAcesOverflow": {
+      "description": "unclamped ACES overshoots to 2.51/2.43 = 1.0329 in saturation and overflows to NaN at x=1e20 in Float32",
+      "saturationX": 1000.0,
+      "unclampedSaturation": 1.0325277,
+      "overflowX": 1e20
+    }
+  },
+  "gpu": {
+    "targets": ["webgl2", "webgpu"],
+    "readback": ["float32", "float32-bits"],
+    "onMissing": "unsupported",
+    "tolerance": null
+  }
+}

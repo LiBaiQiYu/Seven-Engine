@@ -25,6 +25,11 @@ export class MeshTexture {
       (this.depth || desc.data.byteLength !== width * height * (desc.format === 'rgb8' ? 3 : 4))
     )
       throw new RangeError('Invalid texture data');
+    const limit = device.limits.maxTextureDimension2D ?? 8192;
+    if (width > limit || height > limit)
+      throw new RangeError(
+        `Texture "${desc.id}" (${width}x${height}) exceeds device limit ${limit}`,
+      );
     this.rgba = desc.format === 'rgb8' ? new Uint8Array(width * height * 4) : null;
     const mipLevelCount = generator ? 1 + Math.floor(Math.log2(Math.max(width, height))) : 1;
     const trilinear = generator && (!desc.minFilter || desc.minFilter === 'linear-mipmap-linear');
@@ -38,17 +43,23 @@ export class MeshTexture {
         (generator ? GPU_TEXTURE_USAGE.RENDER_ATTACHMENT : 0) |
         (this.depth ? GPU_TEXTURE_USAGE.RENDER_ATTACHMENT : GPU_TEXTURE_USAGE.COPY_DST),
     });
-    this.view = this.texture.createView();
-    this.regenerate = generator?.bind(this.texture, mipLevelCount);
-    this.sampler = device.createSampler({
-      mipmapFilter: trilinear ? 'linear' : 'nearest',
-      lodMaxClamp: trilinear ? mipLevelCount - 1 : 0,
-      minFilter: desc.minFilter === 'nearest' ? 'nearest' : 'linear',
-      magFilter: desc.magFilter ?? 'linear',
-      addressModeU: desc.wrapS === 'mirrored-repeat' ? 'mirror-repeat' : (desc.wrapS ?? 'repeat'),
-      addressModeV: desc.wrapT === 'mirrored-repeat' ? 'mirror-repeat' : (desc.wrapT ?? 'repeat'),
-    });
-    if (desc.data) this.upload(device, desc.data);
+    // The store owns this texture only after the constructor succeeds.
+    try {
+      this.view = this.texture.createView();
+      this.regenerate = generator?.bind(this.texture, mipLevelCount);
+      this.sampler = device.createSampler({
+        mipmapFilter: trilinear ? 'linear' : 'nearest',
+        lodMaxClamp: trilinear ? mipLevelCount - 1 : 0,
+        minFilter: desc.minFilter === 'nearest' ? 'nearest' : 'linear',
+        magFilter: desc.magFilter ?? 'linear',
+        addressModeU: desc.wrapS === 'mirrored-repeat' ? 'mirror-repeat' : (desc.wrapS ?? 'repeat'),
+        addressModeV: desc.wrapT === 'mirrored-repeat' ? 'mirror-repeat' : (desc.wrapT ?? 'repeat'),
+      });
+      if (desc.data) this.upload(device, desc.data);
+    } catch (error) {
+      this.texture.destroy();
+      throw error;
+    }
   }
 
   public upload(device: GpuDeviceLike, data: Uint8Array): void {

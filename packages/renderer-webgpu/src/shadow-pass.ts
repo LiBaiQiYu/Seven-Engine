@@ -96,13 +96,14 @@ export class ShadowPass {
         ...(cut
           ? { fragment: { module: this.shader, entryPoint: 'fs_shadow_dissolve', targets: [] } }
           : {}),
-        primitive: { topology: 'triangle-list', cullMode: doubleSided ? 'none' : 'back' },
+        primitive: { ...layout.raster, cullMode: doubleSided ? 'none' : 'back' },
         depthStencil: {
           format: 'depth24plus',
           depthWriteEnabled: true,
           depthCompare: 'less',
-          depthBias: 2,
-          depthBiasSlopeScale: 1.5,
+          ...(layout.raster.topology === 'triangle-list'
+            ? { depthBias: 2, depthBiasSlopeScale: 1.5 }
+            : {}),
         },
       });
       cache.set(layout.key, pipeline);
@@ -140,7 +141,13 @@ export class ShadowPass {
     pass.setBindGroup(0, group);
     if (batch) this.streams.bindInstances(pass, batch);
     else if (skin && pose) this.streams.bindSkin(pass, pipeline, skin, pose);
-    return this.store.drawPrimitive(pass, mesh.id, primitiveIndex, batch?.instanceCount ?? 1);
+    return this.store.drawPrimitive(
+      pass,
+      mesh.id,
+      primitiveIndex,
+      batch?.instanceCount ?? 1,
+      batch || skin ? 2 : 1,
+    );
   }
   public end() {
     if (!this.encoder || !this.pass) return;

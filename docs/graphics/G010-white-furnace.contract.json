@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "G010",
+  "revision": 1,
+  "model": "white-furnace-single-vs-multiscatter",
+  "inputs": {
+    "ndotv": { "meaning": "view-cosine", "unit": "1", "values": [1.0, 0.8, 0.5, 0.25, 0.1] },
+    "roughness": {
+      "meaning": "perceptual-roughness",
+      "unit": "1",
+      "values": [0.05, 0.2, 0.4, 0.6, 0.8, 1.0]
+    }
+  },
+  "output": {
+    "quantity": "directional-hemispherical-reflectance",
+    "unit": "1",
+    "finite": true,
+    "range": [0, 1]
+  },
+  "reference": {
+    "precision": "float64",
+    "integrator": "hammersley-ggx-importance-sampling",
+    "sampleCount": 1024,
+    "singleScatter": "E_ss(N.V, r) = integral f_ss(V, L) * (N.L) dL <= 1.0",
+    "multiScatter": "Turquin compensation for F0=1: f_ms = f_ss / E_ss => E_ms(N.V, r) = 1.0"
+  },
+  "cpu": {
+    "precision": "float32",
+    "maxSingleScatterError": 0.002,
+    "maxMultiScatterError": 0.001,
+    "maxEnergyOvershoot": 0.002,
+    "maxPeerDiff": 0.0005
+  },
+  "expectations": {
+    "smoothNormalMinEss": 0.99,
+    "roughNormalAnalyticalEss": 0.3068528194400547,
+    "roughNormalExpectedLossPct": [66, 72],
+    "multiScatterTarget": 1.0
+  },
+  "gpu": {
+    "targets": ["webgl2", "webgpu"],
+    "readback": ["float32", "float32-bits"],
+    "onMissing": "unsupported",
+    "tolerance": null
+  }
+}

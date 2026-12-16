@@ -171,22 +171,22 @@ void main() {
 
   if (rawW.r > 0.002) {
     vec2 u0 = (v_uv + pomShift * u_layerPomWeights.r) * u_layerTileScales.r;
-    c0 = pow(sampleAtlasQuad(u_layerAlbedoAtlas, 0, u0, baseDdx * u_layerTileScales.r, baseDdy * u_layerTileScales.r).rgb, vec3(2.2));
+    c0 = srgbToLinear(sampleAtlasQuad(u_layerAlbedoAtlas, 0, u0, baseDdx * u_layerTileScales.r, baseDdy * u_layerTileScales.r).rgb);
     nh0 = sampleAtlasQuad(u_layerNormalHeightAtlas, 0, u0, baseDdx * u_layerTileScales.r, baseDdy * u_layerTileScales.r);
   }
   if (rawW.g > 0.002) {
     vec2 u1 = (v_uv + pomShift * u_layerPomWeights.g) * u_layerTileScales.g;
-    c1 = pow(sampleAtlasQuad(u_layerAlbedoAtlas, 1, u1, baseDdx * u_layerTileScales.g, baseDdy * u_layerTileScales.g).rgb, vec3(2.2));
+    c1 = srgbToLinear(sampleAtlasQuad(u_layerAlbedoAtlas, 1, u1, baseDdx * u_layerTileScales.g, baseDdy * u_layerTileScales.g).rgb);
     nh1 = sampleAtlasQuad(u_layerNormalHeightAtlas, 1, u1, baseDdx * u_layerTileScales.g, baseDdy * u_layerTileScales.g);
   }
   if (rawW.b > 0.002) {
     vec2 u2 = (v_uv + pomShift * u_layerPomWeights.b) * u_layerTileScales.b;
-    c2 = pow(sampleAtlasQuad(u_layerAlbedoAtlas, 2, u2, baseDdx * u_layerTileScales.b, baseDdy * u_layerTileScales.b).rgb, vec3(2.2));
+    c2 = srgbToLinear(sampleAtlasQuad(u_layerAlbedoAtlas, 2, u2, baseDdx * u_layerTileScales.b, baseDdy * u_layerTileScales.b).rgb);
     nh2 = sampleAtlasQuad(u_layerNormalHeightAtlas, 2, u2, baseDdx * u_layerTileScales.b, baseDdy * u_layerTileScales.b);
   }
   if (rawW.a > 0.002) {
     vec2 u3 = (v_uv + pomShift * u_layerPomWeights.a) * u_layerTileScales.a;
-    c3 = pow(sampleAtlasQuad(u_layerAlbedoAtlas, 3, u3, baseDdx * u_layerTileScales.a, baseDdy * u_layerTileScales.a).rgb, vec3(2.2));
+    c3 = srgbToLinear(sampleAtlasQuad(u_layerAlbedoAtlas, 3, u3, baseDdx * u_layerTileScales.a, baseDdy * u_layerTileScales.a).rgb);
     nh3 = sampleAtlasQuad(u_layerNormalHeightAtlas, 3, u3, baseDdx * u_layerTileScales.a, baseDdy * u_layerTileScales.a);
   }
 
@@ -214,8 +214,8 @@ void main() {
     vec2 ddxX = dFdx(uvX); vec2 ddyX = dFdy(uvX);
     vec2 ddxZ = dFdx(uvZ); vec2 ddyZ = dFdy(uvZ);
 
-    vec3 colX = pow(sampleAtlasQuad(u_layerAlbedoAtlas, u_triplanarCliffLayer, uvX, ddxX, ddyX).rgb, vec3(2.2));
-    vec3 colZ = pow(sampleAtlasQuad(u_layerAlbedoAtlas, u_triplanarCliffLayer, uvZ, ddxZ, ddyZ).rgb, vec3(2.2));
+    vec3 colX = srgbToLinear(sampleAtlasQuad(u_layerAlbedoAtlas, u_triplanarCliffLayer, uvX, ddxX, ddyX).rgb);
+    vec3 colZ = srgbToLinear(sampleAtlasQuad(u_layerAlbedoAtlas, u_triplanarCliffLayer, uvZ, ddxZ, ddyZ).rgb);
     vec4 triNhX = sampleAtlasQuad(u_layerNormalHeightAtlas, u_triplanarCliffLayer, uvX, ddxX, ddyX);
     vec4 triNhZ = sampleAtlasQuad(u_layerNormalHeightAtlas, u_triplanarCliffLayer, uvZ, ddxZ, ddyZ);
 

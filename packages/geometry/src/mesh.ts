@@ -104,7 +104,44 @@ export function computeVertexBufferBounds(
     return { bounds: outBox, boundingSphere: outSphere };
   }
 
-  const strideFloats = buffer.strideBytes / 4;
+  const bytes = posAttr.type === 'float32' ? 4 : posAttr.type === 'uint16' ? 2 : 1;
+  const stride = posAttr.strideBytes || posAttr.components * bytes;
+  const offset = posAttr.offsetBytes;
+  if (
+    !Number.isSafeInteger(stride) ||
+    stride <= 0 ||
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    offset + (buffer.vertexCount - 1) * stride + posAttr.components * bytes > buffer.data.byteLength
+  )
+    throw new RangeError('Position attribute exceeds vertex buffer');
+  if (bytes !== 4 || posAttr.components < 3 || stride % 4 || offset % 4) {
+    const { data } = buffer;
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const scale = posAttr.normalized && bytes < 4 ? (bytes === 1 ? 255 : 65535) : 1;
+    const point = new Vector3();
+    const read = (at: number) =>
+      bytes === 4
+        ? view.getFloat32(at, true)
+        : Math.fround((bytes === 1 ? view.getUint8(at) : view.getUint16(at, true)) / scale);
+    const position = (at: number) =>
+      point.set(
+        read(at),
+        posAttr.components > 1 ? read(at + bytes) : 0,
+        posAttr.components > 2 ? read(at + 2 * bytes) : 0,
+      );
+    for (let i = 0; i < buffer.vertexCount; i++)
+      outBox.expandByPoint(position(offset + i * stride));
+    const center = outBox.getCenter(new Vector3());
+    let radiusSq = 0;
+    for (let i = 0; i < buffer.vertexCount; i++) {
+      radiusSq = Math.max(radiusSq, position(offset + i * stride).distanceToSq(center));
+    }
+    outSphere.set(center, Math.sqrt(radiusSq));
+    return { bounds: outBox, boundingSphere: outSphere };
+  }
+
+  const strideFloats = stride / 4;
   const offsetFloats = posAttr.offsetBytes / 4;
   const data = buffer.data;
   const tmp = new Vector3();

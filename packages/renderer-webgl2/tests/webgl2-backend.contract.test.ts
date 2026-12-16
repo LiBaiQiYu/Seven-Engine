@@ -668,6 +668,30 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     expect(spy.liveTransformFeedbacks.size).toBe(0);
   });
 
+  it('rebuilds mipmaps after streaming into an initially empty texture', () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const backend = new WebGL2Backend({ gl });
+    backend.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(backend);
+    const before = spy.generateMipmapCalls;
+    renderer.uploadTexture({
+      id: 'stream',
+      width: 3,
+      height: 5,
+      format: 'rgb8',
+      generateMipmaps: true,
+      data: null,
+    });
+    const count = spy.liveTextures.size;
+    const pixels = new Uint8Array(45);
+    expect(renderer.updateTexture('stream', pixels)).toBe(true);
+    expect(renderer.updateTexture('stream', pixels)).toBe(true);
+    expect(spy.generateMipmapCalls).toBe(before + 3);
+    expect(spy.liveTextures.size).toBe(count);
+    renderer.dispose();
+    backend.dispose();
+  });
+
   it('supports zero-reallocation updateTexture (texSubImage2D) and WorldOverlayConfig rendering', () => {
     const { gl, spy } = createFakeWebGL2Context();
     const backend = new WebGL2Backend({ gl });

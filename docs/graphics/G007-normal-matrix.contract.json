@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "G007",
+  "revision": 1,
+  "model": "inverse-transpose-normal-matrix",
+  "inputs": {
+    "model3x3": { "meaning": "upper-3x3-world-transform", "unit": "1", "layout": "column-major" },
+    "normal": { "meaning": "unit-local-surface-normal", "unit": "1", "norm": 1 }
+  },
+  "output": { "quantity": "world-unit-normal", "unit": "1", "finite": true, "norm": 1 },
+  "reference": {
+    "precision": "float64",
+    "formula": "normalize(transpose(inverse(M3)) * n); identity fallback when |det(M3)| <= 1e-12"
+  },
+  "cpu": {
+    "precision": "float32",
+    "cases": 10,
+    "normalsPerCase": 3,
+    "maxComponentError": 0.00001,
+    "maxOrthogonalityError": 0.00001,
+    "maxAngleErrorDeg": 0.001,
+    "maxUnitLengthError": 0.00001
+  },
+  "counterexamples": {
+    "scaleSqShear": {
+      "description": "legacy m3 * (n / scaleSq) assumes orthogonal columns and fails by 61.93 deg on parent-scale x child-rotation S(4,1,1)*Rz(45deg)",
+      "caseId": "parent-scale-child-rot",
+      "normalIndex": 0,
+      "minExpectedAngleErrorDeg": 60.0
+    },
+    "rawModel3x3": {
+      "description": "using M3 directly instead of M3^-T fails orthogonality on non-uniform scale S(4,0.5,2)",
+      "caseId": "non-uniform-scale",
+      "normalIndex": 1,
+      "minExpectedAngleErrorDeg": 45.0
+    }
+  },
+  "gpu": {
+    "targets": ["webgl2", "webgpu"],
+    "readback": ["float32", "float32-bits"],
+    "onMissing": "unsupported",
+    "tolerance": null
+  }
+}

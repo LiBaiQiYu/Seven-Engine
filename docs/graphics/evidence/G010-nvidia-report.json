@@ -1,0 +1,591 @@
+{
+  "experiment": "G010",
+  "probeVersion": 1,
+  "inputSha256": "1fcf327800ad757aeed775a11efb32214c56e6aa0ee4ccd83956e4562d7daaa1",
+  "rawSha256": "f210fd67dc9bdb894d7b04bbc71826d9b21bee132c1149e1947b9936d0401dd9",
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "limits": {
+    "maxSingleScatterError": 0.002,
+    "maxMultiScatterError": 0.001,
+    "maxEnergyOvershoot": 0.002,
+    "maxPeerDiff": 0.0005
+  },
+  "targets": [
+    {
+      "requested": "webgl2",
+      "actual": "webgl2",
+      "device": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "precision": "highp 23 mantissa bits",
+      "format": "RGBA8UI",
+      "readback": "float32-bits",
+      "snippet": "\nconst float PI = 3.14159265359;\nfloat distributionGGX(float NdotH, float roughness) {\n  float a = roughness * roughness;\n  // G001: r >= 0.04. Factor 1-x² to avoid cancellation at the peak.\n  float a2 = a * a;\n  float x = clamp(NdotH, 0.0, 1.0);\n  float denom = (1.0 - x) * (1.0 + x) + a2 * x * x;\n  return a2 / (PI * denom * denom);\n}\nfloat visibilitySmithGGX(float NdotV, float NdotL, float roughness) {\n  float a = roughness * roughness;\n  float a2 = a * a;\n  float ggxV = NdotL * sqrt(NdotV * NdotV + a2 * (1.0 - NdotV) * (1.0 + NdotV));\n  float ggxL = NdotV * sqrt(NdotL * NdotL + a2 * (1.0 - NdotL) * (1.0 + NdotL));\n  return 0.5 / max(ggxV + ggxL, 1e-7);\n}\nvec3 fresnelSchlick(float cosTheta, vec3 F0) {\n  float t = clamp(1.0 - cosTheta, 0.0, 1.0);\n  float t2 = t * t;\n  return F0 + (1.0 - F0) * (t2 * t2 * t);\n}\nvec3 evaluateDirectPbr(\n  vec3 N,\n  vec3 V,\n  vec3 L,\n  vec3 radiance,\n  vec3 albedo,\n  float metallic,\n  float roughness,\n  vec3 F0\n) {\n  float NdotL = max(dot(N, L), 0.0);\n  if (NdotL <= 0.0) {\n    return vec3(0.0);\n  }\n  float NdotV = max(dot(N, V), 0.001);\n  vec3 H = normalize(V + L);\n  float NdotH = max(dot(N, H), 0.0);\n  float HdotV = max(dot(H, V), 0.0);\n\n  float D = distributionGGX(NdotH, roughness);\n  float vis = visibilitySmithGGX(NdotV, NdotL, roughness);\n  vec3 F = fresnelSchlick(HdotV, F0);\n  // G004/G005: glTF 2.0 dielectric-metallic blend keeps diffuse achromatic (F0 = 0.04).\n  float fDiel = fresnelSchlick(HdotV, vec3(0.04)).r;\n\n  vec3 specular = (D * vis) * F;\n  float kD = (1.0 - fDiel) * (1.0 - metallic);\n  vec3 diffuse = (kD * albedo) / PI;\n  return (diffuse + specular) * radiance * NdotL;\n}\nfloat radicalInverseVdC(uint bits) {\n  bits = (bits << 16u) | (bits >> 16u);\n  bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);\n  bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);\n  bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);\n  bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);\n  return float(bits) * 2.3283064365386963e-10;\n}\nfloat evalFurnace(float nvIn, float rPacked) {\n  bool multi = rPacked > 1.5;\n  float r = max(multi ? rPacked - 2.0 : rPacked, 0.04);\n  float a = r * r;\n  float a2 = max(a * a, 0.00000256);\n  float nv = clamp(nvIn, 1e-4, 1.0);\n  vec3 N = vec3(0.0, 0.0, 1.0);\n  vec3 V = vec3(sqrt(max(1.0 - nv * nv, 0.0)), 0.0, nv);\n  float sum = 0.0;\n  for (uint i = 0u; i < 1024u; i++) {\n    float u1 = (float(i) + 0.5) / 1024.0;\n    float u2 = radicalInverseVdC(i);\n    float phi = 6.28318530718 * u1;\n    float cosTheta = sqrt(max((1.0 - u2) / (1.0 + (a2 - 1.0) * u2), 0.0));\n    float sinTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0));\n    vec3 H = vec3(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);\n    float vh = dot(V, H);\n    if (vh <= 0.0) continue;\n    vec3 L = 2.0 * vh * H - V;\n    if (L.z <= 0.0) continue;\n    // Call production evaluateDirectPbr with pure ideal conductor (metallic=1, F0=1, radiance=1).\n    float lo = evaluateDirectPbr(N, V, L, vec3(1.0), vec3(1.0), 1.0, r, vec3(1.0)).r;\n    vec3 Hp = normalize(V + L);\n    float D = distributionGGX(max(Hp.z, 0.0), r);\n    float pdf = max(D * max(Hp.z, 0.0) / max(4.0 * max(dot(V, Hp), 0.0), 1e-6), 1e-12);\n    sum += lo / pdf;\n  }\n  float ess = sum / 1024.0;\n  // Turquin multi-scattering compensation for ideal conductor F0 = 1: f_ms = f_ss * (1 + (1 - ess) / ess).\n  return multi ? ess * (1.0 + (1.0 - ess) / max(ess, 1e-4)) : ess;\n}",
+      "source": "production",
+      "quantity": "directional-hemispherical-reflectance",
+      "hardware": true,
+      "sha256": "32c3b60bb77b7bc515064fda76afa9c9b93410c3e8f1d8deb1425ee5548d9723",
+      "count": 60,
+      "nonFinite": 0,
+      "physicsOk": true,
+      "matchesStandard": true,
+      "maxSingleScatterError": 0.0000025427413525846987,
+      "maxMultiScatterError": 1.1920928955078125e-7,
+      "maxOvershoot": 0.000047087669372558594,
+      "maxPeerDiff": null,
+      "smoothNormal": {
+        "ndotv": 1,
+        "roughness": 0.05,
+        "singleScatter": 1,
+        "expectedSingleScatter": 0.9999999997449139,
+        "energyLossPct": 0,
+        "multiScatter": 1
+      },
+      "roughNormal": {
+        "ndotv": 1,
+        "roughness": 1,
+        "singleScatter": 0.3073408901691437,
+        "expectedSingleScatter": 0.30734086227158913,
+        "energyLossPct": 69.26591098308563,
+        "multiScatter": 1
+      },
+      "roughGrazing": {
+        "ndotv": 0.1,
+        "roughness": 1,
+        "singleScatter": 0.755048394203186,
+        "expectedSingleScatter": 0.7550482918566539,
+        "energyLossPct": 24.495160579681396,
+        "multiScatter": 1
+      },
+      "rows": [
+        {
+          "ndotv": 1,
+          "roughness": 0.05,
+          "singleScatter": 1,
+          "expectedSingleScatter": 0.9999999997449139,
+          "energyLossPct": 0,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 1,
+          "roughness": 0.2,
+          "singleScatter": 0.998970627784729,
+          "expectedSingleScatter": 0.9989680850433764,
+          "energyLossPct": 0.10293722152709961,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 1,
+          "roughness": 0.4,
+          "singleScatter": 0.9681971073150635,
+          "expectedSingleScatter": 0.9681966382293052,
+          "energyLossPct": 3.1802892684936523,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 1,
+          "roughness": 0.6,
+          "singleScatter": 0.825015664100647,
+          "expectedSingleScatter": 0.82501607006393,
+          "energyLossPct": 17.498433589935303,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 1,
+          "roughness": 0.8,
+          "singleScatter": 0.5556567311286926,
+          "expectedSingleScatter": 0.5556566736888668,
+          "energyLossPct": 44.43432688713074,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 1,
+          "roughness": 1,
+          "singleScatter": 0.3073408901691437,
+          "expectedSingleScatter": 0.30734086227158913,
+          "energyLossPct": 69.26591098308563,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.8,
+          "roughness": 0.05,
+          "singleScatter": 1.000016450881958,
+          "expectedSingleScatter": 1.0000167493860306,
+          "energyLossPct": -0.0016450881958007812,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.8,
+          "roughness": 0.2,
+          "singleScatter": 0.9994527697563171,
+          "expectedSingleScatter": 0.9994541476761366,
+          "energyLossPct": 0.05472302436828613,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.8,
+          "roughness": 0.4,
+          "singleScatter": 0.9575402140617371,
+          "expectedSingleScatter": 0.9575408642896306,
+          "energyLossPct": 4.245978593826294,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.8,
+          "roughness": 0.6,
+          "singleScatter": 0.80424565076828,
+          "expectedSingleScatter": 0.8042455389559647,
+          "energyLossPct": 19.575434923171997,
+          "multiScatter": 0.9999999403953552
+        },
+        {
+          "ndotv": 0.8,
+          "roughness": 0.8,
+          "singleScatter": 0.5699933171272278,
+          "expectedSingleScatter": 0.5699931792876991,
+          "energyLossPct": 43.00066828727722,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.8,
+          "roughness": 1,
+          "singleScatter": 0.35156360268592834,
+          "expectedSingleScatter": 0.3515636975413799,
+          "energyLossPct": 64.84363973140717,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.5,
+          "roughness": 0.05,
+          "singleScatter": 1.000032901763916,
+          "expectedSingleScatter": 1.0000333630663754,
+          "energyLossPct": -0.0032901763916015625,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.5,
+          "roughness": 0.2,
+          "singleScatter": 0.9965326189994812,
+          "expectedSingleScatter": 0.9965323729103829,
+          "energyLossPct": 0.3467381000518799,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.5,
+          "roughness": 0.4,
+          "singleScatter": 0.9270080924034119,
+          "expectedSingleScatter": 0.9270076971414597,
+          "energyLossPct": 7.2991907596588135,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.5,
+          "roughness": 0.6,
+          "singleScatter": 0.7830509543418884,
+          "expectedSingleScatter": 0.7830510714267715,
+          "energyLossPct": 21.694904565811157,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.5,
+          "roughness": 0.8,
+          "singleScatter": 0.6217593550682068,
+          "expectedSingleScatter": 0.621759455496563,
+          "energyLossPct": 37.82406449317932,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.5,
+          "roughness": 1,
+          "singleScatter": 0.4503079056739807,
+          "expectedSingleScatter": 0.4503077660478463,
+          "energyLossPct": 54.96920943260193,
+          "multiScatter": 1.0000001192092896
+        },
+        {
+          "ndotv": 0.25,
+          "roughness": 0.05,
+          "singleScatter": 1.0000470876693726,
+          "expectedSingleScatter": 1.0000486294358133,
+          "energyLossPct": -0.004708766937255859,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.25,
+          "roughness": 0.2,
+          "singleScatter": 0.983363151550293,
+          "expectedSingleScatter": 0.9833629827133008,
+          "energyLossPct": 1.6636848449707031,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.25,
+          "roughness": 0.4,
+          "singleScatter": 0.8826685547828674,
+          "expectedSingleScatter": 0.8826683603789095,
+          "energyLossPct": 11.733144521713257,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.25,
+          "roughness": 0.6,
+          "singleScatter": 0.8031117916107178,
+          "expectedSingleScatter": 0.8031118253151457,
+          "energyLossPct": 19.688820838928223,
+          "multiScatter": 0.9999999403953552
+        },
+        {
+          "ndotv": 0.25,
+          "roughness": 0.8,
+          "singleScatter": 0.7177497148513794,
+          "expectedSingleScatter": 0.7177500081561586,
+          "energyLossPct": 28.22502851486206,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.25,
+          "roughness": 1,
+          "singleScatter": 0.5965128540992737,
+          "expectedSingleScatter": 0.5965131145039245,
+          "energyLossPct": 40.34871459007263,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.1,
+          "roughness": 0.05,
+          "singleScatter": 0.999504804611206,
+          "expectedSingleScatter": 0.9995071788643585,
+          "energyLossPct": 0.04951953887939453,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.1,
+          "roughness": 0.2,
+          "singleScatter": 0.9270409345626831,
+          "expectedSingleScatter": 0.9270404667784673,
+          "energyLossPct": 7.2959065437316895,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.1,
+          "roughness": 0.4,
+          "singleScatter": 0.8927381634712219,
+          "expectedSingleScatter": 0.8927381661237911,
+          "energyLossPct": 10.726183652877808,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.1,
+          "roughness": 0.6,
+          "singleScatter": 0.8901194930076599,
+          "expectedSingleScatter": 0.8901202975177904,
+          "energyLossPct": 10.988050699234009,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.1,
+          "roughness": 0.8,
+          "singleScatter": 0.8248744010925293,
+          "expectedSingleScatter": 0.8248746126698019,
+          "energyLossPct": 17.51255989074707,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.1,
+          "roughness": 1,
+          "singleScatter": 0.755048394203186,
+          "expectedSingleScatter": 0.7550482918566539,
+          "energyLossPct": 24.495160579681396,
+          "multiScatter": 1
+        }
+      ]
+    },
+    {
+      "requested": "webgpu",
+      "actual": "webgpu",
+      "device": "nvidia lovelace",
+      "fallback": false,
+      "precision": "f32",
+      "format": "r32float",
+      "readback": "float32",
+      "snippet": "\nfn visibilitySmithGGX(nv:f32,nl:f32,r:f32)->f32{\n  let a=r*r;\n  let a2=a*a;\n  let ggxV=nl*sqrt(nv*nv+a2*(1.0-nv)*(1.0+nv));\n  let ggxL=nv*sqrt(nl*nl+a2*(1.0-nl)*(1.0+nl));\n  return 0.5/max(ggxV+ggxL,1e-7);\n}\nfn distributionGGX(nh:f32,r:f32)->f32{\n  let a=r*r;\n  let a2=a*a;\n  let x=clamp(nh,0.0,1.0);\n  let denom=(1.0-x)*(1.0+x)+a2*x*x;\n  return a2/(3.14159265*denom*denom);\n}\nfn fresnelSchlick(cosTheta:f32,f0:vec3f)->vec3f{\n  let t=saturate(1.0-cosTheta);\n  let t2=t*t;\n  return f0+(1.0-f0)*(t2*t2*t);\n}\nfn brdf(n:vec3f,v:vec3f,l:vec3f,base:vec3f,metal:f32,r:f32,radiance:vec3f,f0:vec3f)->vec3f{\n  let nv=max(dot(n,v),0.001);\n  let nl=max(dot(n,l),0.0);\n  var direct=vec3f(0);\n  if(nl>0.0){\n    let h=normalize(v+l);\n    let nh=max(dot(n,h),0.0);\n    let d=distributionGGX(nh,r);\n    let vis=visibilitySmithGGX(nv,nl,r);\n    let hv=max(dot(h,v),0.0);\n    let f=fresnelSchlick(hv,f0);\n    let fDiel=fresnelSchlick(hv,vec3f(0.04)).r;\n    let spec=(d*vis)*f;\n    let diffuse=(1.0-fDiel)*(1.0-metal)*base/3.14159265;\n    direct=(diffuse+spec)*radiance*nl;\n  }\n  return direct;\n}\nfn radicalInverseVdC(bitsIn: u32) -> f32 {\n  var bits = bitsIn;\n  bits = (bits << 16u) | (bits >> 16u);\n  bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);\n  bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);\n  bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);\n  bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);\n  return f32(bits) * 2.3283064365386963e-10;\n}\nfn evalFurnace(nvIn: f32, rPacked: f32) -> f32 {\n  let multi = rPacked > 1.5;\n  let r = max(select(rPacked, rPacked - 2.0, multi), 0.04);\n  let a = r * r;\n  let a2 = max(a * a, 0.00000256);\n  let nv = clamp(nvIn, 1e-4, 1.0);\n  let n = vec3f(0.0, 0.0, 1.0);\n  let v = vec3f(sqrt(max(1.0 - nv * nv, 0.0)), 0.0, nv);\n  var sum = 0.0;\n  for (var i = 0u; i < 1024u; i++) {\n    let u1 = (f32(i) + 0.5) / 1024.0;\n    let u2 = radicalInverseVdC(i);\n    let phi = 6.28318530718 * u1;\n    let cosTheta = sqrt(max((1.0 - u2) / (1.0 + (a2 - 1.0) * u2), 0.0));\n    let sinTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0));\n    let h = vec3f(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);\n    let vh = dot(v, h);\n    if (vh <= 0.0) { continue; }\n    let l = 2.0 * vh * h - v;\n    if (l.z <= 0.0) { continue; }\n    let lo = brdf(n, v, l, vec3f(1.0), 1.0, r, vec3f(1.0), vec3f(1.0)).r;\n    let hp = normalize(v + l);\n    let d = distributionGGX(max(hp.z, 0.0), r);\n    let pdf = max(d * max(hp.z, 0.0) / max(4.0 * max(dot(v, hp), 0.0), 1e-6), 1e-12);\n    sum += lo / pdf;\n  }\n  let ess = sum / 1024.0;\n  return select(ess, ess * (1.0 + (1.0 - ess) / max(ess, 1e-4)), multi);\n}",
+      "source": "production",
+      "quantity": "directional-hemispherical-reflectance",
+      "hardware": true,
+      "sha256": "29aeefacac99f6aac4e3e3aa027a152e124df6b4c52f69d5f681250983ad4e38",
+      "count": 60,
+      "nonFinite": 0,
+      "physicsOk": true,
+      "matchesStandard": true,
+      "maxSingleScatterError": 0.0000026023459973600893,
+      "maxMultiScatterError": 1.1920928955078125e-7,
+      "maxOvershoot": 0.00004863739013671875,
+      "maxPeerDiff": null,
+      "smoothNormal": {
+        "ndotv": 1,
+        "roughness": 0.05,
+        "singleScatter": 1,
+        "expectedSingleScatter": 0.9999999997449139,
+        "energyLossPct": 0,
+        "multiScatter": 1
+      },
+      "roughNormal": {
+        "ndotv": 1,
+        "roughness": 1,
+        "singleScatter": 0.30734091997146606,
+        "expectedSingleScatter": 0.30734086227158913,
+        "energyLossPct": 69.2659080028534,
+        "multiScatter": 1
+      },
+      "roughGrazing": {
+        "ndotv": 0.1,
+        "roughness": 1,
+        "singleScatter": 0.7550484538078308,
+        "expectedSingleScatter": 0.7550482918566539,
+        "energyLossPct": 24.49515461921692,
+        "multiScatter": 1
+      },
+      "rows": [
+        {
+          "ndotv": 1,
+          "roughness": 0.05,
+          "singleScatter": 1,
+          "expectedSingleScatter": 0.9999999997449139,
+          "energyLossPct": 0,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 1,
+          "roughness": 0.2,
+          "singleScatter": 0.9989706873893738,
+          "expectedSingleScatter": 0.9989680850433764,
+          "energyLossPct": 0.10293126106262207,
+          "multiScatter": 0.9999999403953552
+        },
+        {
+          "ndotv": 1,
+          "roughness": 0.4,
+          "singleScatter": 0.9681970477104187,
+          "expectedSingleScatter": 0.9681966382293052,
+          "energyLossPct": 3.18029522895813,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 1,
+          "roughness": 0.6,
+          "singleScatter": 0.8250157237052917,
+          "expectedSingleScatter": 0.82501607006393,
+          "energyLossPct": 17.498427629470825,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 1,
+          "roughness": 0.8,
+          "singleScatter": 0.5556567311286926,
+          "expectedSingleScatter": 0.5556566736888668,
+          "energyLossPct": 44.43432688713074,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 1,
+          "roughness": 1,
+          "singleScatter": 0.30734091997146606,
+          "expectedSingleScatter": 0.30734086227158913,
+          "energyLossPct": 69.2659080028534,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.8,
+          "roughness": 0.05,
+          "singleScatter": 1.0000160932540894,
+          "expectedSingleScatter": 1.0000167493860306,
+          "energyLossPct": -0.0016093254089355469,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.8,
+          "roughness": 0.2,
+          "singleScatter": 0.9994529485702515,
+          "expectedSingleScatter": 0.9994541476761366,
+          "energyLossPct": 0.054705142974853516,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.8,
+          "roughness": 0.4,
+          "singleScatter": 0.9575402736663818,
+          "expectedSingleScatter": 0.9575408642896306,
+          "energyLossPct": 4.245972633361816,
+          "multiScatter": 0.9999999403953552
+        },
+        {
+          "ndotv": 0.8,
+          "roughness": 0.6,
+          "singleScatter": 0.8042455911636353,
+          "expectedSingleScatter": 0.8042455389559647,
+          "energyLossPct": 19.575440883636475,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.8,
+          "roughness": 0.8,
+          "singleScatter": 0.569993257522583,
+          "expectedSingleScatter": 0.5699931792876991,
+          "energyLossPct": 43.0006742477417,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.8,
+          "roughness": 1,
+          "singleScatter": 0.35156357288360596,
+          "expectedSingleScatter": 0.3515636975413799,
+          "energyLossPct": 64.8436427116394,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.5,
+          "roughness": 0.05,
+          "singleScatter": 1.0000336170196533,
+          "expectedSingleScatter": 1.0000333630663754,
+          "energyLossPct": -0.0033617019653320312,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.5,
+          "roughness": 0.2,
+          "singleScatter": 0.9965324401855469,
+          "expectedSingleScatter": 0.9965323729103829,
+          "energyLossPct": 0.3467559814453125,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.5,
+          "roughness": 0.4,
+          "singleScatter": 0.9270079135894775,
+          "expectedSingleScatter": 0.9270076971414597,
+          "energyLossPct": 7.299208641052246,
+          "multiScatter": 0.9999999403953552
+        },
+        {
+          "ndotv": 0.5,
+          "roughness": 0.6,
+          "singleScatter": 0.7830509543418884,
+          "expectedSingleScatter": 0.7830510714267715,
+          "energyLossPct": 21.694904565811157,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.5,
+          "roughness": 0.8,
+          "singleScatter": 0.6217593550682068,
+          "expectedSingleScatter": 0.621759455496563,
+          "energyLossPct": 37.82406449317932,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.5,
+          "roughness": 1,
+          "singleScatter": 0.4503078758716583,
+          "expectedSingleScatter": 0.4503077660478463,
+          "energyLossPct": 54.96921241283417,
+          "multiScatter": 1.0000001192092896
+        },
+        {
+          "ndotv": 0.25,
+          "roughness": 0.05,
+          "singleScatter": 1.0000486373901367,
+          "expectedSingleScatter": 1.0000486294358133,
+          "energyLossPct": -0.004863739013671875,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.25,
+          "roughness": 0.2,
+          "singleScatter": 0.983363151550293,
+          "expectedSingleScatter": 0.9833629827133008,
+          "energyLossPct": 1.6636848449707031,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.25,
+          "roughness": 0.4,
+          "singleScatter": 0.8826682567596436,
+          "expectedSingleScatter": 0.8826683603789095,
+          "energyLossPct": 11.733174324035645,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.25,
+          "roughness": 0.6,
+          "singleScatter": 0.8031117916107178,
+          "expectedSingleScatter": 0.8031118253151457,
+          "energyLossPct": 19.688820838928223,
+          "multiScatter": 0.9999999403953552
+        },
+        {
+          "ndotv": 0.25,
+          "roughness": 0.8,
+          "singleScatter": 0.7177497148513794,
+          "expectedSingleScatter": 0.7177500081561586,
+          "energyLossPct": 28.22502851486206,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.25,
+          "roughness": 1,
+          "singleScatter": 0.5965128540992737,
+          "expectedSingleScatter": 0.5965131145039245,
+          "energyLossPct": 40.34871459007263,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.1,
+          "roughness": 0.05,
+          "singleScatter": 0.9995091557502747,
+          "expectedSingleScatter": 0.9995071788643585,
+          "energyLossPct": 0.04908442497253418,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.1,
+          "roughness": 0.2,
+          "singleScatter": 0.9270405769348145,
+          "expectedSingleScatter": 0.9270404667784673,
+          "energyLossPct": 7.295942306518555,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.1,
+          "roughness": 0.4,
+          "singleScatter": 0.8927385210990906,
+          "expectedSingleScatter": 0.8927381661237911,
+          "energyLossPct": 10.726147890090942,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.1,
+          "roughness": 0.6,
+          "singleScatter": 0.8901196122169495,
+          "expectedSingleScatter": 0.8901202975177904,
+          "energyLossPct": 10.988038778305054,
+          "multiScatter": 1
+        },
+        {
+          "ndotv": 0.1,
+          "roughness": 0.8,
+          "singleScatter": 0.8248743414878845,
+          "expectedSingleScatter": 0.8248746126698019,
+          "energyLossPct": 17.512565851211548,
+          "multiScatter": 0.9999999403953552
+        },
+        {
+          "ndotv": 0.1,
+          "roughness": 1,
+          "singleScatter": 0.7550484538078308,
+          "expectedSingleScatter": 0.7550482918566539,
+          "energyLossPct": 24.49515461921692,
+          "multiScatter": 1
+        }
+      ]
+    }
+  ],
+  "maxPeerDiff": 0.000004351139068603516
+}

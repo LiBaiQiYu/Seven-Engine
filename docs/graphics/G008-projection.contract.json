@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "G008",
+  "revision": 1,
+  "model": "rh-projection-and-linear-depth",
+  "inputs": {
+    "near": { "meaning": "near-clip-plane", "unit": "world", "range": [0.01, 10] },
+    "far": { "meaning": "far-clip-plane", "unit": "world", "range": [10, 2000] },
+    "zBuf": { "meaning": "hardware-depth-buffer-sample", "unit": "1", "range": [0, 1] },
+    "isOrtho": { "meaning": "projection-kind-flag", "unit": "bool", "range": [0, 1] }
+  },
+  "output": { "quantity": "linear-view-depth", "unit": "world", "finite": true },
+  "reference": {
+    "precision": "float64",
+    "clipDepths": ["minus-one-to-one", "zero-to-one"],
+    "perspectiveDepth": "(2 * near * far) / (far + near - (2 * zBuf - 1) * (far - near))",
+    "orthographicDepth": "mix(near, far, zBuf)"
+  },
+  "cpu": {
+    "precision": "float32",
+    "cameras": 6,
+    "samplesPerCamera": 128,
+    "maxRelativeError": 0.00005,
+    "maxClipDepthMismatch": 0.000001
+  },
+  "counterexamples": {
+    "clipDepthMismatch": {
+      "description": "feeding zero-to-one NDC z=0 into minus-one-to-one depth reconstruction yields ~2*near instead of near (+99.9% error)",
+      "near": 0.1,
+      "far": 200,
+      "minRelativeError": 0.9
+    },
+    "linearMixForPerspective": {
+      "description": "using orthographic mix(near, far, zBuf) on perspective depth at d=10 (near=0.1, far=200) yields 198.1 (+1881% error)",
+      "near": 0.1,
+      "far": 200,
+      "linearDepth": 10,
+      "minRelativeError": 15.0
+    }
+  },
+  "gpu": {
+    "targets": ["webgl2", "webgpu"],
+    "readback": ["float32", "float32-bits"],
+    "onMissing": "unsupported",
+    "tolerance": null
+  }
+}

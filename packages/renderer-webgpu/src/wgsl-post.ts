@@ -5,6 +5,7 @@ import { WGSL_SURFACE_DEBUG } from './wgsl-surface';
 import { WGSL_UNDERWATER } from './wgsl-underwater';
 import { WGSL_WARP } from './wgsl-distortion';
 import { WGSL_PAPER } from './wgsl-paper';
+import { WGSL_TONEMAP } from './wgsl-common';
 export const WGSL_POST = /* wgsl */ `
 struct Settings {
   tone:vec4f, grade:vec4f, bloom:vec4f, lens:vec4f, lut:vec4f,ring:vec4f,
@@ -23,6 +24,7 @@ struct Out{ @builtin(position) clip:vec4f, @location(0) uv:vec2f }
   return Out(vec4f(uv*vec2f(2,-2)+vec2f(-1,1),0,1),uv);
 }
 fn readColor(p:vec2f)->vec3f{return textureSampleLevel(src,linearSampler,p,0).rgb;}
+${WGSL_TONEMAP}
 ${WGSL_SURFACE_DEBUG}
 ${WGSL_HIZ_DEBUG}
 ${WGSL_WARP}
@@ -91,12 +93,17 @@ ${WGSL_PAPER}
     hdr*=max(vec3f(1.0+temp*0.16+tint*0.06,1.0-tint*0.1,1.0-temp*0.16+tint*0.06),vec3f(0.4));
   }
   var x=max(hdr*u.tone.y,vec3f(0));
-  if(u.tone.x==1.0){x=x/(x+1.0);}
-  if(u.tone.x==2.0){x=saturate(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14));}
+  if(u.tone.x==1.0){x=toneMapReinhard(x);}
+  if(u.tone.x==2.0){x=toneMapAces(x);}
   x=max((x-0.5)*u.tone.w+0.5,vec3f(0));
   x=mix(vec3f(dot(x,vec3f(0.2126,0.7152,0.0722))),x,u.grade.x);
   x*=clamp(1.0-radius*u.grade.y*0.45,0.25,1.0);
-  x=pow(saturate(x),vec3f(1.0/max(u.tone.z,0.1)));
+  if(abs(u.tone.z-2.2)<0.01){
+    let cx=saturate(x);
+    x=select(cx*12.92,1.055*pow(max(cx,vec3f(0.0031308)),vec3f(1.0/2.4))-0.055,cx>vec3f(0.0031308));
+  }else{
+    x=pow(saturate(x),vec3f(1.0/max(u.tone.z,0.1)));
+  }
   if(u.lut.y>0.001){
     var graded=lookup(lutA,x);
     if(u.lut.z>0.001){graded=mix(graded,lookup(lutB,x),saturate(u.lut.z));}

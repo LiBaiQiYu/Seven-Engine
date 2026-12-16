@@ -1,0 +1,342 @@
+[
+  {
+    "startedAt": "2026-12-15T11:17:32.142Z",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "requested": "webgl2",
+    "backend": "webgl2",
+    "label": "WebGL2",
+    "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "quality": "quality",
+    "targetMs": 16.67,
+    "viewport": {
+      "logical": [1414, 800],
+      "safe": [1414, 800],
+      "physical": [1414, 800],
+      "dpr": 1,
+      "effectiveDpr": 1,
+      "scale": 1,
+      "orientation": "landscape",
+      "cssInsets": [0, 0, 0, 0],
+      "engineInsets": {
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    "finalViewport": {
+      "logical": [1414, 800],
+      "safe": [1414, 800],
+      "physical": [1414, 800],
+      "dpr": 1,
+      "effectiveDpr": 1,
+      "scale": 1,
+      "orientation": "landscape",
+      "cssInsets": [0, 0, 0, 0],
+      "engineInsets": {
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    "firstFrameMs": 10771,
+    "warmup": 60,
+    "elapsedMs": 120006,
+    "intervalsMs": {
+      "count": 18848,
+      "p50": 6.3,
+      "p95": 6.4,
+      "p99": 12.5,
+      "max": 25
+    },
+    "first300": {
+      "count": 300,
+      "p50": 6.3,
+      "p95": 6.3,
+      "p99": 6.4,
+      "max": 12.5
+    },
+    "last300": {
+      "count": 300,
+      "p50": 6.3,
+      "p95": 6.4,
+      "p99": 12.5,
+      "max": 12.6
+    },
+    "overBudget": 27,
+    "above50ms": 0,
+    "cpuSubmitMs": {
+      "count": 18848,
+      "p50": 0.8,
+      "p95": 4.2,
+      "p99": 6.7,
+      "max": 15.1
+    },
+    "gpuPassMs": {
+      "count": 18848,
+      "p50": 3.378,
+      "p95": 5.13,
+      "p99": 7.32,
+      "max": 15.24
+    },
+    "peakGeometryAndTextureBytes": 250476210,
+    "emptyFrames": 0,
+    "errors": []
+  },
+  {
+    "startedAt": "2026-12-15T11:19:38.852Z",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "requested": "webgpu",
+    "backend": "webgpu",
+    "label": "WebGPU",
+    "hardware": "nvidia",
+    "quality": "quality",
+    "targetMs": 16.67,
+    "viewport": {
+      "logical": [1414, 800],
+      "safe": [1414, 800],
+      "physical": [1414, 800],
+      "dpr": 1,
+      "effectiveDpr": 1,
+      "scale": 1,
+      "orientation": "landscape",
+      "cssInsets": [0, 0, 0, 0],
+      "engineInsets": {
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    "finalViewport": {
+      "logical": [1414, 800],
+      "safe": [1414, 800],
+      "physical": [1414, 800],
+      "dpr": 1,
+      "effectiveDpr": 1,
+      "scale": 1,
+      "orientation": "landscape",
+      "cssInsets": [0, 0, 0, 0],
+      "engineInsets": {
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    "firstFrameMs": 2763,
+    "warmup": 60,
+    "elapsedMs": 120006,
+    "intervalsMs": {
+      "count": 19186,
+      "p50": 6.3,
+      "p95": 6.3,
+      "p99": 6.4,
+      "max": 12.6
+    },
+    "first300": {
+      "count": 300,
+      "p50": 6.3,
+      "p95": 6.3,
+      "p99": 6.4,
+      "max": 12.6
+    },
+    "last300": {
+      "count": 300,
+      "p50": 6.2,
+      "p95": 6.4,
+      "p99": 6.4,
+      "max": 6.4
+    },
+    "overBudget": 0,
+    "above50ms": 0,
+    "cpuSubmitMs": {
+      "count": 19186,
+      "p50": 0.6,
+      "p95": 1.8,
+      "p99": 3.2,
+      "max": 8.1
+    },
+    "gpuPassMs": {
+      "count": 19186,
+      "p50": 1.311,
+      "p95": 1.638,
+      "p99": 1.704,
+      "max": 3.08
+    },
+    "peakGeometryAndTextureBytes": 250476210,
+    "emptyFrames": 0,
+    "errors": []
+  },
+  {
+    "startedAt": "2026-12-15T11:21:49.475Z",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "requested": "webgl2",
+    "backend": "webgl2",
+    "label": "WebGL2",
+    "hardware": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "quality": "balanced",
+    "targetMs": 16.67,
+    "viewport": {
+      "logical": [534, 800],
+      "safe": [534, 800],
+      "physical": [1068, 1600],
+      "dpr": 2,
+      "effectiveDpr": 2,
+      "scale": 1,
+      "orientation": "portrait",
+      "cssInsets": [0, 0, 0, 0],
+      "engineInsets": {
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    "finalViewport": {
+      "logical": [534, 800],
+      "safe": [534, 800],
+      "physical": [1068, 1600],
+      "dpr": 2,
+      "effectiveDpr": 2,
+      "scale": 1,
+      "orientation": "portrait",
+      "cssInsets": [0, 0, 0, 0],
+      "engineInsets": {
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    "firstFrameMs": 10267,
+    "warmup": 60,
+    "elapsedMs": 10002,
+    "intervalsMs": {
+      "count": 1600,
+      "p50": 6.3,
+      "p95": 6.4,
+      "p99": 6.4,
+      "max": 6.7
+    },
+    "first300": {
+      "count": 300,
+      "p50": 6.3,
+      "p95": 6.4,
+      "p99": 6.4,
+      "max": 6.7
+    },
+    "last300": {
+      "count": 300,
+      "p50": 6.3,
+      "p95": 6.3,
+      "p99": 6.4,
+      "max": 6.4
+    },
+    "overBudget": 0,
+    "above50ms": 0,
+    "cpuSubmitMs": {
+      "count": 1600,
+      "p50": 0.6,
+      "p95": 3.2,
+      "p99": 3.9,
+      "max": 6
+    },
+    "gpuPassMs": {
+      "count": 1600,
+      "p50": 3.119,
+      "p95": 4.873,
+      "p99": 5.602,
+      "max": 7.065
+    },
+    "peakGeometryAndTextureBytes": 257792274,
+    "emptyFrames": 0,
+    "errors": []
+  },
+  {
+    "startedAt": "2026-12-15T11:22:06.037Z",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "requested": "webgpu",
+    "backend": "webgpu",
+    "label": "WebGPU",
+    "hardware": "nvidia",
+    "quality": "balanced",
+    "targetMs": 16.67,
+    "viewport": {
+      "logical": [534, 800],
+      "safe": [534, 800],
+      "physical": [1068, 1600],
+      "dpr": 2,
+      "effectiveDpr": 2,
+      "scale": 1,
+      "orientation": "portrait",
+      "cssInsets": [0, 0, 0, 0],
+      "engineInsets": {
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    "finalViewport": {
+      "logical": [534, 800],
+      "safe": [534, 800],
+      "physical": [1068, 1600],
+      "dpr": 2,
+      "effectiveDpr": 2,
+      "scale": 1,
+      "orientation": "portrait",
+      "cssInsets": [0, 0, 0, 0],
+      "engineInsets": {
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    "firstFrameMs": 2762,
+    "warmup": 60,
+    "elapsedMs": 10002,
+    "intervalsMs": {
+      "count": 1600,
+      "p50": 6.3,
+      "p95": 6.4,
+      "p99": 6.4,
+      "max": 6.4
+    },
+    "first300": {
+      "count": 300,
+      "p50": 6.3,
+      "p95": 6.3,
+      "p99": 6.4,
+      "max": 6.4
+    },
+    "last300": {
+      "count": 300,
+      "p50": 6.3,
+      "p95": 6.4,
+      "p99": 6.4,
+      "max": 6.4
+    },
+    "overBudget": 0,
+    "above50ms": 0,
+    "cpuSubmitMs": {
+      "count": 1600,
+      "p50": 0.5,
+      "p95": 1.1,
+      "p99": 1.5,
+      "max": 3.3
+    },
+    "gpuPassMs": {
+      "count": 1600,
+      "p50": 1.376,
+      "p95": 1.573,
+      "p99": 1.638,
+      "max": 1.835
+    },
+    "peakGeometryAndTextureBytes": 257792274,
+    "emptyFrames": 0,
+    "errors": []
+  }
+]

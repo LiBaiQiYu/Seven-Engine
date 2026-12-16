@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>G007 · Normal Matrix GPU readback</title>
+  </head>
+  <body>
+    <pre id="status">G007 · measuring WebGL2 and WebGPU Normal Matrix…</pre>
+    <script type="module">
+      const status = document.getElementById('status');
+      try {
+        const legacy = new URLSearchParams(location.search).get('legacy') === '1';
+        const { capture } = await import('../../../tools/graphics/normal-matrix-browser.mjs');
+        const results = await capture(legacy);
+        status.textContent = JSON.stringify(
+          results,
+          (key, value) => (key === 'bits' ? value.length : value),
+          2,
+        );
+        await fetch('/__result/pass', { method: 'POST', body: JSON.stringify(results) });
+      } catch (error) {
+        status.textContent = String(error?.stack ?? error);
+        await fetch('/__result/fail', { method: 'POST', body: String(error?.stack ?? error) });
+      }
+    </script>
+  </body>
+</html>

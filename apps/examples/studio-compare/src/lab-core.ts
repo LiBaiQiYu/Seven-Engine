@@ -192,7 +192,7 @@ export function createLabParams(id: SampleId): LabParams {
     lightElevation: p.defaultLightElevation,
     sunIntensity: p.sunIntensity,
     roughness: p.defaultRoughness,
-    cpuEncoding: 'gamma22',
+    cpuEncoding: 'srgb',
   };
 }
 

@@ -68,6 +68,7 @@ void main() {
   v_worldNormal = wn;
   v_uv = a_texcoord * u_uvScale + u_uvOffset;
   v_shadowCoord = u_lightViewProjection * vec4(worldPos.xyz + wn * u_shadowNormalBias, 1.0);
+  gl_PointSize = 1.0;
   gl_Position = u_viewProjection * worldPos;
 }
 `;
@@ -97,7 +98,7 @@ layout(location = 1) out vec4 outSurface;
 ${OUTPUT_ENCODING_CHUNK}
 void main() {
   vec4 texColor = u_hasBaseColorMap == 1 ? texture(u_baseColorMap, v_uv) : vec4(1.0);
-  vec3 texLinear = u_hasBaseColorMap == 1 ? pow(texColor.rgb, vec3(2.2)) : vec3(1.0);
+  vec3 texLinear = u_hasBaseColorMap == 1 ? srgbToLinear(texColor.rgb) : vec3(1.0);
   vec4 color = vec4(u_baseColor.rgb * texLinear, u_baseColor.a * texColor.a);
   if (u_alphaCutoff > 0.0 && color.a < u_alphaCutoff) {
     discard;
@@ -154,7 +155,7 @@ ${WORLD_OVERLAY_CHUNK}
 ${OUTPUT_ENCODING_CHUNK}
 void main() {
   vec4 texColor = u_hasBaseColorMap == 1 ? texture(u_baseColorMap, v_uv) : vec4(1.0);
-  vec3 texLinear = u_hasBaseColorMap == 1 ? pow(texColor.rgb, vec3(2.2)) : vec3(1.0);
+  vec3 texLinear = u_hasBaseColorMap == 1 ? srgbToLinear(texColor.rgb) : vec3(1.0);
   vec4 albedo = vec4(u_baseColor.rgb * texLinear, u_baseColor.a * texColor.a);
   if (u_alphaCutoff > 0.0 && albedo.a < u_alphaCutoff) {
     discard;

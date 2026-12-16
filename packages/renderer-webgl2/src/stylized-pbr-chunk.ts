@@ -33,7 +33,7 @@ vec4 sampleTriplanarSrgb(sampler2D tex, vec3 worldPos, vec3 geomN, float scale) 
   vec4 cx = texture(tex, worldPos.zy * scale);
   vec4 cy = texture(tex, worldPos.xz * scale);
   vec4 cz = texture(tex, worldPos.xy * scale);
-  vec3 lin = pow(cx.rgb, vec3(2.2)) * w.x + pow(cy.rgb, vec3(2.2)) * w.y + pow(cz.rgb, vec3(2.2)) * w.z;
+  vec3 lin = srgbToLinear(cx.rgb) * w.x + srgbToLinear(cy.rgb) * w.y + srgbToLinear(cz.rgb) * w.z;
   float alpha = cx.a * w.x + cy.a * w.y + cz.a * w.z;
   return vec4(lin, alpha);
 }

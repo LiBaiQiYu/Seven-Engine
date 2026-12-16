@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "id": "G006",
+  "revision": 1,
+  "model": "iec-61966-2-1-srgb",
+  "inputs": {
+    "linear": { "meaning": "scene-linear-channel", "unit": "1", "range": [0, 1] },
+    "srgb": { "meaning": "display-encoded-srgb-channel", "unit": "1", "range": [0, 1] }
+  },
+  "output": { "quantity": "srgb-transfer", "unit": "1", "finite": true, "range": [0, 1] },
+  "reference": {
+    "precision": "float64",
+    "linearThreshold": 0.0031308,
+    "srgbThreshold": 0.04045,
+    "encode": "c <= 0.0031308 ? 12.92 * c : 1.055 * c^(1/2.4) - 0.055",
+    "decode": "s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055)^2.4"
+  },
+  "cpu": {
+    "precision": "float32",
+    "interiorPerMode": 4096,
+    "encodeAbsoluteBelow": 0.000002,
+    "decodeAbsoluteBelow": 0.000002,
+    "roundtripAbsoluteBelow": 0.000003
+  },
+  "counterexamples": {
+    "gamma22DarkEncode": {
+      "description": "legacy pow(1/2.2) lifts dark linear 0.003 by +8.3/255 vs IEC 61966-2-1",
+      "linear": 0.003,
+      "expectedSrgb": 0.03876,
+      "legacyGamma22": 0.07132420407669367
+    },
+    "gamma22DarkDecode": {
+      "description": "legacy pow(2.2) crushes sRGB threshold 0.04045 by -72.3% vs IEC 61966-2-1",
+      "srgb": 0.04045,
+      "expectedLinear": 0.0031308049535603713,
+      "legacyGamma22": 0.0008614315168711443
+    },
+    "doubleEncode": {
+      "description": "applying linearToSrgb twice corrupts midtone 0.18 by +64/255",
+      "linear": 0.18,
+      "singleSrgb": 0.46135612950044164,
+      "doubleSrgb": 0.7093065519104629
+    }
+  },
+  "gpu": {
+    "targets": ["webgl2", "webgpu"],
+    "readback": ["float32", "float32-bits"],
+    "onMissing": "unsupported",
+    "tolerance": null
+  }
+}

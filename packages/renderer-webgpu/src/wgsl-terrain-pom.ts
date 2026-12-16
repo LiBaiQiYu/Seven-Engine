@@ -14,7 +14,7 @@ fn detail(t:Tile)->vec4f{
   return textureSampleGrad(emissionMap,emissionSampler,t.uv,t.dx,t.dy);
 }
 fn pigment(t:Tile)->vec3f{
-  return pow(textureSampleGrad(aoMap,aoSampler,t.uv,t.dx,t.dy).rgb,vec3f(2.2));
+  return srgbToLinear(textureSampleGrad(aoMap,aoSampler,t.uv,t.dx,t.dy).rgb);
 }
 fn heightAt(weights:vec4f, uv:vec2f, dx:vec2f, dy:vec2f)->f32{
   var h=0.0;

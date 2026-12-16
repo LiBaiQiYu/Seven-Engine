@@ -8,10 +8,30 @@ type VertexBuffer = Parameters<
 >[0]['vertex']['buffers'][number];
 
 export function meshLayout(desc: GpuPrimitiveDesc) {
-  if (desc.topology !== 'triangles') return null;
+  const topology =
+    desc.topology === 'points'
+      ? 'point-list'
+      : desc.topology === 'lines'
+        ? 'line-list'
+        : desc.topology === 'triangles'
+          ? 'triangle-list'
+          : 'line-strip';
+  const raster: Parameters<GpuDeviceLike['createRenderPipeline']>[0]['primitive'] = { topology };
+  if (topology === 'line-strip' && desc.indices)
+    raster.stripIndexFormat = desc.indices instanceof Uint32Array ? 'uint32' : 'uint16';
+  // A zero stride supplies the same missing attributes for every vertex.
+  const defaults: VertexBuffer = { arrayStride: 0, attributes: [] };
   const buffer: VertexBuffer = { arrayStride: desc.strideBytes, attributes: [] };
   for (let i = 0; i < 3; i++) {
     const attr = desc.attributes.find((a) => a.location === i);
+    if (!attr && i > 0) {
+      defaults.attributes.push({
+        shaderLocation: i,
+        offset: 0,
+        format: i === 1 ? 'float32x3' : 'float32x2',
+      });
+      continue;
+    }
     if (!attr || attr.type !== 'float32' || attr.components !== (i === 2 ? 2 : 3)) return null;
     buffer.attributes.push({
       shaderLocation: i,
@@ -19,7 +39,8 @@ export function meshLayout(desc: GpuPrimitiveDesc) {
       format: 'float32x' + attr.components,
     });
   }
-  const key = JSON.stringify(buffer);
+  const fallback = defaults.attributes.length ? [defaults] : [];
+  const key = JSON.stringify([buffer, defaults, raster]);
   const skin: VertexBuffer = {
     arrayStride: 32,
     stepMode: 'vertex',
@@ -46,17 +67,25 @@ export function meshLayout(desc: GpuPrimitiveDesc) {
     ],
   };
   return {
-    grass: { key: key + '-grass', buffers: [buffer, blade], entry: 'vs_grass' },
-    static: { key, buffers: [buffer], entry: 'vs_main', shadow: 'vs_shadow' },
+    needsDefaults: fallback.length > 0,
+    grass: {
+      key: key + '-grass',
+      raster,
+      buffers: [buffer, blade, ...fallback],
+      entry: 'vs_grass',
+    },
+    static: { raster, key, buffers: [buffer, ...fallback], entry: 'vs_main', shadow: 'vs_shadow' },
     skinned: {
       key: key + '-skin',
-      buffers: [buffer, skin],
+      raster,
+      buffers: [buffer, skin, ...fallback],
       entry: 'vs_skinned',
       shadow: 'vs_shadow_skinned',
     },
     instanced: {
       key: key + '-instances',
-      buffers: [buffer, instances],
+      raster,
+      buffers: [buffer, instances, ...fallback],
       entry: 'vs_instanced',
       shadow: 'vs_shadow_instanced',
     },
@@ -149,7 +178,7 @@ export class MeshPipelines {
         },
         fragment: {
           module: this.shader,
-          entryPoint: mrt && !distortion ? entry + '_mrt' : entry,
+          entryPoint: mrt ? entry + '_mrt' : entry,
           targets: [
             {
               format,
@@ -160,14 +189,14 @@ export class MeshPipelines {
               ? [
                   {
                     format: 'rgba16float',
-                    writeMask: color && !distortion ? 15 : 0,
+                    writeMask: color ? 15 : 0,
                     ...(blend ? { blend: { color: component, alpha: component } } : {}),
                   },
                 ]
               : []),
           ],
         },
-        primitive: { topology: 'triangle-list', cullMode: state.cullMode },
+        primitive: { ...layout.raster, cullMode: state.cullMode },
         ...(depth
           ? {
               depthStencil: {

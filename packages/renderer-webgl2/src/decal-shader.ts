@@ -103,7 +103,7 @@ void main() {
 
   if (u_pattern == 0) {
     vec4 tex = u_hasAlbedoMap == 1 ? texture(u_albedoMap, uv) : vec4(1.0);
-    baseCol *= pow(tex.rgb, vec3(2.2));
+    baseCol *= srgbToLinear(tex.rgb);
     vec2 edge = smoothstep(vec2(0.0), vec2(0.06), uv) * (1.0 - smoothstep(vec2(0.94), vec2(1.0), uv));
     alphaMask = tex.a * edge.x * edge.y;
     emissiveMask = alphaMask;

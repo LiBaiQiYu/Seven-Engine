@@ -133,7 +133,8 @@ export class PostPass {
         entries.push({ binding: 2, resource: { buffer: this.buffer } });
       if ((entry === 'fs_underwater' || entry === 'fs_dof') && glow)
         entries.push({ binding: 6, resource: glow });
-      if (entry === 'fs_warp' && glow) entries.push({ binding: 3, resource: glow });
+      if (entry === 'fs_warp' && glow && a)
+        entries.push({ binding: 3, resource: glow }, { binding: 4, resource: a });
       if (entry === 'fs_composite')
         entries.push(
           { binding: 3, resource: glow ?? view },
@@ -290,8 +291,17 @@ export class PostPass {
       src = this.diagnostic.texture;
     }
     if (ssr?.config.enabled && depth && surface) this.jitterIndex = (this.jitterIndex + 1) % 16;
-    if (this.warped && field) {
-      this.run(enc, 'warp', 'fs_warp', hdr, src, this.warped.view, field.colorView);
+    if (this.warped && field?.surfaceView) {
+      this.run(
+        enc,
+        'warp',
+        'fs_warp',
+        hdr,
+        src,
+        this.warped.view,
+        field.colorView,
+        field.surfaceView,
+      );
       src = this.warped.texture;
     }
     if (

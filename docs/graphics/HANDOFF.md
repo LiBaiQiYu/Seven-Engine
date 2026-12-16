@@ -1,6 +1,6 @@
 # Seven Engine · AI 开发交接
 
-2026-12-16，分支 `codex/webgpu-iteration`，前一基线 `cff6d56`。本次保存到 URE-0025（P0–P2 闭环，P3 已完成 G002 菲涅耳、G003 Smith 可见性与 G004/G005 BRDF/Lambert 升级）。首先核对 Git 状态及 [任务队列](../development/engine-tasks.json)。旧记录中的“未提交”描述当时实验条件。最新代码以当前分支和本次交接为准。
+2026-12-17，分支 `codex/webgpu-iteration`，前一基线 `fb3cffc`。本次推进至 URE-0030（**P0–P3 全阶段闭环**：G001–G010 全部 10 项数学契约与硬件双端读回均已落地）。首先核对 Git 状态及 [任务队列](../development/engine-tasks.json)。旧记录中的“未提交”描述当时实验条件。最新代码以当前分支和本次交接为准。
 
 ## 已交付
 
@@ -11,6 +11,11 @@
   - [G002 / URE-0023](G002-fresnel.md)：建立 Schlick 菲涅耳契约，将 WebGPU 统一为具名精确五次多项式 `fresnelSchlick` / `fresnelSchlickRoughness`，Intel 双端 41,050 点最大误差 `2.78e-7`、端间 `5.96e-8`（1 ULP）。
   - [G003 / URE-0024](G003-smith.md)：归档旧可分离 Schlick-GGX 掠射崩塌（2,435×）与黄铜中角压暗（-30.8%）反例，将 WebGL2/WebGPU 直接光 PBR、清漆及 P2 Lab 参考同步升级至 Heitz 2014 高度相关 Smith GGX `visibilitySmithGGX`，Intel 双端 4,032 点相对误差 `1.84e-7`、端间 `1.67e-7`；P2 Lab 金属球对 Three.js 超 10 像素降 10 倍（`0.168% → 0.017%`），阶梯 PSNR `+1.19 dB`。
   - [G004 / G005 / URE-0025](G004-G005-brdf-lambert.md)：归档旧半金属 `kD = (1 - F) * (1 - metallic)` 黄铜偏绿反例（`brass-offpeak` 绿超红、损失 65.32% 红能量），验证 Lambert `1/π`、互易性与方向半球能量上界，并将双端直接光/解析 IBL/GI/地形及 P2 Lab 参考同步升级至 glTF 2.0 无色电介质 `fDiel` 混合；Intel 双端 48 通道相对误差 `2.42e-5`、端间 `3.32e-7`，P2 Lab 粗糙度阶梯对 Three.js 超 10 像素降 12.6 倍（`6.311% → 0.499%`，PSNR `37.25 → 43.08 dB`）。
+  - [G006 / URE-0026](G006-srgb.md)：归档旧 `pow(1/2.2)` / `pow(2.2)` 近似在暗部 `0.003` 抬升 `+8.3/255` 及解码阈值 `0.04045` 压暗 `-72.5%` 的反例，将双端输出编码、贴图解码及 P2 Lab 默认 CPU 参考同步升级至 IEC 61966-2-1 分段 `linearToSrgb` / `srgbToLinear`（保留 `gamma != 2.2` 线性直通防重复编码）；NVIDIA RTX 4080 双端 12,336 点编码误差 `<= 1.86e-7`、解码 `2.88e-7`、往返与端间 `3.58e-7`，P2 Lab `encoding-greyscale` 对 Three.js r180 达到 `0/255`（`99.99 dB`），659 步 parity 全通过（最差 `0.1367%`）。
+  - [G007 / URE-0027](G007-normal-matrix.md)：归档旧版实例化 `m * (n / scaleSq)` 在父缩放×子旋转剪切下偏转 `61.93°`（最差 `88.22°`）及奇异矩阵输出 `NaN` 的反例，将双端实例化顶点着色器统一升级至精确逆转置 `normalMatrixFromMat3` 并核对 9-float / std140 12-float 布局一致；NVIDIA RTX 4080 双端 90 浮点最大分量误差 `1.08e-7`、正交误差 `<= 5.47e-8`、角度误差 `<= 3.4e-6°`、端间 `1.19e-7`（1 ULP），659 步 parity 全通过（最差 `0.1367%`）。
+  - [G008 / URE-0028](G008-projection.md)：核对 `minus-one-to-one` 与 `zero-to-one` 硬件深度一致，归档旧版 `(2*n*f)/(f+n-(2z-1)*(f-n))` 在宽范围远平面产生 `9.76e-4` 灾难性抵消的反例，将双端线性深度重建升级至无抵消 `(n*f)/(f*(1-z)+n*z)`；NVIDIA RTX 4080 双端 768 点最大相对误差降至 `1.43e-7`（提升 6,825 倍）、端间 `2.03e-7`，659 步 parity 全通过（最差 `0.1367%`）。
+  - [G009 / URE-0029](G009-tonemap.md)：统一 WebGL2/WebGPU 主渲染与后处理共享具名 `toneMapReinhard` / `toneMapAces` 并增加 `65504.0` 极端 HDR 防溢出保护；NVIDIA RTX 4080 双端 3,156 点 Reinhard 误差 `1.00e-7`、ACES `<= 1.85e-7`、端间 `1.79e-7`、`1e20` 零 `NaN`，659 步 parity 全通过（最差 `0.1367%`）。
+  - [G010 / URE-0030](G010-white-furnace.md)：建立白炉测试契约并直接在 RTX 4080 上对生产 `evaluateDirectPbr`/`brdf` 做 1024 点 Hammersley GGX 重要性采样积分（60 点/端），实测单次散射在 `N·V=1, r=1` 符合解析极限 `1 - ln(2) ≈ 0.3069`（损失 `69.3%`，误差 `<= 2.60e-6`），Turquin 多次散射补偿恢复至 `1.000`（误差 `1.19e-7`），端间 `4.35e-6`。**P3 阶段全部闭环**。
 - 不用显示通道差替代物理参考。整数哈希要求逐位一致，连续计算按误差预算验收。全图任一 RGB 通道差超过 10/255 的像素占比上限为 0.5%。不得用自动回退模拟双端成功。
 
 ## 接手复验
@@ -30,6 +35,14 @@ pnpm test:smith --replay docs/graphics/evidence/G003-legacy-intel.json.gz --lega
 pnpm test:smith --replay docs/graphics/evidence/G003-standard-intel.json.gz
 pnpm test:brdf --replay docs/graphics/evidence/G004-legacy-intel.json.gz --legacy
 pnpm test:brdf --replay docs/graphics/evidence/G004-standard-intel.json.gz
+pnpm test:srgb --replay docs/graphics/evidence/G006-legacy-nvidia.json.gz --legacy
+pnpm test:srgb --replay docs/graphics/evidence/G006-standard-nvidia.json.gz
+pnpm test:normal-matrix --replay docs/graphics/evidence/G007-legacy-nvidia.json.gz --legacy
+pnpm test:normal-matrix --replay docs/graphics/evidence/G007-standard-nvidia.json.gz
+pnpm test:projection --replay docs/graphics/evidence/G008-legacy-nvidia.json.gz --legacy
+pnpm test:projection --replay docs/graphics/evidence/G008-standard-nvidia.json.gz
+pnpm test:tonemap --replay docs/graphics/evidence/G009-nvidia.json.gz
+pnpm test:furnace --replay docs/graphics/evidence/G010-nvidia.json.gz
 pnpm test:specular-hdr --replay docs/graphics/evidence/G001-hdr-intel.json
 pnpm test:graphics-lab --replay docs/graphics/evidence/P2-lab-intel.json
 ```
@@ -38,10 +51,10 @@ pnpm test:graphics-lab --replay docs/graphics/evidence/P2-lab-intel.json
 
 ## 给下一位 AI 的起始任务
 
-先读 AGENTS.md、本文和 G004-G005-brdf-lambert.md，核对已存证据。P3 已完成 G002–G005，按目录顺序下一步推进 **G006（Linear ↔ sRGB）**：
+先读 AGENTS.md、本文和 G010-white-furnace.md，核对已存证据。**P0–P3（G001–G010）已全部闭环**，按路线下一步进入 **P4（编译工具选择）**：
 
-1. 建立 IEC 61966-2-1 分段 sRGB 编解码契约、Float64 参考与双端无损读回，覆盖阈值 `0.0031308 / 0.04045` 两侧、往返误差与防重复编码检验。
-2. 归档当前生产管线 `pow(1/2.2)` 近似与分段 sRGB 的实测差异（含 P2 Lab 灰阶 `encoding-greyscale` 的 `8/255` 暗部偏差），评估并统一双端输出/输入编码。
-3. 随后继续 G007（法线矩阵）至 G010（白炉测试）。
+1. 在统一 G001–G010 契约下，对比手写 GLSL/WGSL、WGSL + Naga、Slang 等着色器编译候选的精度、资源绑定、构建体积、编译与 GPU 成本，保留未通过样本。
+2. 随后依次推进 P5（独立图形入口）、P6（轻量化）与 P7（HDR 环境立方体、GGX 预过滤、BRDF LUT 与多次散射补偿）。
+3. 移动端 URE-0009 仍需真机证据。按用户最新指示接续。
 
 不要改写原始归档或放宽阈值。移动端 URE-0009 仍需真机。按用户最新指示接续。

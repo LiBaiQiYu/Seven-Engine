@@ -1,0 +1,111 @@
+{
+  "experiment": "G006",
+  "probeVersion": 1,
+  "inputSha256": "e8aff5b06cf20357b1db103cf65e3be319d5f71564569ef13cdabdcc0ac9529d",
+  "rawSha256": "67edb813c24f2f9d35566c51aa120b3b4f383c66545b5e49ad32734a66648bc3",
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "limits": {
+    "encodeAbsolute": 0.000002,
+    "decodeAbsolute": 0.000002,
+    "roundtripAbsolute": 0.000003
+  },
+  "targets": [
+    {
+      "requested": "webgl2",
+      "actual": "webgl2",
+      "device": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "precision": "highp 23 mantissa bits",
+      "format": "RGBA8UI",
+      "readback": "float32-bits",
+      "snippet": "vec3 linearToSrgb(vec3 c) {\n  vec3 x = clamp(c, 0.0, 1.0);\n  vec3 lo = x * 12.92;\n  vec3 hi = 1.055 * pow(max(x, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055;\n  return mix(lo, hi, greaterThan(x, vec3(0.0031308)));\n}\nvec3 srgbToLinear(vec3 s) {\n  vec3 x = clamp(s, 0.0, 1.0);\n  vec3 lo = x / 12.92;\n  vec3 hi = pow(max((x + 0.055) / 1.055, vec3(0.0)), vec3(2.4));\n  return mix(lo, hi, greaterThan(x, vec3(0.04045)));\n}",
+      "source": "production",
+      "quantity": "iec-srgb",
+      "hardware": true,
+      "sha256": "b0e60dafe2d0c65d68d9a99139c9f2978cb8b5b3321558fff6177e4ba035ee63",
+      "count": 12336,
+      "nonFinite": 0,
+      "outOfRange": 0,
+      "nonMonotonic": 0,
+      "endpointsOk": true,
+      "thresholdsOk": true,
+      "matchesStandard": true,
+      "encode": {
+        "error": 1.661435148347934e-7,
+        "x": 0.9572539329528809,
+        "actual": 0.9809696674346924,
+        "expected": 0.9809698335782072
+      },
+      "decode": {
+        "error": 2.8837380439128424e-7,
+        "x": 0.8896965980529785,
+        "actual": 0.7671775817871094,
+        "expected": 0.767177293413305
+      },
+      "roundtrip": {
+        "error": 3.5762786865234375e-7,
+        "x": 0.9572539329528809,
+        "actual": 0.9572535753250122,
+        "expected": 0.9572539329528809
+      },
+      "cross": null,
+      "keyPoints": {
+        "encodeDark003": 0.038759998977184296,
+        "encodeThreshold": 0.04044993594288826,
+        "encodeMid018": 0.4613560736179352,
+        "decodeThreshold": 0.003130804980173707
+      }
+    },
+    {
+      "requested": "webgpu",
+      "actual": "webgpu",
+      "device": "nvidia lovelace",
+      "fallback": false,
+      "precision": "f32",
+      "format": "r32float",
+      "readback": "float32",
+      "snippet": "fn linearToSrgb(c:vec3f)->vec3f{\n  let x=saturate(c);\n  let lo=x*12.92;\n  let hi=1.055*pow(max(x,vec3f(0.0031308)),vec3f(1.0/2.4))-0.055;\n  return select(lo,hi,x>vec3f(0.0031308));\n}\nfn srgbToLinear(s:vec3f)->vec3f{\n  let x=saturate(s);\n  let lo=x/12.92;\n  let hi=pow(max((x+0.055)/1.055,vec3f(0.0)),vec3f(2.4));\n  return select(lo,hi,x>vec3f(0.04045));\n}",
+      "source": "production",
+      "quantity": "iec-srgb",
+      "hardware": true,
+      "sha256": "79e23eba95d2315c14f511c9a75d5277959a77e156162a3c3f69995b23c7c94d",
+      "count": 12336,
+      "nonFinite": 0,
+      "outOfRange": 0,
+      "nonMonotonic": 0,
+      "endpointsOk": true,
+      "thresholdsOk": true,
+      "matchesStandard": true,
+      "encode": {
+        "error": 1.8552607528032894e-7,
+        "x": 0.9330446720123291,
+        "actual": 0.9699713587760925,
+        "expected": 0.9699715443021678
+      },
+      "decode": {
+        "error": 2.8837380439128424e-7,
+        "x": 0.8896965980529785,
+        "actual": 0.7671775817871094,
+        "expected": 0.767177293413305
+      },
+      "roundtrip": {
+        "error": 3.5762786865234375e-7,
+        "x": 0.8773047924041748,
+        "actual": 0.8773044347763062,
+        "expected": 0.8773047924041748
+      },
+      "cross": null,
+      "keyPoints": {
+        "encodeDark003": 0.038759998977184296,
+        "encodeThreshold": 0.04044993594288826,
+        "encodeMid018": 0.46135610342025757,
+        "decodeThreshold": 0.003130804980173707
+      }
+    }
+  ],
+  "cross": {
+    "error": 3.5762786865234375e-7,
+    "x": 0.9420275688171387,
+    "actual": 0.942027747631073,
+    "expected": 0.9420273900032043
+  }
+}

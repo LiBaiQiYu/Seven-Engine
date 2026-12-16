@@ -138,7 +138,11 @@ export class RendererResourceTracker {
     const existing = this.textureHandles.get(desc.id);
     if (existing) return existing;
     const handle = this.backend.createTexture(desc);
-    this.textureDescriptors.set(desc.id, desc);
+    // Callers may immediately reuse upload views, including views into larger buffers.
+    this.textureDescriptors.set(desc.id, {
+      ...desc,
+      data: desc.data ? new Uint8Array(desc.data) : null,
+    });
     this.textureHandles.set(desc.id, handle);
     this.stats.gpuTextures = this.textureHandles.size;
     this.recomputeMemoryStats();
@@ -152,9 +156,18 @@ export class RendererResourceTracker {
   public updateTexture(id: string, data: Uint8Array): boolean {
     const handle = this.textureHandles.get(id);
     const desc = this.textureDescriptors.get(id);
-    if (!handle || !desc) return false;
-    if (desc.data !== data) this.textureDescriptors.set(id, { ...desc, data });
+    if (
+      !handle ||
+      !desc ||
+      this.backend.isContextLost ||
+      desc.format === 'depth24' ||
+      data.byteLength !== desc.width * desc.height * (desc.format === 'rgb8' ? 3 : 4)
+    )
+      return false;
+    // Keep the previous snapshot intact if the backend throws.
     this.backend.updateTexture(handle, data);
+    if (desc.data) desc.data.set(data);
+    else this.textureDescriptors.set(id, { ...desc, data: new Uint8Array(data) });
     return true;
   }
 
@@ -196,9 +209,13 @@ export class RendererResourceTracker {
     }
     if (this.shadowMapHandle) {
       this.backend.destroyShadowMap(this.shadowMapHandle);
+      this.shadowMapHandle = null;
     }
-    this.shadowMapHandle = this.backend.createShadowMap(SHADOW_MAP_ID, desired);
-    this.recomputeMemoryStats();
+    try {
+      this.shadowMapHandle = this.backend.createShadowMap(SHADOW_MAP_ID, desired);
+    } finally {
+      this.recomputeMemoryStats();
+    }
     return this.shadowMapHandle;
   }
 
@@ -220,17 +237,21 @@ export class RendererResourceTracker {
     }
     if (this.sceneTargetHandle) {
       this.backend.destroyFramebuffer(this.sceneTargetHandle);
+      this.sceneTargetHandle = null;
     }
-    this.sceneTargetHandle = this.backend.createFramebuffer({
-      id: SCENE_TARGET_ID,
-      width: w,
-      height: h,
-      colorAttachments: attachments,
-      depthAttachment: true,
-      depthTexture: true,
-    });
-    this.sceneTargetColorAttachments = attachments;
-    this.recomputeMemoryStats();
+    try {
+      this.sceneTargetHandle = this.backend.createFramebuffer({
+        id: SCENE_TARGET_ID,
+        width: w,
+        height: h,
+        colorAttachments: attachments,
+        depthAttachment: true,
+        depthTexture: true,
+      });
+      this.sceneTargetColorAttachments = attachments;
+    } finally {
+      this.recomputeMemoryStats();
+    }
     return this.sceneTargetHandle;
   }
 
@@ -253,19 +274,23 @@ export class RendererResourceTracker {
     }
     if (this.sceneCopyTargetHandle) {
       this.backend.destroyFramebuffer(this.sceneCopyTargetHandle);
+      this.sceneCopyTargetHandle = null;
     }
-    this.sceneCopyTargetHandle = this.backend.createFramebuffer({
-      id: SCENE_COPY_TARGET_ID,
-      width: w,
-      height: h,
-      colorAttachments: 1,
-      depthAttachment: withDepthTexture,
-      depthTexture: withDepthTexture,
-      generateColorMipmaps: withColorMipmaps,
-    });
-    this.sceneCopyHasDepthTexture = withDepthTexture;
-    this.sceneCopyHasColorMipmaps = withColorMipmaps;
-    this.recomputeMemoryStats();
+    try {
+      this.sceneCopyTargetHandle = this.backend.createFramebuffer({
+        id: SCENE_COPY_TARGET_ID,
+        width: w,
+        height: h,
+        colorAttachments: 1,
+        depthAttachment: withDepthTexture,
+        depthTexture: withDepthTexture,
+        generateColorMipmaps: withColorMipmaps,
+      });
+      this.sceneCopyHasDepthTexture = withDepthTexture;
+      this.sceneCopyHasColorMipmaps = withColorMipmaps;
+    } finally {
+      this.recomputeMemoryStats();
+    }
     return this.sceneCopyTargetHandle;
   }
 
@@ -281,15 +306,19 @@ export class RendererResourceTracker {
     }
     if (this.distortionTargetHandle) {
       this.backend.destroyFramebuffer(this.distortionTargetHandle);
+      this.distortionTargetHandle = null;
     }
-    this.distortionTargetHandle = this.backend.createFramebuffer({
-      id: DISTORTION_TARGET_ID,
-      width: w,
-      height: h,
-      colorAttachments: 2,
-      depthAttachment: false,
-    });
-    this.recomputeMemoryStats();
+    try {
+      this.distortionTargetHandle = this.backend.createFramebuffer({
+        id: DISTORTION_TARGET_ID,
+        width: w,
+        height: h,
+        colorAttachments: 2,
+        depthAttachment: false,
+      });
+    } finally {
+      this.recomputeMemoryStats();
+    }
     return this.distortionTargetHandle;
   }
 

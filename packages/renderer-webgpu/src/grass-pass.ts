@@ -157,7 +157,7 @@ export class GrassPass {
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, slot.group);
     this.streams.bindInstances(pass, batch);
-    return this.store.drawPrimitive(pass, batch.bladeMesh.id, 0, batch.instanceCount);
+    return this.store.drawPrimitive(pass, batch.bladeMesh.id, 0, batch.instanceCount, 2);
   }
   public dispose() {
     for (const slot of this.slots) {

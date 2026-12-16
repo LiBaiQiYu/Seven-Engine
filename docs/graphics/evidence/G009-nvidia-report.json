@@ -1,0 +1,213 @@
+{
+  "experiment": "G009",
+  "probeVersion": 1,
+  "inputSha256": "931d06d26d9b30b1c73dff8d456e33ecaacc01c77ee93b97b38c834b4ecf6462",
+  "rawSha256": "dc88446c24c5ffaeb687612b4152d80caac920fe05da2df000504e557fc275ea",
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "limits": {
+    "maxAbsoluteError": 0.000001,
+    "maxPeerDiff": 0.000001
+  },
+  "targets": [
+    {
+      "requested": "webgl2",
+      "actual": "webgl2",
+      "device": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "precision": "highp 23 mantissa bits",
+      "format": "RGBA8UI",
+      "readback": "float32-bits",
+      "snippet": "vec3 toneMapReinhard(vec3 x) {\n  vec3 c = max(x, vec3(0.0));\n  return c / (c + vec3(1.0));\n}\nvec3 toneMapAces(vec3 x) {\n  const float a = 2.51;\n  const float b = 0.03;\n  const float c = 2.43;\n  const float d = 0.59;\n  const float e = 0.14;\n  // G009: clamp extreme HDR before quadratic evaluation to prevent float32 Inf/Inf NaN.\n  vec3 v = min(max(x, vec3(0.0)), vec3(65504.0));\n  return clamp((v * (a * v + b)) / (v * (c * v + d) + e), 0.0, 1.0);\n}",
+      "source": "production",
+      "quantity": "tonemapped-linear",
+      "hardware": true,
+      "sha256": "0be74b281a6805169f29a9e06bf073cc127054e2f11bd7689cc00d088714e4e3",
+      "count": 3156,
+      "nonFinite": 0,
+      "outOfRange": 0,
+      "nonMonotonic": 0,
+      "endpointsOk": true,
+      "matchesStandard": true,
+      "maxReinhardError": 1.0016028961779e-7,
+      "maxAcesError": 1.5945192555211207e-7,
+      "maxAbsoluteError": 1.5945192555211207e-7,
+      "maxPeerDiff": null,
+      "worst": {
+        "op": "aces",
+        "exposure": 1,
+        "x": 0.9516419768333435,
+        "actual": 0.7930933833122253,
+        "expected": 0.7930935427641509,
+        "error": 1.5945192555211207e-7
+      },
+      "curves": [
+        {
+          "op": "reinhard",
+          "exposure": 0.5,
+          "maxError": 9.79166162595746e-8,
+          "clampNeg": 0,
+          "atZero": 0,
+          "atMid": 0.08256880939006805,
+          "atOne": 0.3333333432674408,
+          "atHalfMax": 0.999969482421875,
+          "atExtreme": 1
+        },
+        {
+          "op": "reinhard",
+          "exposure": 1,
+          "maxError": 1.0016028961779e-7,
+          "clampNeg": 0,
+          "atZero": 0,
+          "atMid": 0.1525423675775528,
+          "atOne": 0.5,
+          "atHalfMax": 0.9999847412109375,
+          "atExtreme": 1
+        },
+        {
+          "op": "reinhard",
+          "exposure": 2,
+          "maxError": 9.955308266640372e-8,
+          "clampNeg": 0,
+          "atZero": 0,
+          "atMid": 0.2647058963775635,
+          "atOne": 0.6666666865348816,
+          "atHalfMax": 0.9999923706054688,
+          "atExtreme": 1
+        },
+        {
+          "op": "aces",
+          "exposure": 0.5,
+          "maxError": 1.4501879275208296e-7,
+          "clampNeg": 0,
+          "atZero": 0,
+          "atMid": 0.10823702812194824,
+          "atOne": 0.6163069605827332,
+          "atHalfMax": 1,
+          "atExtreme": 1
+        },
+        {
+          "op": "aces",
+          "exposure": 1,
+          "maxError": 1.5945192555211207e-7,
+          "clampNeg": 0,
+          "atZero": 0,
+          "atMid": 0.2668989300727844,
+          "atOne": 0.8037974238395691,
+          "atHalfMax": 1,
+          "atExtreme": 1
+        },
+        {
+          "op": "aces",
+          "exposure": 2,
+          "maxError": 9.475854823026708e-8,
+          "clampNeg": 0,
+          "atZero": 0,
+          "atMid": 0.5036444067955017,
+          "atOne": 0.9148550629615784,
+          "atHalfMax": 1,
+          "atExtreme": 1
+        }
+      ]
+    },
+    {
+      "requested": "webgpu",
+      "actual": "webgpu",
+      "device": "nvidia lovelace",
+      "fallback": false,
+      "precision": "f32",
+      "format": "r32float",
+      "readback": "float32",
+      "snippet": "fn toneMapReinhard(x:vec3f)->vec3f{\n  let c=max(x,vec3f(0.0));\n  return c/(c+1.0);\n}\nfn toneMapAces(x:vec3f)->vec3f{\n  let v=min(max(x,vec3f(0.0)),vec3f(65504.0));\n  return saturate(v*(2.51*v+0.03)/(v*(2.43*v+0.59)+0.14));\n}",
+      "source": "production",
+      "quantity": "tonemapped-linear",
+      "hardware": true,
+      "sha256": "571f9f791caaa7f0120e15026212ea65c27ffef8804da27e53351b4228085208",
+      "count": 3156,
+      "nonFinite": 0,
+      "outOfRange": 0,
+      "nonMonotonic": 0,
+      "endpointsOk": true,
+      "matchesStandard": true,
+      "maxReinhardError": 1.0016028961779e-7,
+      "maxAcesError": 1.8512837185458153e-7,
+      "maxAbsoluteError": 1.8512837185458153e-7,
+      "maxPeerDiff": null,
+      "worst": {
+        "op": "aces",
+        "exposure": 0.5,
+        "x": 1.6208140850067139,
+        "actual": 0.8880356550216675,
+        "expected": 0.8880354698932956,
+        "error": 1.8512837185458153e-7
+      },
+      "curves": [
+        {
+          "op": "reinhard",
+          "exposure": 0.5,
+          "maxError": 9.79166162595746e-8,
+          "clampNeg": 0,
+          "atZero": 0,
+          "atMid": 0.08256880939006805,
+          "atOne": 0.3333333432674408,
+          "atHalfMax": 0.999969482421875,
+          "atExtreme": 1
+        },
+        {
+          "op": "reinhard",
+          "exposure": 1,
+          "maxError": 1.0016028961779e-7,
+          "clampNeg": 0,
+          "atZero": 0,
+          "atMid": 0.1525423675775528,
+          "atOne": 0.5,
+          "atHalfMax": 0.9999847412109375,
+          "atExtreme": 1
+        },
+        {
+          "op": "reinhard",
+          "exposure": 2,
+          "maxError": 9.955308266640372e-8,
+          "clampNeg": 0,
+          "atZero": 0,
+          "atMid": 0.2647058963775635,
+          "atOne": 0.6666666865348816,
+          "atHalfMax": 0.9999923706054688,
+          "atExtreme": 1
+        },
+        {
+          "op": "aces",
+          "exposure": 0.5,
+          "maxError": 1.8512837185458153e-7,
+          "clampNeg": 0,
+          "atZero": 0,
+          "atMid": 0.10823702067136765,
+          "atOne": 0.6163069605827332,
+          "atHalfMax": 1,
+          "atExtreme": 1
+        },
+        {
+          "op": "aces",
+          "exposure": 1,
+          "maxError": 1.3906034734834094e-7,
+          "clampNeg": 0,
+          "atZero": 0,
+          "atMid": 0.2668989300727844,
+          "atOne": 0.8037974238395691,
+          "atHalfMax": 1,
+          "atExtreme": 1
+        },
+        {
+          "op": "aces",
+          "exposure": 2,
+          "maxError": 1.4169728779211965e-7,
+          "clampNeg": 0,
+          "atZero": 0,
+          "atMid": 0.5036443471908569,
+          "atOne": 0.9148550629615784,
+          "atHalfMax": 1,
+          "atExtreme": 1
+        }
+      ]
+    }
+  ],
+  "maxPeerDiff": 1.7881393432617188e-7
+}

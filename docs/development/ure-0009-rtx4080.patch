@@ -1,0 +1,22 @@
+--- a/docs/architecture/webgpu-progress.md
++++ b/docs/architecture/webgpu-progress.md
+@@ -10,7 +10,7 @@
+ 
+ 历史 CPU 降幅的[同机复测与限制](../development/ure-0005-cpu.md)已记录，尚不能归因于渲染改动。
+ 
+-2026-12-15，[URE-0009 设备档案](../development/ure-0009-device-coverage.md)记录 Seven World 桌面双后端帧预算、窄屏高 DPR、恢复与回退。运行 `pnpm test:devices` 复测，移动端按[操作单](../development/device-field-guide.md)采集。第二款桌面 GPU 及移动真机尚无运行证据。
++2026-12-15，[URE-0009 设备档案](../development/ure-0009-device-coverage.md)记录 Seven World 桌面双后端帧预算、窄屏高 DPR、恢复与回退。运行 `pnpm test:devices` 复测，移动端按[操作单](../development/device-field-guide.md)采集。[第二款桌面 GPU 复验](../development/ure-0009-rtx4080.md)已覆盖 RTX 4080，移动真机和十分钟持续负载仍待验证。
+ 
+ ### 当前范围
+ 
+@@ -282,6 +282,10 @@
+ | fluid-ocean         |       1.638 / 1.835 |     1.638 / 1.704 |
+ | ssr-showcase        |       0.918 / 1.180 |     0.983 / 1.049 |
+ 
++## 第二款桌面 GPU 复验
++
++2026-12-15，在独立导出的 `aa72411` 上运行 659 步画面对照、10 应用固定帧对照与硬件计时、Seven World 双后端帧预算及设备恢复回退测试，均通过。`node tools/test-active-adapter.mjs --world` 确认 WebGL2 为 RTX 4080，WebGPU 为 NVIDIA Lovelace。详见[设备报告](../development/ure-0009-rtx4080.md)。保留 WebGL2 默认路径。
++
+ ## 验收
+ 
+ 每轮记录实际结果。运行 pnpm verify、pnpm test:parity 和应用构建。热点改动前后运行 pnpm bench。CPU 基准不能代替 GPU 帧耗。全部功能缺口关闭、示例和回退验证通过、全量门禁及实机画面和性能验证通过后结束迭代。

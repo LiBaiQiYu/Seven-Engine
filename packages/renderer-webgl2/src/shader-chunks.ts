@@ -160,22 +160,46 @@ float sampleCsmShadow(
 `;
 
 export const OUTPUT_ENCODING_CHUNK = `
+vec3 toneMapReinhard(vec3 x) {
+  vec3 c = max(x, vec3(0.0));
+  return c / (c + vec3(1.0));
+}
+
 vec3 toneMapAces(vec3 x) {
   const float a = 2.51;
   const float b = 0.03;
   const float c = 2.43;
   const float d = 0.59;
   const float e = 0.14;
-  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+  // G009: clamp extreme HDR before quadratic evaluation to prevent float32 Inf/Inf NaN.
+  vec3 v = min(max(x, vec3(0.0)), vec3(65504.0));
+  return clamp((v * (a * v + b)) / (v * (c * v + d) + e), 0.0, 1.0);
+}
+
+vec3 linearToSrgb(vec3 c) {
+  vec3 x = clamp(c, 0.0, 1.0);
+  vec3 lo = x * 12.92;
+  vec3 hi = 1.055 * pow(max(x, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055;
+  return mix(lo, hi, greaterThan(x, vec3(0.0031308)));
+}
+
+vec3 srgbToLinear(vec3 s) {
+  vec3 x = clamp(s, 0.0, 1.0);
+  vec3 lo = x / 12.92;
+  vec3 hi = pow(max((x + 0.055) / 1.055, vec3(0.0)), vec3(2.4));
+  return mix(lo, hi, greaterThan(x, vec3(0.04045)));
 }
 
 vec3 applyToneMappingAndGamma(vec3 linearColor, int mode, float exposure, float gamma) {
   vec3 exposed = max(linearColor * exposure, vec3(0.0));
   vec3 mapped = exposed;
   if (mode == 1) {
-    mapped = exposed / (exposed + vec3(1.0));
+    mapped = toneMapReinhard(exposed);
   } else if (mode == 2) {
     mapped = toneMapAces(exposed);
+  }
+  if (abs(gamma - 2.2) < 0.01) {
+    return linearToSrgb(mapped);
   }
   return pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / max(gamma, 0.1)));
 }
@@ -349,8 +373,8 @@ float linearizeSceneDepth(float depthBuf, vec2 nearFar, int isOrtho) {
   if (isOrtho == 1) {
     return mix(near, far, depthBuf);
   }
-  float ndc = depthBuf * 2.0 - 1.0;
-  return (2.0 * near * far) / max(far + near - ndc * (far - near), 0.0001);
+  // G008: cancellation-free equivalent of 2*n*f / (f + n - (2*z - 1)*(f - n)).
+  return (near * far) / max(far * (1.0 - depthBuf) + near * depthBuf, 1e-6);
 }
 `;
 

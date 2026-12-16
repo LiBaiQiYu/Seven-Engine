@@ -90,7 +90,7 @@ ${OUTPUT_ENCODING_CHUNK}
 
 void main() {
   vec4 texColor = u_hasBaseColorMap == 1 ? texture(u_baseColorMap, v_uv) : vec4(1.0);
-  vec3 texLinear = u_hasBaseColorMap == 1 ? pow(texColor.rgb, vec3(2.2)) : vec3(1.0);
+  vec3 texLinear = u_hasBaseColorMap == 1 ? srgbToLinear(texColor.rgb) : vec3(1.0);
   vec3 albedo = u_baseColor.rgb * texLinear;
 
   vec3 baseN = normalize(v_worldNormal);

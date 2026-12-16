@@ -73,11 +73,20 @@ struct VertexOut {
   let n=u.normal*(skin*vec4f(normal,0)).xyz;
   return VertexOut(u.vp*world,world.xyz,normalize(n),uv*u.uvTransform.xy+u.uvTransform.zw,vec4f(1),local.y);
 }
+// G007: exact inverse-transpose 3x3 normal matrix with identity fallback for singular matrices.
+fn normalMatrixFromMat3(m:mat3x3f)->mat3x3f{
+  let c0=cross(m[1],m[2]);
+  let c1=cross(m[2],m[0]);
+  let c2=cross(m[0],m[1]);
+  let det=dot(m[0],c0);
+  if(abs(det)<=1e-12){return mat3x3f(vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1));}
+  let inv=1.0/det;
+  return mat3x3f(c0*inv,c1*inv,c2*inv);
+}
 @vertex fn vs_instanced(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,i:Instance)->VertexOut{
   let world=foliageWorld(instanceModel(i),vec4f(position,1),u.wind);
   let m=mat3x3f(i.a.xyz,i.b.xyz,i.c.xyz);
-  let scaleSq=vec3f(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));
-  let n=normalize(m*(normal/max(scaleSq,vec3f(1e-6))));
+  let n=normalize(normalMatrixFromMat3(m)*normal);
   return VertexOut(u.vp*world,world.xyz,n,uv*u.uvTransform.xy+u.uvTransform.zw,i.tint,position.y);
 }
 
@@ -188,8 +197,23 @@ ${WGSL_FRAME}
 ${WGSL_DISSOLVE}
 ${WGSL_STYLIZED}
 ${WGSL_PARALLAX}
+fn shadeBasic(input:VertexOut,n:vec3f)->SurfaceOut{
+  let base=u.base*linearBase(textureSample(baseMap,baseSampler,input.uv));
+  if(base.a<u.params.w){discard;}
+  let l=normalize(u.sun.xyz);
+  let v=normalize(u.camera.xyz-input.world);
+  let nl=max(dot(n,l),0.0);
+  let ambient=mix(u.ground.rgb,u.sky.rgb,n.y*0.5+0.5)*u.sky.w*base.rgb;
+  let shadow=visibility(input.world,input.normal,nl);
+  let h=normalize(l+v);
+  let spec=select(0.0,pow(max(dot(n,h),0.0),max(u.params.y,1.0))*u.params.x,nl>0.0);
+  let direct=(base.rgb*nl+vec3f(spec))*u.light.rgb*(u.sun.w*shadow);
+  let rgb=applyWorldOverlay(ambient+direct+u.emission.rgb,input.world);
+  return SurfaceOut(vec4f(encode(rgb),base.a),packSurface(n,0.65,0.06));
+}
 fn shade_main(input:VertexOut,front:bool)->SurfaceOut{
   let n=normalize(select(-input.normal,input.normal,front));
+  if(u.emission.w==2.0){return shadeBasic(input,n);}
   let hit=meshHit(input,n);
   return surface(input,n,hit.normal,hit);
 }
@@ -227,7 +251,7 @@ fn surface(input:VertexOut,geom:vec3f,n:vec3f,hit:MeshHit)->SurfaceOut{
     occ=textureSample(aoMap,aoSampler,hit.uv).r;
   }
   let ao=hit.ao*mix(1.0,occ,u.params.z);
-  var emissive=u.emission.rgb*pow(textureSample(emissionMap,emissionSampler,hit.uv).rgb,vec3f(2.2));
+  var emissive=u.emission.rgb*srgbToLinear(textureSample(emissionMap,emissionSampler,hit.uv).rgb);
   if((u32(u.transition.w)&8u)!=0u){
     let distanceToEdge=dissolveDistance(input.world,u.dissolve.xy);
     if(distanceToEdge<0.0){discard;}

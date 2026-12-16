@@ -26,6 +26,7 @@ export interface GlTextureRecord {
   readonly width: number;
   readonly height: number;
   readonly format: 'rgba8' | 'rgb8';
+  readonly mipmapped: boolean;
 }
 
 function toGlComponentType(
@@ -181,7 +182,7 @@ export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): 
     desc.data,
   );
 
-  const canMipmap = Boolean(desc.generateMipmaps && desc.data !== null);
+  const canMipmap = Boolean(desc.generateMipmaps);
   const minFilter = desc.minFilter ?? (canMipmap ? 'linear-mipmap-linear' : 'linear');
   const magFilter = desc.magFilter === 'nearest' ? gl.NEAREST : gl.LINEAR;
 
@@ -201,6 +202,7 @@ export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): 
     width: desc.width,
     height: desc.height,
     format: format === 'rgb8' ? 'rgb8' : 'rgba8',
+    mipmapped: canMipmap,
   };
 }
 
@@ -222,6 +224,7 @@ export function updateGlTexture(
     gl.UNSIGNED_BYTE,
     data,
   );
+  if (record.mipmapped) gl.generateMipmap(gl.TEXTURE_2D);
   gl.bindTexture(gl.TEXTURE_2D, null);
 }
 

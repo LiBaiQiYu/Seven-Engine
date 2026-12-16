@@ -1,7 +1,11 @@
-/** The field stores signed screen offsets in RG and additive ring radiance in A. */
+import { WGSL_BLACK_HOLE } from './wgsl-black-hole';
+import { surfaceEntries } from './wgsl-surface';
+/** RG displacement, B capture, A ring. The second attachment accumulates plasma RGBA. */
 export const WGSL_DISTORTION = /* wgsl */ `
 @group(0) @binding(13) var depthSampler:sampler;
-@fragment fn fs_distortion(input:VertexOut,@builtin(front_facing) front:bool)->@location(0) vec4f{
+${WGSL_BLACK_HOLE}
+${surfaceEntries('distortion')}
+fn shade_distortion(input:VertexOut,front:bool)->SurfaceOut{
   if(u.splits.x>0.5){
     let uv=input.clip.xy/u.transition.zw;
     if(textureSampleLevel(atlas,depthSampler,uv,0)<input.clip.z-0.0005){discard;}
@@ -12,6 +16,7 @@ export const WGSL_DISTORTION = /* wgsl */ `
   let r=sqrt(max(0.0,1.0-nv*nv));
   let fade=1.0-smoothstep(0.22,1.0,r);
   if(fade<=0.001){discard;}
+  if(u.shadow.x==0.0 && u.splits.z>0.001){return blackHole(input.world);}
   let strength=u.shadow.y;
   var offset=vec2f(0);
   var ring=0.0;
@@ -41,7 +46,7 @@ export const WGSL_DISTORTION = /* wgsl */ `
       ring=exp(-x*x)*0.85*fade;
     }
   }
-  return vec4f(offset*vec2f(1,-1),0,ring);
+  return SurfaceOut(vec4f(offset*vec2f(1,-1),0,ring),vec4f(0));
 }
 `;
 
@@ -55,6 +60,9 @@ fn warpedUV(uv:vec2f)->vec2f{return clamp(uv,vec2f(0.001),vec2f(0.999));}
     color.r=readColor(warpedUV(input.uv+offset*(1.0+u.ring.w*0.26))).r;
     color.b=readColor(warpedUV(input.uv+offset*(1.0-u.ring.w*0.26))).b;
   }
-  return vec4f(color+u.ring.rgb*max(field.a,0.0),1);
+  // Binding 4 carries the plasma attachment only in this pass.
+  let plasma=textureSampleLevel(lutA,linearSampler,input.uv,0);
+  color*=(1.0-saturate(field.b)*0.995)*(1.0-clamp(plasma.a,0.0,0.94)*0.82);
+  return vec4f(color+max(plasma.rgb,vec3f(0))+u.ring.rgb*max(field.a,0.0),1);
 }
 `;

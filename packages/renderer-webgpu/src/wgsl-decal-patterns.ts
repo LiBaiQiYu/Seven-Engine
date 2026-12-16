@@ -17,7 +17,7 @@ fn evaluateStamp(p:vec2f,r:f32,width:vec3f,dx:vec2f,dy:vec2f)->Stamp{
 
   if (pattern == 0) {
     let tex=textureSampleGrad(albedo,linearSampler,uv,dx,dy);
-    baseCol *= pow(tex.rgb, vec3f(2.2));
+    baseCol *= srgbToLinear(tex.rgb);
     let edge = smoothstep(vec2f(0.0), vec2f(0.06), uv) * (1.0 - smoothstep(vec2f(0.94), vec2f(1.0), uv));
     alphaMask = tex.a * edge.x * edge.y;
     emissiveMask = alphaMask;

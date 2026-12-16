@@ -15,7 +15,9 @@ it('keeps optical draws isolated, clears the distortion field and resolves it be
   device.createRenderPipeline = (d) => {
     const entry = d.fragment?.entryPoint ?? '';
     stages.push(entry);
-    if (entry === 'fs_distortion') {
+    if (entry === 'fs_distortion_mrt') {
+      expect(d.fragment?.targets[1]?.writeMask).toBe(15);
+      expect(d.fragment?.targets[1]?.blend?.color).toEqual({ srcFactor: 'one', dstFactor: 'one' });
       expect(d.depthStencil).toBeUndefined();
       expect(d.fragment?.targets[0]?.blend?.color).toEqual({ srcFactor: 'one', dstFactor: 'one' });
     }
@@ -25,6 +27,12 @@ it('keeps optical draws isolated, clears the distortion field and resolves it be
     const enc = encoder(),
       begin = enc.beginRenderPass;
     enc.beginRenderPass = (d) => {
+      if (
+        d.colorAttachments.length === 2 &&
+        !d.depthStencilAttachment &&
+        d.colorAttachments[0]?.loadOp === 'clear'
+      )
+        expect(d.colorAttachments[1]?.clearValue).toEqual({ r: 0, g: 0, b: 0, a: 0 });
       const pass = begin(d);
       pass.setViewport = (_x, _y, w, h) =>
         passes.push(
@@ -69,13 +77,23 @@ it('keeps optical draws isolated, clears the distortion field and resolves it be
     doubleSided: true,
     refractionDepthPrePass: false,
   });
+  const horizons: number[] = [];
+  const vortex = new Material({
+    id: 'vortex',
+    shadingModel: 'distortion',
+    distortionHorizonRadius: 0.25,
+    distortionRingIntensity: 1.25,
+  });
   const projections: number[][] = [];
   device.queue.writeBuffer = (_buffer, _offset, data, _start, size) => {
+    if (data instanceof Float32Array && size === 168 && data[155] === 1.25)
+      horizons.push(data[150] ?? -1);
     if (data instanceof Float32Array && size === 188 && data[183] === 3)
       projections.push([data[180] ?? -1, data[166] ?? -1, data[185] ?? -1]);
   };
   const items = [
     portal,
+    vortex,
     new Material({ id: 'surface', transmission: 0.8, roughness: 0.06, refractionStyle: 'water' }),
     new Material({ id: 'shell', transmission: 0.9, roughness: 0.06, refractionStyle: 'shield' }),
     new Material({ id: 'heat', shadingModel: 'distortion', distortionMode: 'heatwave' }),
@@ -84,22 +102,25 @@ it('keeps optical draws isolated, clears the distortion field and resolves it be
   const lines = { vertices: new Float32Array(14), vertexCount: 2, depthTest: true };
   const draw = () => renderer.renderFrame(camera, viewport, items, undefined, undefined, [], lines);
   const stats = draw();
-  expect(stats.distortionCalls).toBe(2);
+  expect(stats.distortionCalls).toBe(3);
+  expect(horizons).toEqual([0.25]);
   expect(stats.refractionCalls).toBe(3);
   expect(projections).toEqual([[1, 0.875, 0.25]]);
   expect(stats.framebufferCopies).toBe(1);
   expect(passes).toContain('320/180/clear/none');
   expect(passes.at(-1)).toBe('640/360/load/load');
   expect(stages).toContain('fs_lens');
-  expect(stages).toContain('fs_distortion');
+  expect(stages).toContain('fs_distortion_mrt');
   expect(stages).toContain('fs_warp');
   expect(stages.indexOf('fs_warp')).toBeLessThan(stages.indexOf('fs_extract'));
   const textures = [...spy.liveTextures],
     buffers = [...spy.liveBuffers],
     count = stages.length;
+  vortex.distortionHorizonRadius = 0;
   portal.refractionPhase = 1.5;
   draw();
   expect(projections.at(-1)).toEqual([1, 0.875, 1.5]);
+  expect(horizons.at(-1)).toBe(0);
   expect(stages.length).toBe(count);
   expect([...spy.liveTextures]).toEqual(textures);
   expect([...spy.liveBuffers]).toEqual(buffers);

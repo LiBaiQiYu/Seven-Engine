@@ -1,0 +1,158 @@
+{
+  "experiment": "G008",
+  "probeVersion": 1,
+  "inputSha256": "34a90bfee2787db59bccbc8fe00c4b4f177dc768acfd5a5030b615b56d240f35",
+  "rawSha256": "da849b6b725e54e732032e8be14232c3a5ac628da722119be9a34e8cf9e3de67",
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "limits": {
+    "maxRelativeError": 0.00005,
+    "maxClipDepthMismatch": 0.000001,
+    "maxPeerRelativeDiff": 0.000001
+  },
+  "targets": [
+    {
+      "requested": "webgl2",
+      "actual": "webgl2",
+      "device": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "precision": "highp 23 mantissa bits",
+      "format": "RGBA8UI",
+      "readback": "float32-bits",
+      "snippet": "float linearizeSceneDepth(float depthBuf, vec2 nearFar, int isOrtho) {\n  float near = max(nearFar.x, 0.001);\n  float far = max(nearFar.y, near + 0.01);\n  if (isOrtho == 1) {\n    return mix(near, far, depthBuf);\n  }\n  // G008: cancellation-free equivalent of 2*n*f / (f + n - (2*z - 1)*(f - n)).\n  return (near * far) / max(far * (1.0 - depthBuf) + near * depthBuf, 1e-6);\n}\nfloat evalDepthCase(int cIdx, float zBuf) {\n  vec2 nf = vec2(0.1, 200.0);\n  int isOrtho = 0;\n  if (cIdx == 0) { nf = vec2(0.100000, 200.000000); isOrtho = 0; }\n  else if (cIdx == 1) { nf = vec2(0.050000, 2000.000000); isOrtho = 0; }\n  else if (cIdx == 2) { nf = vec2(1.000000, 50.000000); isOrtho = 0; }\n  else if (cIdx == 3) { nf = vec2(0.010000, 100.000000); isOrtho = 0; }\n  else if (cIdx == 4) { nf = vec2(0.100000, 100.000000); isOrtho = 1; }\n  else if (cIdx == 5) { nf = vec2(0.500000, 500.000000); isOrtho = 1; }\n  return linearizeSceneDepth(zBuf, nf, isOrtho);\n}",
+      "source": "production",
+      "quantity": "linear-view-depth",
+      "hardware": true,
+      "sha256": "71b7714edd0d7155acd7d411c35686cef7159e28b1345f871ddf09d699995960",
+      "count": 768,
+      "nonFinite": 0,
+      "nonMonotonic": 0,
+      "endpointsOk": true,
+      "matchesStandard": true,
+      "maxRelativeError": 1.429422398212051e-7,
+      "maxPeerRelativeDiff": null,
+      "worstCase": {
+        "id": "persp-wide-range",
+        "zBuf": 0.9999837279319763,
+        "actual": 1211.48486328125,
+        "expected": 1211.4850364536346,
+        "relError": 1.429422398212051e-7
+      },
+      "rows": [
+        {
+          "id": "persp-standard",
+          "nearVal": 0.09999999403953552,
+          "farVal": 200,
+          "endpointsOk": true,
+          "maxRelativeError": 1.2731684911769497e-7
+        },
+        {
+          "id": "persp-wide-range",
+          "nearVal": 0.05000000074505806,
+          "farVal": 2000,
+          "endpointsOk": true,
+          "maxRelativeError": 1.429422398212051e-7
+        },
+        {
+          "id": "persp-tight",
+          "nearVal": 1,
+          "farVal": 50,
+          "endpointsOk": true,
+          "maxRelativeError": 1.2382132110715134e-7
+        },
+        {
+          "id": "persp-tiny-near",
+          "nearVal": 0.009999999776482582,
+          "farVal": 100,
+          "endpointsOk": true,
+          "maxRelativeError": 1.0796216966123676e-7
+        },
+        {
+          "id": "ortho-standard",
+          "nearVal": 0.10000000149011612,
+          "farVal": 100,
+          "endpointsOk": true,
+          "maxRelativeError": 7.14621752407503e-8
+        },
+        {
+          "id": "ortho-deep",
+          "nearVal": 0.5,
+          "farVal": 500,
+          "endpointsOk": true,
+          "maxRelativeError": 4.779212423929775e-8
+        }
+      ]
+    },
+    {
+      "requested": "webgpu",
+      "actual": "webgpu",
+      "device": "nvidia lovelace",
+      "fallback": false,
+      "precision": "f32",
+      "format": "r32float",
+      "readback": "float32",
+      "snippet": "fn linearDepth(z:f32,camera:vec3f)->f32{\n  let n=max(camera.x,0.001);\n  let f=max(camera.y,n+0.01);\n  if(camera.z>0.5){return mix(n,f,z);}\n  return (n*f)/max(f*(1.0-z)+n*z,1e-6);\n}\nfn evalDepthCase(cIdx: i32, zBuf: f32) -> f32 {\n  var cam = vec3f(0.1, 200.0, 0.0);\n  if (cIdx == 0) { cam = vec3f(0.100000, 200.000000, 0.0); }\n  else if (cIdx == 1) { cam = vec3f(0.050000, 2000.000000, 0.0); }\n  else if (cIdx == 2) { cam = vec3f(1.000000, 50.000000, 0.0); }\n  else if (cIdx == 3) { cam = vec3f(0.010000, 100.000000, 0.0); }\n  else if (cIdx == 4) { cam = vec3f(0.100000, 100.000000, 1.0); }\n  else if (cIdx == 5) { cam = vec3f(0.500000, 500.000000, 1.0); }\n  return linearDepth(zBuf, cam);\n}",
+      "source": "production",
+      "quantity": "linear-view-depth",
+      "hardware": true,
+      "sha256": "7a0400eb15d696710ef7e66c8a66ef4de11a404f2ee04264ae3e8e9c9c94cb9f",
+      "count": 768,
+      "nonFinite": 0,
+      "nonMonotonic": 0,
+      "endpointsOk": true,
+      "matchesStandard": true,
+      "maxRelativeError": 1.429422398212051e-7,
+      "maxPeerRelativeDiff": null,
+      "worstCase": {
+        "id": "persp-wide-range",
+        "zBuf": 0.9999837279319763,
+        "actual": 1211.48486328125,
+        "expected": 1211.4850364536346,
+        "relError": 1.429422398212051e-7
+      },
+      "rows": [
+        {
+          "id": "persp-standard",
+          "nearVal": 0.09999999403953552,
+          "farVal": 200,
+          "endpointsOk": true,
+          "maxRelativeError": 1.3480160907740958e-7
+        },
+        {
+          "id": "persp-wide-range",
+          "nearVal": 0.05000000074505806,
+          "farVal": 2000,
+          "endpointsOk": true,
+          "maxRelativeError": 1.429422398212051e-7
+        },
+        {
+          "id": "persp-tight",
+          "nearVal": 1,
+          "farVal": 50,
+          "endpointsOk": true,
+          "maxRelativeError": 1.200062797671312e-7
+        },
+        {
+          "id": "persp-tiny-near",
+          "nearVal": 0.009999999776482582,
+          "farVal": 100,
+          "endpointsOk": true,
+          "maxRelativeError": 1.0796216966123676e-7
+        },
+        {
+          "id": "ortho-standard",
+          "nearVal": 0.10000000149011612,
+          "farVal": 100,
+          "endpointsOk": true,
+          "maxRelativeError": 9.448617361987454e-8
+        },
+        {
+          "id": "ortho-deep",
+          "nearVal": 0.5,
+          "farVal": 500,
+          "endpointsOk": true,
+          "maxRelativeError": 7.022664666579334e-8
+        }
+      ]
+    }
+  ],
+  "maxPeerRelativeDiff": 2.0296333220315432e-7
+}

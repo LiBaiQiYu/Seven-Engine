@@ -4,7 +4,7 @@
 
 长期设计、开发、验收与维护遵循 [URE-PLAN-001](./docs/architecture/URE-PLAN-001.md)。开始一轮工作时按[迭代手册](./docs/development/agent-iteration.md)核对范围、契约与证据。用户指定的任务或在途专项优先。通用维护任务从[任务队列](./docs/development/engine-tasks.json)选择，运行 `node tools/engine-plan.mjs --next` 可只读查看首选项、依赖和在途工作。队列不授予 Git 操作或发布权限。
 
-**2026-12-17 交接**　从 [Seven Graphics 当前进度与接手任务](./docs/graphics/HANDOFF.md) 恢复至 URE-0030（P0–P3 全部闭环，下一阶段 P4），按任务队列复核历史证据。
+**2026-12-17 交接**　从 [Seven Graphics 当前进度与接手任务](./docs/graphics/HANDOFF.md) 恢复至 URE-0031（P0–P4 全部闭环，下一阶段 P5），按任务队列复核历史证据。
 
 Seven Graphics 专项从[研发路线与交接](./docs/graphics/README.md)进入。[P0 分层与交接](./docs/graphics/P0-boundaries.md)定义实验边界，`pnpm check:graphics` 可重放契约反例。先区分已验证的数值、尚待验证的 GPU 行为和架构提案。实验编号与队列任务号分别记录，首项为 [G001 / URE-0015](./docs/graphics/G001-ggx.md)。
 

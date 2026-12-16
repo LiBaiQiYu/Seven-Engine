@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>P4 · Shader Compiler Evaluation (Hand-written vs WGSL+Naga vs Slang)</title>
+  </head>
+  <body>
+    <pre id="status">P4 · running WebGL2 and WebGPU shader compiler evaluation…</pre>
+    <script type="module">
+      const status = document.getElementById('status');
+      try {
+        const { default: bundle } = await import('../../../dist/graphics/p4-compiled-bundle.json');
+        const { runP4BrowserEval } = await import(
+          '../../../tools/graphics/p4-compilers-browser.mjs'
+        );
+        const results = await runP4BrowserEval(bundle);
+        status.textContent = JSON.stringify(results, null, 2);
+        await fetch('/__result/pass', { method: 'POST', body: JSON.stringify(results) });
+      } catch (error) {
+        status.textContent = String(error?.stack ?? error);
+        await fetch('/__result/fail', { method: 'POST', body: String(error?.stack ?? error) });
+      }
+    </script>
+  </body>
+</html>

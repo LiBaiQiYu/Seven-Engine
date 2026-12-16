@@ -2,7 +2,7 @@
 
 本页面向维护者和能读取仓库的开发工具。2026-12-16 首次整理，基于 `codex/webgpu-iteration` 的 `cff6d56` 和本地收音机对照示例。**P0 已通过独立副本交接。** 分层、版本和回退规则已有可复验的记录。**P1 / G001 已在同一台 Intel 设备重放双端偏差。** [实测报告](evidence/G001-intel-report.json)保留了完整误差。[URE-0019](../development/ure-0019-ggx.md) 已修正生产 GGX 分布，保留旧反例。后续格点噪声与 TAA 历史修复分别记录。
 
-**最新进度**　先读 [AI 开发交接](HANDOFF.md) 和 [G010 · 白炉测试](G010-white-furnace.md)（P0–P3 全部闭环）。
+**最新进度**　先读 [AI 开发交接](HANDOFF.md) 和 [P4 · 着色器编译工具选择](P4-shader-compilers.md)（P0–P4 全部闭环）。
 
 ## 接手时先做什么
 
@@ -25,7 +25,7 @@ node --experimental-strip-types tools/graphics/test-ggx.mjs --replay docs/graphi
 
 ### 可直接交给下一个工具的任务说明
 
-> 先读 [G010 · 白炉测试](G010-white-furnace.md) 与 [AI 开发交接](HANDOFF.md)，重放 P1–P3 归档（`pnpm check:graphics` 47/47）；P3 已闭环，下一步进入 **P4（编译工具选择）**，对比手写、WGSL + Naga、Slang 等候选。
+> 先读 [P4 · 着色器编译工具选择](P4-shader-compilers.md) 与 [AI 开发交接](HANDOFF.md)，重放 P1–P4 归档（`pnpm check:graphics` 49/49）；P4 已闭环，下一步进入 **P5（独立图形入口）**，提炼脱离完整 Engine 的创建、绘制、恢复与释放接口。
 
 ## 研发方向
 
@@ -45,7 +45,7 @@ Seven Engine 继续负责实时世界、模拟和应用集成。Seven Graphics �
 | P1 数学契约                     | G001 建立首个完整案例                      | 单机双端读回、GGX 修正、几何高光滤波与线性 HDR 多采样参考/GPU 计时已完成（URE-0015–0021 均在复核）                      |
 | P2 Graphics Lab                 | 统一实验输入、同步机位、数值与差异显示     | 已在 `studio-compare/lab.html` 完成四路同步对照（CPU / Three.js / WebGL2 / WebGPU）与 Intel 实测归档（URE-0022 复核中） |
 | P3 PBR 与颜色                   | G002–G010 逐项验证                         | **已闭环**：[G002](G002-fresnel.md)–[G010](G010-white-furnace.md) 全部完成（URE-0023–0030 复核中），下一阶段 P4         |
-| P4 编译工具选择                 | 对比手写、WGSL + Naga、Slang 等候选        | 同输入比较精度、资源绑定、构建体积、编译与 GPU 成本。保留未通过样本                                                     |
+| [P4 编译工具选择](P4-shader-compilers.md) | 对比手写、WGSL + Naga、Slang 等候选 | **已闭环（URE-0031）**：RTX 4080 双端实测对比精度、绑定、体积与 GPU 耗时并保留失败反例；P5–P6 维持手写基线，WGSL + Naga AOT 为唯一单源候选 |
 | P5 独立图形入口                 | 提炼创建、绘制、恢复与释放接口             | 同一静物可脱离完整 Engine 生命周期，现有调用者仍可运行                                                                  |
 | P6 轻量化                       | 分离必需资源和可选渲染通道                 | 最小场景不再携带无关专项模块。记录冷启动、包体、峰值资源及热帧耗时                                                      |
 | P7 HDR 与环境光                 | 环境立方体、GGX 预过滤、BRDF LUT           | 在同一份辐射输入下验证材质球、收音机金属与鹈鹕海岸场景                                                                  |

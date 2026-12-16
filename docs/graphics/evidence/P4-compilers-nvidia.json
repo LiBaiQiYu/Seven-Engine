@@ -1,0 +1,502 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-16T17:04:50.839Z",
+  "toolchains": {
+    "nagaVersion": "31.0.1",
+    "slangVersion": "2026.24.1",
+    "slangBinBytes": 302592
+  },
+  "transpileMs": {
+    "wgsl-naga": {
+      "mathVs": 7.528300000000058,
+      "mathFs": 7.64530000000002,
+      "pbrVs": 7.884499999999889,
+      "pbrFs": 7.266100000000051,
+      "pbrTotal": 15.15059999999994
+    },
+    "slangWgsl": {
+      "mathVs": 139.41609999999991,
+      "mathFs": 153.07110000000011,
+      "pbrVs": 145.01270000000022,
+      "pbrFs": 157.3234999999995,
+      "pbrTotal": 302.33619999999974
+    },
+    "slang-naga": {
+      "mathVs": 146.07329999999956,
+      "mathFs": 160.3770999999997,
+      "pbrVs": 151.9358000000002,
+      "pbrFs": 164.41249999999945,
+      "pbrTotal": 316.34829999999965
+    }
+  },
+  "sizes": {
+    "handwritten": {
+      "pbrGlslCombined": {
+        "rawBytes": 3450,
+        "gzipBytes": 1242
+      },
+      "pbrWgsl": {
+        "rawBytes": 3796,
+        "gzipBytes": 1407
+      },
+      "pbrDualTotal": {
+        "rawBytes": 7247,
+        "gzipBytes": 2021
+      }
+    },
+    "wgsl-naga": {
+      "pbrGlslCombined": {
+        "rawBytes": 5584,
+        "gzipBytes": 1718
+      },
+      "pbrGlslVsUncompactedBytes": 2919,
+      "pbrGlslVsCompactedBytes": 1416,
+      "pbrWgsl": {
+        "rawBytes": 3796,
+        "gzipBytes": 1407
+      },
+      "pbrDualTotal": {
+        "rawBytes": 9381,
+        "gzipBytes": 2699
+      }
+    },
+    "slang-naga": {
+      "pbrGlslCombined": {
+        "rawBytes": 11895,
+        "gzipBytes": 2706
+      },
+      "pbrWgslCombined": {
+        "rawBytes": 8013,
+        "gzipBytes": 1909
+      },
+      "pbrDualTotal": {
+        "rawBytes": 19909,
+        "gzipBytes": 4317
+      }
+    }
+  },
+  "negative": {
+    "nagaComputeEs300": {
+      "exitCode": 1,
+      "diagnostic": "GLSL 300 es doesn't support the required feature(s): BUFFER_STORAGE | COMPUTE_SHADER | DYNAMIC_ARRAY_SIZE"
+    },
+    "slangGlslEs300": {
+      "exitCode": 1,
+      "diagnostic": "error[E00014]: unknown profile 'glsl_300_es'\r\n --> command line\r\n  |\r\n1 | <path> -target glsl -profile glsl_300_es -entry fs_main -stage fragment -o <path>\r\n  |                                                                                           ^^^^^^^^^^^ unknown profile 'glsl_300_es'\r\n--'"
+    },
+    "slangComputeEs300": {
+      "exitCode": 1,
+      "diagnostic": "error[E00014]: unknown profile 'glsl_300_es'\r\n --> command line\r\n  |\r\n1 | <path> -target glsl -profile glsl_300_es -entry cs_main -stage compute -o <path>\r\n  |                                                                                                  ^^^^^^^^^^^ unknown profile 'glsl_300_es'\r\n"
+    }
+  },
+  "browser": {
+    "webgl2": {
+      "device": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "timerAvailable": true,
+      "negativeSlangRawGlsl": {
+        "ok": false,
+        "stage": "fragment",
+        "log": "ERROR: 0:1: '\n' : invalid version directive\nERROR: 0:2: 'layout' : syntax error\n"
+      },
+      "math": {
+        "handwritten": {
+          "compileMs": 17.599999994039536,
+          "samplers": [
+            "samples"
+          ],
+          "modes": [
+            {
+              "mode": "G001-ggx",
+              "maxAbs": 0.0000010322349703884015,
+              "maxRel": 2.229909646620963e-7,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G002-fresnel",
+              "maxAbs": 4.4927603637390234e-8,
+              "maxRel": 7.245983998265982e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G003-smith",
+              "maxAbs": 0.000005508788149199972,
+              "maxRel": 9.554920033903483e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G004-G005-pbr",
+              "maxAbs": 0.018465738688178135,
+              "maxRel": 0.00013495167321932107,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G006-srgb",
+              "maxAbs": 1.627975746432142e-7,
+              "maxRel": 6.750978289040492e-7,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G007-normal-matrix",
+              "maxAbs": 3.853076141480116e-8,
+              "maxRel": 8.962267232928505e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G008-depth",
+              "maxAbs": 0.000022207210065516847,
+              "maxRel": 7.413245914924015e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G009-tonemap",
+              "maxAbs": 1.2264514603899102e-7,
+              "maxRel": 1.2447799877788851e-7,
+              "nonFinite": 0
+            }
+          ],
+          "worstAbs": 0.018465738688178135,
+          "worstRel": 0.00013495167321932107,
+          "nonFinite": 0
+        },
+        "wgsl-naga": {
+          "compileMs": 17.899999991059303,
+          "samplers": [
+            "_group_0_binding_0_fs"
+          ],
+          "modes": [
+            {
+              "mode": "G001-ggx",
+              "maxAbs": 0.0000010322349703884015,
+              "maxRel": 2.229909646620963e-7,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G002-fresnel",
+              "maxAbs": 4.4927603637390234e-8,
+              "maxRel": 7.245983998265982e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G003-smith",
+              "maxAbs": 0.000005508788149199972,
+              "maxRel": 9.554920033903483e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G004-G005-pbr",
+              "maxAbs": 0.018465738688178135,
+              "maxRel": 0.00013495167321932107,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G006-srgb",
+              "maxAbs": 1.627975746432142e-7,
+              "maxRel": 6.750978289040492e-7,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G007-normal-matrix",
+              "maxAbs": 3.853076141480116e-8,
+              "maxRel": 8.962267232928505e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G008-depth",
+              "maxAbs": 0.000022207210065516847,
+              "maxRel": 7.413245914924015e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G009-tonemap",
+              "maxAbs": 1.2264514603899102e-7,
+              "maxRel": 1.2447799877788851e-7,
+              "nonFinite": 0
+            }
+          ],
+          "worstAbs": 0.018465738688178135,
+          "worstRel": 0.00013495167321932107,
+          "nonFinite": 0
+        },
+        "slang-naga": {
+          "compileMs": 19.5,
+          "samplers": [
+            "_group_0_binding_0_fs"
+          ],
+          "modes": [
+            {
+              "mode": "G001-ggx",
+              "maxAbs": 0.0000010322349703884015,
+              "maxRel": 2.229909646620963e-7,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G002-fresnel",
+              "maxAbs": 4.4927603637390234e-8,
+              "maxRel": 7.245983998265982e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G003-smith",
+              "maxAbs": 0.000005508788149199972,
+              "maxRel": 9.554920033903483e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G004-G005-pbr",
+              "maxAbs": 0.018465738688178135,
+              "maxRel": 0.00013495167321932107,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G006-srgb",
+              "maxAbs": 1.627975746432142e-7,
+              "maxRel": 6.750978289040492e-7,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G007-normal-matrix",
+              "maxAbs": 3.853076141480116e-8,
+              "maxRel": 8.962267232928505e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G008-depth",
+              "maxAbs": 0.000022207210065516847,
+              "maxRel": 7.413245914924015e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G009-tonemap",
+              "maxAbs": 1.2264514603899102e-7,
+              "maxRel": 1.2447799877788851e-7,
+              "nonFinite": 0
+            }
+          ],
+          "worstAbs": 0.018465738688178135,
+          "worstRel": 0.00013495167321932107,
+          "nonFinite": 0
+        }
+      },
+      "pbr": {
+        "handwritten": {
+          "compileMs": 13.799999997019768,
+          "uboBlocks": [
+            "MaterialUniforms"
+          ],
+          "samplers": [
+            "baseTex"
+          ],
+          "vsHandwritten": {
+            "maxAbsDiff": 0,
+            "rmse": 0,
+            "over1Pct": 0
+          },
+          "gpuMs64DrawsMedian": 0.002048,
+          "gpuSamplesMs": [
+            0.001952,
+            0.002048,
+            0.002048,
+            0.002048,
+            0.002048
+          ]
+        },
+        "wgsl-naga": {
+          "compileMs": 14.799999997019768,
+          "uboBlocks": [
+            "MaterialUniforms_block_0Vertex",
+            "MaterialUniforms_block_0Fragment"
+          ],
+          "samplers": [
+            "_group_0_binding_1_fs"
+          ],
+          "vsHandwritten": {
+            "maxAbsDiff": 0,
+            "rmse": 0,
+            "over1Pct": 0
+          },
+          "gpuMs64DrawsMedian": 0.00192,
+          "gpuSamplesMs": [
+            0.001824,
+            0.001856,
+            0.002048,
+            0.002048,
+            0.00192
+          ]
+        },
+        "slang-naga": {
+          "compileMs": 16.100000008940697,
+          "uboBlocks": [
+            "MaterialUniforms_std140_0_block_0Vertex",
+            "MaterialUniforms_std140_0_block_0Fragment"
+          ],
+          "samplers": [
+            "_group_0_binding_1_fs"
+          ],
+          "vsHandwritten": {
+            "maxAbsDiff": 0,
+            "rmse": 0,
+            "over1Pct": 0
+          },
+          "gpuMs64DrawsMedian": 0.002048,
+          "gpuSamplesMs": [
+            0.001728,
+            0.002048,
+            0.002048,
+            0.002048,
+            0.002048
+          ]
+        }
+      }
+    },
+    "webgpu": {
+      "device": "nvidia lovelace",
+      "timerAvailable": true,
+      "math": {
+        "handwritten": {
+          "compileMs": 22.599999994039536,
+          "modes": [
+            {
+              "mode": "G001-ggx",
+              "maxAbs": 5.025071905251366e-7,
+              "maxRel": 2.229909646620963e-7,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G002-fresnel",
+              "maxAbs": 4.4927603637390234e-8,
+              "maxRel": 7.245983998265982e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G003-smith",
+              "maxAbs": 0.000005508788149199972,
+              "maxRel": 1.2112005563859577e-7,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G004-G005-pbr",
+              "maxAbs": 0.018450479899115635,
+              "maxRel": 0.00013484015863817934,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G006-srgb",
+              "maxAbs": 1.627975746432142e-7,
+              "maxRel": 6.750978289040492e-7,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G007-normal-matrix",
+              "maxAbs": 2.5084776478223603e-8,
+              "maxRel": 1.184213265841381e-7,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G008-depth",
+              "maxAbs": 0.000022207210065516847,
+              "maxRel": 9.496057363932302e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G009-tonemap",
+              "maxAbs": 1.2264514603899102e-7,
+              "maxRel": 1.2447799877788851e-7,
+              "nonFinite": 0
+            }
+          ],
+          "worstAbs": 0.018450479899115635,
+          "worstRel": 0.00013484015863817934,
+          "nonFinite": 0
+        },
+        "slang": {
+          "compileMs": 17.799999997019768,
+          "modes": [
+            {
+              "mode": "G001-ggx",
+              "maxAbs": 5.025071905251366e-7,
+              "maxRel": 2.229909646620963e-7,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G002-fresnel",
+              "maxAbs": 4.4927603637390234e-8,
+              "maxRel": 7.245983998265982e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G003-smith",
+              "maxAbs": 0.000005508788149199972,
+              "maxRel": 1.2112005563859577e-7,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G004-G005-pbr",
+              "maxAbs": 0.018450479899115635,
+              "maxRel": 0.00013484015863817934,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G006-srgb",
+              "maxAbs": 1.627975746432142e-7,
+              "maxRel": 6.750978289040492e-7,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G007-normal-matrix",
+              "maxAbs": 2.5084776478223603e-8,
+              "maxRel": 1.184213265841381e-7,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G008-depth",
+              "maxAbs": 0.000022207210065516847,
+              "maxRel": 9.496057363932302e-8,
+              "nonFinite": 0
+            },
+            {
+              "mode": "G009-tonemap",
+              "maxAbs": 1.2264514603899102e-7,
+              "maxRel": 1.2447799877788851e-7,
+              "nonFinite": 0
+            }
+          ],
+          "worstAbs": 0.018450479899115635,
+          "worstRel": 0.00013484015863817934,
+          "nonFinite": 0
+        }
+      },
+      "pbr": {
+        "handwritten": {
+          "compileMs": 18.299999997019768,
+          "vsHandwritten": {
+            "maxAbsDiff": 0,
+            "rmse": 0,
+            "over1Pct": 0
+          },
+          "gpuMs64DrawsMedian": 0.065536,
+          "gpuSamplesMs": [
+            0.065536
+          ]
+        },
+        "slang": {
+          "compileMs": 19.5,
+          "vsHandwritten": {
+            "maxAbsDiff": 0,
+            "rmse": 0,
+            "over1Pct": 0
+          },
+          "gpuMs64DrawsMedian": 0.065536,
+          "gpuSamplesMs": [
+            0.065536
+          ]
+        }
+      }
+    },
+    "crossPeer": {
+      "handwrittenGl2VsGpu": 0.0000152587890625,
+      "wgslNagaGl2VsNativeGpu": 0.0000152587890625,
+      "slangNagaGl2VsSlangGpu": 0.0000152587890625,
+      "slangGpuVsHandwrittenGpu": 0
+    }
+  }
+}

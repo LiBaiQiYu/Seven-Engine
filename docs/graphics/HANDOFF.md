@@ -1,6 +1,6 @@
 # Seven Engine · AI 开发交接
 
-2026-12-17，分支 `codex/webgpu-iteration`，前一基线 `fb3cffc`。本次推进至 URE-0030（**P0–P3 全阶段闭环**：G001–G010 全部 10 项数学契约与硬件双端读回均已落地）。首先核对 Git 状态及 [任务队列](../development/engine-tasks.json)。旧记录中的“未提交”描述当时实验条件。最新代码以当前分支和本次交接为准。
+2026-12-17，分支 `codex/webgpu-iteration`，前一基线 `dbb6e87`。本次推进至 URE-0031（**P0–P4 全阶段闭环**：G001–G010 数学契约与 P4 编译工具实测选型均已落地）。首先核对 Git 状态及 [任务队列](../development/engine-tasks.json)。旧记录中的“未提交”描述当时实验条件。最新代码以当前分支和本次交接为准。
 
 ## 已交付
 
@@ -16,6 +16,7 @@
   - [G008 / URE-0028](G008-projection.md)：核对 `minus-one-to-one` 与 `zero-to-one` 硬件深度一致，归档旧版 `(2*n*f)/(f+n-(2z-1)*(f-n))` 在宽范围远平面产生 `9.76e-4` 灾难性抵消的反例，将双端线性深度重建升级至无抵消 `(n*f)/(f*(1-z)+n*z)`；NVIDIA RTX 4080 双端 768 点最大相对误差降至 `1.43e-7`（提升 6,825 倍）、端间 `2.03e-7`，659 步 parity 全通过（最差 `0.1367%`）。
   - [G009 / URE-0029](G009-tonemap.md)：统一 WebGL2/WebGPU 主渲染与后处理共享具名 `toneMapReinhard` / `toneMapAces` 并增加 `65504.0` 极端 HDR 防溢出保护；NVIDIA RTX 4080 双端 3,156 点 Reinhard 误差 `1.00e-7`、ACES `<= 1.85e-7`、端间 `1.79e-7`、`1e20` 零 `NaN`，659 步 parity 全通过（最差 `0.1367%`）。
   - [G010 / URE-0030](G010-white-furnace.md)：建立白炉测试契约并直接在 RTX 4080 上对生产 `evaluateDirectPbr`/`brdf` 做 1024 点 Hammersley GGX 重要性采样积分（60 点/端），实测单次散射在 `N·V=1, r=1` 符合解析极限 `1 - ln(2) ≈ 0.3069`（损失 `69.3%`，误差 `<= 2.60e-6`），Turquin 多次散射补偿恢复至 `1.000`（误差 `1.19e-7`），端间 `4.35e-6`。**P3 阶段全部闭环**。
+- **P4（编译工具选择，URE-0031）**：[P4-shader-compilers.md](P4-shader-compilers.md) 在 NVIDIA RTX 4080 WebGL2/WebGPU 双端实测对比手写 GLSL/WGSL、`WGSL + Naga 31.0.1` 与 `Slang 2026.24.1`（256 点 G001–G009 数学核心 + 带 UBO/贴图 PBR 材质 + `workgroupBarrier` 反例）：三路均达成 `0/255` 材质一致与零 `NaN`；保留 Slang 直出不支持 `glsl_300_es` / WebGL2 ANGLE 编译失败及 Naga 拒绝 ES 3.00 Compute 反例；**决策**：P5–P6 维持手写双端为默认基线（gzip `2,021 B`），选定 **WGSL + Naga 离线 AOT**（`5.33 MB`、`15.2 ms`、gzip `2,699 B`）为唯一单源候选，暂不采用 Slang（`116.97 MB`、无原生 ES 3.00、转译慢 `20.9×`）。**P4 阶段闭环**。
 - 不用显示通道差替代物理参考。整数哈希要求逐位一致，连续计算按误差预算验收。全图任一 RGB 通道差超过 10/255 的像素占比上限为 0.5%。不得用自动回退模拟双端成功。
 
 ## 接手复验
@@ -45,16 +46,17 @@ pnpm test:tonemap --replay docs/graphics/evidence/G009-nvidia.json.gz
 pnpm test:furnace --replay docs/graphics/evidence/G010-nvidia.json.gz
 pnpm test:specular-hdr --replay docs/graphics/evidence/G001-hdr-intel.json
 pnpm test:graphics-lab --replay docs/graphics/evidence/P2-lab-intel.json
+pnpm test:p4-compilers --replay docs/graphics/evidence/P4-compilers-nvidia.json
 ```
 
 真实硬件上依次执行 `pnpm test:lattice`、`pnpm test:ggx`、`pnpm test:fresnel`、`pnpm test:smith`、`pnpm test:brdf`、`pnpm test:specular-aa`、`pnpm test:specular-hdr`、`pnpm test:graphics-lab`、`pnpm test:parity` 和 `pnpm test:ride`。实测产物在 dist/graphics，长期证据在 docs/graphics/evidence。运行 `pnpm demo:lab` 可看四路 Graphics Lab。
 
 ## 给下一位 AI 的起始任务
 
-先读 AGENTS.md、本文和 G010-white-furnace.md，核对已存证据。**P0–P3（G001–G010）已全部闭环**，按路线下一步进入 **P4（编译工具选择）**：
+先读 AGENTS.md、本文和 [P4-shader-compilers.md](P4-shader-compilers.md)，核对已存证据。**P0–P4 已全部闭环**，按路线下一步进入 **P5（独立图形入口）**：
 
-1. 在统一 G001–G010 契约下，对比手写 GLSL/WGSL、WGSL + Naga、Slang 等着色器编译候选的精度、资源绑定、构建体积、编译与 GPU 成本，保留未通过样本。
-2. 随后依次推进 P5（独立图形入口）、P6（轻量化）与 P7（HDR 环境立方体、GGX 预过滤、BRDF LUT 与多次散射补偿）。
+1. 提炼 Seven Graphics 独立创建、绘制、恢复与释放接口，使同一静物可脱离完整 `Engine` 生命周期运行，同时保持现有调用者零破坏。
+2. 随后依次推进 P6（轻量化：分离必需资源和可选渲染通道）与 P7（HDR 环境立方体、GGX 预过滤、BRDF LUT 与多次散射补偿）。
 3. 移动端 URE-0009 仍需真机证据。按用户最新指示接续。
 
 不要改写原始归档或放宽阈值。移动端 URE-0009 仍需真机。按用户最新指示接续。

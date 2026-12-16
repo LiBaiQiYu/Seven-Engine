@@ -1023,6 +1023,41 @@
       "rollback": "移除 G010 契约与探针即可无损回退（未修改生产着色器）。",
       "note": "URE-0030 · 2026-12-17，fb3cffc 加本地 ADR-0082~0089 与 G006–G009 工作区。NVIDIA RTX 4080 双端 60 点通过：生产单次散射误差 <= 2.60e-6、多次散射补偿误差 1.19e-7、端间 4.35e-6；P3（G002–G010）全阶段闭环。跨厂商待验。",
       "evidence": "docs/graphics/G010-white-furnace.md"
+    },
+    {
+      "id": "URE-0031",
+      "title": "P4 · 着色器编译工具选择实测对照（Hand-written vs WGSL+Naga vs Slang）",
+      "priority": "P1",
+      "status": "review",
+      "dependsOn": [],
+      "scope": "在统一 G001–G009 数学核心、带 UBO 与 2D 贴图的 PBR 材质及含 workgroupBarrier 的不支持反例上，实测对比手写 GLSL/WGSL、WGSL + Naga 31.0.1 与 Slang 2026.24.1 的精度、资源绑定、体积、编译与 RTX 4080 硬件 GPU 耗时，保留未通过样本并给出 P5–P6 选型结论。",
+      "paths": [
+        "docs/graphics/P4-shader-compilers.md",
+        "docs/graphics/evidence/P4-compilers-nvidia.json",
+        "docs/graphics/HANDOFF.md",
+        "docs/graphics/README.md",
+        "AGENTS.md",
+        "tools/graphics/p4-shaders/p4-math-core.wgsl",
+        "tools/graphics/p4-shaders/p4-math-core.slang",
+        "tools/graphics/p4-shaders/p4-pbr-material.wgsl",
+        "tools/graphics/p4-shaders/p4-pbr-material.slang",
+        "tools/graphics/p4-shaders/p4-unsupported-compute.wgsl",
+        "tools/graphics/p4-shaders/p4-unsupported-compute.slang",
+        "tools/graphics/p4-compilers-model.ts",
+        "tools/graphics/p4-compilers-browser.mjs",
+        "tools/graphics/test-p4-compilers.mjs",
+        "tools/graphics/p4-compilers.test.mjs",
+        "apps/playground/tests/p4-compilers.html",
+        "package.json"
+      ],
+      "acceptance": [
+        "三路可行路线（手写、WGSL+Naga、Slang->WGSL->Naga）在 NVIDIA RTX 4080 WebGL2/WebGPU 双端通过 256 点 G001–G009 数学精度与 0/255 PBR 材质一致性验证。",
+        "保留并固化 Slang 直出不支持 glsl_300_es / WebGL2 ANGLE 编译失败反例与 Naga 拒绝 ES 3.00 Compute workgroupBarrier 反例，离线重放与全量门禁通过。"
+      ],
+      "checks": ["verify", "check:plan", "check:graphics", "test:p4-compilers"],
+      "rollback": "移除 tools/graphics/p4-*、apps/playground/tests/p4-compilers.html 与 P4 文档即可无损回退（未修改生产渲染代码）。",
+      "note": "URE-0031 · 2026-12-17，基于 dbb6e87。NVIDIA RTX 4080 双端实测：手写双端体积最小（gzip 2,021 B）继续作为 P5–P6 默认基线；WGSL + Naga 31.0.1（5.33 MB、15.2 ms、gzip 2,699 B、0/255 一致）胜出成为唯一离线 AOT 单源候选；Slang 2026.24.1（116.97 MB）直出不支持 glsl_300_es 且两段式转译慢 20.9x、产物大 2.1x，暂不采用。P4 闭环，下一步 P5。",
+      "evidence": "docs/graphics/P4-shader-compilers.md"
     }
   ]
 }

@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "stillLife": "fm-radio",
+  "triangleCount": 69872,
+  "viewport": {
+    "width": 320,
+    "height": 240,
+    "dpr": 1
+  },
+  "backends": {
+    "webgl2": {
+      "device": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "states": [
+        "lost",
+        "ready",
+        "disposed"
+      ],
+      "disposeOk": true
+    },
+    "webgpu": {
+      "device": "nvidia",
+      "states": [
+        "lost",
+        "recovering",
+        "ready",
+        "disposed"
+      ],
+      "validationErrors": [],
+      "disposeOk": true
+    }
+  },
+  "comparisons": {
+    "standaloneGl2VsEngineGl2": {
+      "width": 320,
+      "height": 240,
+      "activePixels": 76800,
+      "maxDiff": 0,
+      "mae": 0,
+      "rmse": 0,
+      "exceed10Count": 0,
+      "exceed10Pct": 0
+    },
+    "standaloneGpuVsStandaloneGl2": {
+      "width": 320,
+      "height": 240,
+      "activePixels": 76800,
+      "maxDiff": 0,
+      "mae": 0,
+      "rmse": 0,
+      "exceed10Count": 0,
+      "exceed10Pct": 0
+    },
+    "webgl2AfterContextRestoreVsPreLoss": {
+      "width": 320,
+      "height": 240,
+      "activePixels": 76800,
+      "maxDiff": 0,
+      "mae": 0,
+      "rmse": 0,
+      "exceed10Count": 0,
+      "exceed10Pct": 0
+    },
+    "webgpuAfterDeviceRecoverVsPreLoss": {
+      "width": 320,
+      "height": 240,
+      "activePixels": 76800,
+      "maxDiff": 0,
+      "mae": 0,
+      "rmse": 0,
+      "exceed10Count": 0,
+      "exceed10Pct": 0
+    }
+  },
+  "fallback": {
+    "backendId": "webgl2",
+    "fallbackUsed": true,
+    "attempts": [
+      {
+        "id": "webgpu",
+        "ok": false,
+        "error": "Simulated WebGPU device denial"
+      },
+      {
+        "id": "webgl2",
+        "ok": true
+      }
+    ],
+    "vsStandaloneWebgl2": {
+      "width": 320,
+      "height": 240,
+      "activePixels": 76800,
+      "maxDiff": 0,
+      "mae": 0,
+      "rmse": 0,
+      "exceed10Count": 0,
+      "exceed10Pct": 0
+    },
+    "disposeOk": true
+  }
+}

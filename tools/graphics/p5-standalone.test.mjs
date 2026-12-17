@@ -38,3 +38,15 @@ test('archived Intel P5 standalone FM Radio evidence replays cleanly and rejects
   brokenFallback.fallback.fallbackUsed = false;
   assert.throws(() => checkP5Report(brokenFallback));
 });
+
+test('archived NVIDIA RTX 4080 P5 standalone FM Radio evidence replays cleanly', () => {
+  const report = JSON.parse(
+    readFileSync(
+      new URL('../../docs/graphics/evidence/P5-standalone-nvidia.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  checkP5Report(report);
+  assert.match(report.backends.webgl2.device, /RTX 4080/i);
+  assert.match(report.backends.webgpu.device, /nvidia/i);
+});

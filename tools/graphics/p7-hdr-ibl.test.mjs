@@ -28,3 +28,17 @@ test('archived Intel P7 HDR IBL evidence replays cleanly and rejects regressions
   drifted.fmRadio.coreGpuVsCoreGl2.exceed10Pct = 1.2;
   assert.throws(() => checkP7Report(drifted), /Parity exceeded 0.5%/);
 });
+
+test('archived NVIDIA RTX 4080 P7 HDR IBL evidence replays cleanly', () => {
+  const report = JSON.parse(
+    readFileSync(
+      new URL('../../docs/graphics/evidence/P7-hdr-ibl-nvidia.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  checkP7Report(report);
+  assert.match(report.devices.webgl2, /RTX 4080/i);
+  assert.match(report.devices.webgpu, /nvidia/i);
+  assert.equal(report.fmRadio.coreGpuVsCoreGl2.maxDiff, 0);
+  assert.equal(report.coastal.coreGpuVsCoreGl2.exceed10Pct, 0);
+});

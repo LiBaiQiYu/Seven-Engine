@@ -52,3 +52,13 @@ pnpm check:graphics
 - **局限**：当前烘焙运行在 CPU（64px×5 mip 约 50 ms/环境），大分辨率（≥256px）实时重烘适合在 P8 评估 WebGPU Compute Shader 加速；尚未在第二款桌面 GPU（如 NVIDIA）和物理移动设备上复测。
 - **回退**：未绑定 `ambient.envMap` 时自动退回既有解析 IBL；如需完整撤销 P7，移除 `hdr-parser.ts`、`ibl-bake.ts`、`ibl-presets.ts`、`mesh-cubemap.ts` 与着色器 `u_hasEnvMap` / `lights.iblParams` 分支即可。
 - **下一步**：进入 **P8（批量能力选择与可重放持续优化）**。
+
+## 5. 跨厂商复采（2026-12-17 · NVIDIA RTX 4080）
+
+- **基线提交**：`baff687` · **归档**：[P7-hdr-ibl-nvidia.json](evidence/P7-hdr-ibl-nvidia.json)
+- **设备**：WebGL2 `ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)` / WebGPU `nvidia`；零 WebGPU 校验错误；CPU 烘焙 `125.2 ms`。
+- **实测结果**（全项直接通过 `checkP7Report`）：
+  - 白炉 IBL：`r=0.04` `255→255/255`、`r=0.5` `235→255/255`、`r=1.0` `83→255/255`，Core / Full 双端均 **`maxDiff = 0/255`**。
+  - 材质球阶梯：Core GPU vs GL2 `maxDiff = 2/255`（`0.000% >10`），Full GPU vs GL2 `1/255`，旋转差 `130/255`。
+  - 69,872 三角形调频收音机：Core GPU vs GL2 **`0/255`**（`0.000% >10`），Full GPU vs GL2 `1/255`。
+  - 海岸场景：Core GPU vs GL2 `8/255`（`0.000% >10`），Full GPU vs GL2 `1/255`（优于 Intel Full 的 `57/255`）。

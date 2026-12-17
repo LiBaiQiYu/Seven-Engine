@@ -49,3 +49,9 @@ pnpm test:graphics-lab
 - **回退**：恢复 `apps/examples/studio-compare/src/{views,main,lab-views}.ts` 并移除 `graphics-{types,session,factory}.ts`、`renderer-{webgl2,webgpu}/src/standalone.ts` 与 P5 探针/文档即可无损回退，所有既有 `Engine` 模块与调用者零受影响。
 - **限制**：本次真机仅在 Intel(R) Graphics (`0x0000A7AA`) 上完成双端实测，NVIDIA / Apple / 移动真机待跨设备矩阵补齐；包体积裁剪与按需渲染通道拆分归属下一阶段 **P6（轻量化）**。
 - **下一步**：进入 **P6（轻量化）**，分离最小静物必需资源与地形/水体/奇点等可选渲染通道，固定基准入口并记录冷启动、包体、峰值资源与热帧耗时。
+
+## 4. 跨厂商复采（2026-12-17 · NVIDIA RTX 4080）
+
+- **基线提交**：`baff687` · **归档**：[P5-standalone-nvidia.json](evidence/P5-standalone-nvidia.json)
+- **设备**：WebGL2 `ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)` / WebGPU `nvidia`
+- **结论**：全部 5 项对比与恢复验收均达 **`0/255`**（`MAE = 0.0000`、`exceed10 = 0.0000%`、零 WebGPU 校验错误）：独立 GL2 vs Engine GL2 `0/255`、独立 GPU vs GL2 `0/255`、WebGL2 上下文恢复 `0/255`、WebGPU 自动恢复 `0/255`、同画布 GPU→GL2 回退 `0/255`。

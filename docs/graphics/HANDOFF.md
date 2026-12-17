@@ -53,8 +53,10 @@ pnpm test:specular-hdr --replay docs/graphics/evidence/G001-hdr-intel.json
 pnpm test:graphics-lab --replay docs/graphics/evidence/P2-lab-intel.json
 pnpm test:p4-compilers --replay docs/graphics/evidence/P4-compilers-nvidia.json
 pnpm test:p5-standalone --replay docs/graphics/evidence/P5-standalone-intel.json
+pnpm test:p5-standalone --replay docs/graphics/evidence/P5-standalone-nvidia.json
 pnpm test:p6-lightweight --replay docs/graphics/evidence/P6-lightweight-intel.json
 pnpm test:p7-hdr-ibl --replay docs/graphics/evidence/P7-hdr-ibl-intel.json
+pnpm test:p7-hdr-ibl --replay docs/graphics/evidence/P7-hdr-ibl-nvidia.json
 pnpm test:p8-capability --replay docs/graphics/evidence/P8-capability-selection-nvidia.json
 ```
 

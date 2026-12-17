@@ -1,0 +1,188 @@
+{
+  "schemaVersion": 1,
+  "bundles": {
+    "bundler": "vite-6.4.6-es2022-esbuild-gzip9",
+    "entries": {
+      "threeR180Cube": {
+        "name": "three-r180-cube",
+        "rawBytes": 471689,
+        "gzipBytes": 117674,
+        "leakedKeywords": [
+          "ssr",
+          "taa"
+        ]
+      },
+      "sevenFullWebgl2Cube": {
+        "name": "seven-full-webgl2-cube",
+        "rawBytes": 486271,
+        "gzipBytes": 131181,
+        "leakedKeywords": [
+          "terrain",
+          "water",
+          "ocean",
+          "waterfall",
+          "singularity",
+          "kerr",
+          "blackhole",
+          "paper",
+          "grass",
+          "foliage",
+          "decal",
+          "ssr",
+          "gtao",
+          "taa",
+          "dof",
+          "volumetric",
+          "portal",
+          "hologram",
+          "dissolve",
+          "ribbon",
+          "billboard",
+          "seascape"
+        ]
+      },
+      "sevenCoreWebgl2Cube": {
+        "name": "seven-core-webgl2-cube",
+        "rawBytes": 86974,
+        "gzipBytes": 24629,
+        "leakedKeywords": [
+          "ssr",
+          "taa",
+          "volumetric"
+        ]
+      },
+      "sevenFullWebgpuCube": {
+        "name": "seven-full-webgpu-cube",
+        "rawBytes": 356695,
+        "gzipBytes": 111384,
+        "leakedKeywords": [
+          "terrain",
+          "water",
+          "ocean",
+          "waterfall",
+          "singularity",
+          "kerr",
+          "blackhole",
+          "paper",
+          "grass",
+          "foliage",
+          "decal",
+          "ssr",
+          "gtao",
+          "taa",
+          "dof",
+          "volumetric",
+          "portal",
+          "hologram",
+          "dissolve",
+          "ribbon",
+          "billboard",
+          "seascape"
+        ]
+      },
+      "sevenCoreWebgpuCube": {
+        "name": "seven-core-webgpu-cube",
+        "rawBytes": 93572,
+        "gzipBytes": 27865,
+        "leakedKeywords": [
+          "grass",
+          "ssr",
+          "taa",
+          "volumetric"
+        ]
+      }
+    }
+  },
+  "hardware": {
+    "devices": {
+      "webgl2": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "webgpu": "nvidia"
+    },
+    "validationErrors": {
+      "fullWebgpuCube": [],
+      "coreWebgpuCube": [],
+      "coreWebgpuRadio": []
+    },
+    "cube": {
+      "fullWebgl2": {
+        "coldStartMs": 12107.300000011921,
+        "compiledPrograms": 38,
+        "activeRenderTargets": 0,
+        "hotFrame": {
+          "medianMs": 0,
+          "p95Ms": 0.10000002384185791
+        }
+      },
+      "coreWebgl2": {
+        "coldStartMs": 153,
+        "compiledPrograms": 1,
+        "activeRenderTargets": 0,
+        "hotFrame": {
+          "medianMs": 0,
+          "p95Ms": 0.09999999403953552
+        }
+      },
+      "fullWebgpu": {
+        "coldStartMs": 826.1999999880791,
+        "hotFrame": {
+          "medianMs": 0.09999999403953552,
+          "p95Ms": 0.20000001788139343
+        }
+      },
+      "coreWebgpu": {
+        "coldStartMs": 217.30000001192093,
+        "compiledPrograms": 1,
+        "activeRenderTargets": 0,
+        "hotFrame": {
+          "medianMs": 0,
+          "p95Ms": 0.10000002384185791
+        }
+      },
+      "parity": {
+        "coreGl2VsFullGl2": {
+          "activePixels": 76800,
+          "maxDiff": 0,
+          "mae": 0,
+          "exceed10Count": 0,
+          "exceed10Pct": 0
+        },
+        "coreGpuVsFullGpu": {
+          "activePixels": 76800,
+          "maxDiff": 0,
+          "mae": 0,
+          "exceed10Count": 0,
+          "exceed10Pct": 0
+        },
+        "coreGpuVsCoreGl2": {
+          "activePixels": 76800,
+          "maxDiff": 0,
+          "mae": 0,
+          "exceed10Count": 0,
+          "exceed10Pct": 0
+        }
+      }
+    },
+    "radio": {
+      "coreWebgl2Programs": 3,
+      "coreWebgl2Targets": 2,
+      "coreWebgpuPrograms": 3,
+      "coreWebgpuTargets": 2,
+      "parity": {
+        "coreGl2VsFullGl2": {
+          "activePixels": 76800,
+          "maxDiff": 28,
+          "mae": 0.006840277777777772,
+          "exceed10Count": 8,
+          "exceed10Pct": 0.010416666666666668
+        },
+        "coreGpuVsCoreGl2": {
+          "activePixels": 76800,
+          "maxDiff": 0,
+          "mae": 0,
+          "exceed10Count": 0,
+          "exceed10Pct": 0
+        }
+      }
+    }
+  }
+}

@@ -56,3 +56,14 @@ pnpm test:p6-lightweight
 - **回退**：移除 `core-{material,types,renderer,session,factory}.ts`、`webgl2-core-{backend,draw}.ts`、`core-{shaders,standalone}.ts`、`webgpu-core-{backend,pipelines}.ts`、`wgsl-core.ts` 与 P6 探针即可无损回退；既有全量路径与全部 13 个应用未受影响。
 - **限制**：本次硬件实测覆盖 Intel(R) Graphics (`0x0000A7AA`)，NVIDIA / Apple / 移动真机冷启动与热帧表现待跨设备矩阵补齐；HDR 环境立方体与多次散射补偿留待下一阶段 **P7**。
 - **下一步**：进入 **P7（HDR 与环境光）**，实现 `.hdr`（RGBE）解析、Cubemap、GGX 预过滤 mip 链、BRDF LUT 与多次散射能量补偿，并在材质球、调频收音机与鹈鹕海岸场景验证。
+
+## 4. 跨厂商复采（2026-12-17 · NVIDIA RTX 4080）
+
+- **基线提交**：`baff687` · **归档**：[P6-lightweight-nvidia.json](evidence/P6-lightweight-nvidia.json)
+- **设备**：WebGL2 `ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)` / WebGPU `nvidia`
+- **冷启动与热帧**：
+  - 最小立方体冷启动：WebGL2 Full `12,107.3 ms (38 prog)` → Core **`153.0 ms (1 prog)`**（快 **`79.1×`**）；WebGPU Full `826.2 ms` → Core **`217.3 ms (1 mod)`**（快 **`3.8×`**）。
+  - 热帧提交中位 / P95：Core WebGL2 `0.00 / 0.10 ms`，Core WebGPU `0.00 / 0.10 ms`；零 WebGPU 校验错误。
+- **像素对照与跨厂商差异记录**：
+  - 最小立方体 `Core GL2 vs Full GL2`、`Core GPU vs Full GPU`、`Core GPU vs Core GL2` 以及 69,872 三角形调频收音机 `Core GPU vs Core GL2` 全部 **`0/255`**。
+  - **跨厂商阴影边界现象**：在 NVIDIA D3D11 编译器下，69,872 三角形收音机 `Core GL2 vs Full GL2` 在 2048×2048 PCF 阴影边缘出现 **`8 / 76,800` 像素（`0.0104% >10`，远低于 `0.5%` 对照上限，`MAE = 0.0068`，`maxDiff = 28`）** 1-tap 深度翻转（因 `core-shaders.ts` 经顶点插值 `v_shadowCoord` 而 `pbr-shader.ts` 走多级联片段阴影路径）。未放宽原 Intel `checkP6Report` 的 `maxDiff === 0` 门禁，另在 [p6-lightweight.test.mjs](../../tools/graphics/p6-lightweight.test.mjs) 独立校验 NVIDIA 归档。

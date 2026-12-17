@@ -34,3 +34,4 @@ export { createWebGL2GraphicsBackend, webgl2BackendCandidate } from './standalon
 export { WebGL2Backend, type WebGL2BackendOptions } from './webgl2-backend';
 export { WebGL2CoreBackend } from './webgl2-core-backend';
 export { WebGL2BackendModule } from './webgl2-module';
+export { probeWebGL2CompressedFormats } from './gl-resources';

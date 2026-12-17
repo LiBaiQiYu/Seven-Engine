@@ -1,11 +1,22 @@
+import {
+  type CompressedTextureFormat,
+  type TextureDesc,
+  compressedTextureByteLength,
+  isCompressedTextureFormat,
+} from '@ure/renderer-core';
 import type { Mipmaps } from './mipmaps';
-import type { TextureDesc } from '@ure/renderer-core';
 import {
   GPU_TEXTURE_USAGE,
   type GpuDeviceLike,
   type GpuTextureLike,
   type GpuTextureViewLike,
 } from './gpu-types';
+
+const GPU_COMPRESSED_FORMAT: Readonly<Record<CompressedTextureFormat, string>> = {
+  bc7: 'bc7-rgba-unorm',
+  'astc-4x4': 'astc-4x4-unorm',
+  'etc2-rgba8': 'etc2-rgba8unorm',
+};
 
 export class MeshTexture {
   public readonly texture: GpuTextureLike;
@@ -14,32 +25,51 @@ export class MeshTexture {
   private readonly rgba: Uint8Array | null;
   private readonly depth: boolean;
   private readonly halfFloat: boolean;
+  private readonly compressed: CompressedTextureFormat | null;
 
   private readonly regenerate: (() => void) | undefined;
   public constructor(device: GpuDeviceLike, desc: TextureDesc, generator: Mipmaps | null = null) {
     const { width, height } = desc;
     this.depth = desc.format === 'depth24';
     this.halfFloat = desc.format === 'rgba16f';
+    this.compressed = isCompressedTextureFormat(desc.format) ? desc.format : null;
     if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0)
       throw new RangeError('Invalid texture dimensions');
-    const expectedBpp = this.halfFloat ? 8 : desc.format === 'rgb8' ? 3 : 4;
-    if (desc.data && (this.depth || desc.data.byteLength !== width * height * expectedBpp))
-      throw new RangeError('Invalid texture data');
+    if (this.compressed) {
+      if (width % 4 !== 0 || height % 4 !== 0) {
+        throw new RangeError(`Compressed texture "${desc.id}" dimensions must be multiples of 4.`);
+      }
+      const expected = compressedTextureByteLength(this.compressed, width, height);
+      if (!desc.data || desc.data.byteLength !== expected) {
+        throw new RangeError(`Compressed texture "${desc.id}" expects ${expected} bytes.`);
+      }
+    } else {
+      const expectedBpp = this.halfFloat ? 8 : desc.format === 'rgb8' ? 3 : 4;
+      if (desc.data && (this.depth || desc.data.byteLength !== width * height * expectedBpp))
+        throw new RangeError('Invalid texture data');
+    }
     const limit = device.limits.maxTextureDimension2D ?? 8192;
     if (width > limit || height > limit)
       throw new RangeError(
         `Texture "${desc.id}" (${width}x${height}) exceeds device limit ${limit}`,
       );
     this.rgba = desc.format === 'rgb8' ? new Uint8Array(width * height * 4) : null;
-    const effectiveGen = this.halfFloat ? null : generator;
+    const effectiveGen = this.halfFloat || this.compressed ? null : generator;
     const mipLevelCount = effectiveGen ? 1 + Math.floor(Math.log2(Math.max(width, height))) : 1;
     const trilinear =
       effectiveGen && (!desc.minFilter || desc.minFilter === 'linear-mipmap-linear');
+    const gpuFormat = this.compressed
+      ? GPU_COMPRESSED_FORMAT[this.compressed]
+      : this.depth
+        ? 'depth24plus'
+        : this.halfFloat
+          ? 'rgba16float'
+          : 'rgba8unorm';
     this.texture = device.createTexture({
       mipLevelCount,
       label: desc.id,
       size: { width, height },
-      format: this.depth ? 'depth24plus' : this.halfFloat ? 'rgba16float' : 'rgba8unorm',
+      format: gpuFormat,
       usage:
         GPU_TEXTURE_USAGE.TEXTURE_BINDING |
         (effectiveGen ? GPU_TEXTURE_USAGE.RENDER_ATTACHMENT : 0) |
@@ -67,6 +97,19 @@ export class MeshTexture {
   public upload(device: GpuDeviceLike, data: Uint8Array | Uint16Array): void {
     if (this.depth) throw new Error('depth24plus cannot be uploaded from a pixel buffer');
     const { width, height } = this.texture;
+    if (this.compressed) {
+      const expected = compressedTextureByteLength(this.compressed, width, height);
+      if (data.byteLength !== expected) throw new RangeError('Compressed texture data size mismatch');
+      const blocksX = Math.ceil(width / 4);
+      const blocksY = Math.ceil(height / 4);
+      device.queue.writeTexture(
+        { texture: this.texture },
+        data,
+        { bytesPerRow: blocksX * 16, rowsPerImage: blocksY },
+        { width, height },
+      );
+      return;
+    }
     if (this.halfFloat) {
       if (data.byteLength !== width * height * 8)
         throw new RangeError('Texture data size mismatch');

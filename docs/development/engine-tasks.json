@@ -1336,6 +1336,48 @@
       "rollback": "移除 wgsl-compute-ibl.ts、compute-ibl-baker.ts 与 ibl-probe 中的 bakeHdrEnvironmentAuto 接入即可无损回退。",
       "note": "URE-0036 · 2026-12-17，基于 6fc6dc6。RTX 4080 实测：compute-ibl-baker 3/3 契约通过；ibl-probe 构建 931 ms；pnpm test:ibl 桌面(1414x800)与紧凑(534x800)双后端及回退全通过（帧间隔中位 6.2–6.3 ms，hdr/env 均转原生，切换生效），全量门禁全绿。",
       "evidence": "docs/graphics/P9-compute-ibl.md"
+    },
+    {
+      "id": "URE-0037",
+      "title": "Seven Graphics P10：硬件压缩纹理管线（BC7 / ASTC / ETC2）与能力门控选型",
+      "priority": "P1",
+      "status": "review",
+      "dependsOn": [],
+      "scope": "按 ADR-0095 扩展 TextureFormat 支持 bc7 / astc-4x4 / etc2-rgba8，新增压缩块校验、标准测试块编码与基于 P8 SelectionLedger 的设备格式选型器，并在 WebGL2（compressedTexImage2D）与 WebGPU（bc7-rgba-unorm / astc-4x4-unorm / etc2-rgba8unorm + 自动特性申请）落地硬件上传，在 RTX 4080 完成 KTX2 -> BC7 双后端 0/255 验收。",
+      "paths": [
+        "docs/adr/0095-compressed-textures-and-capability-selection.md",
+        "docs/graphics/P10-compressed-textures.md",
+        "docs/graphics/evidence/P10-compressed-textures-nvidia.json",
+        "docs/graphics/HANDOFF.md",
+        "docs/architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md",
+        "AGENTS.md",
+        "packages/renderer-core/src/handles.ts",
+        "packages/renderer-core/src/compressed-texture.ts",
+        "packages/renderer-core/src/index.ts",
+        "packages/renderer-core/tests/compressed-texture.contract.test.ts",
+        "packages/renderer-webgl2/src/gl-resources.ts",
+        "packages/renderer-webgl2/src/index.ts",
+        "packages/renderer-webgpu/src/mesh-texture.ts",
+        "packages/renderer-webgpu/src/browser-device.ts",
+        "apps/examples/studio-compare/src/p10-probe.ts",
+        "apps/examples/studio-compare/tests/p10-compressed-textures.html",
+        "tools/graphics/test-p10-compressed-textures.mjs",
+        "tools/graphics/p10-compressed-textures.test.mjs",
+        "package.json"
+      ],
+      "acceptance": [
+        "KTX2 -> BC7 (4,096 B vs RGBA8 16,384 B, 4x 显存压缩) 在 NVIDIA RTX 4080 WebGL2 与 WebGPU 双端渲染均达成 <=1/255（实测 0/255）且零 WebGPU 校验错误。",
+        "P8 SelectionLedger 在桌面端选中 bc7、无压缩扩展时拒绝 3 项压缩格式并安全回退 rgba8 LKG，离线重放与篡改检测全通过。"
+      ],
+      "checks": [
+        "verify",
+        "check:plan",
+        "check:graphics",
+        "test:p10-compressed"
+      ],
+      "rollback": "移除 compressed-texture.ts 与双后端 isCompressedTextureFormat 上传分支即可无损回退。",
+      "note": "URE-0037 · 2026-12-17，基于 9c13edd。NVIDIA RTX 4080 实测：64x64 KTX2 BC7 (4,096 B vs RGBA8 16,384 B，4.0x 显存压缩) 在 WebGL2 bc7 vs rgba8、WebGPU bc7 vs rgba8、WebGPU bc7 vs WebGL2 bc7 三项均达 0/255（MAE=0、零 WebGPU 校验错误）；P8 SelectionLedger 离线重放与篡改拦截通过，移动端 ASTC/ETC2 真机待随 URE-0009 补齐。",
+      "evidence": "docs/graphics/P10-compressed-textures.md"
     }
   ]
 }

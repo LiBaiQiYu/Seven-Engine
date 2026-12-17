@@ -1,0 +1,333 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-17T13:40:09.134Z",
+  "texture": {
+    "width": 64,
+    "height": 64,
+    "rgba8Bytes": 16384,
+    "bc7Bytes": 4096,
+    "ktx2Bytes": 4200,
+    "vramCompressionRatio": 4
+  },
+  "devices": {
+    "webgl2": {
+      "backend": "webgl2",
+      "device": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "features": [
+        "webgl2",
+        "texture-compression-bc"
+      ]
+    },
+    "webgpu": {
+      "backend": "webgpu",
+      "device": "nvidia lovelace",
+      "features": [
+        "webgpu",
+        "texture-compression-bc"
+      ]
+    }
+  },
+  "validationErrors": {
+    "webgpuRgba8": [],
+    "webgpuBc7": []
+  },
+  "ledgers": {
+    "webgpu": {
+      "schemaVersion": 1,
+      "algorithm": "gpu-compressed-texture-format",
+      "contractVersion": "P10-v1",
+      "seed": 20261217,
+      "profile": {
+        "backend": "webgpu",
+        "device": "nvidia lovelace",
+        "features": [
+          "webgpu",
+          "texture-compression-bc"
+        ]
+      },
+      "policy": {
+        "maxPrimaryError": 0.02,
+        "maxCostMs": 10
+      },
+      "lastKnownGoodId": "rgba8",
+      "evaluations": [
+        {
+          "candidateId": "rgba8",
+          "revision": "p10-lkg-uncompressed",
+          "isLastKnownGood": true,
+          "requiredCapabilities": [],
+          "missingCapabilities": [],
+          "status": "passed",
+          "reason": "passed capability, correctness, and budget gates",
+          "nonFiniteCount": 0,
+          "primaryError": 0,
+          "namedErrors": {},
+          "costMs": 4,
+          "score": 0
+        },
+        {
+          "candidateId": "bc7",
+          "revision": "p10-bc7",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "texture-compression-bc"
+          ],
+          "missingCapabilities": [],
+          "status": "passed",
+          "reason": "passed capability, correctness, and budget gates",
+          "nonFiniteCount": 0,
+          "primaryError": 0.004,
+          "namedErrors": {},
+          "costMs": 1,
+          "score": 0.004
+        },
+        {
+          "candidateId": "astc-4x4",
+          "revision": "p10-astc-4x4",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "texture-compression-astc"
+          ],
+          "missingCapabilities": [
+            "texture-compression-astc"
+          ],
+          "status": "rejected-capability",
+          "reason": "missing required capabilities: texture-compression-astc",
+          "nonFiniteCount": 0,
+          "primaryError": null,
+          "namedErrors": {},
+          "costMs": null,
+          "score": null
+        },
+        {
+          "candidateId": "etc2-rgba8",
+          "revision": "p10-etc2-rgba8",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "texture-compression-etc2"
+          ],
+          "missingCapabilities": [
+            "texture-compression-etc2"
+          ],
+          "status": "rejected-capability",
+          "reason": "missing required capabilities: texture-compression-etc2",
+          "nonFiniteCount": 0,
+          "primaryError": null,
+          "namedErrors": {},
+          "costMs": null,
+          "score": null
+        }
+      ],
+      "selectedId": "bc7",
+      "selectedRevision": "p10-bc7",
+      "rolledBack": false,
+      "rolledBackFrom": [],
+      "decisionReason": "selected 'bc7' (1.000 ms vs LKG 4.000 ms)"
+    },
+    "webgl2": {
+      "schemaVersion": 1,
+      "algorithm": "gpu-compressed-texture-format",
+      "contractVersion": "P10-v1",
+      "seed": 20261217,
+      "profile": {
+        "backend": "webgl2",
+        "device": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "features": [
+          "webgl2",
+          "texture-compression-bc"
+        ]
+      },
+      "policy": {
+        "maxPrimaryError": 0.02,
+        "maxCostMs": 10
+      },
+      "lastKnownGoodId": "rgba8",
+      "evaluations": [
+        {
+          "candidateId": "rgba8",
+          "revision": "p10-lkg-uncompressed",
+          "isLastKnownGood": true,
+          "requiredCapabilities": [],
+          "missingCapabilities": [],
+          "status": "passed",
+          "reason": "passed capability, correctness, and budget gates",
+          "nonFiniteCount": 0,
+          "primaryError": 0,
+          "namedErrors": {},
+          "costMs": 4,
+          "score": 0
+        },
+        {
+          "candidateId": "bc7",
+          "revision": "p10-bc7",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "texture-compression-bc"
+          ],
+          "missingCapabilities": [],
+          "status": "passed",
+          "reason": "passed capability, correctness, and budget gates",
+          "nonFiniteCount": 0,
+          "primaryError": 0.004,
+          "namedErrors": {},
+          "costMs": 1,
+          "score": 0.004
+        },
+        {
+          "candidateId": "astc-4x4",
+          "revision": "p10-astc-4x4",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "texture-compression-astc"
+          ],
+          "missingCapabilities": [
+            "texture-compression-astc"
+          ],
+          "status": "rejected-capability",
+          "reason": "missing required capabilities: texture-compression-astc",
+          "nonFiniteCount": 0,
+          "primaryError": null,
+          "namedErrors": {},
+          "costMs": null,
+          "score": null
+        },
+        {
+          "candidateId": "etc2-rgba8",
+          "revision": "p10-etc2-rgba8",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "texture-compression-etc2"
+          ],
+          "missingCapabilities": [
+            "texture-compression-etc2"
+          ],
+          "status": "rejected-capability",
+          "reason": "missing required capabilities: texture-compression-etc2",
+          "nonFiniteCount": 0,
+          "primaryError": null,
+          "namedErrors": {},
+          "costMs": null,
+          "score": null
+        }
+      ],
+      "selectedId": "bc7",
+      "selectedRevision": "p10-bc7",
+      "rolledBack": false,
+      "rolledBackFrom": [],
+      "decisionReason": "selected 'bc7' (1.000 ms vs LKG 4.000 ms)"
+    },
+    "uncompressedFallback": {
+      "schemaVersion": 1,
+      "algorithm": "gpu-compressed-texture-format",
+      "contractVersion": "P10-v1",
+      "seed": 20261217,
+      "profile": {
+        "backend": "webgl2",
+        "device": "uncompressed-fallback-profile",
+        "features": [
+          "webgl2"
+        ]
+      },
+      "policy": {
+        "maxPrimaryError": 0.02,
+        "maxCostMs": 10
+      },
+      "lastKnownGoodId": "rgba8",
+      "evaluations": [
+        {
+          "candidateId": "rgba8",
+          "revision": "p10-lkg-uncompressed",
+          "isLastKnownGood": true,
+          "requiredCapabilities": [],
+          "missingCapabilities": [],
+          "status": "passed",
+          "reason": "passed capability, correctness, and budget gates",
+          "nonFiniteCount": 0,
+          "primaryError": 0,
+          "namedErrors": {},
+          "costMs": 4,
+          "score": 0
+        },
+        {
+          "candidateId": "bc7",
+          "revision": "p10-bc7",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "texture-compression-bc"
+          ],
+          "missingCapabilities": [
+            "texture-compression-bc"
+          ],
+          "status": "rejected-capability",
+          "reason": "missing required capabilities: texture-compression-bc",
+          "nonFiniteCount": 0,
+          "primaryError": null,
+          "namedErrors": {},
+          "costMs": null,
+          "score": null
+        },
+        {
+          "candidateId": "astc-4x4",
+          "revision": "p10-astc-4x4",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "texture-compression-astc"
+          ],
+          "missingCapabilities": [
+            "texture-compression-astc"
+          ],
+          "status": "rejected-capability",
+          "reason": "missing required capabilities: texture-compression-astc",
+          "nonFiniteCount": 0,
+          "primaryError": null,
+          "namedErrors": {},
+          "costMs": null,
+          "score": null
+        },
+        {
+          "candidateId": "etc2-rgba8",
+          "revision": "p10-etc2-rgba8",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "texture-compression-etc2"
+          ],
+          "missingCapabilities": [
+            "texture-compression-etc2"
+          ],
+          "status": "rejected-capability",
+          "reason": "missing required capabilities: texture-compression-etc2",
+          "nonFiniteCount": 0,
+          "primaryError": null,
+          "namedErrors": {},
+          "costMs": null,
+          "score": null
+        }
+      ],
+      "selectedId": "rgba8",
+      "selectedRevision": "p10-lkg-uncompressed",
+      "rolledBack": false,
+      "rolledBackFrom": [],
+      "decisionReason": "selected lastKnownGood 'rgba8' (no faster eligible candidate)"
+    }
+  },
+  "parity": {
+    "webgl2Bc7VsRgba8": {
+      "activePixels": 65536,
+      "maxDiff": 0,
+      "mae": 0,
+      "exceed10Pct": 0
+    },
+    "webgpuBc7VsRgba8": {
+      "activePixels": 65536,
+      "maxDiff": 0,
+      "mae": 0,
+      "exceed10Pct": 0
+    },
+    "webgpuBc7VsWebgl2Bc7": {
+      "activePixels": 65536,
+      "maxDiff": 0,
+      "mae": 0,
+      "exceed10Pct": 0
+    }
+  }
+}

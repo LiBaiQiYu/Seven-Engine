@@ -169,7 +169,8 @@ export interface RibbonBatch {
   readonly softFadeDistance?: number | undefined;
 }
 
-export type TextureFormat = 'rgba8' | 'rgb8' | 'rgba16f' | 'depth24';
+export type CompressedTextureFormat = 'bc7' | 'astc-4x4' | 'etc2-rgba8';
+export type TextureFormat = 'rgba8' | 'rgb8' | 'rgba16f' | 'depth24' | CompressedTextureFormat;
 export type CubemapFormat = 'rgba8' | 'rgba16f';
 export type TextureFilter = 'nearest' | 'linear' | 'linear-mipmap-linear';
 export type TextureWrap = 'clamp-to-edge' | 'repeat' | 'mirrored-repeat';

@@ -1,5 +1,12 @@
 import { EngineError } from '@ure/core';
-import type { CubemapDesc, GpuMeshDesc, TextureDesc } from '@ure/renderer-core';
+import {
+  type CompressedTextureFormat,
+  type CubemapDesc,
+  type GpuMeshDesc,
+  type TextureDesc,
+  compressedTextureByteLength,
+  isCompressedTextureFormat,
+} from '@ure/renderer-core';
 import { toGlMinFilter, toGlTopology, toGlWrap } from './gl-utils';
 
 export interface GlPrimitiveRecord {
@@ -25,8 +32,43 @@ export interface GlTextureRecord {
   readonly texture: WebGLTexture;
   readonly width: number;
   readonly height: number;
-  readonly format: 'rgba8' | 'rgb8' | 'rgba16f';
+  readonly format: 'rgba8' | 'rgb8' | 'rgba16f' | CompressedTextureFormat;
   readonly mipmapped: boolean;
+}
+
+const GL_COMPRESSED_RGBA_BPTC_UNORM_EXT = 0x8e8c;
+const GL_COMPRESSED_RGBA_ASTC_4x4_KHR = 0x93b0;
+const GL_COMPRESSED_RGBA8_ETC2_EAC = 0x9278;
+
+/** Probe hardware compressed texture capability flags supported by a WebGL2 context (ADR-0095). */
+export function probeWebGL2CompressedFormats(gl: WebGL2RenderingContext): string[] {
+  const features: string[] = [];
+  if (gl.getExtension('EXT_texture_compression_bptc')) features.push('texture-compression-bc');
+  if (gl.getExtension('WEBGL_compressed_texture_astc')) features.push('texture-compression-astc');
+  if (gl.getExtension('WEBGL_compressed_texture_etc')) features.push('texture-compression-etc2');
+  return features;
+}
+
+function resolveGlCompressedInternalFormat(
+  gl: WebGL2RenderingContext,
+  format: CompressedTextureFormat,
+): number {
+  if (format === 'bc7') {
+    if (!gl.getExtension('EXT_texture_compression_bptc')) {
+      throw new RangeError('WebGL2 context does not support EXT_texture_compression_bptc (bc7).');
+    }
+    return GL_COMPRESSED_RGBA_BPTC_UNORM_EXT;
+  }
+  if (format === 'astc-4x4') {
+    if (!gl.getExtension('WEBGL_compressed_texture_astc')) {
+      throw new RangeError('WebGL2 context does not support WEBGL_compressed_texture_astc.');
+    }
+    return GL_COMPRESSED_RGBA_ASTC_4x4_KHR;
+  }
+  if (!gl.getExtension('WEBGL_compressed_texture_etc')) {
+    throw new RangeError('WebGL2 context does not support WEBGL_compressed_texture_etc.');
+  }
+  return GL_COMPRESSED_RGBA8_ETC2_EAC;
 }
 
 export interface GlCubemapRecord {
@@ -174,24 +216,41 @@ export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): 
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
   const format = desc.format ?? 'rgba8';
+  const isCompressed = isCompressedTextureFormat(format);
   const isHalfFloat = format === 'rgba16f';
-  const internalFormat = isHalfFloat ? gl.RGBA16F : format === 'rgb8' ? gl.RGB8 : gl.RGBA8;
-  const glFormat = format === 'rgb8' ? gl.RGB : gl.RGBA;
-  const glType = isHalfFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
 
-  gl.texImage2D(
-    gl.TEXTURE_2D,
-    0,
-    internalFormat,
-    desc.width,
-    desc.height,
-    0,
-    glFormat,
-    glType,
-    desc.data,
-  );
+  if (isCompressed) {
+    const expectedBytes = compressedTextureByteLength(format, desc.width, desc.height);
+    if (!desc.data || desc.data.byteLength !== expectedBytes) {
+      gl.deleteTexture(texture);
+      throw new RangeError(
+        `Compressed texture "${desc.id}" (${format} ${desc.width}x${desc.height}) expects ${expectedBytes} bytes, got ${desc.data?.byteLength ?? 0}.`,
+      );
+    }
+    const internalFormat = resolveGlCompressedInternalFormat(gl, format);
+    const bytes =
+      desc.data instanceof Uint8Array
+        ? desc.data
+        : new Uint8Array(desc.data.buffer, desc.data.byteOffset, desc.data.byteLength);
+    gl.compressedTexImage2D(gl.TEXTURE_2D, 0, internalFormat, desc.width, desc.height, 0, bytes);
+  } else {
+    const internalFormat = isHalfFloat ? gl.RGBA16F : format === 'rgb8' ? gl.RGB8 : gl.RGBA8;
+    const glFormat = format === 'rgb8' ? gl.RGB : gl.RGBA;
+    const glType = isHalfFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      internalFormat,
+      desc.width,
+      desc.height,
+      0,
+      glFormat,
+      glType,
+      desc.data,
+    );
+  }
 
-  const canMipmap = Boolean(desc.generateMipmaps) && !isHalfFloat;
+  const canMipmap = Boolean(desc.generateMipmaps) && !isHalfFloat && !isCompressed;
   const minFilter = desc.minFilter ?? (canMipmap ? 'linear-mipmap-linear' : 'linear');
   const magFilter = desc.magFilter === 'nearest' ? gl.NEAREST : gl.LINEAR;
 
@@ -210,7 +269,7 @@ export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): 
     texture,
     width: desc.width,
     height: desc.height,
-    format: isHalfFloat ? 'rgba16f' : format === 'rgb8' ? 'rgb8' : 'rgba8',
+    format: isCompressed ? format : isHalfFloat ? 'rgba16f' : format === 'rgb8' ? 'rgb8' : 'rgba8',
     mipmapped: canMipmap,
   };
 }
@@ -220,7 +279,7 @@ export function updateGlTexture(
   record: GlTextureRecord,
   data: Uint8Array,
 ): void {
-  if (record.format === 'rgba16f') return;
+  if (record.format === 'rgba16f' || isCompressedTextureFormat(record.format)) return;
   gl.bindTexture(gl.TEXTURE_2D, record.texture);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.texSubImage2D(

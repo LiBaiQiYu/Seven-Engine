@@ -1,6 +1,7 @@
 export {
   BILLBOARD_INSTANCE_FLOATS,
   type BillboardShadingMode,
+  type CompressedTextureFormat,
   type CubemapDesc,
   type CubemapFormat,
   type CubemapHandle,
@@ -322,5 +323,16 @@ export {
   replaySelectionLedger,
   selectBestCandidate,
 } from './candidate-selector';
+export {
+  COMPRESSED_TEXTURE_CAPABILITY,
+  type SelectTextureFormatResult,
+  compressedBlockBytes,
+  compressedTextureByteLength,
+  encodeSolidAstc4x4Block,
+  encodeSolidBc7Block,
+  encodeSolidEtc2Rgba8Block,
+  isCompressedTextureFormat,
+  selectCompressedTextureFormat,
+} from './compressed-texture';
 export { MockRenderBackend, type RecordedDrawCall } from './mock-backend';
 export { RendererModule } from './renderer-module';

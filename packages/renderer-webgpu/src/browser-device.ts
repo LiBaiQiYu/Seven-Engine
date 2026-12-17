@@ -84,10 +84,16 @@ export async function openWebGpuDevice(
   if (!adapter) throw new Error('没有可用的 WebGPU 适配器');
 
   const presentationFormat = gpu.getPreferredCanvasFormat();
-  const request = (source: BrowserAdapterLike) =>
-    timing && source.features?.has('timestamp-query')
-      ? source.requestDevice({ requiredFeatures: ['timestamp-query'] })
+  const request = (source: BrowserAdapterLike) => {
+    const features: string[] = [];
+    if (timing && source.features?.has('timestamp-query')) features.push('timestamp-query');
+    for (const f of ['texture-compression-bc', 'texture-compression-astc', 'texture-compression-etc2']) {
+      if (source.features?.has(f)) features.push(f);
+    }
+    return features.length > 0
+      ? source.requestDevice({ requiredFeatures: features })
       : source.requestDevice();
+  };
 
   let device = await request(adapter);
   if (signal?.aborted) {

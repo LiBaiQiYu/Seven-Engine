@@ -124,7 +124,7 @@ morph target、静态合批 / indirect draw、PBR 缺 sheen/anisotropy/iridescen
 
 ### 3.5 延续项（粒子 demo）
 
-球壳发射、逐粒子各向异性 quad（shader 已支持，只差打包）、prewarm、粒子预设 JSON。均为 `S`，与 WebGPU 主线无关，可随时插入。
+- **已补齐（2026-12-17）**：`@ure/particles` 已落地 **球壳发射（`sphereShell` + `radialVelocity`）**、**逐粒子各向异性 Quad（`minScaleX/maxScaleX/minScaleY/maxScaleY` + 曲线直打 GPU `params.zw`）**、**确定性 Prewarm（`prewarm()` / `prewarmSeconds`）** 与 **声明式粒子预设 JSON（`parseParticlePresetJson` / `instantiateParticlePreset` / 内置 3 层 `createSunPresetJson()`）**。
 
 ---
 

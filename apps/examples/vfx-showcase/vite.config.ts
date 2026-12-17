@@ -16,6 +16,7 @@ export default defineConfig({
       '@ure/geometry': resolve(rootDir, 'packages/geometry/src/index.ts'),
       '@ure/scene': resolve(rootDir, 'packages/scene/src/index.ts'),
       '@ure/camera': resolve(rootDir, 'packages/camera/src/index.ts'),
+      '@ure/particles': resolve(rootDir, 'packages/particles/src/index.ts'),
       '@ure/renderer-core': resolve(rootDir, 'packages/renderer-core/src/index.ts'),
       '@ure/renderer-webgl2': resolve(rootDir, 'packages/renderer-webgl2/src/index.ts'),
       '@ure/renderer-webgpu': resolve(rootDir, 'packages/renderer-webgpu/src/index.ts'),
@@ -31,5 +32,11 @@ export default defineConfig({
     outDir: resolve(appDir, 'dist'),
     emptyOutDir: true,
     target: 'es2022',
+    rollupOptions: {
+      input: {
+        main: resolve(appDir, 'index.html'),
+        sun: resolve(appDir, 'sun.html'),
+      },
+    },
   },
 });

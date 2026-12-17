@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Heliosphere · Seven Engine 粒子太阳</title>
+  </head>
+  <body>
+    <canvas id="sun-canvas"></canvas>
+
+    <header class="telemetry" aria-label="恒星遥测数据">
+      <div class="telemetry-head">
+        <span class="badge" id="backend-badge">BOOTING</span>
+        <span class="title">HELIOSPHERE · SEVEN ENGINE</span>
+      </div>
+      <div class="star-heading">
+        <strong>SOL · 太阳</strong>
+        <span>Surface-Aligned Particle Sun</span>
+      </div>
+      <dl class="metrics">
+        <div>
+          <dt>表面温度</dt>
+          <dd>5,778 K</dd>
+        </div>
+        <div>
+          <dt>表面对流层</dt>
+          <dd>1,600 贴面粒子</dd>
+        </div>
+        <div>
+          <dt>活跃粒子</dt>
+          <dd id="metric-particles">0</dd>
+        </div>
+        <div>
+          <dt>帧率</dt>
+          <dd id="metric-fps">--</dd>
+        </div>
+      </dl>
+    </header>
+
+    <aside class="hint">拖拽环绕 · 滚轮缩放 · 空格键触发日珥脉冲</aside>
+
+    <section class="console" aria-label="太阳参数控制台">
+      <div class="sliders">
+        <label>
+          <span>日珥活跃度 <em id="val-flares">1.00×</em></span>
+          <input id="ctrl-flares" type="range" min="0.2" max="2.5" step="0.05" value="1.0" />
+        </label>
+        <label>
+          <span>日冕光晕 <em id="val-corona">1.00×</em></span>
+          <input id="ctrl-corona" type="range" min="0.2" max="2.0" step="0.05" value="1.0" />
+        </label>
+        <label>
+          <span>表面涌动 <em id="val-swirl">1.00×</em></span>
+          <input id="ctrl-swirl" type="range" min="0.2" max="2.5" step="0.05" value="1.0" />
+        </label>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="btn primary" id="btn-pulse">触发日珥脉冲</button>
+        <button type="button" class="btn" id="btn-export">导出预设 JSON</button>
+        <button type="button" class="btn" id="btn-backend">切换后端</button>
+      </div>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/src/sun-main.ts"></script>
+  </body>
+</html>

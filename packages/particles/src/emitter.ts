@@ -1,6 +1,12 @@
 import { SeededRandom, Vector3, clamp } from '@ure/math';
 import { sampleCurlNoise3D } from './curl-noise';
-import { evaluateColorCurve, evaluateScalarCurve } from './curves';
+import {
+  DEFAULT_COLOR_CURVE,
+  DEFAULT_SIZE_CURVE,
+  evaluateColorCurve,
+  evaluateScalarCurve,
+} from './curves';
+import { type SpawnSampleOut, sampleEmitterShape } from './spawn-shape';
 import {
   type ColorStop,
   type EmitterShape,
@@ -13,18 +19,6 @@ import {
   type ParticleShadingMode,
   type ScalarStop,
 } from './types';
-
-const DEFAULT_COLOR_CURVE: readonly ColorStop[] = [
-  { time: 0, color: { r: 1, g: 0.9, b: 0.6, a: 1 } },
-  { time: 0.6, color: { r: 1, g: 0.45, b: 0.12, a: 0.9 } },
-  { time: 1, color: { r: 0.4, g: 0.1, b: 0.05, a: 0 } },
-];
-
-const DEFAULT_SIZE_CURVE: readonly ScalarStop[] = [
-  { time: 0, value: 0.5 },
-  { time: 0.25, value: 1.0 },
-  { time: 1, value: 0.15 },
-];
 
 /**
  * Zero-GC Structure-of-Arrays (SoA) CPU particle emitter with Swap-and-Pop compaction,
@@ -51,10 +45,16 @@ export class ParticleEmitter {
   public drag: number;
   public minSize: number;
   public maxSize: number;
+  public minScaleX: number;
+  public maxScaleX: number;
+  public minScaleY: number;
+  public maxScaleY: number;
   public minAngularVelocity: number;
   public maxAngularVelocity: number;
   public colorOverLifetime: readonly ColorStop[];
   public sizeOverLifetime: readonly ScalarStop[];
+  public scaleXOverLifetime: readonly ScalarStop[] | null;
+  public scaleYOverLifetime: readonly ScalarStop[] | null;
   public textureTilesX: number;
   public textureTilesY: number;
   public textureAnimCycles: number;
@@ -81,12 +81,23 @@ export class ParticleEmitter {
   private readonly age: Float32Array;
   private readonly lifetime: Float32Array;
   private readonly baseSize: Float32Array;
+  private readonly baseScaleX: Float32Array;
+  private readonly baseScaleY: Float32Array;
+  private readonly normals: Float32Array;
   private readonly rotation: Float32Array;
   private readonly angularVel: Float32Array;
 
   private readonly rng: SeededRandom;
   private readonly scratchExtAcc = new Vector3();
   private readonly scratchCurl = new Vector3();
+  private readonly scratchSpawn: SpawnSampleOut = {
+    ox: 0,
+    oy: 0,
+    oz: 0,
+    dirX: 0,
+    dirY: 1,
+    dirZ: 0,
+  };
   private _activeCount = 0;
   private emissionAccumulator = 0;
   private simClock = 0;
@@ -107,10 +118,16 @@ export class ParticleEmitter {
     this.drag = Math.max(0, config.drag ?? 0.35);
     this.minSize = Math.max(0.01, config.minSize ?? 0.14);
     this.maxSize = Math.max(this.minSize, config.maxSize ?? 0.3);
+    this.minScaleX = Math.max(0.01, config.minScaleX ?? 1);
+    this.maxScaleX = Math.max(this.minScaleX, config.maxScaleX ?? this.minScaleX);
+    this.minScaleY = Math.max(0.01, config.minScaleY ?? 1);
+    this.maxScaleY = Math.max(this.minScaleY, config.maxScaleY ?? this.minScaleY);
     this.minAngularVelocity = config.minAngularVelocity ?? -1.5;
     this.maxAngularVelocity = config.maxAngularVelocity ?? 1.5;
     this.colorOverLifetime = config.colorOverLifetime ?? DEFAULT_COLOR_CURVE;
     this.sizeOverLifetime = config.sizeOverLifetime ?? DEFAULT_SIZE_CURVE;
+    this.scaleXOverLifetime = config.scaleXOverLifetime ?? null;
+    this.scaleYOverLifetime = config.scaleYOverLifetime ?? null;
     this.textureTilesX = Math.max(1, Math.floor(config.textureTilesX ?? 1));
     this.textureTilesY = Math.max(1, Math.floor(config.textureTilesY ?? 1));
     this.textureAnimCycles = Math.max(0.01, config.textureAnimCycles ?? 1);
@@ -139,10 +156,17 @@ export class ParticleEmitter {
     this.age = new Float32Array(cap);
     this.lifetime = new Float32Array(cap);
     this.baseSize = new Float32Array(cap);
+    this.baseScaleX = new Float32Array(cap);
+    this.baseScaleY = new Float32Array(cap);
+    this.normals = new Float32Array(cap * 3);
     this.rotation = new Float32Array(cap);
     this.angularVel = new Float32Array(cap);
     this.instanceBuffer = new Float32Array(cap * PARTICLE_INSTANCE_FLOATS);
     this.velocityBuffer = new Float32Array(cap * 3);
+
+    if (config.prewarmSeconds && config.prewarmSeconds > 0) {
+      this.prewarm(config.prewarmSeconds, config.prewarmStep);
+    }
   }
 
   public get activeCount(): number {
@@ -176,11 +200,34 @@ export class ParticleEmitter {
     return spawned;
   }
 
+  /** Deterministically advance simulation in fixed steps so frame 1 starts in steady state. */
+  public prewarm(
+    durationSeconds: number,
+    stepSeconds: number = 1 / 30,
+    maxAllowed: number = this.capacity,
+  ): void {
+    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return;
+    const step = clamp(Number.isFinite(stepSeconds) ? stepSeconds : 1 / 30, 1 / 240, 0.1);
+    const budget = Math.min(this.capacity, Math.max(0, Math.floor(maxAllowed)));
+    let remaining = durationSeconds;
+    while (remaining > 1e-6) {
+      const dt = Math.min(step, remaining);
+      this.stepSimulation(dt, budget);
+      remaining -= dt;
+    }
+    this.packInstances();
+  }
+
   /** Advance particle simulation by `deltaTime` seconds and update packed GPU `instanceBuffer`. */
   public update(deltaTime: number, maxAllowed: number = this.capacity): void {
     const dt = Math.max(0, Math.min(deltaTime, 0.1));
-    this.simClock += dt;
     const budget = Math.min(this.capacity, Math.max(0, Math.floor(maxAllowed)));
+    this.stepSimulation(dt, budget);
+    this.packInstances();
+  }
+
+  private stepSimulation(dt: number, budget: number): void {
+    this.simClock += dt;
 
     // 1. Spawn new particles continuously if enabled
     if (this.enabled && this.emissionRate > 0 && dt > 0) {
@@ -274,9 +321,6 @@ export class ParticleEmitter {
       this.rotation[i] = (this.rotation[i] ?? 0) + (this.angularVel[i] ?? 0) * dt;
       i++;
     }
-
-    // 3. Pack active particles into contiguous GPU instance buffer
-    this.packInstances();
   }
 
   private packInstances(): void {
@@ -308,53 +352,48 @@ export class ParticleEmitter {
           ? Math.floor(t * this.textureAnimCycles * totalFrames) % totalFrames
           : 0;
 
+      const sx =
+        (this.baseScaleX[i] ?? 1) *
+        (this.scaleXOverLifetime ? evaluateScalarCurve(this.scaleXOverLifetime, t) : 1);
+      const sy =
+        (this.baseScaleY[i] ?? 1) *
+        (this.scaleYOverLifetime ? evaluateScalarCurve(this.scaleYOverLifetime, t) : 1);
       if (stretched) {
         const spd = Math.hypot(vx, vy, vz);
-        out[dst + 10] = 0.36;
-        out[dst + 11] = clamp(1 + spd * (0.35 + this.stretchFactor * 1.4), 1, 5.2);
+        out[dst + 10] = 0.36 * sx;
+        out[dst + 11] = clamp(1 + spd * (0.35 + this.stretchFactor * 1.4), 1, 5.2) * sy;
       } else {
-        out[dst + 10] = 1;
-        out[dst + 11] = 1;
+        out[dst + 10] = sx;
+        out[dst + 11] = sy;
       }
 
       const vDst = i * 3;
-      velOut[vDst] = vx;
-      velOut[vDst + 1] = vy;
-      velOut[vDst + 2] = vz;
+      if (this.billboardMode === 'aligned') {
+        velOut[vDst] = this.normals[vDst] ?? 0;
+        velOut[vDst + 1] = this.normals[vDst + 1] ?? 1;
+        velOut[vDst + 2] = this.normals[vDst + 2] ?? 0;
+      } else {
+        velOut[vDst] = vx;
+        velOut[vDst + 1] = vy;
+        velOut[vDst + 2] = vz;
+      }
     }
   }
 
   private spawnSingle(): void {
     const idx = this._activeCount++;
-    let ox = 0;
-    let oy = 0;
-    let oz = 0;
-    let dirX = this.velocityDirection.x;
-    let dirY = this.velocityDirection.y;
-    let dirZ = this.velocityDirection.z;
-
-    const sh = this.shape;
-    if (sh.kind === 'sphere') {
-      const u = this.rng.nextFloat() * Math.PI * 2;
-      const v = this.rng.nextRange(-1, 1);
-      const r = sh.radius * Math.cbrt(this.rng.nextFloat());
-      const s = Math.sqrt(Math.max(0, 1 - v * v));
-      ox = Math.cos(u) * s * r;
-      oy = v * r;
-      oz = Math.sin(u) * s * r;
-    } else if (sh.kind === 'cone') {
-      const theta = this.rng.nextFloat() * Math.PI * 2;
-      const r = sh.radius * Math.sqrt(this.rng.nextFloat());
-      ox = Math.cos(theta) * r;
-      oz = Math.sin(theta) * r;
-      const tilt = Math.tan(sh.angle) * this.rng.nextFloat();
-      dirX += Math.cos(theta) * tilt;
-      dirZ += Math.sin(theta) * tilt;
-    } else if (sh.kind === 'box') {
-      ox = this.rng.nextRange(-sh.halfExtents.x, sh.halfExtents.x);
-      oy = this.rng.nextRange(-sh.halfExtents.y, sh.halfExtents.y);
-      oz = this.rng.nextRange(-sh.halfExtents.z, sh.halfExtents.z);
-    }
+    const sample = this.scratchSpawn;
+    sampleEmitterShape(
+      this.shape,
+      this.rng,
+      this.velocityDirection.x,
+      this.velocityDirection.y,
+      this.velocityDirection.z,
+      sample,
+    );
+    let dirX = sample.dirX;
+    let dirY = sample.dirY;
+    let dirZ = sample.dirZ;
 
     if (this.velocitySpread > 0) {
       dirX += this.rng.nextRange(-this.velocitySpread, this.velocitySpread);
@@ -365,15 +404,23 @@ export class ParticleEmitter {
     const invLen = len > 1e-6 ? 1 / len : 1;
     const speed = this.rng.nextRange(this.minSpeed, this.maxSpeed);
 
-    this.posX[idx] = this.position.x + ox;
-    this.posY[idx] = this.position.y + oy;
-    this.posZ[idx] = this.position.z + oz;
+    this.posX[idx] = this.position.x + sample.ox;
+    this.posY[idx] = this.position.y + sample.oy;
+    this.posZ[idx] = this.position.z + sample.oz;
+    const nDst = idx * 3;
+    const nLen = Math.hypot(sample.dirX, sample.dirY, sample.dirZ);
+    const invN = nLen > 1e-6 ? 1 / nLen : 1;
+    this.normals[nDst] = sample.dirX * invN;
+    this.normals[nDst + 1] = sample.dirY * invN;
+    this.normals[nDst + 2] = sample.dirZ * invN;
     this.velX[idx] = dirX * invLen * speed;
     this.velY[idx] = dirY * invLen * speed;
     this.velZ[idx] = dirZ * invLen * speed;
     this.age[idx] = 0;
     this.lifetime[idx] = this.rng.nextRange(this.minLifetime, this.maxLifetime);
     this.baseSize[idx] = this.rng.nextRange(this.minSize, this.maxSize);
+    this.baseScaleX[idx] = this.rng.nextRange(this.minScaleX, this.maxScaleX);
+    this.baseScaleY[idx] = this.rng.nextRange(this.minScaleY, this.maxScaleY);
     this.rotation[idx] = this.rng.nextRange(0, Math.PI * 2);
     this.angularVel[idx] = this.rng.nextRange(this.minAngularVelocity, this.maxAngularVelocity);
   }
@@ -390,6 +437,9 @@ export class ParticleEmitter {
     this.age[index] = this.age[last] ?? 0;
     this.lifetime[index] = this.lifetime[last] ?? 1;
     this.baseSize[index] = this.baseSize[last] ?? 0.2;
+    this.baseScaleX[index] = this.baseScaleX[last] ?? 1;
+    this.baseScaleY[index] = this.baseScaleY[last] ?? 1;
+    this.normals.copyWithin(index * 3, last * 3, last * 3 + 3);
     this.rotation[index] = this.rotation[last] ?? 0;
     this.angularVel[index] = this.angularVel[last] ?? 0;
   }

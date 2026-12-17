@@ -72,6 +72,7 @@
     "demo:gi:build": "pnpm --filter @ure/example-gi-taa-showcase build",
     "demo:gi:preview": "pnpm --filter @ure/example-gi-taa-showcase preview",
     "demo:vfx": "pnpm --filter @ure/example-vfx-showcase dev",
+    "demo:sun": "pnpm --filter @ure/example-vfx-showcase dev -- --open /sun.html",
     "demo:vfx:build": "pnpm --filter @ure/example-vfx-showcase build",
     "demo:vfx:preview": "pnpm --filter @ure/example-vfx-showcase preview",
     "demo:nature": "pnpm --filter @ure/example-nature-showcase dev",

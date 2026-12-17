@@ -161,7 +161,7 @@ export class GlBillboardInstancedRenderer {
     gl.uniformMatrix4fv(loc('u_viewMatrix'), false, camera.viewMatrix.elements);
     gl.uniformMatrix4fv(loc('u_viewProjection'), false, camera.viewProjectionMatrix.elements);
     gl.uniform2f(loc('u_tiles'), Math.max(1, batch.tilesX ?? 1), Math.max(1, batch.tilesY ?? 1));
-    gl.uniform1i(loc('u_hasVelocity'), hasVelocity ? 1 : 0);
+    gl.uniform1i(loc('u_hasVelocity'), hasVelocity ? (batch.surfaceAligned ? 2 : 1) : 0);
     gl.uniform1f(loc('u_stretchFactor'), batch.stretchFactor ?? 0.18);
     gl.uniform1i(loc('u_shadingMode'), shadingModeToInt(batch.shadingMode));
     gl.uniform1i(loc('u_premultiplied'), isPremul ? 1 : 0);

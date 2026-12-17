@@ -485,6 +485,9 @@ importers:
       '@ure/math':
         specifier: workspace:*
         version: link:../../../packages/math
+      '@ure/particles':
+        specifier: workspace:*
+        version: link:../../../packages/particles
       '@ure/renderer-core':
         specifier: workspace:*
         version: link:../../../packages/renderer-core

@@ -59,8 +59,10 @@ export class BillboardPass {
     mode: DrawInstancedBillboardsCommand['batch']['blendMode'],
     ribbon: boolean,
     stretched: boolean,
+    aligned: boolean,
   ) {
     const key =
+      (aligned ? 64 : 0) +
       (stretched ? 32 : 0) +
       (ribbon ? 16 : 0) +
       (this.mrt ? 8 : 0) +
@@ -90,7 +92,13 @@ export class BillboardPass {
       layout: 'auto',
       vertex: {
         module,
-        entryPoint: ribbon ? 'vs_ribbon' : stretched ? 'vs_stretched' : 'vs_billboard',
+        entryPoint: ribbon
+          ? 'vs_ribbon'
+          : aligned
+            ? 'vs_aligned'
+            : stretched
+              ? 'vs_stretched'
+              : 'vs_billboard',
         buffers: [
           {
             arrayStride: (ribbon ? RIBBON_VERTEX_FLOATS : BILLBOARD_INSTANCE_FLOATS) * 4,
@@ -148,7 +156,8 @@ export class BillboardPass {
       !ribbon && batch.velocityData && batch.velocityData.length >= n * 3
         ? batch.velocityData
         : null;
-    const pipeline = this.resolve(batch.blendMode, ribbon, !!velocity);
+    const aligned = !ribbon && Boolean(batch.surfaceAligned) && !!velocity;
+    const pipeline = this.resolve(batch.blendMode, ribbon, !!velocity, aligned);
     const texture = ribbon
       ? null
       : ((batch.texture && this.store.textures.get(batch.texture.id)) ??

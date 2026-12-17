@@ -1,6 +1,18 @@
 import { clamp } from '@ure/math';
 import type { ColorStop, ScalarStop } from './types';
 
+export const DEFAULT_COLOR_CURVE: readonly ColorStop[] = [
+  { time: 0, color: { r: 1, g: 0.9, b: 0.6, a: 1 } },
+  { time: 0.6, color: { r: 1, g: 0.45, b: 0.12, a: 0.9 } },
+  { time: 1, color: { r: 0.4, g: 0.1, b: 0.05, a: 0 } },
+];
+
+export const DEFAULT_SIZE_CURVE: readonly ScalarStop[] = [
+  { time: 0, value: 0.5 },
+  { time: 0.25, value: 1.0 },
+  { time: 1, value: 0.15 },
+];
+
 /** Evaluate a sorted `ScalarStop[]` curve at normalized lifetime `t` in `[0, 1]` with zero allocations. */
 export function evaluateScalarCurve(stops: readonly ScalarStop[], t: number): number {
   const n = stops.length;

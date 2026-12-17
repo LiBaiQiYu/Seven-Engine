@@ -7,12 +7,27 @@ import type { ColorLike, Vec3Like, Vector3 } from '@ure/math';
 export const PARTICLE_INSTANCE_FLOATS = 12;
 
 export type ParticleBlendMode = 'additive' | 'alpha' | 'premultiplied';
-export type ParticleBillboardMode = 'camera' | 'stretched';
+export type ParticleBillboardMode = 'camera' | 'stretched' | 'aligned';
 export type ParticleShadingMode = 'standard' | 'fire' | 'smoke' | 'spark' | 'frost' | 'electric';
 
 export type EmitterShape =
   | { readonly kind: 'point' }
-  | { readonly kind: 'sphere'; readonly radius: number }
+  | {
+      readonly kind: 'sphere';
+      readonly radius: number;
+      /** Inner radius ratio in `[0, 1]`: `0` = solid volume (default), `1` = exact surface shell. */
+      readonly radiusRange?: number | undefined;
+      /** Emit initial velocity radially outward from sphere center. */
+      readonly radialVelocity?: boolean | undefined;
+    }
+  | {
+      readonly kind: 'sphereShell';
+      readonly radius: number;
+      /** Optional inward shell thickness in world units (`0` = exact surface shell). */
+      readonly thickness?: number | undefined;
+      /** Emit initial velocity radially outward (default `true` for `sphereShell`). */
+      readonly radialVelocity?: boolean | undefined;
+    }
   | { readonly kind: 'cone'; readonly radius: number; readonly angle: number }
   | { readonly kind: 'box'; readonly halfExtents: Vec3Like };
 
@@ -65,6 +80,15 @@ export interface ParticleEmitterConfig {
   readonly drag?: number | undefined;
   readonly minSize?: number | undefined;
   readonly maxSize?: number | undefined;
+  /** Per-particle horizontal quad scale multiplier range `[minScaleX, maxScaleX]` (default `1`). */
+  readonly minScaleX?: number | undefined;
+  readonly maxScaleX?: number | undefined;
+  /** Per-particle vertical quad scale multiplier range `[minScaleY, maxScaleY]` (default `1`). */
+  readonly minScaleY?: number | undefined;
+  readonly maxScaleY?: number | undefined;
+  /** Optional per-axis anisotropic quad scale curves over normalized lifetime `[0, 1]`. */
+  readonly scaleXOverLifetime?: readonly ScalarStop[] | undefined;
+  readonly scaleYOverLifetime?: readonly ScalarStop[] | undefined;
   readonly minAngularVelocity?: number | undefined;
   readonly maxAngularVelocity?: number | undefined;
   readonly colorOverLifetime?: readonly ColorStop[] | undefined;
@@ -94,5 +118,9 @@ export interface ParticleEmitterConfig {
   readonly bounceRestitution?: number | undefined;
   readonly bounceFriction?: number | undefined;
   readonly seed?: number | undefined;
+  /** Optional prewarm duration in seconds executed automatically on construction (`0` = disabled). */
+  readonly prewarmSeconds?: number | undefined;
+  /** Fixed step size in seconds during prewarm (default `1 / 30`). */
+  readonly prewarmStep?: number | undefined;
   readonly enabled?: boolean | undefined;
 }

@@ -4,6 +4,16 @@ export { evaluateColorCurve, evaluateScalarCurve } from './curves';
 export { ParticleEmitter } from './emitter';
 export { ParticleModule, ParticleSystem } from './particle-system';
 export {
+  type InstantiatePresetOptions,
+  type InstantiatedParticlePreset,
+  type ParticlePresetEmitterJson,
+  type ParticlePresetSetJson,
+  createSunPresetJson,
+  instantiateParticlePreset,
+  parseParticlePresetJson,
+  serializeEmitterConfig,
+} from './preset-json';
+export {
   createAlpineMotesConfig,
   createEmberFountainConfig,
   createParticleSpriteAtlasBytes,

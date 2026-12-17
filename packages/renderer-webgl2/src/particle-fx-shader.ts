@@ -33,7 +33,19 @@ void main() {
   vec3 camUp = vec3(u_viewMatrix[0][1], u_viewMatrix[1][1], u_viewMatrix[2][1]);
 
   vec3 worldPos;
-  if (u_hasVelocity == 1) {
+  if (u_hasVelocity == 2) {
+    float nLen = length(a_instVel);
+    vec3 N = nLen > 1e-4 ? a_instVel / nLen : vec3(0.0, 1.0, 0.0);
+    vec3 ref = abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 T = normalize(cross(ref, N));
+    vec3 B = cross(N, T);
+    float rot = a_instParams.x;
+    float c = cos(rot);
+    float s = sin(rot);
+    vec2 scaled = a_corner * a_instParams.zw * a_instPosSize.w;
+    vec2 rotated = vec2(scaled.x * c - scaled.y * s, scaled.x * s + scaled.y * c);
+    worldPos = a_instPosSize.xyz + T * rotated.x + B * rotated.y;
+  } else if (u_hasVelocity == 1) {
     vec2 velScreen = vec2(dot(a_instVel, camRight), dot(a_instVel, camUp));
     float spdScreen = length(velScreen);
     vec2 axisY = spdScreen > 0.05 ? velScreen / spdScreen : vec2(0.0, 1.0);

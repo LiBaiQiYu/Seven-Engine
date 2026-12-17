@@ -15,6 +15,7 @@
     "@ure/debug": "workspace:*",
     "@ure/geometry": "workspace:*",
     "@ure/math": "workspace:*",
+    "@ure/particles": "workspace:*",
     "@ure/renderer-core": "workspace:*",
     "@ure/renderer-webgl2": "workspace:*",
     "@ure/renderer-webgpu": "workspace:*",

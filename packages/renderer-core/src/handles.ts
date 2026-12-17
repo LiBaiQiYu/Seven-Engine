@@ -143,8 +143,10 @@ export interface InstancedBillboardBatch {
   readonly blendMode?: 'additive' | 'alpha' | 'premultiplied' | undefined;
   /** Stylized procedural particle shading mode (`'standard'` default, ADR-0024). */
   readonly shadingMode?: BillboardShadingMode | undefined;
-  /** Optional contiguous 3D world velocities (`3 floats / instance`) enabling screen-projected stretched billboards. */
+  /** Optional contiguous 3D world velocities (`3 floats / instance`) enabling screen-projected stretched billboards (or surface normals when `surfaceAligned` is true). */
   readonly velocityData?: Float32Array | null | undefined;
+  /** When true, `velocityData` supplies per-particle 3D world normals and quads lie flat in each tangent plane (Babylon `isBillboardBased: false`). */
+  readonly surfaceAligned?: boolean | undefined;
   /** Velocity elongation multiplier when `velocityData` is bound (default `0.18`). */
   readonly stretchFactor?: number | undefined;
   /** Animation clock in seconds driving UV-scroll noise erosion & plasma flicker. */

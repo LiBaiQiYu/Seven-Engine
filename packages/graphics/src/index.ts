@@ -5,6 +5,9 @@ import {
   type SevenGraphics,
   createGraphicsWithBackends,
 } from './session';
+import { assertEnum, assertPlainObject, resolveCanvas } from './validate';
+
+const BACKEND_MODES = ['auto', 'webgpu', 'webgl2'] as const;
 
 export {
   createBoxGeometry as createBox,
@@ -17,6 +20,7 @@ export { Matrix4, Quaternion, Vector3 } from '@ure/math';
 export {
   type ColorInput,
   MeshObject,
+  type MeshObjectOptions,
   type SimpleCameraOptions,
   type SimpleMaterialOptions,
   type Vec3Tuple,
@@ -42,12 +46,14 @@ export interface CreateGraphicsOptions extends GraphicsBaseOptions {
  * Works identically in plain JavaScript (ESM / `<script type="module">`) and TypeScript.
  */
 export async function createGraphics(options: CreateGraphicsOptions): Promise<SevenGraphics> {
-  if (!options || !options.canvas) {
-    throw new TypeError('createGraphics({ canvas }) requires a valid HTMLCanvasElement.');
-  }
-  const mode = options.backend ?? 'auto';
+  assertPlainObject(options, 'createGraphics(options)', '{ canvas: "#app" }');
+  const canvas = resolveCanvas(options.canvas, 'createGraphics({ canvas })');
+  const mode =
+    options.backend !== undefined
+      ? assertEnum(options.backend, BACKEND_MODES, 'createGraphics.backend')
+      : 'auto';
   const gl2 = webgl2CoreBackendCandidate({
-    canvas: options.canvas,
+    canvas,
     contextAttributes: {
       alpha: false,
       antialias: options.antialias ?? true,
@@ -56,9 +62,9 @@ export async function createGraphics(options: CreateGraphicsOptions): Promise<Se
     },
   });
   const gpu = webgpuCoreBackendCandidate({
-    canvas: options.canvas,
+    canvas,
     onError: options.onValidationError,
   });
   const backends = mode === 'webgl2' ? [gl2] : mode === 'webgpu' ? [gpu] : [gpu, gl2];
-  return createGraphicsWithBackends(options, backends);
+  return createGraphicsWithBackends({ ...options, canvas }, backends);
 }

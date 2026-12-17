@@ -1,6 +1,7 @@
 import type { PerspectiveCamera } from '@ure/camera';
 import { Vector3, clamp } from '@ure/math';
 import type { Vec3Tuple } from './helpers';
+import { assertFiniteNumber, assertPlainObject, assertVec3, resolveCanvas } from './validate';
 
 export interface OrbitOptions {
   readonly target?: Vec3Tuple | undefined;
@@ -35,14 +36,35 @@ export class OrbitController {
     camera: PerspectiveCamera,
     options: OrbitOptions = {},
   ) {
-    this.canvas = canvas;
+    this.canvas = resolveCanvas(canvas, 'new OrbitController(canvas, camera)');
+    if (!camera || typeof camera.lookAt !== 'function') {
+      throw new TypeError(
+        'new OrbitController(canvas, camera): camera must be a valid PerspectiveCamera.',
+      );
+    }
+    assertPlainObject(options, 'new OrbitController(..., options)', '{ target: [0, 0, 0] }');
     this.camera = camera;
-    const t = options.target ?? [0, 0, 0];
+    const t =
+      options.target !== undefined ? assertVec3(options.target, 'OrbitOptions.target') : [0, 0, 0];
     this.target = new Vector3(t[0], t[1], t[2]);
-    this.minDistance = options.minDistance ?? 0.5;
-    this.maxDistance = options.maxDistance ?? 100;
-    this.rotateSpeed = options.rotateSpeed ?? 0.007;
-    this.zoomSpeed = options.zoomSpeed ?? 0.0012;
+    this.minDistance =
+      options.minDistance !== undefined
+        ? assertFiniteNumber(options.minDistance, 'OrbitOptions.minDistance', { gt: 0 })
+        : 0.5;
+    this.maxDistance =
+      options.maxDistance !== undefined
+        ? assertFiniteNumber(options.maxDistance, 'OrbitOptions.maxDistance', {
+            min: this.minDistance,
+          })
+        : Math.max(100, this.minDistance);
+    this.rotateSpeed =
+      options.rotateSpeed !== undefined
+        ? assertFiniteNumber(options.rotateSpeed, 'OrbitOptions.rotateSpeed', { gt: 0 })
+        : 0.007;
+    this.zoomSpeed =
+      options.zoomSpeed !== undefined
+        ? assertFiniteNumber(options.zoomSpeed, 'OrbitOptions.zoomSpeed', { gt: 0 })
+        : 0.0012;
 
     const dx = camera.position.x - this.target.x;
     const dy = camera.position.y - this.target.y;

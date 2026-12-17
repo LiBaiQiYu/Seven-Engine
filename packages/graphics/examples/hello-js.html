@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Seven Graphics — Zero-Build Plain JS Starter</title>
+    <style>
+      html,
+      body,
+      #app {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0d121a;
+      }
+      #hud {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: rgba(10, 14, 22, 0.72);
+        color: #e6edf7;
+        font:
+          12px/1.5 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          monospace;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="app"></canvas>
+    <div id="hud">Initializing Seven Graphics...</div>
+    <!-- Zero-build plain JavaScript: run `pnpm build:graphics-sdk` and serve repo root -->
+    <script type="module">
+      import {
+        createBox,
+        createCamera,
+        createGraphics,
+        createMaterial,
+        createPlane,
+        createSphere,
+      } from '../../../dist/graphics-sdk/seven-graphics.min.js';
+
+      const gfx = await createGraphics({
+        canvas: '#app',
+        background: '#0d121a',
+        maxDpr: 2,
+      });
+
+      const camera = createCamera({
+        fov: 45,
+        position: [0, 1.5, 4.2],
+        target: [0, 0.35, 0],
+      });
+      gfx.attachOrbit(camera, { target: [0, 0.35, 0] });
+
+      const gold = createMaterial({ color: '#d49a4a', metallic: 0.88, roughness: 0.22 });
+      const ceramic = createMaterial({ color: '#4c86d6', metallic: 0.05, roughness: 0.32 });
+      const floorMat = createMaterial({ color: '#262d38', metallic: 0.0, roughness: 0.85 });
+
+      const sphere = gfx.createMesh(
+        createSphere({ radius: 0.75, widthSegments: 48, heightSegments: 32 }),
+        gold,
+        {
+          position: [-0.9, 0.75, 0],
+        },
+      );
+      const cube = gfx.createMesh(createBox({ width: 1.1, height: 1.1, depth: 1.1 }), ceramic, {
+        position: [0.95, 0.55, 0],
+      });
+      const floor = gfx.createMesh(createPlane({ width: 10, height: 10 }), floorMat, {
+        position: [0, 0, 0],
+      });
+
+      document.getElementById('hud').textContent =
+        `Seven Graphics · ${gfx.backendId.toUpperCase()} · Drag to orbit, scroll to zoom`;
+
+      gfx.startLoop((dt) => {
+        cube.rotation[1] += dt * 0.65;
+        gfx.render(camera, [floor, sphere, cube]);
+      });
+    </script>
+  </body>
+</html>

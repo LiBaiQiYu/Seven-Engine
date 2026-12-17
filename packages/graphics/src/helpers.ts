@@ -7,7 +7,9 @@ import {
   type MeshHandle,
 } from '@ure/renderer-core';
 
-export type Vec3Tuple = readonly [number, number, number];
+import { type Vec3Tuple, assertFiniteNumber, assertPlainObject, assertVec3 } from './validate';
+
+export type { Vec3Tuple };
 export type ColorInput =
   | string
   | number
@@ -57,15 +59,25 @@ export function parseColor(input: ColorInput): ColorLike {
     throw new TypeError(`Unsupported hex color string "${input}". Use "#rgb" or "#rrggbb".`);
   }
   if (Array.isArray(input)) {
+    if (input.length !== 3 && input.length !== 4) {
+      throw new TypeError(
+        `Invalid array color of length ${input.length}. Pass [r, g, b] or [r, g, b, a].`,
+      );
+    }
     return {
-      r: Number(input[0] ?? 1),
-      g: Number(input[1] ?? 1),
-      b: Number(input[2] ?? 1),
-      a: input.length >= 4 ? Number(input[3] ?? 1) : 1,
+      r: assertFiniteNumber(input[0], 'color[0]', { min: 0 }),
+      g: assertFiniteNumber(input[1], 'color[1]', { min: 0 }),
+      b: assertFiniteNumber(input[2], 'color[2]', { min: 0 }),
+      a: input.length === 4 ? assertFiniteNumber(input[3], 'color[3]', { min: 0, max: 1 }) : 1,
     };
   }
   if (input && typeof input === 'object' && 'r' in input) {
-    return { r: input.r, g: input.g, b: input.b, a: input.a ?? 1 };
+    return {
+      r: assertFiniteNumber(input.r, 'color.r', { min: 0 }),
+      g: assertFiniteNumber(input.g, 'color.g', { min: 0 }),
+      b: assertFiniteNumber(input.b, 'color.b', { min: 0 }),
+      a: input.a !== undefined ? assertFiniteNumber(input.a, 'color.a', { min: 0, max: 1 }) : 1,
+    };
   }
   throw new TypeError('Invalid color input. Pass "#rrggbb", 0xrrggbb, [r,g,b], or { r, g, b }.');
 }
@@ -84,7 +96,21 @@ let nextMatId = 1;
 
 /** Create a PBR `CoreMaterial` with JS-friendly defaults and hex color support. */
 export function createMaterial(options: SimpleMaterialOptions = {}): CoreMaterial {
+  assertPlainObject(
+    options,
+    'createMaterial(options)',
+    '{ color: "#d49a4a", metallic: 0.85, roughness: 0.22 }',
+  );
   const { id, color, emissive, ...rest } = options;
+  if (rest.metallic !== undefined) {
+    assertFiniteNumber(rest.metallic, 'createMaterial.metallic', { min: 0, max: 1 });
+  }
+  if (rest.roughness !== undefined) {
+    assertFiniteNumber(rest.roughness, 'createMaterial.roughness', { min: 0, max: 1 });
+  }
+  if (rest.alphaCutoff !== undefined) {
+    assertFiniteNumber(rest.alphaCutoff, 'createMaterial.alphaCutoff', { min: 0, max: 1 });
+  }
   const resolvedId = id ?? `mat_${nextMatId++}`;
   const baseColor = color !== undefined ? parseColor(color) : { r: 0.85, g: 0.85, b: 0.85, a: 1 };
   const em = emissive !== undefined ? parseColor(emissive) : undefined;
@@ -109,19 +135,47 @@ export interface SimpleCameraOptions {
 
 /** Create a `PerspectiveCamera` with degrees FOV and `[x, y, z]` position/target tuples. */
 export function createCamera(options: SimpleCameraOptions = {}): PerspectiveCamera {
-  const fovRad = (options.fov ?? 45) * DEG_TO_RAD;
+  assertPlainObject(options, 'createCamera(options)', '{ fov: 45, position: [0, 1.4, 3.6] }');
+  const fovDeg =
+    options.fov !== undefined
+      ? assertFiniteNumber(options.fov, 'createCamera.fov', { gt: 0, lt: 180 })
+      : 45;
+  const aspect =
+    options.aspect !== undefined
+      ? assertFiniteNumber(options.aspect, 'createCamera.aspect', { gt: 0 })
+      : 16 / 9;
+  const near =
+    options.near !== undefined
+      ? assertFiniteNumber(options.near, 'createCamera.near', { gt: 0 })
+      : 0.1;
+  const far =
+    options.far !== undefined
+      ? assertFiniteNumber(options.far, 'createCamera.far', { gt: near })
+      : Math.max(200, near + 1);
+  const pos =
+    options.position !== undefined
+      ? assertVec3(options.position, 'createCamera.position')
+      : [0, 1.4, 3.6];
+  const tgt =
+    options.target !== undefined ? assertVec3(options.target, 'createCamera.target') : [0, 0, 0];
+
   const cam = new PerspectiveCamera({
-    fovY: fovRad,
-    aspect: options.aspect ?? 16 / 9,
-    near: options.near ?? 0.1,
-    far: options.far ?? 200,
+    fovY: fovDeg * DEG_TO_RAD,
+    aspect,
+    near,
+    far,
   });
-  const pos = options.position ?? [0, 1.4, 3.6];
-  const tgt = options.target ?? [0, 0, 0];
   cam.position.set(pos[0], pos[1], pos[2]);
   cam.lookAt(new Vector3(tgt[0], tgt[1], tgt[2]));
   cam.updateMatrices();
   return cam;
+}
+
+export interface MeshObjectOptions {
+  readonly position?: Vec3Tuple | undefined;
+  readonly rotation?: Vec3Tuple | undefined;
+  readonly scale?: number | Vec3Tuple | undefined;
+  readonly visible?: boolean | undefined;
 }
 
 /**
@@ -142,32 +196,57 @@ export class MeshObject {
   private readonly tmpScale = new Vector3(1, 1, 1);
   private readonly tmpQuat = new Quaternion();
 
-  public constructor(mesh: MeshHandle, material: CoreMaterial) {
+  public constructor(mesh: MeshHandle, material: CoreMaterial, options?: MeshObjectOptions) {
     if (!mesh || !material) {
       throw new TypeError('MeshObject requires valid (mesh, material) arguments.');
     }
     this.mesh = mesh;
     this.material = material;
+    if (options !== undefined) {
+      assertPlainObject(
+        options,
+        'new MeshObject(mesh, material, options)',
+        '{ position: [0, 1, 0] }',
+      );
+      if (options.position !== undefined) {
+        const p = assertVec3(options.position, 'MeshObject.position');
+        this.position = [p[0], p[1], p[2]];
+      }
+      if (options.rotation !== undefined) {
+        const r = assertVec3(options.rotation, 'MeshObject.rotation');
+        this.rotation = [r[0], r[1], r[2]];
+      }
+      if (options.scale !== undefined) {
+        if (typeof options.scale === 'number') {
+          const s = assertFiniteNumber(options.scale, 'MeshObject.scale');
+          this.scale = [s, s, s];
+        } else {
+          const s = assertVec3(options.scale, 'MeshObject.scale');
+          this.scale = [s[0], s[1], s[2]];
+        }
+      }
+      if (options.visible !== undefined) this.visible = Boolean(options.visible);
+    }
   }
 
   public setPosition(x: number, y: number, z: number): this {
-    this.position[0] = x;
-    this.position[1] = y;
-    this.position[2] = z;
+    this.position[0] = assertFiniteNumber(x, 'setPosition.x');
+    this.position[1] = assertFiniteNumber(y, 'setPosition.y');
+    this.position[2] = assertFiniteNumber(z, 'setPosition.z');
     return this;
   }
 
   public setRotation(rx: number, ry: number, rz: number): this {
-    this.rotation[0] = rx;
-    this.rotation[1] = ry;
-    this.rotation[2] = rz;
+    this.rotation[0] = assertFiniteNumber(rx, 'setRotation.rx');
+    this.rotation[1] = assertFiniteNumber(ry, 'setRotation.ry');
+    this.rotation[2] = assertFiniteNumber(rz, 'setRotation.rz');
     return this;
   }
 
   public setScale(sx: number, sy: number = sx, sz: number = sx): this {
-    this.scale[0] = sx;
-    this.scale[1] = sy;
-    this.scale[2] = sz;
+    this.scale[0] = assertFiniteNumber(sx, 'setScale.sx');
+    this.scale[1] = assertFiniteNumber(sy, 'setScale.sy');
+    this.scale[2] = assertFiniteNumber(sz, 'setScale.sz');
     return this;
   }
 

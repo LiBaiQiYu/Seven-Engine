@@ -4,6 +4,7 @@ import {
   type SevenGraphics,
   createGraphicsWithBackends,
 } from './session';
+import { assertPlainObject, resolveCanvas } from './validate';
 
 export {
   createBoxGeometry as createBox,
@@ -16,6 +17,7 @@ export { Matrix4, Quaternion, Vector3 } from '@ure/math';
 export {
   type ColorInput,
   MeshObject,
+  type MeshObjectOptions,
   type SimpleCameraOptions,
   type SimpleMaterialOptions,
   type Vec3Tuple,
@@ -28,12 +30,11 @@ export { type GraphicsBaseOptions, type LightOptions, SevenGraphics } from './se
 
 /** Ultra-lightweight WebGPU-only entry (~27 KB gzip, zero WebGL2 code in bundle). */
 export async function createWebGPUGraphics(options: GraphicsBaseOptions): Promise<SevenGraphics> {
-  if (!options || !options.canvas) {
-    throw new TypeError('createWebGPUGraphics({ canvas }) requires a valid HTMLCanvasElement.');
-  }
-  return createGraphicsWithBackends(options, [
+  assertPlainObject(options, 'createWebGPUGraphics(options)', '{ canvas: "#app" }');
+  const canvas = resolveCanvas(options.canvas, 'createWebGPUGraphics({ canvas })');
+  return createGraphicsWithBackends({ ...options, canvas }, [
     webgpuCoreBackendCandidate({
-      canvas: options.canvas,
+      canvas,
       onError: options.onValidationError,
     }),
   ]);

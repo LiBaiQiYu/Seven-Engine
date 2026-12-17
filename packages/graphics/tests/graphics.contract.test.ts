@@ -97,6 +97,9 @@ describe('@ure/graphics standalone lightweight library contract (P11 / ADR-0096)
 
     expect(parseColor([0.2, 0.4, 0.6])).toEqual({ r: 0.2, g: 0.4, b: 0.6, a: 1 });
     expect(() => parseColor('not-a-color')).toThrow(/Unsupported hex color/);
+    expect(() => parseColor([0.5] as never)).toThrow(/Invalid array color/);
+    expect(() => parseColor([Number.NaN, 0, 0])).toThrow(/finite number/);
+    expect(() => parseColor({ r: -1, g: 0, b: 0 })).toThrow(/>= 0/);
   });
 
   it('creates materials, cameras, and MeshObjects with zero-matrix-boilerplate ergonomics', () => {
@@ -117,11 +120,47 @@ describe('@ure/graphics standalone lightweight library contract (P11 / ADR-0096)
     expect(m.elements[0]).toBeCloseTo(2, 5);
   });
 
-  it('throws clear runtime TypeError when plain JS callers omit canvas', async () => {
-    await expect(createGraphics({} as never)).rejects.toThrow(/requires a valid HTMLCanvasElement/);
+  it('throws clear runtime errors for invalid plain-JS inputs without relying on TypeScript', async () => {
+    await expect(createGraphics(undefined as never)).rejects.toThrow(/expects an options object/);
+    await expect(createGraphics({} as never)).rejects.toThrow(/requires an HTMLCanvasElement/);
+    await expect(
+      createGraphics({ canvas: { tagName: 'DIV' } as unknown as HTMLCanvasElement }),
+    ).rejects.toThrow(/expected a <canvas> element, got <div>/);
+    const mockCanvas = { width: 320, height: 240 } as unknown as HTMLCanvasElement;
+    await expect(
+      createGraphics({ canvas: mockCanvas, backend: 'vulkan' as never }),
+    ).rejects.toThrow(/createGraphics\.backend must be one of/);
+    await expect(
+      createGraphicsWithBackends({ canvas: mockCanvas, width: -10 }, [makeMockCoreBackend()]),
+    ).rejects.toThrow(/createGraphics\.width must be > 0/);
+    await expect(
+      createGraphicsWithBackends({ canvas: mockCanvas, maxDpr: 0 }, [makeMockCoreBackend()]),
+    ).rejects.toThrow(/createGraphics\.maxDpr must be > 0/);
+    await expect(
+      createGraphicsWithBackends({ canvas: mockCanvas, quality: 'ultra' as never }, [
+        makeMockCoreBackend(),
+      ]),
+    ).rejects.toThrow(/createGraphics\.quality must be one of/);
+
+    expect(() => createMaterial('#fff' as never)).toThrow(/expects an options object/);
+    expect(() => createMaterial({ metallic: 1.5 })).toThrow(/<= 1/);
+    expect(() => createMaterial({ roughness: Number.NaN })).toThrow(/finite number/);
+    expect(() => createCamera({ fov: 180 })).toThrow(/< 180/);
+    expect(() => createCamera({ near: 10, far: 5 })).toThrow(/> 10/);
+    expect(() => createCamera({ position: [1, 2] as never })).toThrow(/3-number array/);
+
+    const failingBackend: CoreBackendCandidate = {
+      id: 'webgpu',
+      create: async () => {
+        throw new Error('navigator.gpu unavailable');
+      },
+    };
+    await expect(
+      createGraphicsWithBackends({ canvas: mockCanvas, autoResize: false }, [failingBackend]),
+    ).rejects.toThrow(/Failed to initialize Seven Graphics.*navigator\.gpu unavailable/);
   });
 
-  it('renders MeshObjects through headless mock backend and disposes cleanly', async () => {
+  it('renders via createMesh one-liner, validates render/light args, and guards use-after-dispose', async () => {
     const mockCanvas = { width: 320, height: 240 } as unknown as HTMLCanvasElement;
     const gfx = await createGraphicsWithBackends(
       { canvas: mockCanvas, width: 320, height: 240, autoResize: false, background: '#101820' },
@@ -131,15 +170,23 @@ describe('@ure/graphics standalone lightweight library contract (P11 / ADR-0096)
     expect(gfx.width).toBe(320);
     expect(gfx.height).toBe(240);
 
-    const mesh = gfx.uploadMesh(createBox({ width: 1, height: 1, depth: 1 }));
     const mat = createMaterial({ id: 'hero-mat', color: '#d49a4a', metallic: 0.8, roughness: 0.2 });
-    const obj = new MeshObject(mesh, mat).setPosition(0, 0.5, 0);
-    const hidden = new MeshObject(mesh, mat);
-    hidden.visible = false;
+    const obj = gfx.createMesh(createBox({ width: 1, height: 1, depth: 1 }), mat, {
+      position: [0, 0.5, 0],
+      scale: 1.5,
+    });
+    const hidden = new MeshObject(obj.mesh, mat, { visible: false });
     const cam = createCamera({ position: [0, 1.5, 3.5] });
+
+    expect(() => gfx.setLight({ direction: [0, 0, 0] })).toThrow(/non-zero vector/);
+    expect(() => gfx.render(cam, obj as never)).toThrow(/items must be an array/);
+    expect(() => gfx.startLoop('not-a-fn' as never)).toThrow(/callback function/);
 
     const stats = gfx.render(cam, [obj, hidden]);
     expect(stats.drawCalls).toBe(1);
+
     gfx.dispose();
+    expect(() => gfx.render(cam, [obj])).toThrow(/has been disposed/);
+    expect(() => gfx.resize(640, 480)).toThrow(/has been disposed/);
   });
 });

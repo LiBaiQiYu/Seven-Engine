@@ -36,6 +36,16 @@ export async function buildGraphicsBundles() {
       entry: 'packages/graphics/src/webgpu.ts',
       fileName: 'seven-graphics-webgpu.min.js',
     },
+    {
+      key: 'ibl',
+      entry: 'packages/graphics/src/ibl.ts',
+      fileName: 'seven-graphics-ibl.min.js',
+    },
+    {
+      key: 'textures',
+      entry: 'packages/graphics/src/textures.ts',
+      fileName: 'seven-graphics-textures.min.js',
+    },
   ];
 
   const stats = {};
@@ -45,6 +55,10 @@ export async function buildGraphicsBundles() {
       root: rootDir,
       logLevel: 'warn',
       resolve: { alias },
+      esbuild: {
+        drop: ['debugger'],
+        legalComments: 'none',
+      },
       build: {
         outDir,
         emptyOutDir: false,

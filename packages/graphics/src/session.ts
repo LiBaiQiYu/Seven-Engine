@@ -1,11 +1,12 @@
 import type { PerspectiveCamera } from '@ure/camera';
-import type { QualityTier, ViewportInput } from '@ure/core';
+import type { QualityTier } from '@ure/core';
 import type { Mesh } from '@ure/geometry';
 import {
   type CoreBackendCandidate,
   type CoreEnvironment,
   type CoreFrameStats,
   type CoreGraphicsSession,
+  type CoreMaterial,
   type CoreRenderItem,
   type CubemapDesc,
   type CubemapHandle,
@@ -14,11 +15,28 @@ import {
   type TextureHandle,
   createCoreGraphicsSession,
 } from '@ure/renderer-core';
-import { type ColorInput, MeshObject, type Vec3Tuple, parseColor } from './helpers';
+import {
+  type ColorInput,
+  type MeshObjectOptions,
+  MeshObject,
+  type Vec3Tuple,
+  parseColor,
+} from './helpers';
 import { OrbitController, type OrbitOptions } from './orbit';
+import {
+  assertEnum,
+  assertFiniteNumber,
+  assertPlainObject,
+  assertVec3,
+  measureCanvas,
+  resolveCanvas,
+} from './validate';
+
+const QUALITY_TIERS = ['performance', 'balanced', 'quality'] as const;
 
 export interface GraphicsBaseOptions {
-  readonly canvas: HTMLCanvasElement;
+  /** Target `<canvas>` element or CSS selector string (e.g. `'#app'`). */
+  readonly canvas: HTMLCanvasElement | string;
   readonly width?: number | undefined;
   readonly height?: number | undefined;
   readonly maxDpr?: number | undefined;
@@ -37,23 +55,6 @@ export interface LightOptions {
   readonly intensity?: number | undefined;
   readonly ambient?: number | undefined;
   readonly castShadow?: boolean | undefined;
-}
-
-function measureCanvas(
-  canvas: HTMLCanvasElement,
-  width?: number,
-  height?: number,
-  maxDpr: number = 2,
-): ViewportInput {
-  const rect =
-    typeof canvas.getBoundingClientRect === 'function' ? canvas.getBoundingClientRect() : null;
-  const logicalWidth = Math.max(1, Math.round(width ?? (rect?.width || canvas.width || 640)));
-  const logicalHeight = Math.max(1, Math.round(height ?? (rect?.height || canvas.height || 360)));
-  const rawDpr =
-    typeof globalThis.devicePixelRatio === 'number' && globalThis.devicePixelRatio > 0
-      ? globalThis.devicePixelRatio
-      : 1;
-  return { logicalWidth, logicalHeight, devicePixelRatio: Math.min(rawDpr, maxDpr) };
 }
 
 /**
@@ -113,49 +114,89 @@ export class SevenGraphics {
     return this.session.viewport.logicalHeight;
   }
 
+  private assertAlive(method: string): void {
+    if (this.disposed) {
+      throw new Error(`SevenGraphics.${method}(): instance has been disposed.`);
+    }
+  }
+
   public setBackground(color: ColorInput): this {
+    this.assertAlive('setBackground');
     const c = parseColor(color);
     Object.assign(this.session.environment.clearColor, c);
     return this;
   }
 
   public setLight(options: LightOptions): this {
+    this.assertAlive('setLight');
+    assertPlainObject(
+      options,
+      'gfx.setLight(options)',
+      '{ direction: [0.5, 0.8, 0.4], intensity: 2.4 }',
+    );
     const env = this.session.environment;
-    if (options.direction) {
-      const [x, y, z] = options.direction;
-      const len = Math.hypot(x, y, z) || 1;
+    if (options.direction !== undefined) {
+      const [x, y, z] = assertVec3(options.direction, 'setLight.direction');
+      const len = Math.hypot(x, y, z);
+      if (len === 0) {
+        throw new RangeError('setLight.direction must be a non-zero vector.');
+      }
       Object.assign(env.sun.direction, { x: x / len, y: y / len, z: z / len });
     }
     if (options.color !== undefined) {
       Object.assign(env.sun.color, parseColor(options.color));
     }
-    if (options.intensity !== undefined) env.sun.intensity = options.intensity;
-    if (options.ambient !== undefined) env.ambient.intensity = options.ambient;
+    if (options.intensity !== undefined) {
+      env.sun.intensity = assertFiniteNumber(options.intensity, 'setLight.intensity', { min: 0 });
+    }
+    if (options.ambient !== undefined) {
+      env.ambient.intensity = assertFiniteNumber(options.ambient, 'setLight.ambient', { min: 0 });
+    }
     if (options.castShadow !== undefined) {
-      env.sun.castShadow = options.castShadow;
-      env.shadows.enabled = options.castShadow;
+      env.sun.castShadow = Boolean(options.castShadow);
+      env.shadows.enabled = Boolean(options.castShadow);
     }
     return this;
   }
 
   public uploadMesh(mesh: Mesh): MeshHandle {
+    this.assertAlive('uploadMesh');
+    if (!mesh || typeof mesh !== 'object') {
+      throw new TypeError(
+        'gfx.uploadMesh(mesh) requires a valid geometry Mesh (e.g. from createBox/createSphere).',
+      );
+    }
     return this.session.uploadMesh(mesh);
   }
 
+  /** Convenience one-liner: upload geometry and wrap it in a positioned `MeshObject`. */
+  public createMesh(mesh: Mesh, material: CoreMaterial, options?: MeshObjectOptions): MeshObject {
+    const handle = this.uploadMesh(mesh);
+    return new MeshObject(handle, material, options);
+  }
+
   public uploadTexture(desc: TextureDesc): TextureHandle {
+    this.assertAlive('uploadTexture');
+    assertPlainObject(desc, 'gfx.uploadTexture(desc)');
     return this.session.uploadTexture(desc);
   }
 
   public uploadCubemap(desc: CubemapDesc): CubemapHandle {
+    this.assertAlive('uploadCubemap');
+    assertPlainObject(desc, 'gfx.uploadCubemap(desc)');
     return this.session.uploadCubemap(desc);
   }
 
   public resize(width?: number, height?: number): void {
+    this.assertAlive('resize');
+    if (width !== undefined) assertFiniteNumber(width, 'gfx.resize.width', { gt: 0 });
+    if (height !== undefined) assertFiniteNumber(height, 'gfx.resize.height', { gt: 0 });
     const vp = measureCanvas(this.canvas, width, height, this.maxDpr);
     this.session.resize(vp);
   }
 
   public attachOrbit(camera: PerspectiveCamera, options?: OrbitOptions): OrbitController {
+    this.assertAlive('attachOrbit');
     const ctrl = new OrbitController(this.canvas, camera, options);
     this.orbits.add(ctrl);
     return ctrl;
@@ -165,6 +206,17 @@ export class SevenGraphics {
     camera: PerspectiveCamera,
     items: readonly (MeshObject | CoreRenderItem)[],
   ): CoreFrameStats {
+    this.assertAlive('render');
+    if (!camera || typeof camera.getViewSnapshot !== 'function') {
+      throw new TypeError(
+        'gfx.render(camera, items): camera must be created with createCamera() or PerspectiveCamera.',
+      );
+    }
+    if (!Array.isArray(items)) {
+      throw new TypeError(
+        'gfx.render(camera, items): items must be an array, e.g. gfx.render(camera, [mesh]).',
+      );
+    }
     camera.setClipDepth(this.session.clipDepth);
     camera.applyViewport(this.session.viewport);
     camera.updateMatrices();
@@ -173,8 +225,12 @@ export class SevenGraphics {
     for (const item of items) {
       if (item instanceof MeshObject) {
         if (item.visible) this.renderBuffer.push(item.toRenderItem());
-      } else {
+      } else if (item && typeof item === 'object') {
         this.renderBuffer.push(item);
+      } else {
+        throw new TypeError(
+          'gfx.render(camera, items): each item must be a MeshObject or CoreRenderItem.',
+        );
       }
     }
     return this.session.render({
@@ -184,6 +240,10 @@ export class SevenGraphics {
   }
 
   public startLoop(onFrame: (dtSeconds: number, elapsedSeconds: number) => void): void {
+    this.assertAlive('startLoop');
+    if (typeof onFrame !== 'function') {
+      throw new TypeError('gfx.startLoop(onFrame): onFrame must be a callback function.');
+    }
     this.stopLoop();
     const startMs = performance.now();
     this.lastTimeMs = startMs;
@@ -222,16 +282,39 @@ export async function createGraphicsWithBackends(
   options: GraphicsBaseOptions,
   backends: readonly CoreBackendCandidate[],
 ): Promise<SevenGraphics> {
-  if (!options || !options.canvas) {
-    throw new TypeError('createGraphics({ canvas }) requires a valid HTMLCanvasElement.');
+  assertPlainObject(options, 'createGraphics(options)', '{ canvas: "#app" }');
+  const canvas = resolveCanvas(options.canvas);
+  if (options.width !== undefined) {
+    assertFiniteNumber(options.width, 'createGraphics.width', { gt: 0 });
   }
-  const maxDpr = options.maxDpr ?? 2;
-  const viewport = measureCanvas(options.canvas, options.width, options.height, maxDpr);
-  const session = await createCoreGraphicsSession({
-    backends,
-    viewport,
-    quality: options.quality ?? 'quality',
-  });
+  if (options.height !== undefined) {
+    assertFiniteNumber(options.height, 'createGraphics.height', { gt: 0 });
+  }
+  const maxDpr =
+    options.maxDpr !== undefined
+      ? assertFiniteNumber(options.maxDpr, 'createGraphics.maxDpr', { gt: 0 })
+      : 2;
+  const quality =
+    options.quality !== undefined
+      ? assertEnum(options.quality, QUALITY_TIERS, 'createGraphics.quality')
+      : 'quality';
+  const viewport = measureCanvas(canvas, options.width, options.height, maxDpr);
+
+  let session: CoreGraphicsSession;
+  try {
+    session = await createCoreGraphicsSession({
+      backends,
+      viewport,
+      quality,
+    });
+  } catch (err) {
+    const names = backends.map((b) => b.id).join(', ') || 'none';
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Failed to initialize Seven Graphics (tried backends: ${names}). ` +
+        `Ensure WebGPU or WebGL2 is enabled in this browser/device. Details: ${detail}`,
+    );
+  }
 
   // Clean, ready-to-shoot studio PBR defaults (ACES + soft sky/ground ambient + directional sun)
   const env = session.environment;
@@ -252,5 +335,5 @@ export async function createGraphicsWithBackends(
   env.postProcess.toneMapping = 'aces';
   env.postProcess.exposure = 1.0;
 
-  return new SevenGraphics(session, options.canvas, maxDpr, options.autoResize ?? true);
+  return new SevenGraphics(session, canvas, maxDpr, options.autoResize ?? true);
 }

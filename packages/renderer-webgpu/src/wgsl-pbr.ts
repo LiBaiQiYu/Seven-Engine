@@ -152,6 +152,22 @@ fn filterDirectRoughness(r:f32,alphaFloor:f32)->f32{
   let delta=max(2.0*alphaFloor-a,0.0);
   return sqrt(a+delta*delta/max(4.0*alphaFloor,a));
 }
+fn rotateEnvY(v:vec3f,a:f32)->vec3f{
+  let c=cos(a); let s=sin(a);
+  return vec3f(c*v.x+s*v.z,v.y,-s*v.x+c*v.z);
+}
+fn evalEnvIrradianceSh(n:vec3f)->vec3f{
+  let c=lights.irradianceSh[0].xyz*0.28209479
+    +lights.irradianceSh[1].xyz*(0.48860251*n.y)
+    +lights.irradianceSh[2].xyz*(0.48860251*n.z)
+    +lights.irradianceSh[3].xyz*(0.48860251*n.x)
+    +lights.irradianceSh[4].xyz*(1.09254843*n.x*n.y)
+    +lights.irradianceSh[5].xyz*(1.09254843*n.y*n.z)
+    +lights.irradianceSh[6].xyz*(0.31539157*(3.0*n.z*n.z-1.0))
+    +lights.irradianceSh[7].xyz*(1.09254843*n.x*n.z)
+    +lights.irradianceSh[8].xyz*(0.54627422*(n.x*n.x-n.y*n.y));
+  return max(c,vec3f(0.0));
+}
 fn shade(pos:vec3f,interpolated:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32,r:f32,ao:f32,geom:vec3f,microShadow:f32,wet:f32,alphaFloor:f32)->vec3f{
   let l=normalize(u.sun.xyz);
   let nv=max(dot(n,v),0.001);
@@ -159,23 +175,47 @@ fn shade(pos:vec3f,interpolated:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32,r:f32
   let sun=u.light.rgb*u.sun.w*microShadow*worldCloudShadow(pos,l)*visibility(pos,select(geom,interpolated,u.shadow.x==1.0),max(dot(geom,l),0.0));
   let directRough=filterDirectRoughness(r, alphaFloor);
   let direct=brdf(n,v,l,base,metal,directRough,sun,f0)+subsurface(n,v,l,sun,base)+dynamicLights(pos,n,v,base,metal,directRough,f0);
-  let fresnel=fresnelSchlickRoughness(nv,f0,r);
-  var irradiance=mix(u.ground.rgb,u.sky.rgb,n.y*0.5+0.5)*u.sky.w;
-  var specScale=u.ground.w;
-  if(lights.grid.w>0.5){
-    let gi=probeGi(pos,n);
-    irradiance=gi.rgb;
-    specScale*=gi.a;
+  var indirect=vec3f(0.0);
+  var specular=vec3f(0.0);
+  if(lights.iblParams.x>0.5){
+    let nRot=rotateEnvY(n,lights.iblParams.z);
+    let rRot=rotateEnvY(reflect(-v,n),lights.iblParams.z);
+    let brdfUv=vec2f(clamp(nv,0.001,0.999),clamp(r,0.001,0.999));
+    let brdfSample=textureSampleLevel(brdfLut,envSampler,brdfUv,0.0).rg;
+    let fss=f0*brdfSample.x+brdfSample.y;
+    let ess=brdfSample.x+brdfSample.y;
+    let ems=max(1.0-ess,0.0);
+    let favg=f0+(vec3f(1.0)-f0)/21.0;
+    let fms=(ess*favg)/max(vec3f(1.0)-favg*ems,vec3f(1e-4));
+    let specWeight=select(fss,fss+fms*ems,lights.iblParams.w>0.5);
+    let prefiltered=textureSampleLevel(envMap,envSampler,rRot,r*lights.iblParams.y).rgb;
+    specular=prefiltered*specWeight*u.ground.w;
+    let irr=select(
+      mix(u.ground.rgb,u.sky.rgb,n.y*0.5+0.5)*u.sky.w,
+      evalEnvIrradianceSh(nRot)*u.sky.w,
+      lights.irradianceSh[0].w>0.5,
+    );
+    let ks=clamp(specWeight,vec3f(0.0),vec3f(1.0));
+    indirect=(vec3f(1.0)-ks)*(1.0-metal)*base*irr;
+  }else{
+    let fresnel=fresnelSchlickRoughness(nv,f0,r);
+    var irradiance=mix(u.ground.rgb,u.sky.rgb,n.y*0.5+0.5)*u.sky.w;
+    var specScale=u.ground.w;
+    if(lights.grid.w>0.5){
+      let gi=probeGi(pos,n);
+      irradiance=gi.rgb;
+      specScale*=gi.a;
+    }
+    let fDiel=fresnelSchlickRoughness(nv,vec3f(0.04),r).r;
+    indirect=(1.0-fDiel)*(1.0-metal)*base*irradiance;
+    let reflected=reflect(-v,n);
+    let hemi=smoothstep(-0.35-r*0.45,0.45+r*0.45,reflected.y);
+    let glow=mix(u.ground.rgb,u.sky.rgb,0.65)*1.15;
+    let band=exp(-abs(reflected.y)*(5.5-r*3.5));
+    let env=mix(mix(u.ground.rgb*0.75,u.sky.rgb*1.2,hemi),glow,band*(1.0-r*0.65)*0.45);
+    let glint=pow(max(dot(reflected,l),0.0),mix(96.0,4.0,r*r))*(1.0-r*0.85)*0.65;
+    specular=fresnel*(env+u.light.rgb*glint)*specScale*mix(1.0,0.32,r*r);
   }
-  let fDiel=fresnelSchlickRoughness(nv,vec3f(0.04),r).r;
-  let indirect=(1.0-fDiel)*(1.0-metal)*base*irradiance;
-  let reflected=reflect(-v,n);
-  let hemi=smoothstep(-0.35-r*0.45,0.45+r*0.45,reflected.y);
-  let glow=mix(u.ground.rgb,u.sky.rgb,0.65)*1.15;
-  let band=exp(-abs(reflected.y)*(5.5-r*3.5));
-  let env=mix(mix(u.ground.rgb*0.75,u.sky.rgb*1.2,hemi),glow,band*(1.0-r*0.65)*0.45);
-  let glint=pow(max(dot(reflected,l),0.0),mix(96.0,4.0,r*r))*(1.0-r*0.85)*0.65;
-  let specular=fresnel*(env+u.light.rgb*glint)*specScale*mix(1.0,0.32,r*r);
   var result=direct+(indirect+specular)*ao;
   if((u32(u.transition.w)&1u)!=0u){result+=styleLight(n,v,l,sun,ao,alphaFloor);}
   return result;

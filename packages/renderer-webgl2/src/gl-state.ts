@@ -1,5 +1,7 @@
 import {
   type ClearOptions,
+  type CubemapDesc,
+  type CubemapHandle,
   type FramebufferCopyOptions,
   type FramebufferDesc,
   type FramebufferHandle,
@@ -12,10 +14,13 @@ import {
   pipelineStatesEqual,
 } from '@ure/renderer-core';
 import {
+  type GlCubemapRecord,
   type GlMeshRecord,
   type GlTextureRecord,
+  createGlCubemap,
   createGlMesh,
   createGlTexture,
+  destroyGlCubemap,
   destroyGlMesh,
   destroyGlTexture,
   updateGlMeshVertices,
@@ -42,6 +47,7 @@ const ZERO_CLEAR_VALUE = new Float32Array([0.0, 0.0, 0.0, 0.0]);
 export class GlStateAndResources {
   public readonly meshes = new Map<string, GlMeshRecord>();
   public readonly textures = new Map<string, GlTextureRecord>();
+  public readonly cubemaps = new Map<string, GlCubemapRecord>();
   public readonly framebuffers = new Map<string, GlFramebufferRecord>();
   public readonly shadowMaps = new Map<string, GlShadowMapRecord>();
 
@@ -62,6 +68,7 @@ export class GlStateAndResources {
   public clearTables(): void {
     this.meshes.clear();
     this.textures.clear();
+    this.cubemaps.clear();
     this.framebuffers.clear();
     this.shadowMaps.clear();
     this.resetCache();
@@ -140,6 +147,25 @@ export class GlStateAndResources {
     if (!record) return;
     if (gl && !contextLost) destroyGlTexture(gl, record);
     this.textures.delete(handle.id);
+  }
+
+  public createCubemap(gl: WebGL2RenderingContext, desc: CubemapDesc): CubemapHandle {
+    const prev = this.cubemaps.get(desc.id);
+    if (prev) destroyGlCubemap(gl, prev);
+    const record = createGlCubemap(gl, desc);
+    this.cubemaps.set(desc.id, record);
+    return { id: desc.id, size: record.size, mipLevels: record.mipLevels };
+  }
+
+  public destroyCubemap(
+    gl: WebGL2RenderingContext | null,
+    contextLost: boolean,
+    handle: CubemapHandle,
+  ): void {
+    const record = this.cubemaps.get(handle.id);
+    if (!record) return;
+    if (gl && !contextLost) destroyGlCubemap(gl, record);
+    this.cubemaps.delete(handle.id);
   }
 
   public createFramebuffer(
@@ -326,6 +352,7 @@ export class GlStateAndResources {
   public disposeAll(gl: WebGL2RenderingContext): void {
     for (const m of this.meshes.values()) destroyGlMesh(gl, m);
     for (const t of this.textures.values()) destroyGlTexture(gl, t);
+    for (const c of this.cubemaps.values()) destroyGlCubemap(gl, c);
     for (const f of this.framebuffers.values()) destroyGlFramebuffer(gl, f);
     for (const s of this.shadowMaps.values()) destroyGlShadowMap(gl, s);
     this.clearTables();

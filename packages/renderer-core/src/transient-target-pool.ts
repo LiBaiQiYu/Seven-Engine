@@ -212,7 +212,7 @@ export function computeTrackerMemoryBytes(
   }
   let textureBytes = poolBytes;
   for (const desc of textures) {
-    const bpp = desc.format === 'rgb8' ? 3 : 4;
+    const bpp = desc.format === 'rgb8' ? 3 : desc.format === 'rgba16f' ? 8 : 4;
     textureBytes += Math.round(desc.width * desc.height * bpp * (desc.generateMipmaps ? 1.33 : 1));
   }
   for (const desc of framebuffers) {

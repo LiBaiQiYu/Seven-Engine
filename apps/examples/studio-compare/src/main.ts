@@ -1,6 +1,6 @@
 import './style.css';
 import { radio, defaults } from './radio';
-import { setup } from './views';
+import { setup, type RadioBackendMode } from './views';
 
 function element<E extends HTMLElement = HTMLElement>(selector: string) {
   const value = document.querySelector<E>(selector);
@@ -23,16 +23,32 @@ function viewport() {
 async function start() {
   const parts = radio(),
     s = { ...defaults };
-  const view = await setup(seven, three, parts, viewport());
+  const queryBackend = new URLSearchParams(location.search).get('backend');
+  const backendMode: RadioBackendMode =
+    queryBackend === 'webgpu' || queryBackend === 'auto' ? queryBackend : 'webgl2';
+  let draw = () => {};
+  const view = await setup(seven, three, parts, viewport(), {
+    backend: backendMode,
+    onStatusChange(ev) {
+      if (ev.state === 'lost' || ev.state === 'recovering') {
+        status.textContent = `${ev.backendId.toUpperCase()} 上下文恢复中…`;
+      } else if (ev.state === 'failed') {
+        status.textContent = '图形上下文恢复失败，请刷新页面';
+      } else if (ev.state === 'ready') {
+        status.textContent = '';
+        draw();
+      }
+    },
+  });
   const count = parts.reduce((n, p) => n + p.geometry.getAttribute('position').count / 3, 0);
   let pending = 0;
-  function draw() {
+  draw = function requestDraw() {
     if (!pending)
       pending = requestAnimationFrame(() => {
         pending = 0;
         view.render(s, input('studio').checked, stage.className);
       });
-  }
+  };
   function resize() {
     const vp = view.resize(viewport());
     element('#res').textContent =

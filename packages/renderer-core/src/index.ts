@@ -1,6 +1,10 @@
 export {
   BILLBOARD_INSTANCE_FLOATS,
   type BillboardShadingMode,
+  type CubemapDesc,
+  type CubemapFormat,
+  type CubemapHandle,
+  type CubemapMipLevel,
   DEBUG_LINE_FLOATS,
   type DebugLinesBatch,
   type DebugViewMode,
@@ -256,5 +260,52 @@ export {
   createFoliageWindParams,
 } from './wind-grass';
 export { ForwardRenderer, RENDERER_TOKEN } from './renderer';
+export { CoreRenderer } from './core-renderer';
+export { createCoreGraphicsSession } from './core-factory';
+export { CoreGraphicsSession } from './core-session';
+export {
+  CoreMaterial,
+  computeCoreShadowMatrix,
+  createCoreEnvironment,
+  createEmptyCoreFrameStats,
+  type CoreBackendAdapter,
+  type CoreBackendAttempt,
+  type CoreBackendCandidate,
+  type CoreDrawPrimitiveCommand,
+  type CoreDrawShadowCommand,
+  type CoreEnvironment,
+  type CoreFrameInput,
+  type CoreFrameStats,
+  type CoreMaterialOptions,
+  type CorePostProcessConfig,
+  type CoreRenderItem,
+  type CoreShadingModel,
+  type CoreShadowConfig,
+  type CreateCoreGraphicsSessionOptions,
+  type ICoreRenderBackend,
+} from './core-types';
+export { createGraphicsSession } from './graphics-factory';
+export { GraphicsSession } from './graphics-session';
+export type {
+  CreateGraphicsSessionOptions,
+  GraphicsAbortSignal,
+  GraphicsBackendAdapter,
+  GraphicsBackendAttempt,
+  GraphicsBackendCandidate,
+  GraphicsFrameInput,
+  GraphicsSessionState,
+  GraphicsStatusEvent,
+} from './graphics-types';
+export {
+  type BakeHdrEnvironmentOptions,
+  type BakedHdrEnvironment,
+  type HdrEnvironmentSource,
+  bakeHdrEnvironment,
+  evaluateIrradianceSh,
+  float16ToFloat32,
+  float32ToFloat16,
+  generateBrdfLut,
+} from './ibl-bake';
+export { createCoastalHdr, createStudioHdr, createWhiteFurnaceHdr } from './ibl-presets';
 export { MockRenderBackend, type RecordedDrawCall } from './mock-backend';
 export { RendererModule } from './renderer-module';

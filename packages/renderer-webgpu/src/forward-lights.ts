@@ -9,7 +9,7 @@ import { GPU_BUFFER_USAGE, type GpuDeviceLike, type GpuTextureViewLike } from '.
 
 // Same four vec4 arrays as the WebGL2 LightsBlock (ADR-0026).
 export class ForwardLights {
-  private readonly data = new Float32Array(4 + 16 * limit + 12);
+  private readonly data = new Float32Array(4 + 16 * limit + 12 + 40);
   private readonly atlas: ProbeAtlas;
   public probeView: GpuTextureViewLike | null = null;
   public dispose() {
@@ -89,6 +89,22 @@ export class ForwardLights {
       } else data[o + 3] = -2;
     }
     this.probeView = this.atlas.sync(environment.gi, data, 4 + 16 * limit);
+    const iblOff = 4 + 16 * limit + 12;
+    const amb = environment.ambient;
+    const hasEnv = Boolean(amb.envMap && amb.brdfLut);
+    data[iblOff] = hasEnv ? 1 : 0;
+    data[iblOff + 1] = amb.envMap ? Math.max(0, amb.envMap.mipLevels - 1) : 0;
+    data[iblOff + 2] = amb.envRotation ?? 0;
+    data[iblOff + 3] = amb.multiScatterEnabled !== false ? 1 : 0;
+    const sh = amb.irradianceSh;
+    const hasSh = Boolean(sh && sh.length >= 27);
+    for (let k = 0; k < 9; k++) {
+      const o = iblOff + 4 + k * 4;
+      data[o] = hasSh ? (sh?.[k * 3] ?? 0) : 0;
+      data[o + 1] = hasSh ? (sh?.[k * 3 + 1] ?? 0) : 0;
+      data[o + 2] = hasSh ? (sh?.[k * 3 + 2] ?? 0) : 0;
+      data[o + 3] = k === 0 && hasSh ? 1 : 0;
+    }
     this.device.queue.writeBuffer(this.buffer, 0, data);
   }
 }

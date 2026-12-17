@@ -1,6 +1,12 @@
 import type { SeascapeConfig, SingularitySkyConfig } from './sky-backdrops';
 import { type ColorLike, Matrix4, type Vec3Like, Vector3 } from '@ure/math';
-import type { DebugViewMode, PostProcessConfig, RefractionConfig, TextureHandle } from './handles';
+import type {
+  CubemapHandle,
+  DebugViewMode,
+  PostProcessConfig,
+  RefractionConfig,
+  TextureHandle,
+} from './handles';
 import { type LightProbeGiConfig, createDefaultLightProbeGiConfig } from './light-probes';
 import { type GtaoConfig, createDefaultGtaoConfig } from './material-stylized';
 import { type SsrConfig, createDefaultSsrConfig } from './ssr-config';
@@ -55,8 +61,18 @@ export interface AmbientLightData {
   readonly skyColor: ColorLike;
   readonly groundColor: ColorLike;
   intensity: number;
-  /** Multiplier for analytic environment IBL specular reflections on metallic/smooth surfaces. */
+  /** Multiplier for environment IBL specular reflections on metallic/smooth surfaces. */
   iblIntensity: number;
+  /** Optional mipmapped GGX prefiltered cubemap; when unset, legacy analytic IBL is used (ADR-0092). */
+  envMap?: CubemapHandle | null | undefined;
+  /** Optional 2D split-sum GGX BRDF LUT (`rgba16f` RG=scale,bias) paired with `envMap`. */
+  brdfLut?: TextureHandle | null | undefined;
+  /** Azimuthal environment rotation around world `+Y` in radians (default `0`). */
+  envRotation?: number | undefined;
+  /** Optional L2 Spherical Harmonics diffuse irradiance (`9 * 3 = 27` floats, pre-divided by `PI`). */
+  irradianceSh?: Float32Array | null | undefined;
+  /** Enable Fdez-Agüera (2019) multi-scattering specular compensation (default `true` when `envMap` is bound). */
+  multiScatterEnabled?: boolean | undefined;
 }
 
 export type ShadowTechnique = 'single-map' | 'csm';

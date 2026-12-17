@@ -20,7 +20,7 @@ it('rebuilds every mip on NPOT updates and reuses the views and bindings', () =>
     if (d.label === 'npot') {
       expect(d.mipLevelCount).toBe(4);
       tex.createView = (options) => {
-        if (options) {
+        if (options && options.baseMipLevel !== undefined) {
           expect(options.mipLevelCount).toBe(1);
           levels.push(options.baseMipLevel);
         }

@@ -1,35 +1,65 @@
 import * as T from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { Engine, LogLevel, type ViewportInput } from '@ure/core';
+import type { ViewportInput } from '@ure/core';
 import { PerspectiveCamera } from '@ure/camera';
 import { Matrix4, Vector3 } from '@ure/math';
 import { Mesh, MeshPrimitive, createInterleavedVertexBuffer } from '@ure/geometry';
-import { RendererModule, RENDERER_TOKEN, Material } from '@ure/renderer-core';
-import { WebGL2BackendModule } from '@ure/renderer-webgl2';
+import {
+  type GraphicsBackendCandidate,
+  type GraphicsSession,
+  type GraphicsStatusEvent,
+  Material,
+  createGraphicsSession,
+} from '@ure/renderer-core';
+import { webgl2BackendCandidate } from '@ure/renderer-webgl2';
+import { webgpuBackendCandidate } from '@ure/renderer-webgpu';
 import { targetY, fov, sky, ground, sun, pose, type Parts, type Settings } from './radio';
 
+export type RadioBackendMode = 'webgl2' | 'webgpu' | 'auto';
+
+export interface RadioSetupOptions {
+  readonly backend?: RadioBackendMode | undefined;
+  readonly onStatusChange?: ((event: GraphicsStatusEvent) => void) | undefined;
+}
+
 const rgb = (c: T.Color) => ({ r: c.r, g: c.g, b: c.b, a: 1 });
+
+function buildBackendCandidates(
+  canvas: HTMLCanvasElement,
+  mode: RadioBackendMode,
+): GraphicsBackendCandidate[] {
+  const glCandidate = webgl2BackendCandidate({
+    canvas,
+    contextAttributes: { alpha: false, antialias: false, depth: true },
+  });
+  const gpuCandidate = webgpuBackendCandidate({ canvas });
+  if (mode === 'webgpu') return [gpuCandidate];
+  if (mode === 'auto') return [gpuCandidate, glCandidate];
+  return [glCandidate];
+}
+
 export async function setup(
   canvas: HTMLCanvasElement,
   reference: HTMLCanvasElement,
   parts: Parts,
   initialViewport: ViewportInput,
+  options: RadioSetupOptions = {},
 ) {
-  const engine = new Engine({
-    config: { logLevel: LogLevel.Warn, qualityTier: 'quality', initialViewport },
+  const mode = options.backend ?? 'webgl2';
+  const session: GraphicsSession = await createGraphicsSession({
+    backends: buildBackendCandidates(canvas, mode),
+    viewport: initialViewport,
+    quality: 'quality',
+    autoRecover: true,
+    onStatusChange: options.onStatusChange,
   });
-  engine
-    .registerModule(
-      new WebGL2BackendModule({
-        canvas,
-        contextAttributes: { alpha: false, antialias: false, depth: true },
-      }),
-    )
-    .registerModule(new RendererModule());
-  await engine.initialize();
-  const renderer = engine.resolve(RENDERER_TOKEN),
-    env = renderer.environment;
-  const camera = new PerspectiveCamera({ fovY: (fov * Math.PI) / 180, near: 0.1, far: 100 });
+  const env = session.environment;
+  const camera = new PerspectiveCamera({
+    fovY: (fov * Math.PI) / 180,
+    near: 0.1,
+    far: 100,
+    clipDepth: session.clipDepth,
+  });
   const aim = new Vector3(0, targetY, 0);
   env.sky.enabled = false;
   Object.assign(env.postProcess, {
@@ -87,7 +117,7 @@ export async function setup(
       g.getAttribute('uv').array,
     );
     const indices = Uint32Array.from({ length: vertices.vertexCount }, (_, i) => i);
-    const mesh = renderer.uploadMesh(
+    const mesh = session.uploadMesh(
       new Mesh(id, id, [new MeshPrimitive({ id, vertices, indices })]),
     );
     const material = new Material({
@@ -121,15 +151,14 @@ export async function setup(
   const body = shell;
   let studio: T.WebGLRenderTarget | undefined;
   function resize(v: ViewportInput) {
-    engine.resizeViewport(v);
-    const vp = engine.getViewport();
+    const vp = session.resize(v);
     camera.applyViewport(vp);
     cam.aspect = vp.physicalWidth / vp.physicalHeight;
     cam.updateProjectionMatrix();
     gl.setSize(vp.physicalWidth, vp.physicalHeight, false);
     return vp;
   }
-  function render(s: Settings, reflections: boolean, mode: string) {
+  function render(s: Settings, reflections: boolean, renderMode: string) {
     const { eye, light } = pose(s, cam.aspect);
     camera.position.set(...eye);
     camera.lookAt(aim);
@@ -156,11 +185,13 @@ export async function setup(
     }
     scene.environment = reflections && studio ? studio.texture : null;
     scene.environmentIntensity = 0.65;
-    if (mode !== 'three')
-      renderer.renderFrame(camera.getViewSnapshot(), engine.getViewport(), items);
-    if (mode !== 'seven') gl.render(scene, cam);
+    if (renderMode !== 'three') {
+      session.render({ camera: camera.getViewSnapshot(), items });
+    }
+    if (renderMode !== 'seven') gl.render(scene, cam);
   }
   return {
+    session,
     resize,
     render,
     dispose() {
@@ -169,7 +200,7 @@ export async function setup(
       direct.shadow.dispose();
       studio?.dispose();
       gl.dispose();
-      engine.dispose();
+      session.dispose();
     },
   };
 }

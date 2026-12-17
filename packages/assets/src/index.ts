@@ -51,5 +51,6 @@ export {
   parseKtx2,
 } from './ktx2-parser';
 
+export { type HdrImageData, encodeHdr, parseHdr } from './hdr-parser';
 export { AssetManager, type AssetManagerStats, type AssetPreloadTask } from './asset-manager';
 export { ASSETS_TOKEN, AssetsModule } from './assets-module';

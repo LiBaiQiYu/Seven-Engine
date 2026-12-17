@@ -1,19 +1,19 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN" data-lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>URE Engine — 浏览器中的实时渲染引擎</title>
+    <title>URE / Seven Engine — 浏览器实时 3D 引擎</title>
     <meta
       name="description"
-      content="URE（Universal Realtime Engine）是一个在浏览器中运行的实时渲染引擎。光照、水体、植被与天气均实时计算，不使用视频或预渲染画面。提供九个可直接访问的场景。"
+      content="URE（Universal Realtime Engine / Seven Engine）是使用 TypeScript 开发的浏览器实时 3D 引擎，提供 WebGL2 与 WebGPU 双后端、21 个核心模块包、独立轻量化图形核心与可复现的图形数学契约测试。"
     />
     <meta name="theme-color" content="#0a0a0c" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="URE Engine — Build worlds. Render reality." />
+    <meta property="og:title" content="URE / Seven Engine — 浏览器实时 3D 引擎" />
     <meta
       property="og:description"
-      content="运行于浏览器的实时渲染引擎。光照、水体、植被与天气均实时计算。"
+      content="使用 TypeScript 开发的浏览器实时 3D 引擎：WebGL2 / WebGPU 双后端、零运行时依赖、92 篇 ADR 与可重放图形契约测试。"
     />
     <meta property="og:image" content="img/scene-seven.webp" />
     <link rel="icon" type="image/png" sizes="64x64" href="img/favicon-64.png" />
@@ -25,33 +25,51 @@
       type="font/woff2"
       crossorigin
     />
-    <link rel="preload" href="fonts/wenkai-sc.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="styles.css?v=6" />
+    <script>
+      (() => {
+        try {
+          const saved = localStorage.getItem('ure-site-lang');
+          if (saved === 'en' || saved === 'zh-CN') {
+            document.documentElement.lang = saved;
+            document.documentElement.dataset.lang = saved;
+          }
+        } catch {}
+      })();
+    </script>
+    <link rel="stylesheet" href="styles.css?v=12" />
   </head>
   <body>
     <div class="grain" aria-hidden="true"></div>
     <div class="progress" aria-hidden="true"><i id="progress"></i></div>
 
     <header class="masthead" id="masthead">
-      <a class="mark" href="#top" aria-label="URE Engine">
-        <img src="img/logo-192.png" alt="" width="26" height="26" />
-        <span class="mark-t"><b>URE</b><i>Engine</i></span>
+      <a class="mark" href="#top" aria-label="URE / Seven Engine">
+        <img src="img/favicon-64.png" alt="" width="26" height="26" decoding="async" />
+        <span class="mark-t"><b>URE</b><i>Seven Engine</i></span>
       </a>
 
       <nav class="nav" aria-label="Sections">
-        <a href="#showcase"><span lang="en">Showcase</span><em lang="zh-CN">场景</em></a>
-        <a href="#engine"><span lang="en">Engine</span><em lang="zh-CN">引擎</em></a>
-        <a href="#structure"><span lang="en">Structure</span><em lang="zh-CN">结构</em></a>
-        <a href="#numbers"><span lang="en">Numbers</span><em lang="zh-CN">数字</em></a>
+        <a href="#showcase"><span lang="en">Scenes</span><span lang="zh-CN">场景</span></a>
+        <a href="#engine"><span lang="en">Engine</span><span lang="zh-CN">引擎</span></a>
+        <a href="#principles"><span lang="en">Principles</span><span lang="zh-CN">原则</span></a>
+        <a href="#structure"><span lang="en">Structure</span><span lang="zh-CN">结构</span></a>
+        <a href="#roadmap"><span lang="en">Roadmap</span><span lang="zh-CN">进展</span></a>
+        <a href="#numbers"><span lang="en">Numbers</span><span lang="zh-CN">数据</span></a>
       </nav>
+
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" data-set-lang="zh-CN" aria-pressed="true">中文</button>
+        <button type="button" data-set-lang="en" aria-pressed="false">EN</button>
+      </div>
 
       <a
         class="source"
         href="https://github.com/LiBaiQiYu/Seven-Engine"
         target="_blank"
         rel="noopener noreferrer"
+        aria-label="Seven Engine on GitHub"
       >
-        <span lang="en">Source</span><em lang="zh-CN">源码</em>
+        <span lang="en">Source</span><span lang="zh-CN">源码</span>
         <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9 9 3M4 3h5v5" /></svg>
       </a>
     </header>
@@ -60,12 +78,9 @@
       <!-- ================================ HERO ================================ -->
       <section class="hero">
         <div class="stage" aria-hidden="true">
-          <img class="plate" src="img/scene-seven.webp" alt="" fetchpriority="high" />
-          <img class="plate" src="img/scene-arena.webp" alt="" />
-          <img class="plate" src="img/scene-sanctuary.webp" alt="" />
-          <img class="plate" src="img/scene-ssr.webp" alt="" />
+          <canvas id="hero-canvas" class="hero-canvas"></canvas>
         </div>
-        <div class="scrim" aria-hidden="true"></div>
+        <div class="scrim scrim-cosmos" aria-hidden="true"></div>
         <div class="frame" aria-hidden="true">
           <span class="tick tl"></span><span class="tick tr"></span>
           <span class="tick bl"></span><span class="tick br"></span>
@@ -76,21 +91,35 @@
             <span class="k-n">01</span>
             <span class="k-rule"></span>
             <span class="k-t" lang="en">Universal Realtime Engine</span>
+            <span class="k-t k-zh" lang="zh-CN">通用实时 3D 引擎</span>
           </p>
 
-          <h1 lang="en">
-            <span class="line"><span>Build worlds.</span></span>
-            <span class="line"><span class="hollow">Render reality.</span></span>
+          <h1>
+            <span class="h1-lang" lang="en">
+              <span class="line"><span>Browser 3D engine.</span></span>
+              <span class="line"><span class="hollow">WebGL2 and WebGPU.</span></span>
+            </span>
+            <span class="h1-lang" lang="zh-CN">
+              <span class="line"><span>浏览器实时 3D 引擎</span></span>
+              <span class="line"><span class="hollow">物理渲染与确定性模拟</span></span>
+            </span>
           </h1>
 
-          <p class="hero-zh" lang="zh-CN">
-            <span>运行于浏览器的实时渲染引擎。</span>
-            <span>光照、水体、植被与天气均实时计算。</span>
+          <p class="hero-lead" lang="en">
+            A TypeScript realtime 3D engine for the browser with WebGL2 and WebGPU backends.
+            Rendering uses physically based models; core algorithms are verified against independent
+            references and hardware measurements.
+          </p>
+          <p class="hero-lead" lang="zh-CN">
+            使用 TypeScript 编写的浏览器实时 3D 引擎，同时提供 WebGL2 与 WebGPU 后端。渲染采用基于物理的光照模型，核心算法通过独立参考与真机数据验证。
           </p>
 
           <div class="acts">
             <a class="btn btn-solid" href="#showcase" data-magnetic>
-              <span lang="en">View demos</span><em lang="zh-CN">查看演示</em>
+              <span lang="en">View scenes</span><span lang="zh-CN">查看场景</span>
+            </a>
+            <a class="btn btn-line" href="#roadmap" data-magnetic>
+              <span lang="en">Roadmap</span><span lang="zh-CN">进展与规划</span>
             </a>
             <a
               class="btn btn-line"
@@ -99,7 +128,7 @@
               rel="noopener noreferrer"
               data-magnetic
             >
-              <span lang="en">View source</span><em lang="zh-CN">查看源码</em>
+              <span lang="en">Source code</span><span lang="zh-CN">查看源码</span>
             </a>
           </div>
         </div>
@@ -107,21 +136,30 @@
         <div class="hero-meta">
           <dl>
             <div>
-              <dt lang="zh-CN">场景</dt>
-              <dd>9</dd>
+              <dt><span lang="en">Core packages</span><span lang="zh-CN">核心模块</span></dt>
+              <dd>21</dd>
             </div>
             <div>
-              <dt lang="zh-CN">渲染后端</dt>
-              <dd>2</dd>
+              <dt><span lang="en">Backends</span><span lang="zh-CN">渲染后端</span></dt>
+              <dd>WebGL2 / WebGPU</dd>
             </div>
             <div>
-              <dt lang="zh-CN">第三方依赖</dt>
+              <dt><span lang="en">Core bundle</span><span lang="zh-CN">轻量化核心</span></dt>
+              <dd>23.2 KB gz</dd>
+            </div>
+            <div>
+              <dt><span lang="en">ADRs</span><span lang="zh-CN">架构决策</span></dt>
+              <dd>92</dd>
+            </div>
+            <div>
+              <dt><span lang="en">Runtime deps</span><span lang="zh-CN">第三方依赖</span></dt>
               <dd>0</dd>
             </div>
           </dl>
           <p class="hero-cap" aria-hidden="true">
-            <span class="dot"></span><span lang="en">Live captures</span
-            ><em lang="zh-CN">真实截图</em>
+            <span class="dot"></span>
+            <span lang="en">Realtime gravitational lens</span>
+            <span lang="zh-CN">实时引力透镜</span>
           </p>
         </div>
       </section>
@@ -131,13 +169,29 @@
         <div class="wrap">
           <header class="sec-head">
             <p class="kicker">
-              <span class="k-n">02</span><span class="k-rule"></span
-              ><span class="k-t" lang="en">Showcase</span><em class="k-zh" lang="zh-CN">场景</em>
+              <span class="k-n">02</span><span class="k-rule"></span>
+              <span class="k-t" lang="en">Scenes</span>
+              <span class="k-t k-zh" lang="zh-CN">场景</span>
             </p>
             <div class="sec-head-row">
-              <h2 lang="en">Nine scenes.<br /><span class="hollow">Rendered live.</span></h2>
-              <p class="sec-sub" lang="zh-CN">
-                九个可直接访问的场景，全部由浏览器实时渲染，不含视频，亦非预录画面。
+              <h2>
+                <span lang="en"
+                  >Nine realtime scenes.<br /><span class="hollow">No prerendered video.</span></span
+                >
+                <span lang="zh-CN"
+                  >九个实时运行场景<br /><span class="hollow">无视频与预渲染画面</span></span
+                >
+              </h2>
+              <p class="sec-sub">
+                <span lang="en"
+                  >All nine demos are deployed on Cloudflare Pages and can switch backends with
+                  <code>?backend=webgpu</code>. The repository also includes the four-way Graphics
+                  Lab and the five-chapter interactive Pelican Ride example.</span
+                >
+                <span lang="zh-CN"
+                  >九个示例均部署于 Cloudflare Pages，可通过 <code>?backend=webgpu</code>
+                  切换后端。仓库另含四路对照 Graphics Lab 与五章交互示例「鹈鹕骑行」。</span
+                >
               </p>
             </div>
           </header>
@@ -152,11 +206,13 @@
               <img
                 src="img/arena.webp"
                 alt="高阶竞技场：夜间岛屿场景，可见紫色传送门与火光"
-                fetchpriority="high"
+                loading="lazy"
+                decoding="async"
               />
               <span class="tile-n">01</span>
               <span class="tile-cap">
-                <b lang="en">Elevation Arena</b><em lang="zh-CN">高阶竞技场</em>
+                <b lang="en">Elevation Arena</b>
+                <b lang="zh-CN">高阶竞技场</b>
               </span>
               <span class="tile-go" aria-hidden="true">
                 <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
@@ -169,10 +225,16 @@
               target="_blank"
               rel="noopener noreferrer"
             >
-              <img src="img/seven-world.webp" alt="第七世界：河道上的石桥与对局中的英雄" loading="lazy" />
+              <img
+                src="img/seven-world.webp"
+                alt="第七世界：河道上的石桥与对局中的英雄"
+                loading="lazy"
+                decoding="async"
+              />
               <span class="tile-n">02</span>
               <span class="tile-cap">
-                <b lang="en">The Seven World</b><em lang="zh-CN">第七世界</em>
+                <b lang="en">The Seven World</b>
+                <b lang="zh-CN">第七世界</b>
               </span>
               <span class="tile-go" aria-hidden="true">
                 <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
@@ -189,10 +251,12 @@
                 src="img/atmosphere.webp"
                 alt="日光圣所：石柱间斜射的光束"
                 loading="lazy"
+                decoding="async"
               />
               <span class="tile-n">03</span>
               <span class="tile-cap">
-                <b lang="en">Sunlit Sanctuary</b><em lang="zh-CN">日光圣所</em>
+                <b lang="en">Sunlit Sanctuary</b>
+                <b lang="zh-CN">日光圣所</b>
               </span>
               <span class="tile-go" aria-hidden="true">
                 <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
@@ -205,10 +269,16 @@
               target="_blank"
               rel="noopener noreferrer"
             >
-              <img src="img/ssr.webp" alt="镜面房间：湿滑地面的镜面反射" loading="lazy" />
+              <img
+                src="img/ssr.webp"
+                alt="镜面房间：湿滑地面的镜面反射"
+                loading="lazy"
+                decoding="async"
+              />
               <span class="tile-n">04</span>
               <span class="tile-cap">
-                <b lang="en">Mirror Room</b><em lang="zh-CN">镜面房间</em>
+                <b lang="en">Mirror Room</b>
+                <b lang="zh-CN">镜面房间</b>
               </span>
               <span class="tile-go" aria-hidden="true">
                 <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
@@ -221,10 +291,16 @@
               target="_blank"
               rel="noopener noreferrer"
             >
-              <img src="img/gi-taa.webp" alt="间接光：红绿墙面之间的漫反射" loading="lazy" />
+              <img
+                src="img/gi-taa.webp"
+                alt="间接光：红绿墙面之间的漫反射"
+                loading="lazy"
+                decoding="async"
+              />
               <span class="tile-n">05</span>
               <span class="tile-cap">
-                <b lang="en">Bounce Light</b><em lang="zh-CN">间接光</em>
+                <b lang="en">Bounce Light</b>
+                <b lang="zh-CN">间接光</b>
               </span>
               <span class="tile-go" aria-hidden="true">
                 <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
@@ -237,10 +313,16 @@
               target="_blank"
               rel="noopener noreferrer"
             >
-              <img src="img/fluid-ocean.webp" alt="开阔水面：日光下的波浪与岸边泡沫" loading="lazy" />
+              <img
+                src="img/fluid-ocean.webp"
+                alt="开阔水面：日光下的波浪与岸边泡沫"
+                loading="lazy"
+                decoding="async"
+              />
               <span class="tile-n">06</span>
               <span class="tile-cap">
-                <b lang="en">Open Water</b><em lang="zh-CN">开阔水面</em>
+                <b lang="en">Open Water</b>
+                <b lang="zh-CN">开阔水面</b>
               </span>
               <span class="tile-go" aria-hidden="true">
                 <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
@@ -253,10 +335,16 @@
               target="_blank"
               rel="noopener noreferrer"
             >
-              <img src="img/nature.webp" alt="风与草地：被风吹动的草地与树木" loading="lazy" />
+              <img
+                src="img/nature.webp"
+                alt="风与草地：被风吹动的草地与树木"
+                loading="lazy"
+                decoding="async"
+              />
               <span class="tile-n">07</span>
               <span class="tile-cap">
-                <b lang="en">Wind &amp; Grass</b><em lang="zh-CN">风与草地</em>
+                <b lang="en">Wind &amp; Grass</b>
+                <b lang="zh-CN">风与草地</b>
               </span>
               <span class="tile-go" aria-hidden="true">
                 <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
@@ -269,10 +357,16 @@
               target="_blank"
               rel="noopener noreferrer"
             >
-              <img src="img/vfx.webp" alt="特效工坊：发光传送门与漂浮光点" loading="lazy" />
+              <img
+                src="img/vfx.webp"
+                alt="特效工坊：发光传送门与漂浮光点"
+                loading="lazy"
+                decoding="async"
+              />
               <span class="tile-n">08</span>
               <span class="tile-cap">
-                <b lang="en">Special Effects</b><em lang="zh-CN">特效工坊</em>
+                <b lang="en">Special Effects</b>
+                <b lang="zh-CN">特效工坊</b>
               </span>
               <span class="tile-go" aria-hidden="true">
                 <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
@@ -285,10 +379,16 @@
               target="_blank"
               rel="noopener noreferrer"
             >
-              <img src="img/playground.webp" alt="实验台：压力测试与实时数据面板" loading="lazy" />
+              <img
+                src="img/playground.webp"
+                alt="实验台：压力测试与实时数据面板"
+                loading="lazy"
+                decoding="async"
+              />
               <span class="tile-n">09</span>
               <span class="tile-cap">
-                <b lang="en">Playground</b><em lang="zh-CN">实验台</em>
+                <b lang="en">Playground</b>
+                <b lang="zh-CN">实验台</b>
               </span>
               <span class="tile-go" aria-hidden="true">
                 <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
@@ -303,13 +403,27 @@
         <div class="wrap">
           <header class="sec-head">
             <p class="kicker">
-              <span class="k-n">03</span><span class="k-rule"></span
-              ><span class="k-t" lang="en">Engine</span><em class="k-zh" lang="zh-CN">引擎</em>
+              <span class="k-n">03</span><span class="k-rule"></span>
+              <span class="k-t" lang="en">Engine</span>
+              <span class="k-t k-zh" lang="zh-CN">引擎</span>
             </p>
             <div class="sec-head-row">
-              <h2 lang="en">Light, water, wind.<br /><span class="hollow">All computed.</span></h2>
-              <p class="sec-sub" lang="zh-CN">
-                画面中的每一帧均由实时计算生成，而非预先绘制，因此可随时间与视角连续变化。
+              <h2>
+                <span lang="en"
+                  >Physically based rendering.<br /><span class="hollow">Two backends.</span></span
+                >
+                <span lang="zh-CN"
+                  >基于物理的渲染<br /><span class="hollow">双后端实现</span></span
+                >
+              </h2>
+              <p class="sec-sub">
+                <span lang="en"
+                  >Rendering accuracy, a standalone graphics core, and the simulation foundation are
+                  provided as measurable, replaceable engineering assets.</span
+                >
+                <span lang="zh-CN"
+                  >渲染精度、独立图形核心与实时模拟底座均以可测量、可替换的工程资产形式提供。</span
+                >
               </p>
             </div>
           </header>
@@ -317,26 +431,167 @@
           <ol class="promises">
             <li>
               <span class="pr-n">i</span>
-              <h3 lang="zh-CN">光影关系自动生成</h3>
-              <p class="pr-en" lang="en">Light is computed, not painted.</p>
-              <p class="pr-zh" lang="zh-CN">
-                日光投射阴影，墙角自然形成暗部，水面映出对岸的霓虹。无需逐盏布置灯光，遮挡与反射关系由引擎求解。
+              <h3>
+                <span lang="en">Physically based lighting and energy conservation</span>
+                <span lang="zh-CN">物理光照与能量补偿</span>
+              </h3>
+              <p class="pr-body" lang="en">
+                Direct and environment lighting use GGX distributions, correlated Smith visibility,
+                and the glTF 2.0 dielectric mixing model. HDR environments are computed from
+                <code>.hdr</code> cubemap prefiltering, L2 spherical-harmonic diffuse irradiance, and
+                Fdez-Agüera multiscatter compensation. All ten core graphics algorithms (G001–G010)
+                are compared point by point with independent Float64 references.
+              </p>
+              <p class="pr-body" lang="zh-CN">
+                直接光与环境光采用 GGX 分布、高度相关 Smith 可见性与 glTF 2.0
+                电介质混合模型。HDR 环境通过 <code>.hdr</code> 立方体贴图预过滤、L2
+                球谐漫反射与 Fdez-Agüera 多次散射补偿计算。十项核心图形算法（G001–G010）均与独立
+                Float64 参考逐点比对。
               </p>
             </li>
             <li>
               <span class="pr-n">ii</span>
-              <h3 lang="zh-CN">场景持续演化</h3>
-              <p class="pr-en" lang="en">The scene keeps evolving.</p>
-              <p class="pr-zh" lang="zh-CN">
-                风推动草地与树木，布料随之摆动，海面持续起伏，云层自行漂移。这些不是循环播放的动画，而是同一套风场驱动的连续模拟。
+              <h3>
+                <span lang="en">Full engine and standalone lightweight core</span>
+                <span lang="zh-CN">完整引擎与独立轻量化核心</span>
+              </h3>
+              <p class="pr-body" lang="en">
+                The full engine includes ECS, physics, terrain, water, animation, navigation, and
+                audio modules. Seven Graphics Core can create, render, recover, and dispose standalone
+                WebGL2 and WebGPU sessions without an Engine instance. The minimal PBR cube in Core
+                WebGL2 is 23.2 KB (gzip-9).
+              </p>
+              <p class="pr-body" lang="zh-CN">
+                完整引擎包含 ECS、物理、地形、水体、动画、导航与音频模块。Seven Graphics Core
+                可在不创建 Engine 实例的情况下独立完成 WebGL2 与 WebGPU
+                会话的创建、绘制、设备恢复与释放。最小 PBR 立方体的 Core WebGL2 包体为 23.2
+                KB（gzip-9）。
               </p>
             </li>
             <li>
               <span class="pr-n">iii</span>
-              <h3 lang="zh-CN">打开浏览器即可运行</h3>
-              <p class="pr-en" lang="en">Runs in the browser.</p>
-              <p class="pr-zh" lang="zh-CN">
-                无需下载或安装，通过链接直接访问。桌面与移动设备均可运行。
+              <h3>
+                <span lang="en">Dynamic environment and deterministic simulation</span>
+                <span lang="zh-CN">动态生态与确定性模拟</span>
+              </h3>
+              <p class="pr-body" lang="en">
+                A shared wind field drives interactive grass, tree canopies, PBD cloth, and water.
+                The physics pipeline and sparse-set ECS are replaceable. All non-GPU simulation can
+                run deterministically in Node with an injected clock and random seed.
+              </p>
+              <p class="pr-body" lang="zh-CN">
+                统一风场驱动交互草地、树冠、PBD
+                布料与海面；物理管线与稀疏集 ECS 均可替换。所有非 GPU
+                模拟支持注入时钟与随机种子，可在 Node 无头环境中确定性重放。
+              </p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- ============================ PRINCIPLES ============================== -->
+      <section class="principles" id="principles">
+        <div class="wrap">
+          <header class="sec-head">
+            <p class="kicker">
+              <span class="k-n">04</span><span class="k-rule"></span>
+              <span class="k-t" lang="en">Engineering Principles</span>
+              <span class="k-t k-zh" lang="zh-CN">工程原则</span>
+            </p>
+            <div class="sec-head-row">
+              <h2>
+                <span lang="en"
+                  >Designed for repeatable change.<br /><span class="hollow"
+                    >Checked by tooling.</span
+                  ></span
+                >
+                <span lang="zh-CN"
+                  >面向可重复变更<br /><span class="hollow">由工具链持续检查</span></span
+                >
+              </h2>
+              <p class="sec-sub">
+                <span lang="en"
+                  >Architecture boundaries, design records, and acceptance criteria are stored in
+                  executable form in the repository. Developers and automation tools modify, verify,
+                  and hand off work under the same rules.</span
+                >
+                <span lang="zh-CN"
+                  >引擎的架构边界、设计记录与验收标准以可执行形式保存在仓库中。开发者与自动化工具依据同一套规则修改代码、验证结果并完成交接。</span
+                >
+              </p>
+            </div>
+          </header>
+
+          <ol class="pillars">
+            <li>
+              <span class="pr-n">a / 01</span>
+              <h3>
+                <span lang="en">Machine-checked architecture rules</span>
+                <span lang="zh-CN">可检查的架构约束</span>
+              </h3>
+              <p class="pr-body" lang="en">
+                All 21 <code>@ure/*</code> packages follow a one-way dependency allowlist.
+                Cross-package deep imports, mutable global singletons, <code>any</code>, and
+                <code>@ts-ignore</code> are rejected by <code>check:arch</code>; file size and
+                package boundaries are checked against explicit thresholds.
+              </p>
+              <p class="pr-body" lang="zh-CN">
+                21 个 <code>@ure/*</code> 包遵循单向依赖白名单。跨包深层导入、全局可变单例、<code
+                  >any</code
+                >
+                与 <code>@ts-ignore</code> 会被 <code>check:arch</code>
+                拒绝；单文件规模与包边界设有明确阈值。
+              </p>
+            </li>
+            <li>
+              <span class="pr-n">b / 02</span>
+              <h3>
+                <span lang="en">Traceable design and handoff records</span>
+                <span lang="zh-CN">可追溯的设计与交接记录</span>
+              </h3>
+              <p class="pr-body" lang="en">
+                92 ADRs record interfaces, responsibilities, and key trade-offs.
+                <code>engine-tasks.json</code> stores task status, acceptance criteria, and evidence
+                links. <code>HANDOFF.md</code> summarizes the current baseline, verification
+                commands, and open items.
+              </p>
+              <p class="pr-body" lang="zh-CN">
+                92 篇 ADR 记录接口、职责与关键取舍。<code>engine-tasks.json</code>
+                保存任务状态、验收条件与证据链接，<code>HANDOFF.md</code>
+                汇总当前基线、验证命令与未完成事项。
+              </p>
+            </li>
+            <li>
+              <span class="pr-n">c / 03</span>
+              <h3>
+                <span lang="en">Contracts, counterexamples and hardware evidence</span>
+                <span lang="zh-CN">契约、反例与硬件证据</span>
+              </h3>
+              <p class="pr-body" lang="en">
+                Mathematical models, shader compilation, and hardware execution are verified
+                separately. Each graphics capability retains an independent reference, hardware
+                readback data, and historical failure cases. Capabilities without target-device
+                evidence are not marked as verified.
+              </p>
+              <p class="pr-body" lang="zh-CN">
+                数学模型、着色器编译与硬件执行分层验证。每项图形能力保留独立参考、真机读回数据与历史失败用例；缺少目标设备证据的能力不会标记为已验证。
+              </p>
+            </li>
+            <li>
+              <span class="pr-n">d / 04</span>
+              <h3>
+                <span lang="en">Reproducible and reversible change</span>
+                <span lang="zh-CN">可复现与可回退的演进</span>
+              </h3>
+              <p class="pr-body" lang="en">
+                Non-GPU logic can be replayed deterministically in Node with an injected clock and
+                random seed. Each change provides a rollback path. Decisions affecting public
+                interfaces, storage layouts, or backend boundaries are recorded in an ADR before
+                implementation and verification.
+              </p>
+              <p class="pr-body" lang="zh-CN">
+                非 GPU 逻辑可在 Node 中通过注入时钟与随机种子确定性重放。每项变更提供回退路径；涉及公共接口、存储布局或后端边界的决策先写入
+                ADR，再实施与验证。
               </p>
             </li>
           </ol>
@@ -348,13 +603,27 @@
         <div class="wrap">
           <header class="sec-head">
             <p class="kicker">
-              <span class="k-n">04</span><span class="k-rule"></span
-              ><span class="k-t" lang="en">Structure</span><em class="k-zh" lang="zh-CN">结构</em>
+              <span class="k-n">05</span><span class="k-rule"></span>
+              <span class="k-t" lang="en">Structure</span>
+              <span class="k-t k-zh" lang="zh-CN">结构</span>
             </p>
             <div class="sec-head-row">
-              <h2 lang="en">Five layers.<br /><span class="hollow">One direction.</span></h2>
-              <p class="sec-sub" lang="zh-CN">
-                对外只暴露一层接口，内部划分为五层。每一层仅依赖其正下方的一层，因此任一层均可整体替换，上层不受影响。
+              <h2>
+                <span lang="en"
+                  >Five layers.<br /><span class="hollow">One dependency direction.</span></span
+                >
+                <span lang="zh-CN">五层结构<br /><span class="hollow">依赖单向</span></span>
+              </h2>
+              <p class="sec-sub">
+                <span lang="en"
+                  >21 independent packages are organized into five layers and communicate only
+                  through typed <code>ModuleToken</code> contracts and stable public interfaces.
+                  Each layer can be tested, replaced, or upgraded independently.</span
+                >
+                <span lang="zh-CN"
+                  >21 个独立包按五层组织，仅通过强类型 <code>ModuleToken</code>
+                  与公共契约交互。每层均可独立测试、升级或替换。</span
+                >
               </p>
             </div>
           </header>
@@ -362,32 +631,260 @@
           <div class="bands">
             <div class="band">
               <span class="band-n">5</span>
-              <span class="band-name"><b lang="zh-CN">应用</b><em lang="en">Apps</em></span>
-              <p lang="zh-CN">九个场景。用户所见画面由这一层调度。</p>
+              <span class="band-name">
+                <b lang="en">Apps and Lab</b>
+                <b lang="zh-CN">应用与实验台</b>
+              </span>
+              <p lang="en">
+                Nine deployed realtime scenes, the five-chapter interactive Pelican Ride example,
+                and the four-way Graphics Lab.
+              </p>
+              <p lang="zh-CN">9 个线上实时场景、五章交互示例「鹈鹕骑行」，以及四路同步对照 Graphics Lab。</p>
             </div>
             <div class="band">
               <span class="band-n">4</span>
-              <span class="band-name"><b lang="zh-CN">渲染</b><em lang="en">Rendering</em></span>
-              <p lang="zh-CN">将三维场景绘制为图像：光照、阴影、反射与色彩。</p>
+              <span class="band-name">
+                <b lang="en">Graphics layer</b>
+                <b lang="zh-CN">双端图形层</b>
+              </span>
+              <p lang="en">
+                <code>@ure/renderer-core</code> defines the shared interfaces, implemented by
+                WebGL2 and WebGPU backends. Both the full engine and the lightweight Core Profile
+                support automatic resource recovery after context or device loss.
+              </p>
+              <p lang="zh-CN">
+                <code>@ure/renderer-core</code> 定义统一接口，由 WebGL2 与 WebGPU
+                后端分别实现。完整引擎与独立轻量化 Core Profile
+                均支持上下文或设备丢失后的资源自动重建。
+              </p>
             </div>
             <div class="band">
               <span class="band-n">3</span>
-              <span class="band-name"><b lang="zh-CN">世界</b><em lang="en">World</em></span>
-              <p lang="zh-CN">场景内容、物体位置与观察视角。</p>
+              <span class="band-name">
+                <b lang="en">World and assets</b>
+                <b lang="zh-CN">世界与资产</b>
+              </span>
+              <p lang="en">
+                Scene graph, camera, terrain, water, particles, environment dynamics, and
+                <code>.hdr</code>, glTF, and KTX2 asset pipelines.
+              </p>
+              <p lang="zh-CN">
+                场景图、相机、地形、水体、粒子特效与自然动态系统，以及
+                <code>.hdr</code>、glTF 与 KTX2 资产解析。
+              </p>
             </div>
             <div class="band">
               <span class="band-n">2</span>
-              <span class="band-name"><b lang="zh-CN">模拟</b><em lang="en">Simulation</em></span>
-              <p lang="zh-CN">运动、碰撞与寻路。</p>
+              <span class="band-name">
+                <b lang="en">Simulation and input</b>
+                <b lang="zh-CN">模拟与交互</b>
+              </span>
+              <p lang="en">
+                Sparse-set ECS, replaceable physics pipeline, skeletal animation and IK, zero-GC
+                pathfinding and avoidance (A* / FlowField / RVO), input routing, and spatial audio.
+              </p>
+              <p lang="zh-CN">
+                稀疏集 ECS、可替换物理管线、骨骼动画与 IK、零分配寻路避障（A* / FlowField /
+                RVO）、输入路由与空间音频。
+              </p>
             </div>
             <div class="band">
               <span class="band-n">1</span>
-              <span class="band-name"><b lang="zh-CN">基础</b><em lang="en">Foundation</em></span>
-              <p lang="zh-CN">数学与内存管理，支撑以上四层。</p>
+              <span class="band-name">
+                <b lang="en">Foundation</b>
+                <b lang="zh-CN">基础层</b>
+              </span>
+              <p lang="en">
+                <code>Float32Array</code> right-handed math, <code>ViewportMetrics</code>, quality
+                presets, object pools, and a deterministic clock for headless tests.
+              </p>
+              <p lang="zh-CN">
+                <code>Float32Array</code> 右手坐标系数学库、<code>ViewportMetrics</code>
+                视口度量、质量分级、对象池与确定性时钟。
+              </p>
             </div>
             <div class="band-rail" aria-hidden="true">
               <span class="rail-line"></span>
-              <span class="rail-label" lang="zh-CN">依赖仅向下</span>
+              <span class="rail-label" lang="en">Dependency direction checked by check:arch</span>
+              <span class="rail-label" lang="zh-CN">依赖仅向下 · 由 check:arch 检查</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== ROADMAP =============================== -->
+      <section class="roadmap" id="roadmap">
+        <div class="wrap">
+          <header class="sec-head">
+            <p class="kicker">
+              <span class="k-n">06</span><span class="k-rule"></span>
+              <span class="k-t" lang="en">Progress &amp; Roadmap</span>
+              <span class="k-t k-zh" lang="zh-CN">进展与规划</span>
+            </p>
+            <div class="sec-head-row">
+              <h2>
+                <span lang="en"
+                  >Current status.<br /><span class="hollow">Next steps.</span></span
+                >
+                <span lang="zh-CN">当前进展<br /><span class="hollow">后续计划</span></span>
+              </h2>
+              <p class="sec-sub">
+                <span lang="en"
+                  >The list below records completed and ongoing stages. Each status can be checked
+                  against repository commands and archived evidence.</span
+                >
+                <span lang="zh-CN"
+                  >以下列出已经完成验证的阶段与仍在进行的事项。每项状态可依据仓库命令与归档证据复核。</span
+                >
+              </p>
+            </div>
+          </header>
+
+          <div class="milestones">
+            <div class="milestone">
+              <span class="ms-code">M0–M7</span>
+              <span class="stage-tag is-done">
+                <span lang="en">Done</span><span lang="zh-CN">已完成</span>
+              </span>
+              <div class="ms-body">
+                <h3>
+                  <span lang="en">Full engine foundation and WebGL2 / WebGPU parity</span>
+                  <span lang="zh-CN">全栈引擎基础与 WebGL2 / WebGPU 双后端对等</span>
+                </h3>
+                <p lang="en">
+                  Completed 21 core packages, CSM shadows, Hi-Z SSR, GTAO, TAA, spherical-harmonic
+                  GI, water, and environment dynamics. The 659-step dual-backend image comparison
+                  passes, with runtime device-loss recovery and deterministic headless tests.
+                </p>
+                <p lang="zh-CN">
+                  完成 21 个核心包、CSM 阴影、Hi-Z SSR、GTAO、TAA、球谐
+                  GI、水体与自然动态系统。659 步双后端画面对照通过，支持运行期设备丢失恢复与无头确定性测试。
+                </p>
+              </div>
+            </div>
+
+            <div class="milestone">
+              <span class="ms-code">P0–P3</span>
+              <span class="stage-tag is-done">
+                <span lang="en">Done</span><span lang="zh-CN">已完成</span>
+              </span>
+              <div class="ms-body">
+                <h3>
+                  <span lang="en"
+                    >Seven Graphics math contracts (G001–G010) and Graphics Lab</span
+                  >
+                  <span lang="zh-CN">Seven Graphics 数学契约（G001–G010）与四路 Graphics Lab</span>
+                </h3>
+                <p lang="en">
+                  Built a four-way comparison lab for CPU Float64, Three.js r180, Seven WebGL2, and
+                  Seven WebGPU. Verified GGX, Schlick Fresnel, correlated Smith visibility, Lambert,
+                  IEC sRGB, normal matrices, linear depth, tone mapping, and white-furnace energy
+                  conservation.
+                </p>
+                <p lang="zh-CN">
+                  建立 CPU Float64、Three.js r180、Seven WebGL2 与 Seven WebGPU
+                  四路同步实验台，逐项验证 GGX、Schlick
+                  菲涅耳、高度相关 Smith、Lambert、IEC
+                  sRGB、法线矩阵、线性深度、色调映射与白炉能量守恒。
+                </p>
+              </div>
+            </div>
+
+            <div class="milestone">
+              <span class="ms-code">P4–P6</span>
+              <span class="stage-tag is-done">
+                <span lang="en">Done</span><span lang="zh-CN">已完成</span>
+              </span>
+              <div class="ms-body">
+                <h3>
+                  <span lang="en"
+                    >Shader compiler selection, standalone entry, and lightweight core</span
+                  >
+                  <span lang="zh-CN">着色器编译工具选型、独立图形入口与轻量化核心</span>
+                </h3>
+                <p lang="en">
+                  Compared hand-written shaders, WGSL + Naga AOT, and Slang on hardware. Extracted a
+                  standalone <code>GraphicsSession</code> independent of Engine and implemented the
+                  Core Profile. The minimal PBR cube is 23.2 KB (gzip-9), with cold-start time
+                  reduced by up to 111×.
+                </p>
+                <p lang="zh-CN">
+                  完成手写着色器、WGSL + Naga AOT 与 Slang
+                  的真机对比。提炼脱离 Engine 的独立
+                  <code>GraphicsSession</code>，并实现 Core Profile：最小 PBR 立方体包体 23.2
+                  KB（gzip-9），冷启动耗时最高降低 111 倍。
+                </p>
+              </div>
+            </div>
+
+            <div class="milestone">
+              <span class="ms-code">P7</span>
+              <span class="stage-tag is-done">
+                <span lang="en">Done</span><span lang="zh-CN">已完成</span>
+              </span>
+              <div class="ms-body">
+                <h3>
+                  <span lang="en">HDR cubemap environment and multiscatter IBL</span>
+                  <span lang="zh-CN">HDR 立方体环境贴图与多次散射 IBL</span>
+                </h3>
+                <p lang="en">
+                  Implemented <code>.hdr</code> (RGBE) decoding, <code>rgba16f</code> six-face mipmapped
+                  cubemaps, a tree-shakeable CPU baker (GGX prefiltering, L2 spherical harmonics, and
+                  BRDF LUT), and Fdez-Agüera multiscatter compensation. White-furnace output at
+                  <code>r=1</code> recovered from 83/255 to 255/255.
+                </p>
+                <p lang="zh-CN">
+                  实现 <code>.hdr</code>（RGBE）编解码、<code>rgba16f</code> 六面 Mipmap
+                  立方体贴图、可 Tree-Shake 的 CPU 烘焙器（GGX 预过滤、L2 球谐与 BRDF
+                  LUT）及 Fdez-Agüera 多次散射补偿。白炉 <code>r=1</code> 输出由 83/255 恢复至
+                  255/255。
+                </p>
+              </div>
+            </div>
+
+            <div class="milestone">
+              <span class="ms-code">P8</span>
+              <span class="stage-tag is-next">
+                <span lang="en">Next</span><span lang="zh-CN">下一步</span>
+              </span>
+              <div class="ms-body">
+                <h3>
+                  <span lang="en">Batch capability selection and reproducible optimization</span>
+                  <span lang="zh-CN">批量能力选择与可重放优化</span>
+                </h3>
+                <p lang="en">
+                  Build a batch evaluation pipeline for candidate implementations with fixed
+                  versions, devices, and seeds. Select paths by hardware capability and roll back to
+                  the last accepted version on failure. Evaluate WebGPU Compute environment
+                  prefiltering and the Naga AOT single-source pipeline in parallel.
+                </p>
+                <p lang="zh-CN">
+                  建立固定版本、设备与种子的候选实现批量评测流程，根据硬件能力选择实现路径，并在失败时回退到上一通过版本。同期评估
+                  WebGPU Compute 环境预过滤与 Naga AOT 单源管线。
+                </p>
+              </div>
+            </div>
+
+            <div class="milestone">
+              <span class="ms-code">Future</span>
+              <span class="stage-tag is-vision">
+                <span lang="en">Vision</span><span lang="zh-CN">规划</span>
+              </span>
+              <div class="ms-body">
+                <h3>
+                  <span lang="en">Debugging tools, broader device coverage, and package release</span>
+                  <span lang="zh-CN">调试工具、更多设备覆盖与独立包发布</span>
+                </h3>
+                <p lang="en">
+                  Planned work includes Render, Physics, and Scene Inspectors; additional physical
+                  mobile devices and a second desktop GPU (<code>URE-0009</code>); and stable
+                  standalone npm packages with project templates.
+                </p>
+                <p lang="zh-CN">
+                  计划实现 Render / Physics / Scene Inspector，补充物理移动设备与第二款桌面 GPU
+                  的实测数据（<code>URE-0009</code>），并推进独立 npm 包发布与项目模板。
+                </p>
+              </div>
             </div>
           </div>
         </div>
@@ -398,34 +895,111 @@
         <div class="wrap">
           <header class="sec-head">
             <p class="kicker">
-              <span class="k-n">05</span><span class="k-rule"></span
-              ><span class="k-t" lang="en">Numbers</span><em class="k-zh" lang="zh-CN">数字</em>
+              <span class="k-n">07</span><span class="k-rule"></span>
+              <span class="k-t" lang="en">Numbers</span>
+              <span class="k-t k-zh" lang="zh-CN">数据</span>
             </p>
             <div class="sec-head-row">
-              <h2 lang="en">Measured,<br /><span class="hollow">not promised.</span></h2>
-              <p class="sec-sub" lang="zh-CN">
-                以下数据均来自实机测量，非标称值，可在浏览器中复核。
+              <h2>
+                <span lang="en"
+                  >Measured on hardware.<br /><span class="hollow">Archived as evidence.</span></span
+                >
+                <span lang="zh-CN">真机实测数据<br /><span class="hollow">归档为可复核证据</span></span>
+              </h2>
+              <p class="sec-sub">
+                <span lang="en"
+                  >All figures below come from automated scripts and archived evidence in the
+                  repository and can be reproduced in a local browser and Node environment.</span
+                >
+                <span lang="zh-CN"
+                  >以下数据均来自仓库中的自动化脚本与归档证据，可在本机浏览器与 Node 环境中复验。</span
+                >
               </p>
             </div>
           </header>
 
           <div class="facts">
             <div class="fact">
+              <b>23.2<span>KB</span></b>
+              <p lang="en">
+                Gzip-9 size of the minimal PBR cube in Core WebGL2, 82% smaller than the full path
+                and 4.8–5.1× smaller than Three.js r180. None of the 18 unrelated feature modules
+                are bundled.
+              </p>
+              <p lang="zh-CN">
+                最小 PBR 立方体 Core WebGL2 构建体积（gzip-9），较全量路径减少
+                82%，约为 Three.js r180 的 1/4.8–1/5.1；18 类无关专项模块未进入产物。
+              </p>
+            </div>
+            <div class="fact">
+              <b>0<span>/255</span></b>
+              <p lang="en">
+                Maximum pixel difference between Core WebGPU and Core WebGL2 on the Intel integrated
+                GPU across white-furnace IBL, the material sphere ladder, the 69,872-triangle radio,
+                and the coastal scene.
+              </p>
+              <p lang="zh-CN">
+                Intel 集显平台实测：Core WebGPU 与 Core WebGL2 在白炉
+                IBL、材质球阶梯、69,872 三角形收音机和海岸场景中的最大像素差。
+              </p>
+            </div>
+            <div class="fact">
               <b>1.4<span>ms</span></b>
-              <p lang="zh-CN">渲染一帧画面所需的 GPU 时间。以 60 帧为参照，单帧预算为 16.7 毫秒。</p>
+              <p lang="en">
+                Single-frame GPU render time for Elevation Arena (RTX 5060, 1904×985, about 600 fps
+                with frame limits removed; the 60 fps frame budget is 16.7 ms).
+              </p>
+              <p lang="zh-CN">
+                「高阶竞技场」单帧 GPU 渲染耗时（RTX 5060，1904×985，解除帧率限制时约 600
+                fps；60 fps 单帧预算为 16.7 ms）。
+              </p>
             </div>
             <div class="fact">
-              <b>600<span>fps</span></b>
-              <p lang="zh-CN">解除垂直同步与帧率上限后的实测值。常规使用中，帧率由显示器刷新率决定。</p>
+              <b>92<span>ADR</span></b>
+              <p lang="en">
+                Architecture decision records covering math conventions, module boundaries, render
+                pipelines, device recovery, and the lightweight core.
+              </p>
+              <p lang="zh-CN">
+                涵盖数学约定、模块边界、渲染管线、设备恢复与轻量化核心的架构决策记录，用于约束接口与实现演进。
+              </p>
             </div>
             <div class="fact">
-              <b>0<span>依赖</span></b>
-              <p lang="zh-CN">引擎不引入任何第三方运行时依赖，全部实现自行维护。</p>
+              <b>52<span lang="en">contracts</span><span lang="zh-CN">项契约</span></b>
+              <p lang="en">
+                Graphics math contracts and archived counterexamples replayed offline by
+                <code>pnpm check:graphics</code>, in addition to Vitest suites and the 13-app build
+                check.
+              </p>
+              <p lang="zh-CN">
+                <code>pnpm check:graphics</code> 离线重放的图形数学契约与历史反例数量，另含
+                Vitest 单元测试与 13 个应用构建检查。
+              </p>
+            </div>
+            <div class="fact">
+              <b>0<span lang="en">dependencies</span><span lang="zh-CN">依赖</span></b>
+              <p lang="en">
+                The 21 <code>@ure/*</code> core packages have no third-party runtime dependencies.
+                Math, physics, rendering, and asset parsing are implemented in this repository.
+              </p>
+              <p lang="zh-CN">
+                21 个 <code>@ure/*</code>
+                核心包没有第三方运行时依赖；数学、物理、渲染与资产解析均由仓库自行实现。
+              </p>
             </div>
           </div>
 
-          <p class="facts-note" lang="zh-CN">
-            测试环境：RTX 5060 显卡，窗口 1904×985，Chromium；被测场景为「高阶竞技场」。
+          <p class="facts-note">
+            <span lang="en"
+              >Sources: bundle measurements (Vite 6.4.6, ES2022, esbuild, gzip-9); Intel(R)
+              Graphics (0x0000A7AA) P5–P7 archived evidence; NVIDIA RTX 4080 G006–G010 and P4
+              archived evidence; RTX 5060 Elevation Arena measurement.</span
+            >
+            <span lang="zh-CN"
+              >数据来源：包体测量（Vite 6.4.6、ES2022、esbuild、gzip-9）、Intel(R) Graphics
+              (0x0000A7AA) P5–P7 归档证据、NVIDIA RTX 4080 G006–G010 与 P4 归档证据，以及 RTX
+              5060「高阶竞技场」实测。</span
+            >
           </p>
         </div>
       </section>
@@ -433,15 +1007,29 @@
       <!-- ================================ CLOSE =============================== -->
       <section class="close">
         <div class="stage close-stage" aria-hidden="true">
-          <img src="img/scene-arena.webp" alt="" loading="lazy" />
+          <img src="img/scene-arena.webp" alt="" loading="lazy" decoding="async" />
         </div>
         <div class="close-veil" aria-hidden="true"></div>
         <div class="wrap close-inner">
           <p class="kicker">
-            <span class="k-t" lang="en">Open source</span><em class="k-zh" lang="zh-CN">开源</em>
+            <span class="k-t" lang="en">Open source</span>
+            <span class="k-t k-zh" lang="zh-CN">开源</span>
           </p>
-          <h2 lang="en">Read the source.<br /><span class="hollow">Then change it.</span></h2>
-          <p class="close-zh" lang="zh-CN">源码以 Apache-2.0 许可发布，可自由使用、修改与分发。</p>
+          <h2>
+            <span lang="en"
+              >Source, ADRs and test contracts.<br /><span class="hollow">Apache-2.0.</span></span
+            >
+            <span lang="zh-CN"
+              >源码、架构记录与测试契约<br /><span class="hollow">Apache-2.0 许可</span></span
+            >
+          </h2>
+          <p class="close-lead" lang="en">
+            Source code, ADRs, and test contracts are released under Apache-2.0. Review, verify, and
+            contribute.
+          </p>
+          <p class="close-lead" lang="zh-CN">
+            源码、ADR 与测试契约均以 Apache-2.0 许可发布，欢迎查阅、复核与参与改进。
+          </p>
           <div class="acts">
             <a
               class="btn btn-solid"
@@ -450,10 +1038,10 @@
               rel="noopener noreferrer"
               data-magnetic
             >
-              <span lang="en">View on GitHub</span><em lang="zh-CN">查看仓库</em>
+              <span lang="en">View on GitHub</span><span lang="zh-CN">查看 GitHub 仓库</span>
             </a>
             <a class="btn btn-line" href="#top" data-magnetic>
-              <span lang="en">Back to top</span><em lang="zh-CN">回到顶部</em>
+              <span lang="en">Back to top</span><span lang="zh-CN">返回顶部</span>
             </a>
           </div>
         </div>
@@ -463,29 +1051,38 @@
     <footer class="foot">
       <div class="wrap foot-inner">
         <div class="foot-mark">
-          <img src="img/logo-192.png" alt="" width="30" height="30" />
-          <span class="mark-t"><b>URE</b><i>Engine</i></span>
+          <img src="img/favicon-64.png" alt="" width="30" height="30" loading="lazy" decoding="async" />
+          <span class="mark-t"><b>URE</b><i>Seven Engine</i></span>
         </div>
         <nav class="foot-nav" aria-label="Footer">
-          <a href="#showcase"><span lang="en">Showcase</span><em lang="zh-CN">场景</em></a>
-          <a href="#engine"><span lang="en">Engine</span><em lang="zh-CN">引擎</em></a>
-          <a href="#structure"><span lang="en">Structure</span><em lang="zh-CN">结构</em></a>
-          <a href="#numbers"><span lang="en">Numbers</span><em lang="zh-CN">数字</em></a>
+          <a href="#showcase"><span lang="en">Scenes</span><span lang="zh-CN">场景</span></a>
+          <a href="#engine"><span lang="en">Engine</span><span lang="zh-CN">引擎</span></a>
+          <a href="#principles"><span lang="en">Principles</span><span lang="zh-CN">原则</span></a>
+          <a href="#structure"><span lang="en">Structure</span><span lang="zh-CN">结构</span></a>
+          <a href="#roadmap"><span lang="en">Roadmap</span><span lang="zh-CN">进展</span></a>
+          <a href="#numbers"><span lang="en">Numbers</span><span lang="zh-CN">数据</span></a>
           <a
             href="https://github.com/LiBaiQiYu/Seven-Engine"
             target="_blank"
             rel="noopener noreferrer"
           >
-            <span lang="en">GitHub</span><em lang="zh-CN">仓库</em>
+            <span lang="en">GitHub</span><span lang="zh-CN">仓库</span>
           </a>
         </nav>
-        <p class="foot-legal" lang="zh-CN">
-          Universal Realtime Engine · Apache-2.0 · 部署于 Cloudflare · 字体 Sora、JetBrains Mono
-          与霞鹜文楷（均为 OFL-1.1）
+        <p class="foot-legal">
+          <span lang="en"
+            >Universal Realtime Engine (Seven Engine) · Apache-2.0 · Deployed on Cloudflare Pages ·
+            Fonts: Sora and JetBrains Mono (OFL-1.1)</span
+          >
+          <span lang="zh-CN"
+            >Universal Realtime Engine (Seven Engine) · Apache-2.0 · 部署于 Cloudflare Pages ·
+            字体 Sora 与 JetBrains Mono（OFL-1.1）</span
+          >
         </p>
       </div>
     </footer>
 
-    <script src="main.js?v=6" defer></script>
+    <script src="main.js?v=12" defer></script>
+    <script type="module" src="hero-blackhole.js?v=4"></script>
   </body>
 </html>

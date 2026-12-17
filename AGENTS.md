@@ -4,7 +4,7 @@
 
 长期设计、开发、验收与维护遵循 [URE-PLAN-001](./docs/architecture/URE-PLAN-001.md)。开始一轮工作时按[迭代手册](./docs/development/agent-iteration.md)核对范围、契约与证据。用户指定的任务或在途专项优先。通用维护任务从[任务队列](./docs/development/engine-tasks.json)选择，运行 `node tools/engine-plan.mjs --next` 可只读查看首选项、依赖和在途工作。队列不授予 Git 操作或发布权限。
 
-**2026-12-17 交接**　从 [Seven Graphics 当前进度与接手任务](./docs/graphics/HANDOFF.md) 恢复至 URE-0031（P0–P4 全部闭环，下一阶段 P5），按任务队列复核历史证据。
+**2026-12-17 交接**　从 [Seven Graphics 当前进度与接手任务](./docs/graphics/HANDOFF.md) 恢复至 URE-0034（P0–P7 全部闭环，下一阶段 P8），按任务队列复核历史证据。
 
 Seven Graphics 专项从[研发路线与交接](./docs/graphics/README.md)进入。[P0 分层与交接](./docs/graphics/P0-boundaries.md)定义实验边界，`pnpm check:graphics` 可重放契约反例。先区分已验证的数值、尚待验证的 GPU 行为和架构提案。实验编号与队列任务号分别记录，首项为 [G001 / URE-0015](./docs/graphics/G001-ggx.md)。
 
@@ -172,3 +172,6 @@ _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/chec
   - [ADR-0087](./docs/adr/0087-dynamic-texture-recovery.md) — 动态纹理更新与设备恢复
   - [ADR-0088](./docs/adr/0088-webgpu-texture-retry.md) — WebGPU 纹理创建失败与设备恢复重试
   - [ADR-0089](./docs/adr/0089-webgpu-target-retry.md) — 渲染目标创建失败后的资源回收与重试
+  - [ADR-0090](./docs/adr/0090-standalone-graphics-entry.md) — Seven Graphics 独立图形入口（创建、绘制、恢复与释放）
+  - [ADR-0091](./docs/adr/0091-lightweight-core-graphics-path.md) — Seven Graphics 轻量化核心渲染路径（必需资源与可选通道分离）
+  - [ADR-0092](./docs/adr/0092-hdr-cubemap-ibl-and-multiscatter.md) — HDR 立方体环境贴图、GGX 预过滤、BRDF LUT 与多次散射 IBL

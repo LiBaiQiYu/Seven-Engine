@@ -18,7 +18,14 @@ import {
   GTAO_FRAGMENT_SHADER,
 } from './gtao-shaders';
 import { bindLightsUboBlock } from './gl-lights-ubo';
-import { type GlTextureRecord, createGlTexture, destroyGlTexture } from './gl-resources';
+import {
+  type GlCubemapRecord,
+  type GlTextureRecord,
+  createFallbackGlCubemap,
+  createGlTexture,
+  destroyGlCubemap,
+  destroyGlTexture,
+} from './gl-resources';
 import { type CompiledGlProgram, compileGlProgram } from './gl-utils';
 import {
   INSTANCED_MESH_VERTEX_SHADER,
@@ -104,6 +111,7 @@ export interface GlBuiltInResources {
   readonly gtaoCompositeProgram: CompiledGlProgram;
   readonly fullscreenVao: WebGLVertexArrayObject | null;
   readonly fallbackWhiteTex: GlTextureRecord;
+  readonly fallbackCubemap: GlCubemapRecord;
 }
 
 export function createBuiltInResources(gl: WebGL2RenderingContext): GlBuiltInResources {
@@ -383,11 +391,13 @@ export function createBuiltInResources(gl: WebGL2RenderingContext): GlBuiltInRes
     gtaoCompositeProgram,
     fullscreenVao,
     fallbackWhiteTex,
+    fallbackCubemap: createFallbackGlCubemap(gl),
   };
 }
 
 export function disposeBuiltInResources(gl: WebGL2RenderingContext, res: GlBuiltInResources): void {
   destroyGlTexture(gl, res.fallbackWhiteTex);
+  destroyGlCubemap(gl, res.fallbackCubemap);
   if (res.fullscreenVao) gl.deleteVertexArray(res.fullscreenVao);
   gl.deleteProgram(res.unlitProgram.program);
   gl.deleteProgram(res.litProgram.program);

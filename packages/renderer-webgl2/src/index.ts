@@ -29,5 +29,8 @@ export {
   UNLIT_FRAGMENT_SHADER,
 } from './shaders';
 export { INSTANCED_MESH_VERTEX_SHADER } from './instanced-mesh-shader';
+export { createWebGL2CoreGraphicsBackend, webgl2CoreBackendCandidate } from './core-standalone';
+export { createWebGL2GraphicsBackend, webgl2BackendCandidate } from './standalone';
 export { WebGL2Backend, type WebGL2BackendOptions } from './webgl2-backend';
+export { WebGL2CoreBackend } from './webgl2-core-backend';
 export { WebGL2BackendModule } from './webgl2-module';

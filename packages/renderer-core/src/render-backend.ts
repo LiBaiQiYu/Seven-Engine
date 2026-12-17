@@ -3,6 +3,8 @@ import type { ClipSpaceDepth, ColorLike, Frustum, Matrix3, Matrix4, Vec3Like } f
 import type { CsmFrameData, ShadowViewportRect } from './csm';
 import type { PreparedDecalInstance } from './decal';
 import type {
+  CubemapDesc,
+  CubemapHandle,
   DebugLinesBatch,
   FramebufferDesc,
   FramebufferHandle,
@@ -365,6 +367,8 @@ export interface IRenderBackend {
   createTexture(desc: TextureDesc): TextureHandle;
   updateTexture(handle: TextureHandle, data: Uint8Array): void;
   destroyTexture(handle: TextureHandle): void;
+  createCubemap?(desc: CubemapDesc): CubemapHandle;
+  destroyCubemap?(handle: CubemapHandle): void;
 
   createFramebuffer(desc: FramebufferDesc): FramebufferHandle;
   copyFramebuffer(

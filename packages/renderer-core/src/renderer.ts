@@ -7,6 +7,8 @@ import {
 import type { Mesh } from '@ure/geometry';
 import { Matrix3 } from '@ure/math';
 import type {
+  CubemapDesc,
+  CubemapHandle,
   DebugLinesBatch,
   FramebufferDesc,
   FramebufferHandle,
@@ -184,6 +186,19 @@ export class ForwardRenderer {
 
   public destroyTexture(id: string): void {
     this.resources.destroyTexture(id);
+  }
+
+  public uploadCubemap(desc: CubemapDesc): CubemapHandle {
+    if (this.disposed) throw new LifecycleStateError('Renderer is disposed.');
+    return this.resources.uploadCubemap(desc);
+  }
+
+  public getCubemapHandle(id: string): CubemapHandle | undefined {
+    return this.resources.getCubemapHandle(id);
+  }
+
+  public destroyCubemap(id: string): void {
+    this.resources.destroyCubemap(id);
   }
 
   public createCheckerTexture(

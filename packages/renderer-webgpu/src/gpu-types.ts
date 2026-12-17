@@ -40,7 +40,13 @@ export interface GpuTextureViewLike {
 export interface GpuTextureLike {
   readonly width: number;
   readonly height: number;
-  createView(options?: { baseMipLevel: number; mipLevelCount: number }): GpuTextureViewLike;
+  createView(options?: {
+    dimension?: '2d' | 'cube' | '2d-array';
+    baseMipLevel?: number;
+    mipLevelCount?: number;
+    baseArrayLayer?: number;
+    arrayLayerCount?: number;
+  }): GpuTextureViewLike;
   destroy(): void;
 }
 
@@ -140,10 +146,19 @@ export interface GpuQueueLike {
     size?: number,
   ): void;
   writeTexture(
-    destination: { readonly texture: GpuTextureLike },
+    destination: {
+      readonly texture: GpuTextureLike;
+      readonly mipLevel?: number | undefined;
+      readonly origin?:
+        { readonly x?: number; readonly y?: number; readonly z?: number } | undefined;
+    },
     data: ArrayBufferView,
     dataLayout: { readonly bytesPerRow: number; readonly rowsPerImage?: number | undefined },
-    size: { readonly width: number; readonly height: number },
+    size: {
+      readonly width: number;
+      readonly height: number;
+      readonly depthOrArrayLayers?: number | undefined;
+    },
   ): void;
   submit(commandBuffers: readonly GpuCommandBufferLike[]): void;
 }
@@ -217,7 +232,11 @@ export interface GpuDeviceLike {
   createTexture(descriptor: {
     readonly label?: string | undefined;
     readonly mipLevelCount?: number;
-    readonly size: { readonly width: number; readonly height: number };
+    readonly size: {
+      readonly width: number;
+      readonly height: number;
+      readonly depthOrArrayLayers?: number | undefined;
+    };
     readonly format: string;
     readonly usage: number;
   }): GpuTextureLike;

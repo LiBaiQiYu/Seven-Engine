@@ -20,6 +20,8 @@ Universal Realtime Engine 后端无关渲染核心（遵守 [URE-TD-001 §9.1, �
 - 后端契约与依赖倒置：`IRenderBackend`、`RENDER_BACKEND_TOKEN`、不透明 GPU 资源句柄
 - 材质与管线状态：`Material`、`RenderPipelineState`、`RenderEnvironment`
 - 前向渲染管线：`RenderQueue`（视锥剔除 + 不透明前向/透明后向排序）、`RenderPass`（`OpaqueRenderPass`、`TransparentRenderPass`）、`ForwardRenderer`（含 Context Lost 自动资源重建与帧统计）
+- 独立图形入口（[ADR-0090](../../docs/adr/0090-standalone-graphics-entry.md)）：`createGraphicsSession`、`GraphicsSession`（脱离 `Engine` 生命周期，统一创建、有序回退审计、尺寸/画质同步、绘制/校验绘制、恢复与幂等释放）
+- 轻量化核心路径（[ADR-0091](../../docs/adr/0091-lightweight-core-graphics-path.md)）：`CoreMaterial`、`CoreRenderer`、`createCoreGraphicsSession`（仅保留阴影/不透明/透明/基础 HDR 后处理 4 个核心阶段，零引入可选专项模块）
 - 无头测试底座：`MockRenderBackend`、`RendererModule`（`RENDERER_TOKEN`）
 
 ## 纸面与水体扩展

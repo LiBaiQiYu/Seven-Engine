@@ -1,5 +1,7 @@
 import { computeColorPyramidMaxMip } from '@ure/renderer-core';
 import type {
+  CubemapDesc,
+  CubemapHandle,
   FramebufferDesc,
   FramebufferHandle,
   GpuMeshDesc,
@@ -19,6 +21,7 @@ import {
 
 import { Mipmaps } from './mipmaps';
 import { uploadMeshBuffers, type WebGpuMeshRecord } from './mesh-upload';
+import { MeshCubemap } from './mesh-cubemap';
 import { MeshTexture } from './mesh-texture';
 export interface WebGpuFramebufferRecord {
   readonly id: string;
@@ -48,6 +51,7 @@ export class WebGpuResourceStore {
   private mipmaps: Mipmaps | null = null;
   public readonly meshes = new Map<string, WebGpuMeshRecord>();
   public readonly textures = new Map<string, MeshTexture>();
+  public readonly cubemaps = new Map<string, MeshCubemap>();
   public readonly framebuffers = new Map<string, WebGpuFramebufferRecord>();
   public readonly shadowMaps = new Map<
     string,
@@ -125,6 +129,18 @@ export class WebGpuResourceStore {
   public destroyTexture(handle: TextureHandle): void {
     this.textures.get(handle.id)?.texture.destroy();
     this.textures.delete(handle.id);
+  }
+
+  public createCubemap(device: GpuDeviceLike, desc: CubemapDesc): CubemapHandle {
+    const cubemap = new MeshCubemap(device, desc);
+    this.cubemaps.get(desc.id)?.texture.destroy();
+    this.cubemaps.set(desc.id, cubemap);
+    return { id: desc.id, size: cubemap.size, mipLevels: cubemap.mipLevels };
+  }
+
+  public destroyCubemap(handle: CubemapHandle): void {
+    this.cubemaps.get(handle.id)?.texture.destroy();
+    this.cubemaps.delete(handle.id);
   }
 
   public ensureBackbufferDepth(device: GpuDeviceLike, w: number, h: number): GpuTextureLike {
@@ -267,6 +283,7 @@ export class WebGpuResourceStore {
   public disposeAll(): void {
     for (const id of this.meshes.keys()) this.releaseMesh(id);
     for (const rec of this.textures.values()) rec.texture.destroy();
+    for (const cube of this.cubemaps.values()) cube.texture.destroy();
     for (const fb of this.framebuffers.values()) {
       fb.colorTexture.destroy();
       fb.surfaceTexture?.destroy();
@@ -284,6 +301,7 @@ export class WebGpuResourceStore {
     this.mipmaps = null;
     this.meshes.clear();
     this.textures.clear();
+    this.cubemaps.clear();
     this.framebuffers.clear();
     this.shadowMaps.clear();
 

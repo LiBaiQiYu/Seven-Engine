@@ -29,6 +29,7 @@ import {
   createDefaultEnvironment,
   createDissolveParams,
   createFoliageWindParams,
+  createGraphicsSession,
   createHologramParams,
   createIrradianceVolume,
   createLocalFogVolume,
@@ -47,6 +48,7 @@ import {
   WebGL2Backend,
   WebGL2BackendModule,
   WebGL2TransformFeedbackParticles,
+  webgl2BackendCandidate,
 } from '@ure/renderer-webgl2';
 
 interface GlSpyMetrics {
@@ -2012,6 +2014,65 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
 
     renderer.dispose();
     backend.dispose();
+    expect(spy.livePrograms.size).toBe(0);
+    expect(spy.liveBuffers.size).toBe(0);
+  });
+
+  it('supports standalone createGraphicsSession lifecycle with context lost/restored without Engine (ADR-0090)', async () => {
+    const { gl, spy } = createFakeWebGL2Context();
+    const { canvas, emit } = createFakeCanvas(gl);
+    const states: string[] = [];
+
+    const session = await createGraphicsSession({
+      backends: [webgl2BackendCandidate({ canvas })],
+      viewport: { logicalWidth: 320, logicalHeight: 200, devicePixelRatio: 2 },
+      quality: 'quality',
+      onStatusChange: (ev) => states.push(ev.state),
+    });
+
+    expect(session.backendId).toBe('webgl2');
+    expect(session.clipDepth).toBe('minus-one-to-one');
+    expect(session.viewport.physicalWidth).toBe(640);
+    expect(session.viewport.physicalHeight).toBe(400);
+    expect(canvas.width).toBe(640);
+    expect(canvas.height).toBe(400);
+
+    const box = session.uploadMesh(createBoxGeometry());
+    const mat = new Material({ id: 'standalone-box', shadingModel: 'pbr' });
+    const drawsBefore = spy.drawElementsCalls;
+    session.render({
+      camera: createCameraView(),
+      items: [{ mesh: box, material: mat, worldMatrix: new Matrix4() }],
+    });
+    expect(spy.drawElementsCalls).toBeGreaterThan(drawsBefore);
+
+    // WebGL2 context loss & browser-driven restoration rebuilds resources and resumes rendering.
+    emit('webglcontextlost', { preventDefault: () => {} } as Event);
+    spy.livePrograms.clear();
+    spy.liveVaos.clear();
+    spy.liveBuffers.clear();
+    spy.liveTextures.clear();
+    spy.liveFramebuffers.clear();
+    spy.liveRenderbuffers.clear();
+    expect(session.state).toBe('lost');
+    const drawsLost = spy.drawElementsCalls;
+    session.render({
+      camera: createCameraView(),
+      items: [{ mesh: box, material: mat, worldMatrix: new Matrix4() }],
+    });
+    expect(spy.drawElementsCalls).toBe(drawsLost);
+
+    emit('webglcontextrestored', {} as Event);
+    expect(session.state).toBe('ready');
+    expect(states).toEqual(['lost', 'ready']);
+    session.render({
+      camera: createCameraView(),
+      items: [{ mesh: box, material: mat, worldMatrix: new Matrix4() }],
+    });
+    expect(spy.drawElementsCalls).toBeGreaterThan(drawsLost);
+
+    session.dispose();
+    expect(session.state).toBe('disposed');
     expect(spy.livePrograms.size).toBe(0);
     expect(spy.liveBuffers.size).toBe(0);
   });

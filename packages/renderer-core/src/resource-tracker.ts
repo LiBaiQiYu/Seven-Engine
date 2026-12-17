@@ -1,5 +1,7 @@
 import { type Mesh } from '@ure/geometry';
 import {
+  type CubemapDesc,
+  type CubemapHandle,
   type FramebufferDesc,
   type FramebufferHandle,
   type GpuMeshDesc,
@@ -7,6 +9,8 @@ import {
   type ShadowMapHandle,
   type TextureDesc,
   type TextureHandle,
+  cloneCubemapDesc,
+  cloneTextureData,
   meshToGpuMeshDesc,
 } from './handles';
 import type { FrameRenderStats, IRenderBackend } from './render-backend';
@@ -32,6 +36,8 @@ export class RendererResourceTracker {
   private readonly meshHandles = new Map<string, MeshHandle>();
   private readonly textureDescriptors = new Map<string, TextureDesc>();
   private readonly textureHandles = new Map<string, TextureHandle>();
+  private readonly cubemapDescriptors = new Map<string, CubemapDesc>();
+  private readonly cubemapHandles = new Map<string, CubemapHandle>();
   private readonly framebufferDescriptors = new Map<string, FramebufferDesc>();
   private readonly framebufferHandles = new Map<string, FramebufferHandle>();
 
@@ -139,10 +145,7 @@ export class RendererResourceTracker {
     if (existing) return existing;
     const handle = this.backend.createTexture(desc);
     // Callers may immediately reuse upload views, including views into larger buffers.
-    this.textureDescriptors.set(desc.id, {
-      ...desc,
-      data: desc.data ? new Uint8Array(desc.data) : null,
-    });
+    this.textureDescriptors.set(desc.id, { ...desc, data: cloneTextureData(desc.data) });
     this.textureHandles.set(desc.id, handle);
     this.stats.gpuTextures = this.textureHandles.size;
     this.recomputeMemoryStats();
@@ -161,12 +164,13 @@ export class RendererResourceTracker {
       !desc ||
       this.backend.isContextLost ||
       desc.format === 'depth24' ||
+      desc.format === 'rgba16f' ||
       data.byteLength !== desc.width * desc.height * (desc.format === 'rgb8' ? 3 : 4)
     )
       return false;
     // Keep the previous snapshot intact if the backend throws.
     this.backend.updateTexture(handle, data);
-    if (desc.data) desc.data.set(data);
+    if (desc.data instanceof Uint8Array) desc.data.set(data);
     else this.textureDescriptors.set(id, { ...desc, data: new Uint8Array(data) });
     return true;
   }
@@ -179,6 +183,30 @@ export class RendererResourceTracker {
     this.textureDescriptors.delete(id);
     this.stats.gpuTextures = this.textureHandles.size;
     this.recomputeMemoryStats();
+  }
+
+  public uploadCubemap(desc: CubemapDesc): CubemapHandle {
+    const existing = this.cubemapHandles.get(desc.id);
+    if (existing) return existing;
+    if (!this.backend.createCubemap) {
+      throw new Error(`Backend "${this.backend.backendId}" does not support cubemaps.`);
+    }
+    const handle = this.backend.createCubemap(desc);
+    this.cubemapDescriptors.set(desc.id, cloneCubemapDesc(desc));
+    this.cubemapHandles.set(desc.id, handle);
+    return handle;
+  }
+
+  public getCubemapHandle(id: string): CubemapHandle | undefined {
+    return this.cubemapHandles.get(id);
+  }
+
+  public destroyCubemap(id: string): void {
+    const handle = this.cubemapHandles.get(id);
+    if (!handle) return;
+    this.backend.destroyCubemap?.(handle);
+    this.cubemapHandles.delete(id);
+    this.cubemapDescriptors.delete(id);
   }
 
   public createFramebuffer(desc: FramebufferDesc): FramebufferHandle {
@@ -341,6 +369,11 @@ export class RendererResourceTracker {
     for (const [id, desc] of this.textureDescriptors.entries()) {
       this.textureHandles.set(id, this.backend.createTexture(desc));
     }
+    if (this.backend.createCubemap) {
+      for (const [id, desc] of this.cubemapDescriptors.entries()) {
+        this.cubemapHandles.set(id, this.backend.createCubemap(desc));
+      }
+    }
     for (const [id, desc] of this.framebufferDescriptors.entries()) {
       this.framebufferHandles.set(id, this.backend.createFramebuffer(desc));
     }
@@ -368,12 +401,15 @@ export class RendererResourceTracker {
     this.transientPool.disposeAll();
     for (const handle of this.meshHandles.values()) this.backend.destroyMesh(handle);
     for (const handle of this.textureHandles.values()) this.backend.destroyTexture(handle);
+    for (const handle of this.cubemapHandles.values()) this.backend.destroyCubemap?.(handle);
     for (const handle of this.framebufferHandles.values()) this.backend.destroyFramebuffer(handle);
 
     this.meshHandles.clear();
     this.meshDescriptors.clear();
     this.textureHandles.clear();
     this.textureDescriptors.clear();
+    this.cubemapHandles.clear();
+    this.cubemapDescriptors.clear();
     this.framebufferHandles.clear();
     this.framebufferDescriptors.clear();
     this.stats.gpuMeshes = 0;

@@ -14,6 +14,7 @@ import type { GlStateAndResources } from './gl-state';
 import {
   type UniformUploadScratch,
   uploadDrawUniforms,
+  uploadEnvIblUniforms,
   uploadSkinningUniforms,
 } from './gl-uniforms';
 import { getCachedUniformLocation } from './gl-utils';
@@ -301,6 +302,15 @@ export function executeDrawMeshPrimitive(
     uploadSurfaceFxUniforms(gl, program, command);
     uploadParallaxUniforms(gl, program, command, store.textures, builtIn.fallbackWhiteTex);
     uploadStylizedUniforms(gl, program, command);
+    uploadEnvIblUniforms(
+      gl,
+      program,
+      command.environment,
+      store.textures,
+      store.cubemaps,
+      builtIn.fallbackWhiteTex,
+      builtIn.fallbackCubemap,
+    );
   } else if (program.id === builtIn.terrainSplatProgram.id) {
     lightsUbo?.ensureUploaded(gl, command.environment, command.camera.worldPosition);
     if (probeAtlas) {

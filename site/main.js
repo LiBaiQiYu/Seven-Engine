@@ -8,10 +8,74 @@
   const fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   const raf = window.requestAnimationFrame.bind(window);
 
+  /* --------------------------------------------------------------- language */
+  const META = {
+    'zh-CN': {
+      title: 'URE / Seven Engine — 浏览器实时 3D 引擎',
+      description:
+        'URE（Universal Realtime Engine / Seven Engine）是使用 TypeScript 开发的浏览器实时 3D 引擎，提供 WebGL2 与 WebGPU 双后端、21 个核心模块包、独立轻量化图形核心与可复现的图形数学契约测试。',
+    },
+    en: {
+      title: 'URE / Seven Engine — Browser Realtime 3D Engine',
+      description:
+        'URE (Universal Realtime Engine / Seven Engine) is a TypeScript realtime 3D engine for the browser with WebGL2 and WebGPU backends, 21 core packages, a standalone lightweight graphics core, and reproducible graphics math contract tests.',
+    },
+  };
+  const langButtons = Array.from(doc.querySelectorAll('[data-set-lang]'));
+
+  const applyLang = (lang, persist) => {
+    const next = lang === 'en' ? 'en' : 'zh-CN';
+    const meta = META[next];
+    root.dataset.lang = next;
+    root.lang = next;
+    langButtons.forEach((btn) =>
+      btn.setAttribute('aria-pressed', String(btn.dataset.setLang === next)),
+    );
+    doc.title = meta.title;
+    for (const [selector, value] of [
+      ['meta[name="description"]', meta.description],
+      ['meta[property="og:title"]', meta.title],
+      ['meta[property="og:description"]', meta.description],
+    ]) {
+      doc.querySelector(selector)?.setAttribute('content', value);
+    }
+    if (persist) {
+      root.classList.add('lang-switched');
+      try {
+        localStorage.setItem('ure-site-lang', next);
+      } catch {}
+    }
+  };
+
+  langButtons.forEach((btn) => {
+    btn.addEventListener('click', () => applyLang(btn.dataset.setLang || 'zh-CN', true));
+  });
+  applyLang(root.dataset.lang || 'zh-CN', false);
+
   /* ------------------------------------------------------ masthead + progress */
   const masthead = doc.getElementById('masthead');
   const progress = doc.getElementById('progress');
+  const links = Array.from(doc.querySelectorAll('.nav a[href^="#"]'));
+  const sections = links
+    .map((link) => ({ link, el: doc.querySelector(link.getAttribute('href')) }))
+    .filter((entry) => Boolean(entry.el));
   let queued = false;
+
+  const updateActiveNav = (y, max) => {
+    if (!sections.length) return;
+    let activeLink = null;
+    if (max > 0 && y >= max - 36) {
+      activeLink = sections[sections.length - 1].link;
+    } else {
+      const marker = 140;
+      for (const item of sections) {
+        if (item.el.getBoundingClientRect().top <= marker) activeLink = item.link;
+      }
+    }
+    for (const item of sections) {
+      item.link.classList.toggle('is-active', item.link === activeLink);
+    }
+  };
 
   const onScroll = () => {
     if (queued) return;
@@ -22,48 +86,37 @@
       const max = doc.body.scrollHeight - window.innerHeight;
       masthead?.classList.toggle('is-stuck', y > 18);
       if (progress) progress.style.transform = `scaleX(${max > 0 ? Math.min(1, y / max) : 0})`;
+      updateActiveNav(y, max);
     });
   };
 
   onScroll();
   window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll, { passive: true });
 
-  /* ------------------------------------------------------------- hero stage */
-  // Four engine captures rotate every 9s with a 1s crossfade. Pure CSS transforms;
-  // the animation pauses the moment the hero leaves the viewport.
-  const stage = doc.querySelector('.stage');
-  const hero = doc.querySelector('.hero');
-
-  if (stage && hero && !reduce) {
-    stage.classList.add('is-live');
-
-    if ('IntersectionObserver' in window) {
-      new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) stage.classList.toggle('is-paused', !entry.isIntersecting);
-        },
-        { threshold: [0, 0.04] },
-      ).observe(hero);
-    }
-
-    // pointer parallax: the scene drifts a few pixels against the cursor
-    if (fine) {
-      hero.addEventListener('pointermove', (event) => {
-        const rect = hero.getBoundingClientRect();
-        const dx = (event.clientX - rect.left) / rect.width - 0.5;
-        const dy = (event.clientY - rect.top) / rect.height - 0.5;
-        stage.style.transform = `translate3d(${(-dx * 16).toFixed(2)}px, ${(-dy * 10).toFixed(
-          2,
-        )}px, 0) scale(1.02)`;
-      });
-      hero.addEventListener('pointerleave', () => {
-        stage.style.transform = '';
-      });
-    }
-  }
+  doc.querySelectorAll('a[href="#top"]').forEach((el) => {
+    el.addEventListener('click', (event) => {
+      event.preventDefault();
+      window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+      if (window.location.hash) {
+        try {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        } catch {}
+      }
+    });
+  });
 
   /* ------------------------------------------------------------------ reveal */
-  const revealables = ['.sec-head', '.promises li', '.tiles .tile', '.band', '.fact', '.facts-note'];
+  const revealables = [
+    '.sec-head',
+    '.promises li',
+    '.pillars li',
+    '.tiles .tile',
+    '.band',
+    '.milestone',
+    '.fact',
+    '.facts-note',
+  ];
   revealables.forEach((selector) => {
     doc.querySelectorAll(selector).forEach((el) => el.classList.add('reveal'));
   });
@@ -108,23 +161,5 @@
         el.style.transform = '';
       });
     });
-  }
-
-  /* -------------------------------------------------------------- active nav */
-  const links = Array.from(doc.querySelectorAll('.nav a[href^="#"]'));
-  const sections = links.map((link) => doc.querySelector(link.getAttribute('href'))).filter(Boolean);
-
-  if (sections.length && 'IntersectionObserver' in window) {
-    const spy = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          const id = `#${entry.target.id}`;
-          links.forEach((link) => link.classList.toggle('is-active', link.getAttribute('href') === id));
-        }
-      },
-      { rootMargin: '-45% 0px -50% 0px' },
-    );
-    sections.forEach((section) => spy.observe(section));
   }
 })();

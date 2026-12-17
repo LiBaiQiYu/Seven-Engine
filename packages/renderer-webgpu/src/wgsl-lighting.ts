@@ -9,9 +9,14 @@ struct Lights {
   directions: array<vec4f,MAX_LIGHTS>,
   cones: array<vec4f,MAX_LIGHTS>,
   giMin:vec4f, giScale:vec4f, grid:vec4f,
+  iblParams:vec4f,
+  irradianceSh:array<vec4f,9>,
 }
 @group(0) @binding(9) var<uniform> lights:Lights;
 @group(0) @binding(10) var atlas:texture_depth_2d;
+@group(0) @binding(19) var envMap:texture_cube<f32>;
+@group(0) @binding(20) var envSampler:sampler;
+@group(0) @binding(21) var brdfLut:texture_2d<f32>;
 
 fn worldCloudShadow(pos:vec3f,l:vec3f)->f32{
  let strength=lights.scene.y;

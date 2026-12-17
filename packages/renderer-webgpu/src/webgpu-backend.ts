@@ -2,6 +2,8 @@ import { PassTimer } from './pass-timer';
 import { type CapabilityRegistry, EngineError, type ViewportMetrics } from '@ure/core';
 import type {
   ClearOptions,
+  CubemapDesc,
+  CubemapHandle,
   DrawDebugLinesCommand,
   DrawDecalsCommand,
   DrawRibbonsCommand,
@@ -110,7 +112,6 @@ export class WebGPUBackend implements IRenderBackend {
     this.capabilities = capabilities;
     this.prepareDevice(this.requireDevice());
   }
-
   private prepareDevice(device: GpuDeviceLike): void {
     this.context?.configure({
       device,
@@ -118,7 +119,6 @@ export class WebGPUBackend implements IRenderBackend {
       usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.TEXTURE_BINDING,
       alphaMode: 'opaque',
     });
-
     this.timer = PassTimer.create(device);
     this.capabilities?.registerBackend(this.backendId, {
       instancing: true,
@@ -129,7 +129,6 @@ export class WebGPUBackend implements IRenderBackend {
       shadingLanguage: 'wgsl',
       clipDepth: this.clipDepth,
     });
-
     this.frame = new MainFrame(device, this.context, this.store, this.timer);
     this.particles = new BillboardPass(device, this.store);
     this.shaderModules.length = 0;
@@ -148,7 +147,6 @@ export class WebGPUBackend implements IRenderBackend {
     });
     this.shadows = new ShadowPass(device, shadow, this.store, this.streams, this.timer);
     this.shaderModules.push(meshShader, shadow, shader);
-
     if (device.lost) {
       void device.lost.then(() => {
         if (!this.disposed && device === this.device) this.simulateDeviceLost();
@@ -187,6 +185,12 @@ export class WebGPUBackend implements IRenderBackend {
   }
   public destroyTexture(handle: TextureHandle): void {
     if (!this._contextLost) this.store.destroyTexture(handle);
+  }
+  public createCubemap(desc: CubemapDesc): CubemapHandle {
+    return this.store.createCubemap(this.requireDevice(), desc);
+  }
+  public destroyCubemap(handle: CubemapHandle): void {
+    if (!this._contextLost) this.store.destroyCubemap(handle);
   }
   public createFramebuffer(desc: FramebufferDesc): FramebufferHandle {
     return this.store.createFramebuffer(this.requireDevice(), desc);
@@ -266,12 +270,9 @@ export class WebGPUBackend implements IRenderBackend {
   }
 
   public drawMeshPrimitive(command: DrawPrimitiveCommand): void {
-    if (!this.activePass || this._contextLost) return;
-    if (this.meshPass?.draw(this.activePass, command)) {
+    if (this.activePass && !this._contextLost && this.meshPass?.draw(this.activePass, command))
       this.submittedDrawCalls++;
-    }
   }
-
   public drawInstancedGrass(command: DrawInstancedGrassCommand): void {
     if (!this._contextLost && this.activePass && this.meshPass?.drawGrass(this.activePass, command))
       this.submittedInstancedCalls++;
@@ -283,34 +284,33 @@ export class WebGPUBackend implements IRenderBackend {
   public drawInstancedShadowCasters(command: DrawInstancedShadowCommand): void {
     if (this.shadows?.draw(command)) this.submittedShadowCalls++;
   }
-
   public drawInstancedBillboards(command: DrawInstancedBillboardsCommand): void {
-    if (!this.activePass || this._contextLost || command.batch.instanceCount <= 0) return;
-    if (this.particles?.draw(this.activePass, command)) this.submittedInstancedCalls++;
+    if (
+      this.activePass &&
+      !this._contextLost &&
+      command.batch.instanceCount > 0 &&
+      this.particles?.draw(this.activePass, command)
+    )
+      this.submittedInstancedCalls++;
   }
-
   public drawRibbons(command: DrawRibbonsCommand): void {
-    if (!this.activePass || this._contextLost) return;
-    if (this.particles?.draw(this.activePass, command)) this.submittedDrawCalls++;
+    if (this.activePass && !this._contextLost && this.particles?.draw(this.activePass, command))
+      this.submittedDrawCalls++;
   }
 
   public drawDebugLines(command: DrawDebugLinesCommand): void {
-    if (!this.device || !this.activePass || this._contextLost || command.batch.vertexCount < 2) {
-      return;
+    if (this.device && this.activePass && !this._contextLost && command.batch.vertexCount >= 2) {
+      if (this.lines?.draw(this.activePass, command))
+        this.submittedDebugLineVertices += command.batch.vertexCount;
     }
-    if (this.lines?.draw(this.activePass, command))
-      this.submittedDebugLineVertices += command.batch.vertexCount;
   }
-
   public drawDecals(command: DrawDecalsCommand): void {
     if (this._contextLost || this.boundFramebufferId === command.sceneDepthCopy.id) return;
-    const pass = this.activePass;
-    if (pass && this.meshPass) this.submittedDecalCalls += this.meshPass.drawDecals(pass, command);
+    if (this.activePass && this.meshPass)
+      this.submittedDecalCalls += this.meshPass.drawDecals(this.activePass, command);
   }
-
   public renderSky(command: DrawSkyCommand): void {
-    if (!this.activePass || this._contextLost) return;
-    this.sky?.draw(this.activePass, command);
+    if (this.activePass && !this._contextLost) this.sky?.draw(this.activePass, command);
   }
 
   public renderPostProcess(
@@ -387,7 +387,6 @@ export class WebGPUBackend implements IRenderBackend {
     this.resetInternalState();
     for (const fn of this.lostListeners) fn();
   }
-
   public restoreWithDevice(nextDevice: GpuDeviceLike): void {
     if (!this._contextLost || this.disposed) return;
     this.device = nextDevice;
@@ -396,18 +395,14 @@ export class WebGPUBackend implements IRenderBackend {
       this.prepareDevice(nextDevice);
       for (const fn of this.restoredListeners) fn();
     } catch (error) {
-      // Never submit frames with a partially rebuilt cache.
       this.simulateDeviceLost();
       throw error;
     }
   }
-
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    if (!this._contextLost) {
-      this.store.disposeAll();
-    }
+    if (!this._contextLost) this.store.disposeAll();
     this.resetInternalState();
     this.lostListeners.clear();
     this.restoredListeners.clear();
@@ -415,34 +410,37 @@ export class WebGPUBackend implements IRenderBackend {
   }
 
   private resetInternalState(): void {
-    this.timer?.dispose();
-    this.timer = null;
-    this.post?.dispose();
-    this.post = null;
-    this.sky?.dispose();
-    this.sky = null;
-    this.lines?.dispose();
-    this.lines = null;
+    for (const part of [
+      this.timer,
+      this.post,
+      this.sky,
+      this.lines,
+      this.streams,
+      this.shadows,
+      this.meshPass,
+      this.particles,
+    ]) {
+      part?.dispose();
+    }
+    this.timer =
+      this.post =
+      this.sky =
+      this.lines =
+      this.streams =
+      this.shadows =
+      this.meshPass =
+      this.particles =
+      this.frame =
+        null;
     this.shaderModules.length = 0;
     this.boundFramebufferId = null;
-    this.streams?.dispose();
-    this.streams = null;
-    this.shadows?.dispose();
-    this.shadows = null;
-    this.meshPass?.dispose();
-    this.meshPass = null;
-    this.frame = null;
-    this.particles?.dispose();
-    this.particles = null;
   }
 
   private requireDevice(): GpuDeviceLike {
-    if (!this.device || this._contextLost) {
-      throw new EngineError('WebGPU device is unavailable or lost.', {
-        code: 'RESOURCE_DISPOSED',
-        moduleName: 'renderer-webgpu',
-      });
-    }
-    return this.device;
+    if (this.device && !this._contextLost) return this.device;
+    throw new EngineError('WebGPU device is unavailable or lost.', {
+      code: 'RESOURCE_DISPOSED',
+      moduleName: 'renderer-webgpu',
+    });
   }
 }

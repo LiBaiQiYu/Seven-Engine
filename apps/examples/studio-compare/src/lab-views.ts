@@ -1,15 +1,15 @@
 import * as T from 'three';
-import { CapabilityRegistry, computeViewportMetrics, QUALITY_PRESETS } from '@ure/core';
 import { createSphereGeometry, type Mesh } from '@ure/geometry';
 import { Frustum, Matrix4, Vector3 } from '@ure/math';
 import {
-  ForwardRenderer,
+  type GraphicsSession,
   Material,
   type MeshHandle,
   type RenderSubmissionItem,
+  createGraphicsSession,
 } from '@ure/renderer-core';
-import { WebGL2Backend } from '@ure/renderer-webgl2';
-import { openWebGpuSession } from '@ure/renderer-webgpu';
+import { webgl2BackendCandidate } from '@ure/renderer-webgl2';
+import { webgpuBackendCandidate } from '@ure/renderer-webgpu';
 import {
   buildDiffImage,
   computeLabPose,
@@ -92,9 +92,9 @@ function makeSevenCamera(
   };
 }
 
-function configureSevenEnv(renderer: ForwardRenderer, params: LabParams) {
+function configureSevenEnv(session: GraphicsSession, params: LabParams) {
   const preset = getLabPreset(params.sampleId);
-  const env = renderer.environment;
+  const env = session.environment;
   Object.assign(env.clearColor, { r: 0, g: 0, b: 0, a: 1 });
   env.sky.enabled =
     env.shadows.enabled =
@@ -202,39 +202,51 @@ export async function createLabController(canvases: {
     error: null,
   };
 
-  // 3. Seven WebGL2
-  const glBackend = new WebGL2Backend({
-    canvas: canvases.webgl2,
-    contextAttributes: { alpha: false, antialias: false, depth: true, preserveDrawingBuffer: true },
+  // 3. Seven WebGL2 (standalone GraphicsSession, strict WebGL2)
+  const glSession = await createGraphicsSession({
+    backends: [
+      webgl2BackendCandidate({
+        canvas: canvases.webgl2,
+        contextAttributes: {
+          alpha: false,
+          antialias: false,
+          depth: true,
+          preserveDrawingBuffer: true,
+        },
+      }),
+    ],
+    viewport: { logicalWidth: 256, logicalHeight: 256, devicePixelRatio: 1 },
+    quality: 'quality',
   });
-  glBackend.initialize(new CapabilityRegistry());
-  const glRenderer = new ForwardRenderer(glBackend);
-  const glSphere: MeshHandle = glRenderer.uploadMesh(ureSphere);
-  const glRaw = canvases.webgl2.getContext('webgl2');
-  const glDebug = glRaw?.getExtension('WEBGL_debug_renderer_info');
+  const glSphere: MeshHandle = glSession.uploadMesh(ureSphere);
   const glMeta: BackendMeta = {
     available: true,
-    device:
-      glRaw && glDebug ? String(glRaw.getParameter(glDebug.UNMASKED_RENDERER_WEBGL)) : 'unknown',
-    fallback: false,
+    device: glSession.deviceInfo,
+    fallback: glSession.fallbackUsed,
     error: null,
   };
 
-  // 4. Seven WebGPU (strict: never fall back to WebGL2)
+  // 4. Seven WebGPU (standalone GraphicsSession, strict: never fall back to WebGL2)
   const gpuErrors: string[] = [];
-  let gpuSession: Awaited<ReturnType<typeof openWebGpuSession>> | null = null;
-  let gpuRenderer: ForwardRenderer | null = null;
+  let gpuSession: GraphicsSession | null = null;
   let gpuSphere: MeshHandle | null = null;
   let gpuMeta: BackendMeta;
   try {
-    gpuSession = await openWebGpuSession(canvases.webgpu, (e) => gpuErrors.push(e));
-    gpuSession.backend.initialize(new CapabilityRegistry());
-    gpuRenderer = new ForwardRenderer(gpuSession.backend);
-    gpuSphere = gpuRenderer.uploadMesh(ureSphere);
+    gpuSession = await createGraphicsSession({
+      backends: [
+        webgpuBackendCandidate({
+          canvas: canvases.webgpu,
+          onError: (e) => gpuErrors.push(e),
+        }),
+      ],
+      viewport: { logicalWidth: 256, logicalHeight: 256, devicePixelRatio: 1 },
+      quality: 'quality',
+    });
+    gpuSphere = gpuSession.uploadMesh(ureSphere);
     gpuMeta = {
       available: true,
-      device: gpuSession.adapter || 'webgpu',
-      fallback: false,
+      device: gpuSession.deviceInfo || 'webgpu',
+      fallback: gpuSession.fallbackUsed,
       error: null,
     };
   } catch (err) {
@@ -253,21 +265,25 @@ export async function createLabController(canvases: {
   function resize(width: number, height: number) {
     currentWidth = Math.max(16, Math.round(width));
     currentHeight = Math.max(16, Math.round(height));
-    for (const c of [
-      canvases.cpu,
-      canvases.three,
-      canvases.webgl2,
-      canvases.webgpu,
-      canvases.diff,
-    ]) {
+    for (const c of [canvases.cpu, canvases.three, canvases.diff]) {
       c.width = currentWidth;
       c.height = currentHeight;
     }
     threeCam.aspect = currentWidth / currentHeight;
     threeCam.updateProjectionMatrix();
     threeRenderer.setSize(currentWidth, currentHeight, false);
-    glBackend.resize(currentWidth, currentHeight);
-    gpuSession?.backend.resize(currentWidth, currentHeight);
+    const vpInput = {
+      logicalWidth: currentWidth,
+      logicalHeight: currentHeight,
+      devicePixelRatio: 1,
+    };
+    glSession.resize(vpInput);
+    if (gpuSession) {
+      gpuSession.resize(vpInput);
+    } else {
+      canvases.webgpu.width = currentWidth;
+      canvases.webgpu.height = currentHeight;
+    }
   }
 
   function clearThreeSpheres() {
@@ -310,10 +326,6 @@ export async function createLabController(canvases: {
     const spheres = resolveSpheres(params);
     const aspect = currentWidth / currentHeight;
     const pose = computeLabPose(params, aspect);
-    const vp = computeViewportMetrics(
-      { logicalWidth: currentWidth, logicalHeight: currentHeight, devicePixelRatio: 1 },
-      QUALITY_PRESETS.quality,
-    );
 
     // 1. CPU Float64 Reference
     const cpuPixels = renderCpuReference(params, currentWidth, currentHeight, sppGrid);
@@ -369,13 +381,13 @@ export async function createLabController(canvases: {
     );
 
     // 3. Seven WebGL2
-    configureSevenEnv(glRenderer, params);
-    Object.assign(glRenderer.environment.sun.direction, {
+    configureSevenEnv(glSession, params);
+    Object.assign(glSession.environment.sun.direction, {
       x: pose.lightDir[0],
       y: pose.lightDir[1],
       z: pose.lightDir[2],
     });
-    const glCam = makeSevenCamera(pose.eye, pose.target, pose.fovDeg, aspect, 'minus-one-to-one');
+    const glCam = makeSevenCamera(pose.eye, pose.target, pose.fovDeg, aspect, glSession.clipDepth);
     const glItems: RenderSubmissionItem[] = spheres.map((s) => ({
       mesh: glSphere,
       material: new Material({
@@ -387,7 +399,7 @@ export async function createLabController(canvases: {
       }),
       worldMatrix: makeSphereMatrix(s.center, s.radius),
     }));
-    glRenderer.renderFrame(glCam, vp, glItems);
+    glSession.render({ camera: glCam, items: glItems });
     const glPixels = readCanvasPixels(
       canvases.webgl2,
       scratch,
@@ -398,15 +410,21 @@ export async function createLabController(canvases: {
 
     // 4. Seven WebGPU
     let gpuPixels: Uint8ClampedArray | null = null;
-    if (gpuSession && gpuRenderer && gpuSphere) {
+    if (gpuSession && gpuSphere) {
       gpuErrors.length = 0;
-      configureSevenEnv(gpuRenderer, params);
-      Object.assign(gpuRenderer.environment.sun.direction, {
+      configureSevenEnv(gpuSession, params);
+      Object.assign(gpuSession.environment.sun.direction, {
         x: pose.lightDir[0],
         y: pose.lightDir[1],
         z: pose.lightDir[2],
       });
-      const gpuCam = makeSevenCamera(pose.eye, pose.target, pose.fovDeg, aspect, 'zero-to-one');
+      const gpuCam = makeSevenCamera(
+        pose.eye,
+        pose.target,
+        pose.fovDeg,
+        aspect,
+        gpuSession.clipDepth,
+      );
       const gpuItems: RenderSubmissionItem[] = spheres.map((s) => ({
         mesh: gpuSphere,
         material: new Material({
@@ -418,17 +436,14 @@ export async function createLabController(canvases: {
         }),
         worldMatrix: makeSphereMatrix(s.center, s.radius),
       }));
-      const activeRenderer = gpuRenderer;
-      await gpuSession.validate(() => {
-        activeRenderer.renderFrame(gpuCam, vp, gpuItems);
-        gpuPixels = readCanvasPixels(
-          canvases.webgpu,
-          scratch,
-          scratchCtx,
-          currentWidth,
-          currentHeight,
-        );
-      });
+      await gpuSession.renderValidated({ camera: gpuCam, items: gpuItems });
+      gpuPixels = readCanvasPixels(
+        canvases.webgpu,
+        scratch,
+        scratchCtx,
+        currentWidth,
+        currentHeight,
+      );
       if (gpuErrors.length > 0) {
         throw new Error('WebGPU validation error: ' + gpuErrors.join('; '));
       }
@@ -518,9 +533,7 @@ export async function createLabController(canvases: {
       clearThreeSpheres();
       threeGeo.dispose();
       threeRenderer.dispose();
-      glRenderer.dispose();
-      glBackend.dispose();
-      gpuRenderer?.dispose();
+      glSession.dispose();
       gpuSession?.dispose();
     },
   };

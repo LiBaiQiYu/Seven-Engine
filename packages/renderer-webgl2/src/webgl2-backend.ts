@@ -1,6 +1,8 @@
 import { type CapabilityRegistry, EngineError, type ViewportMetrics } from '@ure/core';
 import type {
   ClearOptions,
+  CubemapDesc,
+  CubemapHandle,
   DrawDebugLinesCommand,
   DrawDecalsCommand,
   DrawInstancedBillboardsCommand,
@@ -185,6 +187,12 @@ export class WebGL2Backend implements IRenderBackend {
   }
   public destroyTexture(handle: TextureHandle): void {
     this.store.destroyTexture(this.gl, this._contextLost, handle);
+  }
+  public createCubemap(desc: CubemapDesc): CubemapHandle {
+    return this.store.createCubemap(this.requireGl(), desc);
+  }
+  public destroyCubemap(handle: CubemapHandle): void {
+    this.store.destroyCubemap(this.gl, this._contextLost, handle);
   }
   public createFramebuffer(desc: FramebufferDesc): FramebufferHandle {
     return this.store.createFramebuffer(this.requireGl(), desc, this.hasFloatColorBuffer);

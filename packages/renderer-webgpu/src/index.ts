@@ -16,5 +16,13 @@ export {
 } from './gpu-types';
 export { WGSL_DEBUG_LINE_SHADER, WGSL_PBR_SHADER, WGSL_SHADOW_DEPTH_SHADER } from './wgsl-shaders';
 export { WebGPUBackend, type WebGPUBackendOptions } from './webgpu-backend';
+export { WebGPUCoreBackend, type WebGPUCoreBackendOptions } from './webgpu-core-backend';
 export { openWebGpuSession } from './browser-session';
+export { openWebGPUCoreGraphicsBackend, webgpuCoreBackendCandidate } from './core-standalone';
+export {
+  type OpenWebGPUGraphicsBackendOptions,
+  type WebGPUGraphicsCanvasLike,
+  openWebGPUGraphicsBackend,
+  webgpuBackendCandidate,
+} from './standalone';
 export { WebGPUBackendModule } from './webgpu-module';

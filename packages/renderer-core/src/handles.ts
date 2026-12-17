@@ -16,6 +16,7 @@ export const MAX_GPU_SKIN_JOINTS = 48;
 
 declare const MESH_HANDLE_BRAND: unique symbol;
 declare const TEXTURE_HANDLE_BRAND: unique symbol;
+declare const CUBEMAP_HANDLE_BRAND: unique symbol;
 declare const FRAMEBUFFER_HANDLE_BRAND: unique symbol;
 declare const SHADOW_MAP_HANDLE_BRAND: unique symbol;
 
@@ -32,6 +33,13 @@ export interface TextureHandle {
   readonly width: number;
   readonly height: number;
   readonly [TEXTURE_HANDLE_BRAND]?: true;
+}
+
+export interface CubemapHandle {
+  readonly id: string;
+  readonly size: number;
+  readonly mipLevels: number;
+  readonly [CUBEMAP_HANDLE_BRAND]?: true;
 }
 
 export interface FramebufferHandle {
@@ -161,7 +169,8 @@ export interface RibbonBatch {
   readonly softFadeDistance?: number | undefined;
 }
 
-export type TextureFormat = 'rgba8' | 'rgb8' | 'depth24';
+export type TextureFormat = 'rgba8' | 'rgb8' | 'rgba16f' | 'depth24';
+export type CubemapFormat = 'rgba8' | 'rgba16f';
 export type TextureFilter = 'nearest' | 'linear' | 'linear-mipmap-linear';
 export type TextureWrap = 'clamp-to-edge' | 'repeat' | 'mirrored-repeat';
 
@@ -175,8 +184,28 @@ export interface TextureDesc {
   readonly wrapS?: TextureWrap | undefined;
   readonly wrapT?: TextureWrap | undefined;
   readonly generateMipmaps?: boolean | undefined;
-  /** Tightly packed pixel buffer (e.g. RGBA8 `width * height * 4`), or `null` for empty render target. */
-  readonly data: Uint8Array | null;
+  /** Tightly packed pixel buffer (`Uint8Array` for `rgba8`/`rgb8`, IEEE-754 half `Uint16Array` for `rgba16f`), or `null`. */
+  readonly data: Uint8Array | Uint16Array | null;
+}
+
+export interface CubemapMipLevel {
+  readonly size: number;
+  /** Six faces in standard `+X, -X, +Y, -Y, +Z, -Z` order (`Uint16Array` half-float for `rgba16f`, `Uint8Array` for `rgba8`). */
+  readonly faces: readonly [
+    Uint8Array | Uint16Array,
+    Uint8Array | Uint16Array,
+    Uint8Array | Uint16Array,
+    Uint8Array | Uint16Array,
+    Uint8Array | Uint16Array,
+    Uint8Array | Uint16Array,
+  ];
+}
+
+export interface CubemapDesc {
+  readonly id: string;
+  readonly size: number;
+  readonly format: CubemapFormat;
+  readonly mips: readonly CubemapMipLevel[];
 }
 
 export interface FramebufferDesc {
@@ -243,5 +272,31 @@ export function meshToGpuMeshDesc(mesh: Mesh, dynamic: boolean = false): GpuMesh
         : undefined,
       dynamic,
     })),
+  };
+}
+
+/** Clone a texture pixel buffer (`Uint8Array` or `Uint16Array`) for recovery retention. */
+export function cloneTextureData(
+  data: Uint8Array | Uint16Array | null,
+): Uint8Array | Uint16Array | null {
+  if (!data) return null;
+  return data instanceof Uint16Array ? new Uint16Array(data) : new Uint8Array(data);
+}
+
+/** Deep-clone a `CubemapDesc` pixel payload for context-loss automatic rebuild. */
+export function cloneCubemapDesc(desc: CubemapDesc): CubemapDesc {
+  return {
+    id: desc.id,
+    size: desc.size,
+    format: desc.format,
+    mips: desc.mips.map((mip) => {
+      const f = mip.faces;
+      const copy = (buf: Uint8Array | Uint16Array) =>
+        buf instanceof Uint16Array ? new Uint16Array(buf) : new Uint8Array(buf);
+      return {
+        size: mip.size,
+        faces: [copy(f[0]), copy(f[1]), copy(f[2]), copy(f[3]), copy(f[4]), copy(f[5])] as const,
+      };
+    }),
   };
 }

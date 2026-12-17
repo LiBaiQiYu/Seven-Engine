@@ -1,5 +1,5 @@
 import { EngineError } from '@ure/core';
-import type { GpuMeshDesc, TextureDesc } from '@ure/renderer-core';
+import type { CubemapDesc, GpuMeshDesc, TextureDesc } from '@ure/renderer-core';
 import { toGlMinFilter, toGlTopology, toGlWrap } from './gl-utils';
 
 export interface GlPrimitiveRecord {
@@ -25,8 +25,15 @@ export interface GlTextureRecord {
   readonly texture: WebGLTexture;
   readonly width: number;
   readonly height: number;
-  readonly format: 'rgba8' | 'rgb8';
+  readonly format: 'rgba8' | 'rgb8' | 'rgba16f';
   readonly mipmapped: boolean;
+}
+
+export interface GlCubemapRecord {
+  readonly id: string;
+  readonly texture: WebGLTexture;
+  readonly size: number;
+  readonly mipLevels: number;
 }
 
 function toGlComponentType(
@@ -167,8 +174,10 @@ export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): 
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
   const format = desc.format ?? 'rgba8';
-  const internalFormat = format === 'rgb8' ? gl.RGB8 : gl.RGBA8;
+  const isHalfFloat = format === 'rgba16f';
+  const internalFormat = isHalfFloat ? gl.RGBA16F : format === 'rgb8' ? gl.RGB8 : gl.RGBA8;
   const glFormat = format === 'rgb8' ? gl.RGB : gl.RGBA;
+  const glType = isHalfFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
 
   gl.texImage2D(
     gl.TEXTURE_2D,
@@ -178,11 +187,11 @@ export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): 
     desc.height,
     0,
     glFormat,
-    gl.UNSIGNED_BYTE,
+    glType,
     desc.data,
   );
 
-  const canMipmap = Boolean(desc.generateMipmaps);
+  const canMipmap = Boolean(desc.generateMipmaps) && !isHalfFloat;
   const minFilter = desc.minFilter ?? (canMipmap ? 'linear-mipmap-linear' : 'linear');
   const magFilter = desc.magFilter === 'nearest' ? gl.NEAREST : gl.LINEAR;
 
@@ -201,7 +210,7 @@ export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): 
     texture,
     width: desc.width,
     height: desc.height,
-    format: format === 'rgb8' ? 'rgb8' : 'rgba8',
+    format: isHalfFloat ? 'rgba16f' : format === 'rgb8' ? 'rgb8' : 'rgba8',
     mipmapped: canMipmap,
   };
 }
@@ -211,6 +220,7 @@ export function updateGlTexture(
   record: GlTextureRecord,
   data: Uint8Array,
 ): void {
+  if (record.format === 'rgba16f') return;
   gl.bindTexture(gl.TEXTURE_2D, record.texture);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.texSubImage2D(
@@ -229,5 +239,70 @@ export function updateGlTexture(
 }
 
 export function destroyGlTexture(gl: WebGL2RenderingContext, record: GlTextureRecord): void {
+  gl.deleteTexture(record.texture);
+}
+
+export function createGlCubemap(gl: WebGL2RenderingContext, desc: CubemapDesc): GlCubemapRecord {
+  const texture = gl.createTexture();
+  if (!texture) {
+    throw new EngineError(`WebGL2 failed to allocate cubemap "${desc.id}".`, {
+      code: 'MODULE_INITIALIZATION_FAILED',
+      moduleName: 'renderer-webgl2',
+    });
+  }
+  gl.bindTexture(gl.TEXTURE_CUBE_MAP, texture);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+
+  const isHalf = desc.format === 'rgba16f';
+  const internalFormat = isHalf ? gl.RGBA16F : gl.RGBA8;
+  const glType = isHalf ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+  const mipCount = Math.max(1, desc.mips.length);
+
+  for (let mip = 0; mip < mipCount; mip++) {
+    const level = desc.mips[mip];
+    if (!level) continue;
+    for (let face = 0; face < 6; face++) {
+      gl.texImage2D(
+        gl.TEXTURE_CUBE_MAP_POSITIVE_X + face,
+        mip,
+        internalFormat,
+        level.size,
+        level.size,
+        0,
+        gl.RGBA,
+        glType,
+        level.faces[face] ?? null,
+      );
+    }
+  }
+
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_BASE_LEVEL, 0);
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAX_LEVEL, mipCount - 1);
+  gl.texParameteri(
+    gl.TEXTURE_CUBE_MAP,
+    gl.TEXTURE_MIN_FILTER,
+    mipCount > 1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
+  );
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  if (gl.TEXTURE_WRAP_R !== undefined) {
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+  }
+  gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
+  return { id: desc.id, texture, size: desc.size, mipLevels: mipCount };
+}
+
+export function createFallbackGlCubemap(gl: WebGL2RenderingContext): GlCubemapRecord {
+  const px = new Uint8Array([0, 0, 0, 255]);
+  return createGlCubemap(gl, {
+    id: '__ure_fallback_cube__',
+    size: 1,
+    format: 'rgba8',
+    mips: [{ size: 1, faces: [px, px, px, px, px, px] }],
+  });
+}
+
+export function destroyGlCubemap(gl: WebGL2RenderingContext, record: GlCubemapRecord): void {
   gl.deleteTexture(record.texture);
 }

@@ -9,7 +9,7 @@ import type { GlLightsUbo } from './gl-lights-ubo';
 import type { GlLightProbeAtlas } from './gl-probe-atlas';
 import type { GlBuiltInResources } from './gl-programs';
 import type { GlStateAndResources } from './gl-state';
-import { type UniformUploadScratch, uploadDrawUniforms } from './gl-uniforms';
+import { type UniformUploadScratch, uploadDrawUniforms, uploadEnvIblUniforms } from './gl-uniforms';
 import { getCachedUniformLocation } from './gl-utils';
 import { uploadParallaxUniforms } from './parallax-chunk';
 import { uploadStylizedUniforms } from './stylized-pbr-chunk';
@@ -87,6 +87,15 @@ export class GlInstancedMeshRenderer {
     uploadSurfaceFxUniforms(gl, prog, syntheticCmd);
     uploadParallaxUniforms(gl, prog, syntheticCmd, store.textures, builtIn.fallbackWhiteTex);
     uploadStylizedUniforms(gl, prog, syntheticCmd);
+    uploadEnvIblUniforms(
+      gl,
+      prog,
+      command.environment,
+      store.textures,
+      store.cubemaps,
+      builtIn.fallbackWhiteTex,
+      builtIn.fallbackCubemap,
+    );
 
     this.drawPrimInstanced(gl, prim, instBuf, batch.instanceCount, true);
   }

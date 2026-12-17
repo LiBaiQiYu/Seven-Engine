@@ -1,6 +1,8 @@
 import type { CapabilityRegistry, ViewportMetrics } from '@ure/core';
 import type { ClipSpaceDepth } from '@ure/math';
 import type {
+  CubemapDesc,
+  CubemapHandle,
   FramebufferDesc,
   FramebufferHandle,
   GpuMeshDesc,
@@ -63,6 +65,7 @@ export class MockRenderBackend implements IRenderBackend {
 
   public readonly liveMeshes = new Set<string>();
   public readonly liveTextures = new Set<string>();
+  public readonly liveCubemaps = new Set<string>();
   public readonly liveFramebuffers = new Set<string>();
   public readonly liveShadowMaps = new Set<string>();
   public readonly recordedDraws: RecordedDrawCall[] = [];
@@ -188,6 +191,13 @@ export class MockRenderBackend implements IRenderBackend {
   public destroyTexture(handle: TextureHandle): void {
     this.liveTextures.delete(handle.id);
   }
+  public createCubemap(desc: CubemapDesc): CubemapHandle {
+    this.liveCubemaps.add(desc.id);
+    return { id: desc.id, size: desc.size, mipLevels: desc.mips.length };
+  }
+  public destroyCubemap(handle: CubemapHandle): void {
+    this.liveCubemaps.delete(handle.id);
+  }
 
   public createFramebuffer(desc: FramebufferDesc): FramebufferHandle {
     this.liveFramebuffers.add(desc.id);
@@ -242,9 +252,7 @@ export class MockRenderBackend implements IRenderBackend {
     }
   }
 
-  public endShadowPass(): void {
-    // No-op in headless mock
-  }
+  public endShadowPass(): void {}
 
   public beginFrame(viewport: ViewportMetrics, clear: ClearOptions): void {
     this._lastViewport = viewport;
@@ -278,9 +286,7 @@ export class MockRenderBackend implements IRenderBackend {
     this._activeFramebuffer = target;
   }
 
-  public clearTarget(_clear: ClearOptions): void {
-    // No-op in headless mock
-  }
+  public clearTarget(_clear: ClearOptions): void {}
 
   public setPipelineState(state: RenderPipelineState): void {
     this._activePipelineState = state;
@@ -292,13 +298,9 @@ export class MockRenderBackend implements IRenderBackend {
       this.recordedDepthPrePassDraws++;
       return;
     }
-    if (command.material.isDistortion) {
-      this.recordedDistortionDraws++;
-    } else if (command.material.isWater) {
-      this.recordedWaterDraws++;
-    } else if (command.material.isRefractive) {
-      this.recordedRefractionDraws++;
-    }
+    if (command.material.isDistortion) this.recordedDistortionDraws++;
+    else if (command.material.isWater) this.recordedWaterDraws++;
+    else if (command.material.isRefractive) this.recordedRefractionDraws++;
     this.recordedDraws.push({
       meshId: command.mesh.id,
       primitiveIndex: command.primitiveIndex,
@@ -415,25 +417,23 @@ export class MockRenderBackend implements IRenderBackend {
     this._contextLost = true;
     this.liveMeshes.clear();
     this.liveTextures.clear();
+    this.liveCubemaps.clear();
     this.liveFramebuffers.clear();
     this.liveShadowMaps.clear();
-    for (const fn of this.lostListeners) {
-      fn();
-    }
+    for (const fn of this.lostListeners) fn();
   }
 
   public simulateContextRestored(): void {
     if (!this._contextLost) return;
     this._contextLost = false;
-    for (const fn of this.restoredListeners) {
-      fn();
-    }
+    for (const fn of this.restoredListeners) fn();
   }
 
   public dispose(): void {
     this._disposed = true;
     this.liveMeshes.clear();
     this.liveTextures.clear();
+    this.liveCubemaps.clear();
     this.liveFramebuffers.clear();
     this.liveShadowMaps.clear();
     this.lostListeners.clear();

@@ -22,6 +22,7 @@ import {
   type GpuRenderPassEncoderLike,
 } from './gpu-types';
 import { MeshPipelines, type Pipeline } from './mesh-pipeline';
+import { type MeshCubemap, buildMeshBindGroupEntries, createFallbackCubemap } from './mesh-cubemap';
 import { MeshTexture } from './mesh-texture';
 import { color, put } from './uniform-helpers';
 import { packOverlay } from './world-overlay';
@@ -53,6 +54,8 @@ interface Slot {
   ao: MeshTexture;
   emission: MeshTexture;
   overlay: MeshTexture | null;
+  envCube: MeshCubemap | null;
+  brdf: MeshTexture | null;
 }
 
 export class MeshPass {
@@ -61,6 +64,7 @@ export class MeshPass {
   private readonly withWind = new Float32Array(FULL_MESH_FLOATS);
   private readonly scratch = this.withWind.subarray(0, -WIND_FLOATS);
   private fallback: MeshTexture | null = null;
+  private fallbackCube: MeshCubemap | null = null;
   private readonly lights: ForwardLights;
   private readonly depthSampler: object;
   private readonly sceneSampler: object;
@@ -261,6 +265,14 @@ export class MeshPass {
         ? (this.store.textures.get(pom.heightTexture.id) ?? null)
         : null;
     const probes = optical ? null : this.lights.probeView;
+    const amb = command.environment.ambient;
+    const envCube = !optical
+      ? ((amb.envMap ? this.store.cubemaps.get(amb.envMap.id) : null) ??
+        (this.fallbackCube ??= createFallbackCubemap(this.device)))
+      : null;
+    const brdf = !optical
+      ? ((amb.brdfLut ? this.store.textures.get(amb.brdfLut.id) : null) ?? base)
+      : null;
     let slot = this.slots[this.cursor];
     if (
       !slot ||
@@ -274,7 +286,9 @@ export class MeshPass {
       slot.mr !== mr ||
       slot.ao !== ao ||
       slot.overlay !== overlay ||
-      slot.emission !== emission
+      slot.emission !== emission ||
+      slot.envCube !== envCube ||
+      slot.brdf !== brdf
     ) {
       const buffer =
         slot?.buffer ??
@@ -282,55 +296,30 @@ export class MeshPass {
           size: this.withWind.byteLength,
           usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
         });
+      const boundCube = envCube ?? (this.fallbackCube ??= createFallbackCubemap(this.device));
       const group = this.device.createBindGroup({
         layout: pipeline.getBindGroupLayout(0),
-        entries: distortion
-          ? [
-              { binding: 0, resource: { buffer } },
-              { binding: 10, resource: shadow },
-              { binding: 13, resource: this.depthSampler },
-            ]
-          : lens
-            ? [
-                { binding: 0, resource: { buffer } },
-                { binding: 1, resource: base.view },
-                { binding: 2, resource: base.sampler },
-                { binding: 3, resource: scene ?? base.view },
-                { binding: 4, resource: this.sceneSampler },
-                { binding: 10, resource: shadow },
-                { binding: 11, resource: (normal ?? base).view },
-                { binding: 12, resource: (normal ?? base).sampler },
-                { binding: 14, resource: (overlay ?? base).view },
-                { binding: 15, resource: (overlay ?? base).sampler },
-              ]
-            : [
-                { binding: 0, resource: { buffer } },
-                { binding: 1, resource: base.view },
-                { binding: 2, resource: base.sampler },
-                { binding: 3, resource: mr.view },
-                { binding: 4, resource: mr.sampler },
-                { binding: 5, resource: ao.view },
-                { binding: 6, resource: ao.sampler },
-                { binding: 7, resource: emission.view },
-                { binding: 8, resource: emission.sampler },
-                { binding: 9, resource: { buffer: this.lights.buffer } },
-                { binding: 16, resource: probes ?? base.view },
-                { binding: 14, resource: (overlay ?? base).view },
-                { binding: 15, resource: (overlay ?? base).sampler },
-                { binding: 10, resource: shadow },
-                ...(terrain
-                  ? []
-                  : [
-                      { binding: 17, resource: (height ?? base).view },
-                      { binding: 18, resource: (height ?? base).sampler },
-                    ]),
-                ...(normal
-                  ? [
-                      { binding: 11, resource: normal.view },
-                      { binding: 12, resource: normal.sampler },
-                    ]
-                  : []),
-              ],
+        entries: buildMeshBindGroupEntries({
+          buffer,
+          distortion,
+          lens,
+          terrain: Boolean(terrain),
+          depthSampler: this.depthSampler,
+          sceneSampler: this.sceneSampler,
+          scene,
+          shadow,
+          base,
+          mr,
+          ao,
+          emission,
+          normal,
+          overlay,
+          height,
+          probes,
+          lightsBuffer: this.lights.buffer,
+          cube: boundCube,
+          brdfView: (brdf ?? base).view,
+        }),
       });
       slot = {
         probes,
@@ -346,6 +335,8 @@ export class MeshPass {
         ao,
         emission,
         overlay,
+        envCube,
+        brdf,
       };
       this.slots[this.cursor] = slot;
     }
@@ -438,11 +429,9 @@ export class MeshPass {
   public dispose() {
     for (const slot of this.slots) slot.buffer.destroy();
     this.slots.length = 0;
-    this.lights.dispose();
-    this.grass?.dispose();
-    this.decals?.dispose();
-    this.water?.dispose();
+    for (const sub of [this.lights, this.grass, this.decals, this.water]) sub?.dispose();
     this.dummy.destroy();
     this.fallback?.texture.destroy();
+    this.fallbackCube?.texture.destroy();
   }
 }

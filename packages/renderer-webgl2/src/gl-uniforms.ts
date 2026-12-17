@@ -5,7 +5,7 @@ import {
   type PostProcessConfig,
   type ToneMappingMode,
 } from '@ure/renderer-core';
-import type { GlTextureRecord } from './gl-resources';
+import type { GlCubemapRecord, GlTextureRecord } from './gl-resources';
 import type { GlShadowMapRecord } from './gl-targets';
 import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
 
@@ -304,6 +304,38 @@ export function uploadDrawUniforms(
 
   const aoTex = mat.occlusionTexture ? (textures.get(mat.occlusionTexture.id) ?? null) : null;
   bindTextureSlot(gl, prog, 3, 'u_occlusionMap', 'u_hasOcclusionMap', aoTex, fallbackWhite);
+}
+
+/** Upload optional HDR cubemap + BRDF LUT + L2 SH IBL uniforms onto texture units 13 and 14 (ADR-0092). */
+export function uploadEnvIblUniforms(
+  gl: WebGL2RenderingContext,
+  prog: CompiledGlProgram,
+  env: DrawPrimitiveCommand['environment'],
+  textures: ReadonlyMap<string, GlTextureRecord>,
+  cubemaps: ReadonlyMap<string, GlCubemapRecord>,
+  fallbackWhite: GlTextureRecord | null,
+  fallbackCube: GlCubemapRecord | null,
+): void {
+  const loc = (n: string) => getCachedUniformLocation(gl, prog, n);
+  const envCube = env.ambient.envMap ? (cubemaps.get(env.ambient.envMap.id) ?? null) : null;
+  const brdfTex = env.ambient.brdfLut ? (textures.get(env.ambient.brdfLut.id) ?? null) : null;
+  const active = Boolean(envCube && brdfTex);
+  gl.activeTexture(gl.TEXTURE0 + 13);
+  gl.bindTexture(gl.TEXTURE_CUBE_MAP, envCube?.texture ?? fallbackCube?.texture ?? null);
+  gl.uniform1i(loc('u_envMap'), 13);
+  gl.activeTexture(gl.TEXTURE0 + 14);
+  gl.bindTexture(gl.TEXTURE_2D, brdfTex?.texture ?? fallbackWhite?.texture ?? null);
+  gl.uniform1i(loc('u_brdfLut'), 14);
+  gl.uniform1i(loc('u_hasEnvMap'), active ? 1 : 0);
+  gl.uniform1f(loc('u_envMaxMip'), envCube ? Math.max(0, envCube.mipLevels - 1) : 0);
+  gl.uniform1f(loc('u_envRotation'), env.ambient.envRotation ?? 0);
+  gl.uniform1i(loc('u_envMultiScatter'), env.ambient.multiScatterEnabled !== false ? 1 : 0);
+  const sh = env.ambient.irradianceSh;
+  const hasSh = Boolean(sh && sh.length >= 27);
+  gl.uniform1i(loc('u_hasIrradianceSh'), hasSh ? 1 : 0);
+  if (hasSh && sh) {
+    gl.uniform3fv(loc('u_irradianceSh[0]'), sh.length === 27 ? sh : sh.subarray(0, 27));
+  }
 }
 
 export function uploadPostProcessUniforms(

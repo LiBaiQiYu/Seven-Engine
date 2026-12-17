@@ -250,7 +250,7 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
       return enc;
     };
     device.queue.writeBuffer = (_b, _offset, data) => {
-      if (data instanceof Float32Array && data.length === 528) frames.push(data.slice());
+      if (data instanceof Float32Array && data.length === 568) frames.push(data.slice());
     };
     const backend = new WebGPUBackend({ device, context });
     backend.initialize(new CapabilityRegistry());

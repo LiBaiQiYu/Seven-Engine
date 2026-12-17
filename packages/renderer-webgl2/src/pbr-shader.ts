@@ -78,6 +78,15 @@ uniform float u_gamma;
 uniform int u_debugViewMode;
 uniform float u_cameraFar;
 
+uniform int u_hasEnvMap;
+uniform samplerCube u_envMap;
+uniform sampler2D u_brdfLut;
+uniform float u_envMaxMip;
+uniform float u_envRotation;
+uniform int u_envMultiScatter;
+uniform int u_hasIrradianceSh;
+uniform vec3 u_irradianceSh[9];
+
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outSurface;
 ${NORMAL_PERTURB_CHUNK}
@@ -92,6 +101,22 @@ ${LIGHTS_UBO_CHUNK}
 ${PARALLAX_OCCLUSION_CHUNK}
 ${OUTPUT_ENCODING_CHUNK}
 ${STYLIZED_PBR_CHUNK}
+vec3 rotateEnvY(vec3 v, float a) {
+  float c = cos(a), s = sin(a);
+  return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+}
+vec3 evalEnvIrradianceSh(vec3 n) {
+  vec3 c = u_irradianceSh[0] * 0.28209479
+    + u_irradianceSh[1] * (0.48860251 * n.y)
+    + u_irradianceSh[2] * (0.48860251 * n.z)
+    + u_irradianceSh[3] * (0.48860251 * n.x)
+    + u_irradianceSh[4] * (1.09254843 * n.x * n.y)
+    + u_irradianceSh[5] * (1.09254843 * n.y * n.z)
+    + u_irradianceSh[6] * (0.31539157 * (3.0 * n.z * n.z - 1.0))
+    + u_irradianceSh[7] * (1.09254843 * n.x * n.z)
+    + u_irradianceSh[8] * (0.54627422 * (n.x * n.x - n.y * n.y));
+  return max(c, vec3(0.0));
+}
 void main() {
   vec3 geomN = normalize(v_worldNormal);
   if (!gl_FrontFacing) geomN = -geomN;
@@ -233,7 +258,26 @@ void main() {
   Lo += evaluateDynamicLights(v_worldPos, N, V, albedo.rgb, metallic, directRough, F0, true);
 
   vec3 ambient = vec3(0.0);
-  if (u_giEnabled == 1) {
+  if (u_hasEnvMap == 1) {
+    float NdotV = max(dot(N, V), 0.001);
+    vec3 Nrot = rotateEnvY(N, u_envRotation);
+    vec3 Rrot = rotateEnvY(reflect(-V, N), u_envRotation);
+    vec2 brdf = texture(u_brdfLut, vec2(clamp(NdotV, 0.001, 0.999), clamp(roughness, 0.001, 0.999))).rg;
+    vec3 Fss = F0 * brdf.x + brdf.y;
+    float Ess = brdf.x + brdf.y;
+    float Ems = max(1.0 - Ess, 0.0);
+    vec3 Favg = F0 + (vec3(1.0) - F0) / 21.0;
+    vec3 Fms = (Ess * Favg) / max(vec3(1.0) - Favg * Ems, vec3(1e-4));
+    vec3 specWeight = u_envMultiScatter == 1 ? (Fss + Fms * Ems) : Fss;
+    vec3 prefiltered = textureLod(u_envMap, Rrot, roughness * u_envMaxMip).rgb;
+    vec3 specIbl = prefiltered * specWeight * u_iblIntensity;
+    vec3 irr = u_hasIrradianceSh == 1
+      ? evalEnvIrradianceSh(Nrot) * u_ambientIntensity
+      : mix(u_ambientGround, u_ambientSky, N.y * 0.5 + 0.5) * u_ambientIntensity;
+    vec3 kS = clamp(specWeight, vec3(0.0), vec3(1.0));
+    vec3 diffIbl = (vec3(1.0) - kS) * (1.0 - metallic) * albedo.rgb * irr;
+    ambient = (diffIbl + specIbl) * ao;
+  } else if (u_giEnabled == 1) {
     float giSkyVis = 1.0;
     vec3 giIrr = sampleLightProbeGi(v_worldPos, N, giSkyVis);
     float specOccl = mix(1.0, giSkyVis, u_giSpecOcclusion);

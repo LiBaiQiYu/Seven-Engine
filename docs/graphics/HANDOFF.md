@@ -1,6 +1,6 @@
 # Seven Engine · AI 开发交接
 
-2026-12-17，分支 `codex/webgpu-iteration`，前一基线 `dbb6e87`。本次推进至 URE-0031（**P0–P4 全阶段闭环**：G001–G010 数学契约与 P4 编译工具实测选型均已落地）。首先核对 Git 状态及 [任务队列](../development/engine-tasks.json)。旧记录中的“未提交”描述当时实验条件。最新代码以当前分支和本次交接为准。
+2026-12-17，分支 `codex/webgpu-iteration`，前一基线 `76b054a`。本次推进至 URE-0034（**P0–P7 全阶段闭环**：G001–G010 数学契约、P4 编译选型、P5 独立图形入口、P6 轻量化核心路径与 P7 HDR 立方体多次散射 IBL 均已落地）。首先核对 Git 状态及 [任务队列](../development/engine-tasks.json)。旧记录中的“未提交”描述当时实验条件。最新代码以当前分支和本次交接为准。
 
 ## 已交付
 
@@ -17,6 +17,10 @@
   - [G009 / URE-0029](G009-tonemap.md)：统一 WebGL2/WebGPU 主渲染与后处理共享具名 `toneMapReinhard` / `toneMapAces` 并增加 `65504.0` 极端 HDR 防溢出保护；NVIDIA RTX 4080 双端 3,156 点 Reinhard 误差 `1.00e-7`、ACES `<= 1.85e-7`、端间 `1.79e-7`、`1e20` 零 `NaN`，659 步 parity 全通过（最差 `0.1367%`）。
   - [G010 / URE-0030](G010-white-furnace.md)：建立白炉测试契约并直接在 RTX 4080 上对生产 `evaluateDirectPbr`/`brdf` 做 1024 点 Hammersley GGX 重要性采样积分（60 点/端），实测单次散射在 `N·V=1, r=1` 符合解析极限 `1 - ln(2) ≈ 0.3069`（损失 `69.3%`，误差 `<= 2.60e-6`），Turquin 多次散射补偿恢复至 `1.000`（误差 `1.19e-7`），端间 `4.35e-6`。**P3 阶段全部闭环**。
 - **P4（编译工具选择，URE-0031）**：[P4-shader-compilers.md](P4-shader-compilers.md) 在 NVIDIA RTX 4080 WebGL2/WebGPU 双端实测对比手写 GLSL/WGSL、`WGSL + Naga 31.0.1` 与 `Slang 2026.24.1`（256 点 G001–G009 数学核心 + 带 UBO/贴图 PBR 材质 + `workgroupBarrier` 反例）：三路均达成 `0/255` 材质一致与零 `NaN`；保留 Slang 直出不支持 `glsl_300_es` / WebGL2 ANGLE 编译失败及 Naga 拒绝 ES 3.00 Compute 反例；**决策**：P5–P6 维持手写双端为默认基线（gzip `2,021 B`），选定 **WGSL + Naga 离线 AOT**（`5.33 MB`、`15.2 ms`、gzip `2,699 B`）为唯一单源候选，暂不采用 Slang（`116.97 MB`、无原生 ES 3.00、转译慢 `20.9×`）。**P4 阶段闭环**。
+- **P5（独立图形入口，URE-0032 / [ADR-0090](../adr/0090-standalone-graphics-entry.md)）**：[P5-standalone-entry.md](P5-standalone-entry.md) 在既有三个渲染包中提炼脱离 `Engine` 的 `createGraphicsSession` / `GraphicsSession` 及 `webgl2BackendCandidate` / `webgpuBackendCandidate` 独立入口（创建、有序候选回退与审计、尺寸/画质同步、绘制/校验绘制、上下文/设备丢失恢复、初始化取消与幂等释放），并优化 `openWebGpuSession` 在调用 `canvas.getContext('webgpu')` 前完成设备申请以避免污染画布；调频收音机（69,872 三角形）与 P2 Graphics Lab 已全部脱离 `Engine`；Intel(R) Graphics (`0x0000A7AA`) 实测：独立 GL2 vs Engine GL2、独立 GPU vs GL2、WebGL2 上下文恢复、WebGPU 自动设备恢复与同画布 GPU→GL2 回退五项均达 `0/255`，P2 Lab 四样本 `0/255`，13/13 应用构建与 `core-0.1` 兼容全通过。**P5 阶段闭环**。
+- **P6（轻量化，URE-0033 / [ADR-0091](../adr/0091-lightweight-core-graphics-path.md)）**：[P6-lightweight.md](P6-lightweight.md) 为 7 个基础与渲染包启用 `"sideEffects": false`，并新增并行 Core Profile（`CoreRenderer` / `createCoreGraphicsSession` / `WebGL2CoreBackend` / `WebGPUCoreBackend` / 共享 `browser-device.ts`），按需延迟编译 1–3 个核心着色器；Vite 6.4.6 / gzip-9 实测最小 PBR 立方体：Core WebGL2 `23,211 B`（较 Full `129,533 B` 降 **82.1%**，小 Three.js r180 `117,674 B` **5.1×**）、Core WebGPU `26,118 B`（较 Full `109,496 B` 降 **76.1%**，小 Three.js **4.5×**），18 类无关专项模块零渗漏；Intel 真机冷启动 WebGL2 `36,308 ms (38 prog) → 327 ms (1 prog)`（快 **111×**）、WebGPU `2,948 ms → 322 ms (1 mod)`（快 **9.2×**），最小立方体与 69,872 三角形调频收音机全项 `0/255` 一致且零校验错误。**P6 阶段闭环**。
+- **P7（HDR 与环境光，URE-0034 / [ADR-0092](../adr/0092-hdr-cubemap-ibl-and-multiscatter.md)）**：[P7-hdr-ibl.md](P7-hdr-ibl.md) 实现 Radiance `.hdr`（RGBE）编解码（`@ure/assets`）、`rgba16f` 与原生 6 面 Mipmap `CubemapDesc`/`CubemapHandle` 契约（含设备丢失自动重建）、100% 可 Tree-Shake 的确定性 CPU 烘焙器（GGX 预过滤 + L2 SH 漫反射 + G003 高度相关 Smith BRDF LUT）以及 WebGL2/WebGPU（Core + Full）Fdez-Agüera (2019) 多次散射 IBL 能量补偿；Intel(R) Graphics (`0x0000A7AA`) 实测：`.hdr` RLE（14,655 B）→ 64×6×5 `rgba16f` 立方体 + 64px BRDF LUT 烘焙 `156.6 ms`；白炉 `r=1` 单次散射 `83/255`（能量损失）→ 多次散射双端均恢复 `255/255`（`maxDiff = 0`）；材质球阶梯、69,872 三角形调频收音机与海岸场景 Core 双端全项 `0/255`，Full 双端 `1/255` / `1/255` / `0.0013% >10`，零 WebGPU 校验错误，P6 轻量化包体零渗漏。**P7 阶段闭环**。
+- **官网改版（`site/`）**：[site/index.html](../../site/index.html) 采用正式中英文文案并新增独立 `中文 / EN` 切换按钮（全站双语文本独立、标题与描述同步、记忆到 localStorage），扩充工程原则（04）与 M0–M7 / P0–P7 / P8 / Future 进展规划（06），刷新实测数字（`23.2 KB`、`0/255`、`1.4 ms`、`92 ADR`、`52 项契约`、`0 依赖`）；Hero 轮播图升级为由 `@ure/core` + `@ure/math` 驱动的双后端（WebGPU 优先 / WebGL2 回退）实时引力透镜黑洞背景（[site/src/hero-blackhole.ts](../../site/src/hero-blackhole.ts) → `site/hero-blackhole.js` 约 `9.2 KB` gzip-9，参考高阶竞技场黑洞风格：Schwarzschild 测地线弯曲、倾斜开普勒吸积盘远侧引力弧、多普勒集束与黑体等离子配色、光子环与爱因斯坦环星空，配合多层星点、蓝青/紫/暖色星云与尘埃带；支持鼠标移动平滑驱动黑洞位移与吸积盘倾角；内部渲染分辨率 0.72× 且限制 900k 像素、30 fps 节流、仅透镜邻域执行测地线积分；已移除叠加在画布下的常驻轮播图与旧轮播样式，静态封面仅在双后端均不可用时按需创建，首屏不加载 `scene-seven.webp`；场景缩略图懒加载、头部/页脚 Logo 改用 8 KB `favicon-64.png`、导航毛玻璃降至 12px；可用 `?hero=webgl2` 强制 WebGL2 验证，`node tools/build-site-hero.mjs` 重构、`pnpm deploy:all --only=site` 发布 Cloudflare Pages），已在本地浏览器 WebGPU 实测通过（`0` 报错）。当前 P5–P7 与 `site/` 改动均在本地工作区未提交。
 - 不用显示通道差替代物理参考。整数哈希要求逐位一致，连续计算按误差预算验收。全图任一 RGB 通道差超过 10/255 的像素占比上限为 0.5%。不得用自动回退模拟双端成功。
 
 ## 接手复验
@@ -47,16 +51,18 @@ pnpm test:furnace --replay docs/graphics/evidence/G010-nvidia.json.gz
 pnpm test:specular-hdr --replay docs/graphics/evidence/G001-hdr-intel.json
 pnpm test:graphics-lab --replay docs/graphics/evidence/P2-lab-intel.json
 pnpm test:p4-compilers --replay docs/graphics/evidence/P4-compilers-nvidia.json
+pnpm test:p5-standalone --replay docs/graphics/evidence/P5-standalone-intel.json
+pnpm test:p6-lightweight --replay docs/graphics/evidence/P6-lightweight-intel.json
+pnpm test:p7-hdr-ibl --replay docs/graphics/evidence/P7-hdr-ibl-intel.json
 ```
 
 真实硬件上依次执行 `pnpm test:lattice`、`pnpm test:ggx`、`pnpm test:fresnel`、`pnpm test:smith`、`pnpm test:brdf`、`pnpm test:specular-aa`、`pnpm test:specular-hdr`、`pnpm test:graphics-lab`、`pnpm test:parity` 和 `pnpm test:ride`。实测产物在 dist/graphics，长期证据在 docs/graphics/evidence。运行 `pnpm demo:lab` 可看四路 Graphics Lab。
 
 ## 给下一位 AI 的起始任务
 
-先读 AGENTS.md、本文和 [P4-shader-compilers.md](P4-shader-compilers.md)，核对已存证据。**P0–P4 已全部闭环**，按路线下一步进入 **P5（独立图形入口）**：
+先读 AGENTS.md、本文和 [P7-hdr-ibl.md](P7-hdr-ibl.md)，核对已存证据。**P0–P7 已全部闭环**，按路线下一步进入 **P8（批量能力选择与可重放持续优化）**：
 
-1. 提炼 Seven Graphics 独立创建、绘制、恢复与释放接口，使同一静物可脱离完整 `Engine` 生命周期运行，同时保持现有调用者零破坏。
-2. 随后依次推进 P6（轻量化：分离必需资源和可选渲染通道）与 P7（HDR 环境立方体、GGX 预过滤、BRDF LUT 与多次散射补偿）。
-3. 移动端 URE-0009 仍需真机证据。按用户最新指示接续。
+1. 建立固定版本、设备与种子的候选实现批量评测与自动能力选择流水线，支持失败回滚至上一个通过验收的版本（并可在 P8 评估 WebGPU Compute Shader 环境贴图预过滤与 Naga AOT 候选）。
+2. 移动端 URE-0009 仍需真机证据。按用户最新指示接续。
 
 不要改写原始归档或放宽阈值。移动端 URE-0009 仍需真机。按用户最新指示接续。

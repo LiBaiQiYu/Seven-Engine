@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-17T05:12:57.253Z",
+  "devices": {
+    "webgl2": "ANGLE (Intel, Intel(R) Graphics (0x0000A7AA) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "webgpu": "intel"
+  },
+  "hdrPipeline": {
+    "studioHdrBytes": 14655,
+    "studioWidth": 128,
+    "studioHeight": 64,
+    "cubemapSize": 64,
+    "cubemapMips": 5,
+    "brdfLutSize": 64,
+    "bakeTimeMs": 156.6
+  },
+  "validationErrors": {
+    "coreWebgpu": [],
+    "fullWebgpu": []
+  },
+  "whiteFurnace": {
+    "r0.04": {
+      "singleLuma": 255,
+      "multiLuma": 255,
+      "gpuMultiLuma": 255,
+      "fullGl2Luma": 255,
+      "fullGpuLuma": 255,
+      "coreParityMaxDiff": 0,
+      "fullParityMaxDiff": 0
+    },
+    "r0.5": {
+      "singleLuma": 235,
+      "multiLuma": 255,
+      "gpuMultiLuma": 255,
+      "fullGl2Luma": 255,
+      "fullGpuLuma": 255,
+      "coreParityMaxDiff": 0,
+      "fullParityMaxDiff": 0
+    },
+    "r1": {
+      "singleLuma": 83,
+      "multiLuma": 255,
+      "gpuMultiLuma": 255,
+      "fullGl2Luma": 255,
+      "fullGpuLuma": 255,
+      "coreParityMaxDiff": 0,
+      "fullParityMaxDiff": 0
+    }
+  },
+  "materialSpheres": {
+    "coreGl2Center": 16,
+    "fullGl2Center": 16,
+    "fullGpuCenter": 16,
+    "coreGpuVsCoreGl2": {
+      "activePixels": 76800,
+      "maxDiff": 0,
+      "mae": 0,
+      "exceed10Count": 0,
+      "exceed10Pct": 0
+    },
+    "fullGpuVsFullGl2": {
+      "activePixels": 76800,
+      "maxDiff": 1,
+      "mae": 0.000004340277777777778,
+      "exceed10Count": 0,
+      "exceed10Pct": 0
+    },
+    "coreGl2VsFullGl2": {
+      "activePixels": 76800,
+      "maxDiff": 1,
+      "mae": 0.000004340277777777778,
+      "exceed10Count": 0,
+      "exceed10Pct": 0
+    },
+    "rotationDiffMax": 130,
+    "hdrVsAnalyticDiffMax": 120
+  },
+  "fmRadio": {
+    "triangles": 69872,
+    "coreGpuVsCoreGl2": {
+      "activePixels": 76800,
+      "maxDiff": 0,
+      "mae": 0,
+      "exceed10Count": 0,
+      "exceed10Pct": 0
+    },
+    "fullGpuVsFullGl2": {
+      "activePixels": 76800,
+      "maxDiff": 1,
+      "mae": 0.00004340277777777778,
+      "exceed10Count": 0,
+      "exceed10Pct": 0
+    },
+    "coreGl2VsFullGl2": {
+      "activePixels": 76800,
+      "maxDiff": 0,
+      "mae": 0,
+      "exceed10Count": 0,
+      "exceed10Pct": 0
+    }
+  },
+  "coastal": {
+    "coreGpuVsCoreGl2": {
+      "activePixels": 76800,
+      "maxDiff": 0,
+      "mae": 0,
+      "exceed10Count": 0,
+      "exceed10Pct": 0
+    },
+    "fullGpuVsFullGl2": {
+      "activePixels": 76800,
+      "maxDiff": 57,
+      "mae": 0.0005729166666666668,
+      "exceed10Count": 1,
+      "exceed10Pct": 0.0013020833333333335
+    },
+    "coreGl2VsFullGl2": {
+      "activePixels": 76800,
+      "maxDiff": 0,
+      "mae": 0,
+      "exceed10Count": 0,
+      "exceed10Pct": 0
+    }
+  }
+}

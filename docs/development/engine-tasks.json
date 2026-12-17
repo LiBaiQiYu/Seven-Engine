@@ -1259,6 +1259,44 @@
       "rollback": "未绑定 envMap 自动回退既有解析 IBL；移除 hdr-parser/ibl-bake/mesh-cubemap 与着色器 u_hasEnvMap/iblParams 分支即可完整回退。",
       "note": "URE-0034 · 2026-12-17，基于 76b054a + P5/P6 工作区。Intel(R) Graphics (0x0000A7AA) 实测：.hdr RLE (14,655 B) -> 64x6x5 rgba16f cubemap + 64px BRDF LUT + L2 SH 烘焙 156.6ms；白炉 r=1 single=83 -> multi=255/255 (core/full maxDiff=0)；材质球/69,872 三角形收音机/海岸场景 Core GPU vs GL2 全项 0/255，Full GPU vs GL2 分别 1/255、1/255、0.0013% >10，零 WebGPU 校验错误；P6 Core WebGL2 包体 24,629 B gzip 零渗漏。P7 闭环，下一步 P8。",
       "evidence": "docs/graphics/P7-hdr-ibl.md"
+    },
+    {
+      "id": "URE-0035",
+      "title": "Seven Graphics P8：能力驱动的候选实现批量选择、自动回滚与可重放持续优化",
+      "priority": "P1",
+      "status": "review",
+      "dependsOn": [],
+      "scope": "按 ADR-0093 在 @ure/renderer-core 新增零依赖纯数据能力选择器与可重放账本（selectBestCandidate / replaySelectionLedger / SelectionLedger），并以 HDR IBL GGX 预过滤（128x6x6 131,040 纹素）为首个真机批量工作负载，在 NVIDIA RTX 4080 上实测 WebGPU Compute Shader vs CPU LKG、故意欠采样反例拒绝、WebGL2 能力门控与自动回滚至 LKG。",
+      "paths": [
+        "docs/adr/0093-capability-selection-and-replayable-optimization.md",
+        "docs/graphics/P8-capability-selection.md",
+        "docs/graphics/evidence/P8-capability-selection-nvidia.json",
+        "docs/graphics/HANDOFF.md",
+        "docs/graphics/README.md",
+        "docs/architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md",
+        "AGENTS.md",
+        "packages/renderer-core/src/candidate-selector.ts",
+        "packages/renderer-core/src/index.ts",
+        "packages/renderer-core/tests/candidate-selector.contract.test.ts",
+        "apps/examples/studio-compare/src/p8-probe.ts",
+        "apps/examples/studio-compare/tests/p8-capability-selection.html",
+        "tools/graphics/test-p8-capability-selection.mjs",
+        "tools/graphics/p8-capability-selection.test.mjs",
+        "package.json"
+      ],
+      "acceptance": [
+        "NVIDIA RTX 4080 实测：WebGPU Compute IBL 预过滤（131,040 纹素）以 RMSE <= 0.02、白炉误差 <= 0.01、提速 > 2x 胜出；快但错反例被标记 failed-correctness；缺能力候选被标记 rejected-capability；零 WebGPU 校验错误。",
+        "WebGL2 档案 cleanly 拒绝全部 Compute 候选并选中 CPU LKG；失败回滚场景确定性回滚至 cpu-ibl-baker-v1（rolledBack=true）；离线重放拒绝篡改账本与放宽误差预算。"
+      ],
+      "checks": [
+        "verify",
+        "check:plan",
+        "check:graphics",
+        "test:p8-capability"
+      ],
+      "rollback": "移除 candidate-selector.ts、p8-probe.ts、test-p8-capability-selection.mjs 与 P8 文档即可无损回退，不影响既有渲染默认路径与 P6 核心包体。",
+      "note": "URE-0035 · 2026-12-17，基于 e316982。NVIDIA RTX 4080 实测：128x6x6 (131,040 纹素) HDR IBL 预过滤 WebGPU Compute 墙钟 2.40 ms（GPU 硬件计时 0.131 ms）vs CPU LKG 154.40 ms（提速 64.3x），RMSE 2.68e-4、白炉误差 1.19e-7、零校验错误；反例 2-spp 偏置候选被拒（RMSE 0.3634），WebGL2 档案拒绝 3 项 Compute 候选并安全选中 LKG，回滚场景确定性回滚至 LKG，离线重放与篡改检测全通过。P0–P8 全阶段闭环。",
+      "evidence": "docs/graphics/P8-capability-selection.md"
     }
   ]
 }

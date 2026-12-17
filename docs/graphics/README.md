@@ -2,7 +2,7 @@
 
 本页面向维护者和能读取仓库的开发工具。2026-12-16 首次整理，基于 `codex/webgpu-iteration` 的 `cff6d56` 和本地收音机对照示例。**P0 已通过独立副本交接。** 分层、版本和回退规则已有可复验的记录。**P1 / G001 已在同一台 Intel 设备重放双端偏差。** [实测报告](evidence/G001-intel-report.json)保留了完整误差。[URE-0019](../development/ure-0019-ggx.md) 已修正生产 GGX 分布，保留旧反例。后续格点噪声与 TAA 历史修复分别记录。
 
-**最新进度**　先读 [AI 开发交接](HANDOFF.md) 和 [P7 · HDR 与环境光](P7-hdr-ibl.md)（P0–P7 全部闭环）。
+**最新进度**　先读 [AI 开发交接](HANDOFF.md) 和 [P8 · 持续优化与能力选择](P8-capability-selection.md)（**P0–P8 全部闭环**）。
 
 ## 接手时先做什么
 
@@ -25,7 +25,7 @@ node --experimental-strip-types tools/graphics/test-ggx.mjs --replay docs/graphi
 
 ### 可直接交给下一个工具的任务说明
 
-> 先读 [P7 · HDR 与环境光](P7-hdr-ibl.md) 与 [AI 开发交接](HANDOFF.md)，重放 P1–P7 归档（`pnpm check:graphics` 52/52）；P7 已闭环，下一步进入 **P8（批量能力选择与可重放持续优化）**。
+> 先读 [P8 · 持续优化与能力选择](P8-capability-selection.md) 与 [AI 开发交接](HANDOFF.md)，重放 P1–P8 归档（`pnpm check:graphics` 53/53）；**P0–P8 已全部闭环**，后续按跨设备矩阵（含 `URE-0009`）与新优化候选持续迭代。
 
 ## 研发方向
 
@@ -49,7 +49,7 @@ Seven Engine 继续负责实时世界、模拟和应用集成。Seven Graphics �
 | [P5 独立图形入口](P5-standalone-entry.md) | 提炼创建、绘制、恢复与释放接口             | **已闭环（URE-0032 / ADR-0090）**：69,872 三角形调频收音机与 P2 Lab 已脱离 Engine 双端运行（Intel `0/255` 一致、丢失恢复与同画布回退全通过），13/13 既有应用零破坏                                           |
 | [P6 轻量化](P6-lightweight.md)            | 分离必需资源和可选渲染通道                 | **已闭环（URE-0033 / ADR-0091）**：Core WebGL2 `23.2 KB` / WebGPU `26.1 KB` gzip（小 Three.js 4.5–5.1×，18 类专项模块零渗漏），冷启动快 9–111×，立方体与收音机双端 `0/255`                                   |
 | [P7 HDR 与环境光](P7-hdr-ibl.md)          | 环境立方体、GGX 预过滤、BRDF LUT、多次散射 | **已闭环（URE-0034 / ADR-0092）**：`.hdr` RGBE 编解码、`rgba16f` 6 面 Mipmap 立方体与 Fdez-Agüera 多次散射 IBL（白炉 `r=1` `83→255/255`，材质球/69,872 三角形收音机/海岸场景 Core 双端 `0/255`，零校验错误） |
-| P8 持续优化                               | 批量测试候选实现并按能力选择               | 固定版本、设备和种子可重放选择过程。失败时能恢复上一个通过验收的版本                                                                                                                                         |
+| [P8 持续优化](P8-capability-selection.md) | 批量测试候选实现并按能力选择 | **已闭环（URE-0035 / ADR-0093）**：`SelectionLedger` 能力门控与自动回滚契约 + RTX 4080 实测 WebGPU Compute IBL 预过滤提速 `64.3×`（`2.40 ms` vs `154.4 ms`，RMSE `2.68e-4`），离线重放与篡改拒绝全通过 |
 
 ## 首批实验目录
 

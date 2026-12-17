@@ -1,0 +1,342 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-17T12:19:47.011Z",
+  "seed": 20261217,
+  "workload": {
+    "algorithm": "hdr-ibl-ggx-prefilter",
+    "cubemapSize": 128,
+    "mipLevels": 6,
+    "sampleCount": 32,
+    "totalTexels": 131040
+  },
+  "devices": {
+    "webgl2": {
+      "backend": "webgl2",
+      "device": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "features": [
+        "webgl2"
+      ]
+    },
+    "webgpu": {
+      "backend": "webgpu",
+      "device": "nvidia lovelace",
+      "features": [
+        "webgpu",
+        "compute-shader",
+        "timestamp-query"
+      ]
+    }
+  },
+  "validationErrors": [],
+  "timings": {
+    "cpuLkgMs": 154.40000000596046,
+    "webgpuComputeWallMs": 2.4000000059604645,
+    "webgpuComputeGpuMs": 0.131072,
+    "speedupVsCpu": 64.3333331760433
+  },
+  "ledgers": {
+    "webgpuOptimal": {
+      "schemaVersion": 1,
+      "algorithm": "hdr-ibl-ggx-prefilter",
+      "contractVersion": "P8-v1",
+      "seed": 20261217,
+      "profile": {
+        "backend": "webgpu",
+        "device": "nvidia lovelace",
+        "features": [
+          "webgpu",
+          "compute-shader",
+          "timestamp-query"
+        ]
+      },
+      "policy": {
+        "maxPrimaryError": 0.02,
+        "maxNamedErrors": {
+          "whiteFurnaceError": 0.01
+        },
+        "maxCostMs": 5000
+      },
+      "lastKnownGoodId": "cpu-ibl-baker-v1",
+      "evaluations": [
+        {
+          "candidateId": "cpu-ibl-baker-v1",
+          "revision": "p7-lkg",
+          "isLastKnownGood": true,
+          "requiredCapabilities": [],
+          "missingCapabilities": [],
+          "status": "passed",
+          "reason": "passed capability, correctness, and budget gates",
+          "nonFiniteCount": 0,
+          "primaryError": 0,
+          "namedErrors": {
+            "whiteFurnaceError": 0,
+            "maxAbsDiff": 0
+          },
+          "costMs": 154.40000000596046,
+          "score": 0
+        },
+        {
+          "candidateId": "webgpu-compute-ibl-v1",
+          "revision": "p8-compute-32spp",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "webgpu",
+            "compute-shader"
+          ],
+          "missingCapabilities": [],
+          "status": "passed",
+          "reason": "passed capability, correctness, and budget gates",
+          "nonFiniteCount": 0,
+          "primaryError": 0.00026790720610367027,
+          "namedErrors": {
+            "whiteFurnaceError": 1.1920928955078125e-7,
+            "maxAbsDiff": 0.00390625
+          },
+          "costMs": 2.4000000059604645,
+          "score": 0.00026790720610367027
+        },
+        {
+          "candidateId": "webgpu-compute-ibl-fast-bad-v1",
+          "revision": "p8-bad-2spp-biased",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "webgpu",
+            "compute-shader"
+          ],
+          "missingCapabilities": [],
+          "status": "failed-correctness",
+          "reason": "primaryError 0.36342303293843803 exceeds limit 0.02",
+          "nonFiniteCount": 0,
+          "primaryError": 0.36342303293843803,
+          "namedErrors": {
+            "whiteFurnaceError": 0.2800000309944153,
+            "maxAbsDiff": 3.1346263885498047
+          },
+          "costMs": 3.2000000178813934,
+          "score": 0.36342303293843803
+        },
+        {
+          "candidateId": "webgpu-subgroup-ibl-v1",
+          "revision": "p8-subgroups-exp",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "webgpu",
+            "compute-shader",
+            "subgroups-f16-experimental"
+          ],
+          "missingCapabilities": [
+            "subgroups-f16-experimental"
+          ],
+          "status": "rejected-capability",
+          "reason": "missing required capabilities: subgroups-f16-experimental",
+          "nonFiniteCount": 0,
+          "primaryError": null,
+          "namedErrors": {},
+          "costMs": null,
+          "score": null
+        }
+      ],
+      "selectedId": "webgpu-compute-ibl-v1",
+      "selectedRevision": "p8-compute-32spp",
+      "rolledBack": false,
+      "rolledBackFrom": [],
+      "decisionReason": "selected 'webgpu-compute-ibl-v1' (2.400 ms vs LKG 154.400 ms)"
+    },
+    "webgl2CapabilityGate": {
+      "schemaVersion": 1,
+      "algorithm": "hdr-ibl-ggx-prefilter",
+      "contractVersion": "P8-v1",
+      "seed": 20261217,
+      "profile": {
+        "backend": "webgl2",
+        "device": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "features": [
+          "webgl2"
+        ]
+      },
+      "policy": {
+        "maxPrimaryError": 0.02,
+        "maxNamedErrors": {
+          "whiteFurnaceError": 0.01
+        },
+        "maxCostMs": 5000
+      },
+      "lastKnownGoodId": "cpu-ibl-baker-v1",
+      "evaluations": [
+        {
+          "candidateId": "cpu-ibl-baker-v1",
+          "revision": "p7-lkg",
+          "isLastKnownGood": true,
+          "requiredCapabilities": [],
+          "missingCapabilities": [],
+          "status": "passed",
+          "reason": "passed capability, correctness, and budget gates",
+          "nonFiniteCount": 0,
+          "primaryError": 0,
+          "namedErrors": {
+            "whiteFurnaceError": 0,
+            "maxAbsDiff": 0
+          },
+          "costMs": 154.40000000596046,
+          "score": 0
+        },
+        {
+          "candidateId": "webgpu-compute-ibl-v1",
+          "revision": "p8-compute-32spp",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "webgpu",
+            "compute-shader"
+          ],
+          "missingCapabilities": [
+            "webgpu",
+            "compute-shader"
+          ],
+          "status": "rejected-capability",
+          "reason": "missing required capabilities: webgpu, compute-shader",
+          "nonFiniteCount": 0,
+          "primaryError": null,
+          "namedErrors": {},
+          "costMs": null,
+          "score": null
+        },
+        {
+          "candidateId": "webgpu-compute-ibl-fast-bad-v1",
+          "revision": "p8-bad-2spp-biased",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "webgpu",
+            "compute-shader"
+          ],
+          "missingCapabilities": [
+            "webgpu",
+            "compute-shader"
+          ],
+          "status": "rejected-capability",
+          "reason": "missing required capabilities: webgpu, compute-shader",
+          "nonFiniteCount": 0,
+          "primaryError": null,
+          "namedErrors": {},
+          "costMs": null,
+          "score": null
+        },
+        {
+          "candidateId": "webgpu-subgroup-ibl-v1",
+          "revision": "p8-subgroups-exp",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "webgpu",
+            "compute-shader",
+            "subgroups-f16-experimental"
+          ],
+          "missingCapabilities": [
+            "webgpu",
+            "compute-shader",
+            "subgroups-f16-experimental"
+          ],
+          "status": "rejected-capability",
+          "reason": "missing required capabilities: webgpu, compute-shader, subgroups-f16-experimental",
+          "nonFiniteCount": 0,
+          "primaryError": null,
+          "namedErrors": {},
+          "costMs": null,
+          "score": null
+        }
+      ],
+      "selectedId": "cpu-ibl-baker-v1",
+      "selectedRevision": "p7-lkg",
+      "rolledBack": false,
+      "rolledBackFrom": [],
+      "decisionReason": "selected lastKnownGood 'cpu-ibl-baker-v1' (no faster eligible candidate)"
+    },
+    "rollbackToLkg": {
+      "schemaVersion": 1,
+      "algorithm": "hdr-ibl-ggx-prefilter",
+      "contractVersion": "P8-v1",
+      "seed": 20261217,
+      "profile": {
+        "backend": "webgpu",
+        "device": "nvidia lovelace",
+        "features": [
+          "webgpu",
+          "compute-shader",
+          "timestamp-query"
+        ]
+      },
+      "policy": {
+        "maxPrimaryError": 0.02,
+        "maxNamedErrors": {
+          "whiteFurnaceError": 0.01
+        },
+        "maxCostMs": 5000
+      },
+      "lastKnownGoodId": "cpu-ibl-baker-v1",
+      "evaluations": [
+        {
+          "candidateId": "cpu-ibl-baker-v1",
+          "revision": "p7-lkg",
+          "isLastKnownGood": true,
+          "requiredCapabilities": [],
+          "missingCapabilities": [],
+          "status": "passed",
+          "reason": "passed capability, correctness, and budget gates",
+          "nonFiniteCount": 0,
+          "primaryError": 0,
+          "namedErrors": {
+            "whiteFurnaceError": 0,
+            "maxAbsDiff": 0
+          },
+          "costMs": 154.40000000596046,
+          "score": 0
+        },
+        {
+          "candidateId": "webgpu-compute-ibl-v1",
+          "revision": "p8-compute-32spp",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "webgpu",
+            "compute-shader"
+          ],
+          "missingCapabilities": [],
+          "status": "failed-runtime",
+          "reason": "runtime error: simulated shader compilation failure for rollback verification",
+          "nonFiniteCount": 0,
+          "primaryError": null,
+          "namedErrors": {
+            "whiteFurnaceError": null
+          },
+          "costMs": null,
+          "score": null
+        },
+        {
+          "candidateId": "webgpu-compute-ibl-fast-bad-v1",
+          "revision": "p8-bad-2spp-biased",
+          "isLastKnownGood": false,
+          "requiredCapabilities": [
+            "webgpu",
+            "compute-shader"
+          ],
+          "missingCapabilities": [],
+          "status": "failed-correctness",
+          "reason": "primaryError 0.36342303293843803 exceeds limit 0.02",
+          "nonFiniteCount": 0,
+          "primaryError": 0.36342303293843803,
+          "namedErrors": {
+            "whiteFurnaceError": 0.2800000309944153,
+            "maxAbsDiff": 3.1346263885498047
+          },
+          "costMs": 3.2000000178813934,
+          "score": 0.36342303293843803
+        }
+      ],
+      "selectedId": "cpu-ibl-baker-v1",
+      "selectedRevision": "p7-lkg",
+      "rolledBack": true,
+      "rolledBackFrom": [
+        "webgpu-compute-ibl-v1",
+        "webgpu-compute-ibl-fast-bad-v1"
+      ],
+      "decisionReason": "rolled back to lastKnownGood 'cpu-ibl-baker-v1' after candidate failure(s): webgpu-compute-ibl-v1, webgpu-compute-ibl-fast-bad-v1"
+    }
+  }
+}

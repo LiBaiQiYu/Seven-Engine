@@ -307,5 +307,20 @@ export {
   generateBrdfLut,
 } from './ibl-bake';
 export { createCoastalHdr, createStudioHdr, createWhiteFurnaceHdr } from './ibl-presets';
+export {
+  SELECTION_LEDGER_SCHEMA_VERSION,
+  type CapabilityProfile,
+  type CandidateBudgetPolicy,
+  type CandidateEvalStatus,
+  type CandidateEvaluation,
+  type CandidateMeasurement,
+  type CandidateSpec,
+  type SelectCandidateInput,
+  type SelectionBackendKind,
+  type SelectionLedger,
+  findMissingCapabilities,
+  replaySelectionLedger,
+  selectBestCandidate,
+} from './candidate-selector';
 export { MockRenderBackend, type RecordedDrawCall } from './mock-backend';
 export { RendererModule } from './renderer-module';

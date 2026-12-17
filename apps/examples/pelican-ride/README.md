@@ -1,6 +1,6 @@
 # 鹈鹕骑行纪元 · 五纪元交互动画
 
-2026-12-16　纸上岩画、湿墨长卷与三维海岸　基于 Seven Engine 的独立示例。设计来源为[五纪元制作规范](../pelican-chronicle/docs/03-production.md)与[维度专项分镜](../pelican-chronicle/docs/04-dimensions.md)。场景从原设计板 rock.svg 和 brass.svg 拆层调整，角色按 rider-I.svg 和 rider-III.svg 重绘关节分件。旧演示与新演示各有入口。
+2026-12-16　纸上岩画、湿墨长卷与三维海岸　基于 Seven Engine 的独立示例（主力精制版；早期概念版 `pelican-chronicle` 已清理移除）。
 
 **[五章新版 · 76 秒 WebGPU 实录](docs/chronicle-paper.mp4)**　·　[前后对照 · 28 秒](docs/paper-comparison.mp4)　·　[引擎能力核对与镜头说明](docs/capabilities.md)　·　[岩画](docs/paper-1.jpg)　·　[长卷](docs/paper-420.jpg)　·　[海岸](docs/paper-1470.jpg)
 
@@ -85,7 +85,6 @@
 - `pnpm demo:ride` 启动[新版骑行](http://127.0.0.1:5184/)。优先请求 WebGPU，申请失败后由共享 exampleBackend 使用 WebGL2。右下角标示实际后端。
 - [三维蒸汽篇](http://127.0.0.1:5184/?era=brass) · [水墨长卷](http://127.0.0.1:5184/?era=ink) · [WebGL2 石轮车](http://127.0.0.1:5184/?backend=webgl2) · [WebGPU 高轮车起始姿态](http://127.0.0.1:5184/?backend=webgpu&era=brass&paused=1)
 - `pnpm demo:ride:build` 先检查应用类型，再构建 dist。运行 `pnpm demo:ride:preview` 预览产物。
-- `pnpm demo:pelican` 保留原版。两套演示相互独立，运行时不跨目录加载资产。
 
 | 操作                     | 效果                                                                                                                  |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------- |
@@ -161,7 +160,7 @@ P4 样片使用刚性分件和程序化关节，P7 已更新四肢与围巾。�
 
 ## P5 海岸公路与运行验收
 
-[直接从第 43 秒开始](http://127.0.0.1:5184/?era=coast)。沿用 Seven 正交相机及分件网格，为海岸车和桥段分配独立的资源 ID。景物分层取自 [海岸原画](../pelican-chronicle/docs/boards/coast.svg)。
+[直接从第 43 秒开始](http://127.0.0.1:5184/?era=coast)。沿用 Seven 正交相机及分件网格，为海岸车和桥段分配独立的资源 ID。
 
 | 巡航时间 | 画面与判据                                                                                                    |
 | -------- | ------------------------------------------------------------------------------------------------------------- |

@@ -19,7 +19,7 @@
 >
 > **2026-12-16 · 鹈鹕骑行与引擎历史基线**
 >
-> - **鹈鹕骑行纪元** 已接入 [五章交互示例](../../apps/examples/pelican-ride/README.md)。运行 `pnpm demo:ride`，端口 5184，默认优先 WebGPU，`?backend=webgl2` 可切换，`?era=rock|ink|brass|coast|orbit` 选择单章。设计稿在 `apps/examples/pelican-chronicle/docs`，开发入口在 `apps/examples/pelican-ride/src`。文档 MP4 由 Git LFS 管理，播放前可运行 `git lfs pull`，运行示例无需样片。
+> - **鹈鹕骑行纪元** 已接入 [五章交互示例](../../apps/examples/pelican-ride/README.md)。运行 `pnpm demo:ride`，端口 5184，默认优先 WebGPU，`?backend=webgl2` 可切换，`?era=rock|ink|brass|coast|orbit` 选择单章。开发入口在 `apps/examples/pelican-ride/src`（早期概念版 `pelican-chronicle` 已清理移除）。文档 MP4 由 Git LFS 管理，播放前可运行 `git lfs pull`，运行示例无需样片。
 > - **引擎增量** 见 ADR-0075 至 0080。平面双骨 IK、程序海天、奇点光线积分、Kerr 环面与辐射近似、纸面后处理、二维湿颜料场、正交海面渐隐均有对应实现。详见[能力核对](../../apps/examples/pelican-ride/docs/capabilities.md)。当前为实时视觉模拟，飞船由分镜与引力场共同控制，未验证科研精度。
 > - **验证** 21 个引擎包，80 篇 ADR，107 个测试文件共 319 项通过。`pnpm build`、`pnpm demo:ride:build`、`pnpm verify`、`pnpm test:ride` 与 `pnpm bench` 均通过。WebGL2 和 WebGPU 最差超容差像素比例 0.2268%。本机 Chrome NVIDIA 1280×720 五章短时采样约 65–67 FPS，录制采用 30 Hz 固定步进。
 > - **未闭环** 继续保留 URE-0009。桌面竖屏检查不能替代物理移动设备与第二款 GPU 验收。后续重点检查海面远端与船体采样、墨迹回跳和恢复、跨设备帧时间。

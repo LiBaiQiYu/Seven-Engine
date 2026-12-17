@@ -15,7 +15,8 @@
 > - **[P8 / URE-0035](../graphics/P8-capability-selection.md)（持续优化与能力选择，[ADR-0093](../adr/0093-capability-selection-and-replayable-optimization.md)）**：在 `@ure/renderer-core` 新增零依赖、100% Tree-Shakeable 的 `selectBestCandidate` / `replaySelectionLedger` / `SelectionLedger` 能力门控与自动回滚契约；NVIDIA RTX 4080 实测 `128×6×6`（`131,040` 纹素）HDR IBL 预过滤 WebGPU Compute Shader 墙钟 `2.40 ms`（硬件 `timestamp-query` `0.131 ms`）相对 CPU LKG `154.40 ms` 提速 **`64.3×`**（RMSE `2.68e-4`、白炉误差 `1.19e-7`、零校验错误），故意偏置反例被拒、WebGL2 档案安全选中 LKG、故障回滚场景确定性回滚至 `cpu-ibl-baker-v1`，离线重放拒绝篡改与放宽预算。
 > - **[P9 / URE-0036](../graphics/P9-compute-ibl.md)（生产级 WebGPU Compute IBL 与 `ibl-probe` 实景升级，[ADR-0094](../adr/0094-webgpu-compute-ibl-production-pipeline.md)）**：在 `@ure/renderer-webgpu` 新增 100% Tree-Shakeable 的 `bakeHdrEnvironmentWebGPU` 与接入 P8 `SelectionLedger` 的 `bakeHdrEnvironmentAuto`（WebGPU 走 GPU Compute，WebGL2 能力门控走 CPU LKG，异常自动回滚）；升级 `apps/examples/ibl-probe` 接入真实 `128×6×6` HDR 立方体多次散射 IBL，`hdr` 与 `env` 行均转 🟢 原生（参考 7 项升级为 `🟢4 🟡1 🔴2`），RTX 4080 上 `pnpm test:ibl` 双后端桌面/紧凑视口全通过（帧间隔中位 `6.2–6.3 ms`）。
 > - **[P10 / URE-0037](../graphics/P10-compressed-textures.md)（硬件压缩纹理管线，[ADR-0095](../adr/0095-compressed-textures-and-capability-selection.md)）**：扩展 `TextureFormat` 支持 `bc7` / `astc-4x4` / `etc2-rgba8`，接入 P8 `SelectionLedger` 能力门控格式选型，并在 WebGL2（`compressedTexImage2D`）与 WebGPU（`bc7-rgba-unorm` / `astc-4x4-unorm` / `etc2-rgba8unorm` + 自动特性申请）落地硬件上传；NVIDIA RTX 4080 实测 KTX2 → BC7（`4.0×` 显存压缩）双端对 RGBA8 及端间对照全项 **`0/255`**、零 WebGPU 校验错误。
-> - **[P11 / URE-0038](../graphics/P11-standalone-graphics-sdk.md)（独立轻量库 `@ure/graphics`，[ADR-0096](../adr/0096-standalone-graphics-library-package.md)）**：新增零三方依赖、纯 JS/TS 双兼容顶层门面包 `packages/graphics`（5 个按需子路径 + Three.js 风格极简 API + 浏览器单文件产物 `35.3–50.2 KB` gzip-9，小 Three.js r180 `2.3–3.3×`），RTX 4080 纯 JS 零构建 HTML 实测 `auto=webgpu`（`0/255`）、`webgpu vs webgl2` `0.000% >10`、零校验错误。下方历史命令与测试成绩按原版本理解。
+> - **[P11 / URE-0038](../graphics/P11-standalone-graphics-sdk.md)（独立轻量库 `@ure/graphics`，[ADR-0096](../adr/0096-standalone-graphics-library-package.md)）**：新增零三方依赖、纯 JS/TS 双兼容顶层门面包 `packages/graphics`（5 个按需子路径 + Three.js 风格极简 API + 纯 JS 运行时校验 `validate.ts` + 零构建起步模板 `hello-js.html` + 5 份浏览器单文件 ES2022 产物 `37.3–52.2 KB` gzip-9），RTX 4080 纯 JS 零构建 HTML 与纯 Node ESM 直接导入实测均通过（`auto=webgpu` `0/255`、`webgpu vs webgl2` `0.000% >10`、零校验错误）。
+> - **2026-12-18 · 粒子系统 5 项新能力与 Heliosphere 粒子太阳（`20b4e4d`）**：补齐 `@ure/particles` 的 `sphereShell` 球壳发射、逐粒子各向异性 Quad、确定性 `prewarm`、声明式预设 JSON，以及 WebGL2 + WebGPU 双后端**贴法线切平面粒子（`billboardMode: 'aligned'` / `surfaceAligned: true`）**；配套落地单太阳演示 `pnpm demo:sun`（`apps/examples/vfx-showcase/sun.html`）与 3 张全原创 138.8 KB 贴图（`assets/heliosphere/`，零第三方素材）。当前门禁：`check:graphics` 59/59、`pnpm test` 128 files / 380 tests 全绿。下方历史命令与测试成绩按原版本理解。
 >
 > **2026-12-16 · 鹈鹕骑行与引擎历史基线**
 >
@@ -124,7 +125,7 @@ morph target、静态合批 / indirect draw、PBR 缺 sheen/anisotropy/iridescen
 
 ### 3.5 延续项（粒子 demo）
 
-- **已补齐（2026-12-17）**：`@ure/particles` 已落地 **球壳发射（`sphereShell` + `radialVelocity`）**、**逐粒子各向异性 Quad（`minScaleX/maxScaleX/minScaleY/maxScaleY` + 曲线直打 GPU `params.zw`）**、**确定性 Prewarm（`prewarm()` / `prewarmSeconds`）** 与 **声明式粒子预设 JSON（`parseParticlePresetJson` / `instantiateParticlePreset` / 内置 3 层 `createSunPresetJson()`）**。
+- **已全部补齐（2026-12-18，`20b4e4d`）**：`@ure/particles` + 双后端（WebGL2 / WebGPU）已落地 **球壳发射（`sphereShell` + `radialVelocity`）**、**逐粒子各向异性 Quad（直打 GPU `params.zw`）**、**确定性 Prewarm（`prewarm()` / `prewarmSeconds`）**、**声明式粒子预设 JSON（`parseParticlePresetJson` / `instantiateParticlePreset` / `createSunPresetJson`）**，以及**贴法线切平面朝向粒子（`billboardMode: 'aligned'` / `surfaceAligned: true`）**，并交付全原创单太阳演示 `pnpm demo:sun`（`apps/examples/vfx-showcase/sun.html`，`assets/heliosphere/` 共 3 张 138.8 KB 原创贴图）。
 
 ---
 

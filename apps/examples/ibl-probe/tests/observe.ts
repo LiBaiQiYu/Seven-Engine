@@ -6,6 +6,7 @@ const frame = {
   ring: 0,
   roughness: 0,
   ibl: 0,
+  hdrEnv: false,
   ambient: 0,
   sun: 0,
   lights: 0,
@@ -35,6 +36,7 @@ ForwardRenderer.prototype.renderFrame = function (...args) {
         frame.roughness = cmd.material.roughness;
         const env = cmd.environment;
         frame.ibl = env.ambient.iblIntensity;
+        frame.hdrEnv = Boolean(env.ambient.envMap);
         frame.ambient = env.ambient.intensity;
         frame.sun = env.sun.intensity;
         frame.lights = env.pointLights.length;

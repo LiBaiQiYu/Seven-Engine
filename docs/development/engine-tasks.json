@@ -1297,6 +1297,45 @@
       "rollback": "移除 candidate-selector.ts、p8-probe.ts、test-p8-capability-selection.mjs 与 P8 文档即可无损回退，不影响既有渲染默认路径与 P6 核心包体。",
       "note": "URE-0035 · 2026-12-17，基于 e316982。NVIDIA RTX 4080 实测：128x6x6 (131,040 纹素) HDR IBL 预过滤 WebGPU Compute 墙钟 2.40 ms（GPU 硬件计时 0.131 ms）vs CPU LKG 154.40 ms（提速 64.3x），RMSE 2.68e-4、白炉误差 1.19e-7、零校验错误；反例 2-spp 偏置候选被拒（RMSE 0.3634），WebGL2 档案拒绝 3 项 Compute 候选并安全选中 LKG，回滚场景确定性回滚至 LKG，离线重放与篡改检测全通过。P0–P8 全阶段闭环。",
       "evidence": "docs/graphics/P8-capability-selection.md"
+    },
+    {
+      "id": "URE-0036",
+      "title": "Seven Graphics P9：生产级 WebGPU Compute IBL 烘焙器与 ibl-probe HDR 实景升级",
+      "priority": "P1",
+      "status": "review",
+      "dependsOn": [],
+      "scope": "按 ADR-0094 在 @ure/renderer-webgpu 新增 100% Tree-Shakeable 的生产级 WebGPU Compute IBL 烘焙器（bakeHdrEnvironmentWebGPU 与接入 P8 SelectionLedger 的 bakeHdrEnvironmentAuto），并升级 apps/examples/ibl-probe 接入真实 HDR 立方体多次散射 IBL，使 hdr 与 env 能力行转绿并通过双后端桌面/紧凑视口真机验收。",
+      "paths": [
+        "docs/adr/0094-webgpu-compute-ibl-production-pipeline.md",
+        "docs/graphics/P9-compute-ibl.md",
+        "docs/graphics/HANDOFF.md",
+        "docs/architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md",
+        "AGENTS.md",
+        "packages/renderer-webgpu/src/gpu-types.ts",
+        "packages/renderer-webgpu/src/wgsl-compute-ibl.ts",
+        "packages/renderer-webgpu/src/compute-ibl-baker.ts",
+        "packages/renderer-webgpu/src/webgpu-backend.ts",
+        "packages/renderer-webgpu/src/index.ts",
+        "packages/renderer-webgpu/tests/compute-ibl-baker.contract.test.ts",
+        "apps/examples/ibl-probe/src/main.ts",
+        "apps/examples/ibl-probe/src/probe-panel.ts",
+        "apps/examples/ibl-probe/tests/observe.ts",
+        "tools/test-ibl.mjs"
+      ],
+      "acceptance": [
+        "bakeHdrEnvironmentAuto 在 WebGPU 支持 Compute 时走 GPU 预过滤 + BRDF LUT，在 WebGL2 经 rejected-capability 走 CPU LKG，运行时失败自动回滚 CPU LKG。",
+        "apps/examples/ibl-probe 的 hdr 与 env 行升级为原生并支持一键切换 HDR 立方体与解析回退；pnpm test:ibl 双后端桌面/紧凑视口与全量工程门禁通过。"
+      ],
+      "checks": [
+        "verify",
+        "check:plan",
+        "check:graphics",
+        "demo:ibl:build",
+        "test:ibl"
+      ],
+      "rollback": "移除 wgsl-compute-ibl.ts、compute-ibl-baker.ts 与 ibl-probe 中的 bakeHdrEnvironmentAuto 接入即可无损回退。",
+      "note": "URE-0036 · 2026-12-17，基于 6fc6dc6。RTX 4080 实测：compute-ibl-baker 3/3 契约通过；ibl-probe 构建 931 ms；pnpm test:ibl 桌面(1414x800)与紧凑(534x800)双后端及回退全通过（帧间隔中位 6.2–6.3 ms，hdr/env 均转原生，切换生效），全量门禁全绿。",
+      "evidence": "docs/graphics/P9-compute-ibl.md"
     }
   ]
 }

@@ -3,14 +3,18 @@ import { PerspectiveCamera } from '@ure/camera';
 import { Engine, LogLevel, ScheduledFrameDriver, type ViewportInput } from '@ure/core';
 import { DEG_TO_RAD, Vector3, clamp } from '@ure/math';
 import {
+  type CubemapHandle,
   type Material,
   type RenderEnvironment,
   RENDER_BACKEND_TOKEN,
   RENDERER_TOKEN,
   RendererModule,
   type RenderSubmissionItem,
+  type TextureHandle,
   createPointLight,
+  createStudioHdr,
 } from '@ure/renderer-core';
+import { WebGPUBackend, bakeHdrEnvironmentAuto } from '@ure/renderer-webgpu';
 import { exampleBackend } from '../../example-backend';
 import { SCENE_TOKEN, SceneModule, type SceneNode } from '@ure/scene';
 import { PROBE_ROWS, type ProbeRow, mountProbePanel } from './probe-panel';
@@ -47,6 +51,7 @@ interface ProbeState {
   taa: boolean;
   fog: boolean;
   csm: boolean;
+  hdrEnv: boolean;
   autoRotate: boolean;
 }
 
@@ -66,6 +71,7 @@ const DEFAULT_STATE: ProbeState = {
   taa: true,
   fog: true,
   csm: false,
+  hdrEnv: true,
   autoRotate: false,
 };
 
@@ -250,9 +256,18 @@ async function bootstrap(): Promise<void> {
     env.shadows.contactShadowsEnabled = state.contactShadows;
   };
 
+  let hdrCubeHandle: CubemapHandle | null = null;
+  let hdrBrdfHandle: TextureHandle | null = null;
+  let hdrIrradianceSh: Float32Array | null = null;
+
   const applyToggles = (env: RenderEnvironment, localStudio: StudioSceneHandle | null): void => {
     applyShadows(env);
     applyLighting(env);
+
+    env.ambient.envMap = state.hdrEnv ? (hdrCubeHandle ?? undefined) : undefined;
+    env.ambient.brdfLut = state.hdrEnv ? (hdrBrdfHandle ?? undefined) : undefined;
+    env.ambient.irradianceSh = state.hdrEnv ? (hdrIrradianceSh ?? undefined) : undefined;
+    env.ambient.multiScatterEnabled = true;
 
     env.gtao.enabled = state.gtao;
     env.ssr.enabled = state.ssr;
@@ -279,11 +294,30 @@ async function bootstrap(): Promise<void> {
     .registerModule({
       name: 'ibl-probe-app',
       requires: [SCENE_TOKEN, RENDERER_TOKEN, RENDER_BACKEND_TOKEN],
-      initialize: (ctx) => {
-        camera.setClipDepth(ctx.resolve(RENDER_BACKEND_TOKEN).clipDepth);
+      initialize: async (ctx) => {
+        const backend = ctx.resolve(RENDER_BACKEND_TOKEN);
+        camera.setClipDepth(backend.clipDepth);
         const scene = ctx.resolve(SCENE_TOKEN);
         const renderer = ctx.resolve(RENDERER_TOKEN);
         const env = renderer.environment;
+
+        // P9: Capability-gated HDR IBL bake (WebGPU Compute Shader or CPU LKG fallback)
+        const studioHdr = createStudioHdr(256, 128);
+        const gpuDevice = backend instanceof WebGPUBackend ? backend.getDevice() : null;
+        const bakeResult = await bakeHdrEnvironmentAuto(studioHdr, {
+          id: 'ibl-probe-studio',
+          cubemapSize: 128,
+          mipLevels: 6,
+          prefilterSamples: 32,
+          brdfLutSize: 64,
+          brdfLutSamples: 64,
+          device: gpuDevice,
+          deviceName: backend instanceof WebGPUBackend ? 'webgpu' : 'webgl2',
+        });
+        hdrCubeHandle = renderer.uploadCubemap(bakeResult.baked.prefilteredCubemap);
+        hdrBrdfHandle = renderer.uploadTexture(bakeResult.baked.brdfLut);
+        hdrIrradianceSh = bakeResult.baked.irradianceSh;
+        statusLine.textContent = `HDR 立方体 IBL 就绪（${bakeResult.backendUsed}，${bakeResult.bakeMs.toFixed(1)} ms）。`;
 
         // ---------------------------------------------------------------- sky & sun
         env.sky.enabled = true;
@@ -483,6 +517,7 @@ async function bootstrap(): Promise<void> {
     rangeBloom.value = state.bloom.toFixed(2);
 
     probeHandle.setOff('env', state.iblIntensity <= 0.001);
+    probeHandle.setOff('hdr', !state.hdrEnv);
     probeHandle.setOff('voxel', !state.shadows && !state.contactShadows && !state.gtao);
     probeHandle.setOff('ssr', !state.ssr);
     probeHandle.setOff('taa', !state.taa);
@@ -506,8 +541,15 @@ async function bootstrap(): Promise<void> {
         } else state.iblIntensity = savedIbl;
         statusLine.textContent =
           state.iblIntensity > 0.001
-            ? '已恢复解析环境高光。'
-            : '已关闭解析环境高光，保留太阳、补光灯和环境漫反射。';
+            ? '已恢复环境光高光。'
+            : '已关闭环境光高光，保留太阳、补光灯和环境漫反射。';
+        break;
+      }
+      case 'hdr': {
+        state.hdrEnv = !state.hdrEnv;
+        statusLine.textContent = state.hdrEnv
+          ? '已开启原生 HDR 立方体多次散射 IBL。'
+          : '已切换至解析半球 IBL 回退路径（便于对照实景反射差异）。';
         break;
       }
       case 'voxel': {

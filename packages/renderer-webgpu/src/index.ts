@@ -26,3 +26,12 @@ export {
   webgpuBackendCandidate,
 } from './standalone';
 export { WebGPUBackendModule } from './webgpu-module';
+export {
+  type AutoBakeHdrEnvironmentOptions,
+  type AutoBakeHdrResult,
+  WGSL_COMPUTE_BRDF_LUT,
+  WGSL_COMPUTE_IBL_PREFILTER,
+  bakeHdrEnvironmentAuto,
+  bakeHdrEnvironmentWebGPU,
+  supportsWebGpuComputeBake,
+} from './compute-ibl-baker';

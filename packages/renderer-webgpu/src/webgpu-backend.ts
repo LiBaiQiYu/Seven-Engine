@@ -436,6 +436,7 @@ export class WebGPUBackend implements IRenderBackend {
     this.boundFramebufferId = null;
   }
 
+  public getDevice(): GpuDeviceLike | null { return this._contextLost ? null : this.device; }
   private requireDevice(): GpuDeviceLike {
     if (this.device && !this._contextLost) return this.device;
     throw new EngineError('WebGPU device is unavailable or lost.', {

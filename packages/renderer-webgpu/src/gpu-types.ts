@@ -7,11 +7,12 @@
 export const GPU_BUFFER_USAGE = Object.freeze({
   MAP_READ: 0x0001,
   COPY_SRC: 0x0004,
-  QUERY_RESOLVE: 0x0200,
+  COPY_DST: 0x0008,
   INDEX: 0x0010,
   VERTEX: 0x0020,
   UNIFORM: 0x0040,
-  COPY_DST: 0x0008,
+  STORAGE: 0x0080,
+  QUERY_RESOLVE: 0x0200,
 });
 
 export const GPU_TEXTURE_USAGE = Object.freeze({
@@ -87,11 +88,27 @@ export interface GpuRenderPassEncoderLike {
   end(): void;
 }
 
+export interface GpuComputePassEncoderLike {
+  setPipeline(pipeline: PipelineLike): void;
+  setBindGroup(index: number, group: object): void;
+  dispatchWorkgroups(workgroupCountX: number, workgroupCountY?: number, workgroupCountZ?: number): void;
+  end(): void;
+}
+
 export interface GpuCommandBufferLike {
   readonly label?: string | undefined;
 }
 
 export interface GpuCommandEncoderLike {
+  beginComputePass?(descriptor?: {
+    timestampWrites?:
+      | {
+          querySet: GpuQuerySetLike;
+          beginningOfPassWriteIndex: number;
+          endOfPassWriteIndex: number;
+        }
+      | undefined;
+  }): GpuComputePassEncoderLike;
   resolveQuerySet?(
     set: GpuQuerySetLike,
     first: number,
@@ -161,6 +178,7 @@ export interface GpuQueueLike {
     },
   ): void;
   submit(commandBuffers: readonly GpuCommandBufferLike[]): void;
+  onSubmittedWorkDone?(): Promise<void>;
 }
 
 export interface GpuQuerySetLike {
@@ -169,6 +187,16 @@ export interface GpuQuerySetLike {
 export interface GpuDeviceLike {
   readonly features?: { has(name: string): boolean };
   createQuerySet?(desc: { type: 'timestamp'; count: number }): GpuQuerySetLike;
+  createComputePipeline?(desc: {
+    label?: string | undefined;
+    layout: 'auto';
+    compute: { module: GpuShaderModuleLike; entryPoint: string };
+  }): PipelineLike;
+  createComputePipelineAsync?(desc: {
+    label?: string | undefined;
+    layout: 'auto';
+    compute: { module: GpuShaderModuleLike; entryPoint: string };
+  }): Promise<PipelineLike>;
   createSampler(desc: {
     mipmapFilter?: 'linear' | 'nearest';
     lodMaxClamp?: number;

@@ -19,7 +19,11 @@ for (const compact of [false, true])
  const home=observe();
  check(home.cascades===1&&home.resolution===(compact?1024:2048)&&home.ssr&&home.half===compact&&
    home.steps===(compact?32:44)&&home.gtao&&home.contact&&home.fog&&home.taa&&!home.fxaa&&home.lights===3,'Defaults');
- check(['hdr','voxel','ssibl'].every(id=>row(id).dataset.status==='missing'),'Capability labels');
+ check(['hdr','env'].every(id=>row(id).dataset.status==='native')&&['voxel','ssibl'].every(id=>row(id).dataset.status==='missing')&&home.hdrEnv,'Capability labels & HDR IBL');
+ row('hdr').click();
+ check(!(await frame()).hdrEnv,'HDR IBL toggle off');
+ row('hdr').click();
+ check((await frame()).hdrEnv,'HDR IBL toggle on');
  const expanded=id=>el('btn-toggle-'+id).getAttribute('aria-expanded')==='true';
  check(expanded('hud')===!compact&&expanded('probe')===!compact,'Initial panels');
  if(compact){

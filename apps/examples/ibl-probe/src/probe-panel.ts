@@ -48,17 +48,18 @@ export const PROBE_ROWS: readonly ProbeRow[] = [
   {
     id: 'env',
     title: '环境光照明（IBL）',
-    status: 'approx',
+    status: 'native',
     inReference: true,
-    note: '解析半球 IBL：天/地双色插值 + 太阳高光，能给出方向性环境光，但金属反射里没有「实景」。',
-    action: '开关解析环境高光',
+    note: '基于真实 HDR 立方体与 Fdez-Agüera 多次散射补偿的 IBL，金属反射可见实景；可一键开关环境高光。',
+    action: '开关环境高光',
   },
   {
     id: 'hdr',
     title: 'HDR 立方体环境光',
-    status: 'missing',
+    status: 'native',
     inReference: true,
-    note: '尚缺 HDR 环境立方体采样、 .hdr 加载、GGX 预过滤 mip 链与 BRDF LUT。',
+    note: '原生 rgba16f 6 面 GGX 预过滤立方体 + L2 SH + 高度相关 Smith BRDF LUT；WebGPU 自动走 Compute Shader 烘焙，WebGL2 自动回退 CPU LKG。',
+    action: '切换 HDR 立方体 ↔ 解析回退',
   },
   {
     id: 'voxel',

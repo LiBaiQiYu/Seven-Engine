@@ -1378,6 +1378,56 @@
       "rollback": "移除 compressed-texture.ts 与双后端 isCompressedTextureFormat 上传分支即可无损回退。",
       "note": "URE-0037 · 2026-12-17，基于 9c13edd。NVIDIA RTX 4080 实测：64x64 KTX2 BC7 (4,096 B vs RGBA8 16,384 B，4.0x 显存压缩) 在 WebGL2 bc7 vs rgba8、WebGPU bc7 vs rgba8、WebGPU bc7 vs WebGL2 bc7 三项均达 0/255（MAE=0、零 WebGPU 校验错误）；P8 SelectionLedger 离线重放与篡改拦截通过，移动端 ASTC/ETC2 真机待随 URE-0009 补齐。",
       "evidence": "docs/graphics/P10-compressed-textures.md"
+    },
+    {
+      "id": "URE-0038",
+      "title": "Seven Graphics P11：独立轻量图形库 @ure/graphics（纯 JS / TS 双兼容与零构建浏览器产物）",
+      "priority": "P1",
+      "status": "review",
+      "dependsOn": [],
+      "scope": "按 ADR-0096 新增独立轻量门面包 packages/graphics（@ure/graphics），提供 5 个按需 Tree-Shake 子路径（默认双端、webgl2、webgpu、ibl、textures）、Three.js 风格极简 API（createGraphics / createMaterial / createCamera / MeshObject / OrbitController）及纯 JS 零构建单文件产物，并在 RTX 4080 上通过纯 JS HTML 双后端真机验收。",
+      "paths": [
+        "docs/adr/0096-standalone-graphics-library-package.md",
+        "docs/graphics/P11-standalone-graphics-sdk.md",
+        "docs/graphics/evidence/P11-graphics-sdk-nvidia.json",
+        "docs/graphics/HANDOFF.md",
+        "docs/architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md",
+        "AGENTS.md",
+        "packages/graphics/package.json",
+        "packages/graphics/tsconfig.json",
+        "packages/graphics/README.md",
+        "packages/graphics/src/helpers.ts",
+        "packages/graphics/src/orbit.ts",
+        "packages/graphics/src/session.ts",
+        "packages/graphics/src/index.ts",
+        "packages/graphics/src/webgl2.ts",
+        "packages/graphics/src/webgpu.ts",
+        "packages/graphics/src/ibl.ts",
+        "packages/graphics/src/textures.ts",
+        "packages/graphics/tests/graphics.contract.test.ts",
+        "tools/build-graphics-bundle.mjs",
+        "tools/check-architecture.mjs",
+        "tools/graphics/test-p11-graphics-sdk.mjs",
+        "tools/graphics/p11-graphics-sdk.test.mjs",
+        "apps/examples/studio-compare/tests/p11-graphics-js.html",
+        "tsconfig.json",
+        "vitest.config.ts",
+        "package.json"
+      ],
+      "acceptance": [
+        "packages/graphics 通过架构 DAG 与零三方依赖检查；无头契约测试 4/4 通过；纯 JS 单文件产物 dual <= 55 KB、webgl2 <= 40 KB、webgpu <= 44 KB gzip-9。",
+        "NVIDIA RTX 4080 上纯 JS 零构建 HTML（直接导入 seven-graphics.min.js）通过 auto/webgpu/webgl2 三路径验收，webgpu vs webgl2 超 10 占比 0.000% 且零 WebGPU 校验错误。"
+      ],
+      "checks": [
+        "verify",
+        "check:plan",
+        "check:graphics",
+        "build:graphics-sdk",
+        "test:p11-graphics-sdk"
+      ],
+      "rollback": "移除 packages/graphics 与 tools/build-graphics-bundle.mjs 并恢复 DAG 白名单即可无损回退。",
+      "note": "URE-0038 · 2026-12-17，基于 d7e1077。@ure/graphics 独立轻量库落地：全量单文件 seven-graphics-webgl2.min.js 35.3 KB / webgpu 38.7 KB / dual 50.2 KB gzip-9（小 Three.js r180 2.3–3.3x）；RTX 4080 纯 JS 零构建页面实测 auto=webgpu (0/255)、webgpu vs webgl2 MAE=0.00038 (0.000% >10)、零校验错误，全量门禁全绿。",
+      "evidence": "docs/graphics/P11-standalone-graphics-sdk.md"
     }
   ]
 }

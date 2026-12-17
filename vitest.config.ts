@@ -28,6 +28,7 @@ export default defineConfig({
       '@ure/vfx': resolve(rootDir, 'packages/vfx/src/index.ts'),
       '@ure/renderer-webgl2': resolve(rootDir, 'packages/renderer-webgl2/src/index.ts'),
       '@ure/renderer-webgpu': resolve(rootDir, 'packages/renderer-webgpu/src/index.ts'),
+      '@ure/graphics': resolve(rootDir, 'packages/graphics/src/index.ts'),
     },
   },
   test: {

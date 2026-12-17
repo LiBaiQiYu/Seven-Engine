@@ -4,7 +4,7 @@
 
 长期设计、开发、验收与维护遵循 [URE-PLAN-001](./docs/architecture/URE-PLAN-001.md)。开始一轮工作时按[迭代手册](./docs/development/agent-iteration.md)核对范围、契约与证据。用户指定的任务或在途专项优先。通用维护任务从[任务队列](./docs/development/engine-tasks.json)选择，运行 `node tools/engine-plan.mjs --next` 可只读查看首选项、依赖和在途工作。队列不授予 Git 操作或发布权限。
 
-**2026-12-17 交接**　从 [Seven Graphics 当前进度与接手任务](./docs/graphics/HANDOFF.md) 恢复至 URE-0037（**P0–P10 全阶段闭环**：含生产级 WebGPU Compute IBL、`ibl-probe` HDR 升级与 BC7/ASTC/ETC2 压缩纹理管线），按任务队列复核历史证据。
+**2026-12-17 交接**　从 [Seven Graphics 当前进度与接手任务](./docs/graphics/HANDOFF.md) 恢复至 URE-0038（**P0–P11 全阶段闭环**：含独立轻量库 `@ure/graphics` 纯 JS/TS 双兼容与浏览器单文件产物），按任务队列复核历史证据。
 
 Seven Graphics 专项从[研发路线与交接](./docs/graphics/README.md)进入。[P0 分层与交接](./docs/graphics/P0-boundaries.md)定义实验边界，`pnpm check:graphics` 可重放契约反例。先区分已验证的数值、尚待验证的 GPU 行为和架构提案。实验编号与队列任务号分别记录，首项为 [G001 / URE-0015](./docs/graphics/G001-ggx.md)。
 
@@ -48,6 +48,7 @@ Seven Graphics 专项从[研发路线与交接](./docs/graphics/README.md)进入
 | `@ure/vfx`             | `packages/vfx`             | `[@ure/math, @ure/core, @ure/geometry, @ure/renderer-core]` | 禁止引用 WebGL2/DOM/Scene/Physics，纯数据可组合特效编排             |
 | `@ure/renderer-webgl2` | `packages/renderer-webgl2` | `[@ure/core, @ure/renderer-core]`                           | 唯一允许调用 WebGL2 API 的渲染后端，仅通过令牌暴露                  |
 | `@ure/renderer-webgpu` | `packages/renderer-webgpu` | `[@ure/core, @ure/renderer-core]`                           | 唯一允许调用 WebGPU API 的渲染后端原型，仅通过令牌暴露              |
+| `@ure/graphics`        | `packages/graphics`        | `[@ure/math, @ure/core, @ure/geometry, @ure/camera, @ure/assets, @ure/renderer-core, @ure/renderer-webgl2, @ure/renderer-webgpu]` | 独立轻量图形门面库（JS/TS 兼容、子路径 Tree-Shake、零三方依赖） |
 
 _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/check-architecture.mjs` 中的依赖白名单。)_
 
@@ -178,3 +179,4 @@ _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/chec
   - [ADR-0093](./docs/adr/0093-capability-selection-and-replayable-optimization.md) — 能力驱动的候选实现批量选择与可重放回滚
   - [ADR-0094](./docs/adr/0094-webgpu-compute-ibl-production-pipeline.md) — 生产级 WebGPU Compute IBL 烘焙与能力门控自动接入
   - [ADR-0095](./docs/adr/0095-compressed-textures-and-capability-selection.md) — 硬件压缩纹理上传（BC7 / ASTC / ETC2）与能力门控选型
+  - [ADR-0096](./docs/adr/0096-standalone-graphics-library-package.md) — 独立轻量图形门面包 `@ure/graphics`（JS / TS 双兼容与子路径按需导出）

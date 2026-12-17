@@ -1,0 +1,46 @@
+{
+  "name": "@ure/graphics",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./webgl2": {
+      "types": "./dist/webgl2.d.ts",
+      "import": "./dist/webgl2.js"
+    },
+    "./webgpu": {
+      "types": "./dist/webgpu.d.ts",
+      "import": "./dist/webgpu.js"
+    },
+    "./ibl": {
+      "types": "./dist/ibl.d.ts",
+      "import": "./dist/ibl.js"
+    },
+    "./textures": {
+      "types": "./dist/textures.d.ts",
+      "import": "./dist/textures.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "dependencies": {
+    "@ure/assets": "workspace:*",
+    "@ure/camera": "workspace:*",
+    "@ure/core": "workspace:*",
+    "@ure/geometry": "workspace:*",
+    "@ure/math": "workspace:*",
+    "@ure/renderer-core": "workspace:*",
+    "@ure/renderer-webgl2": "workspace:*",
+    "@ure/renderer-webgpu": "workspace:*"
+  }
+}

@@ -21,6 +21,7 @@
     { "path": "./packages/renderer-core" },
     { "path": "./packages/vfx" },
     { "path": "./packages/renderer-webgl2" },
-    { "path": "./packages/renderer-webgpu" }
+    { "path": "./packages/renderer-webgpu" },
+    { "path": "./packages/graphics" }
   ]
 }

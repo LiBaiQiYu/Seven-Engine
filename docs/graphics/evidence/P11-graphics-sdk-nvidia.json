@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-17T14:21:39.391Z",
+  "bundles": {
+    "dual": {
+      "fileName": "seven-graphics.min.js",
+      "rawBytes": 197062,
+      "gzipBytes": 50199
+    },
+    "webgl2": {
+      "fileName": "seven-graphics-webgl2.min.js",
+      "rawBytes": 140535,
+      "gzipBytes": 35343
+    },
+    "webgpu": {
+      "fileName": "seven-graphics-webgpu.min.js",
+      "rawBytes": 150760,
+      "gzipBytes": 38749
+    }
+  },
+  "hardware": {
+    "schemaVersion": 1,
+    "timestamp": "2026-12-17T14:21:39.326Z",
+    "autoBackend": "webgpu",
+    "autoFallbackUsed": false,
+    "devices": {
+      "webgl2": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "webgpu": "nvidia"
+    },
+    "drawCalls": {
+      "auto": 2,
+      "webgpu": 2,
+      "webgl2": 2
+    },
+    "validationErrors": {
+      "auto": [],
+      "webgpu": []
+    },
+    "parity": {
+      "webgpuVsWebgl2": {
+        "activePixels": 65536,
+        "maxDiff": 7,
+        "mae": 0.0003763834635416667,
+        "exceed10Pct": 0
+      },
+      "autoVsWebgpu": {
+        "activePixels": 65536,
+        "maxDiff": 0,
+        "mae": 0,
+        "exceed10Pct": 0
+      }
+    }
+  }
+}

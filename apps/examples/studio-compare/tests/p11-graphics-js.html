@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>P11 · Seven Graphics Plain-JS Zero-Build Verification</title>
+  </head>
+  <body>
+    <pre id="status">P11 · running plain-JS zero-build seven-graphics.min.js test…</pre>
+    <script type="module">
+      // Pure JavaScript (zero TypeScript, zero build step, single ESM bundle import!)
+      import {
+        createGraphics,
+        createBox,
+        createSphere,
+        createMaterial,
+        createCamera,
+        MeshObject,
+      } from '../../../../dist/graphics-sdk/seven-graphics.min.js';
+
+      const status = document.getElementById('status');
+
+      async function renderWithMode(backend) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 256;
+        const validationErrors = [];
+
+        const gfx = await createGraphics({
+          canvas,
+          width: 256,
+          height: 256,
+          maxDpr: 1,
+          autoResize: false,
+          antialias: false,
+          preserveDrawingBuffer: true,
+          background: '#0e141c',
+          backend,
+          onValidationError: (msg) => validationErrors.push(msg),
+        });
+
+        try {
+          gfx.setLight({
+            direction: [0.55, 0.78, 0.42],
+            color: '#fff4e6',
+            intensity: 2.5,
+            ambient: 0.3,
+          });
+          const sphere = new MeshObject(
+            gfx.uploadMesh(createSphere({ radius: 0.75, widthSegments: 48, heightSegments: 32 })),
+            createMaterial({ color: '#d49a4a', metallic: 0.85, roughness: 0.22 }),
+          ).setPosition(-0.55, 0, 0);
+
+          const box = new MeshObject(
+            gfx.uploadMesh(createBox({ width: 0.9, height: 0.9, depth: 0.9 })),
+            createMaterial({ color: '#3b82f6', metallic: 0.15, roughness: 0.45 }),
+          )
+            .setPosition(0.65, -0.05, 0.1)
+            .setRotation(0.35, 0.65, 0);
+
+          const cam = createCamera({ fov: 45, position: [0, 0.9, 3.4], target: [0, 0, 0] });
+          const stats = gfx.render(cam, [sphere, box]);
+
+          const snap = document.createElement('canvas');
+          snap.width = 256;
+          snap.height = 256;
+          const ctx = snap.getContext('2d');
+          ctx.drawImage(canvas, 0, 0);
+          const pixels = new Uint8Array(ctx.getImageData(0, 0, 256, 256).data);
+          return {
+            backendId: gfx.backendId,
+            deviceInfo: gfx.deviceInfo,
+            fallbackUsed: gfx.fallbackUsed,
+            drawCalls: stats.drawCalls,
+            validationErrors,
+            pixels,
+          };
+        } finally {
+          gfx.dispose();
+        }
+      }
+
+      function compare(a, b) {
+        let maxDiff = 0;
+        let sumAbs = 0;
+        let exceed10 = 0;
+        const n = a.length / 4;
+        for (let i = 0; i < a.length; i += 4) {
+          let pm = 0;
+          for (let c = 0; c < 3; c++) {
+            const d = Math.abs(a[i + c] - b[i + c]);
+            if (d > pm) pm = d;
+            sumAbs += d;
+          }
+          if (pm > maxDiff) maxDiff = pm;
+          if (pm > 10) exceed10++;
+        }
+        return {
+          activePixels: n,
+          maxDiff,
+          mae: sumAbs / (n * 3),
+          exceed10Pct: (exceed10 / n) * 100,
+        };
+      }
+
+      try {
+        const autoRes = await renderWithMode('auto');
+        const gpuRes = await renderWithMode('webgpu');
+        const gl2Res = await renderWithMode('webgl2');
+        const report = {
+          schemaVersion: 1,
+          timestamp: new Date().toISOString(),
+          autoBackend: autoRes.backendId,
+          autoFallbackUsed: autoRes.fallbackUsed,
+          devices: {
+            webgl2: gl2Res.deviceInfo,
+            webgpu: gpuRes.deviceInfo,
+          },
+          drawCalls: {
+            auto: autoRes.drawCalls,
+            webgpu: gpuRes.drawCalls,
+            webgl2: gl2Res.drawCalls,
+          },
+          validationErrors: {
+            auto: autoRes.validationErrors,
+            webgpu: gpuRes.validationErrors,
+          },
+          parity: {
+            webgpuVsWebgl2: compare(gpuRes.pixels, gl2Res.pixels),
+            autoVsWebgpu: compare(autoRes.pixels, gpuRes.pixels),
+          },
+        };
+        status.textContent = JSON.stringify(report, null, 2);
+        await fetch('/__result/pass', { method: 'POST', body: JSON.stringify(report) });
+      } catch (error) {
+        status.textContent = String(error?.stack ?? error);
+        await fetch('/__result/fail', { method: 'POST', body: String(error?.stack ?? error) });
+      }
+    </script>
+  </body>
+</html>

@@ -42,6 +42,16 @@ const ALLOWED_INTERNAL_DEPS = {
   '@ure/vfx': ['@ure/math', '@ure/core', '@ure/geometry', '@ure/renderer-core'],
   '@ure/renderer-webgl2': ['@ure/core', '@ure/renderer-core'],
   '@ure/renderer-webgpu': ['@ure/core', '@ure/renderer-core'],
+  '@ure/graphics': [
+    '@ure/math',
+    '@ure/core',
+    '@ure/geometry',
+    '@ure/camera',
+    '@ure/assets',
+    '@ure/renderer-core',
+    '@ure/renderer-webgl2',
+    '@ure/renderer-webgpu',
+  ],
 };
 
 /** Packages forbidden from having external runtime dependencies. */
@@ -67,6 +77,7 @@ const ZERO_EXTERNAL_RUNTIME_DEPS = new Set([
   '@ure/vfx',
   '@ure/renderer-webgl2',
   '@ure/renderer-webgpu',
+  '@ure/graphics',
 ]);
 
 /** Packages forbidden from referencing browser/WebGL concrete platform globals or types. */

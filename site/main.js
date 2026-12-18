@@ -11,14 +11,14 @@
   /* --------------------------------------------------------------- language */
   const META = {
     'zh-CN': {
-      title: 'URE / Seven Engine — 浏览器实时 3D 引擎',
+      title: 'URE / Seven Engine — 浏览器实时 3D 引擎与独立图形库',
       description:
-        'URE（Universal Realtime Engine / Seven Engine）是使用 TypeScript 开发的浏览器实时 3D 引擎，提供 WebGL2 与 WebGPU 双后端、21 个核心模块包、独立轻量化图形核心与可复现的图形数学契约测试。',
+        'URE（Universal Realtime Engine / Seven Engine）是使用 TypeScript 开发的浏览器实时 3D 引擎，提供 WebGL2 与 WebGPU 双后端、22 个核心模块包、@ure/graphics 独立轻量化 JS/TS 图形库与可复现的图形数学契约测试。',
     },
     en: {
-      title: 'URE / Seven Engine — Browser Realtime 3D Engine',
+      title: 'URE / Seven Engine — Browser Realtime 3D Engine & Graphics SDK',
       description:
-        'URE (Universal Realtime Engine / Seven Engine) is a TypeScript realtime 3D engine for the browser with WebGL2 and WebGPU backends, 21 core packages, a standalone lightweight graphics core, and reproducible graphics math contract tests.',
+        'URE (Universal Realtime Engine / Seven Engine) is a TypeScript realtime 3D engine for the browser with WebGL2 and WebGPU backends, 22 packages, the standalone @ure/graphics JS/TS library, and reproducible graphics math contract tests.',
     },
   };
   const langButtons = Array.from(doc.querySelectorAll('[data-set-lang]'));
@@ -109,6 +109,9 @@
   /* ------------------------------------------------------------------ reveal */
   const revealables = [
     '.sec-head',
+    '.spotlight',
+    '.sdk-code-card',
+    '.sdk-spec',
     '.promises li',
     '.pillars li',
     '.tiles .tile',
@@ -141,6 +144,25 @@
       { rootMargin: '0px 0px -6% 0px', threshold: 0.05 },
     );
     targets.forEach((el) => io.observe(el));
+  }
+
+  /* ------------------------------------------------------------ code copy UI */
+  const copyBtn = doc.getElementById('sdk-copy');
+  const codeBlock = doc.getElementById('sdk-snippet');
+  if (copyBtn && codeBlock && navigator.clipboard) {
+    let timer = 0;
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(codeBlock.textContent || '');
+        copyBtn.classList.add('is-copied');
+        copyBtn.dataset.copied = '1';
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          copyBtn.classList.remove('is-copied');
+          delete copyBtn.dataset.copied;
+        }, 1600);
+      } catch {}
+    });
   }
 
   /* ------------------------------------------------------------- magnetic UI */

@@ -44,6 +44,13 @@ body,
   cursor: grabbing;
 }
 
+html[data-hud='0'] .telemetry,
+html[data-hud='0'] .hint,
+html[data-hud='0'] .console,
+html[data-hud='0'] .toast {
+  display: none !important;
+}
+
 .telemetry {
   position: fixed;
   top: max(16px, env(safe-area-inset-top));

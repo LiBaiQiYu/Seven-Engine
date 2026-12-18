@@ -29,7 +29,7 @@
   - WebGPU（`fs_billboard_standard_hdr` / `fs_billboard_standard`）与 WebGL2（`BILLBOARD_STANDARD_FRAGMENT_SHADER`）拆出极简 `standard` 粒子入口，消除 Uber-Shader VGPR 压力与冗余 `discard`；
   - `InstancedBillboardBatch` 新增 `halfRes?: boolean`，双端实现 1/2 宽高深度下采样（WebGPU `fs_depth_down` 2×2 最小深度、WebGL2 `blitFramebuffer`）与双线性合成（75% 填充率削减），补齐双端契约测试；
   - 太阳 Demo 升级为 3D 偶极嵌套磁力拱桥 + 沿弧 3D 拉伸等离子体流（[sun-prominences.ts](../../apps/examples/vfx-showcase/src/sun-prominences.ts)）、Nano Banana 重制三张 `512×512` 贴图 + 三线性 Mipmap、呼吸强弱交替日冕、爆发脉冲、修复 WebGPU 画布替换后的拖拽缩放并完成移动端双指缩放/双击脉冲/可折叠抽屉适配；实机 WebGPU 从 `20–25 FPS` 提升至稳满 **`60 FPS`**，WebGL2 提升至 **`51–55 FPS`**。当前门禁：`check:plan` 38/38、`check:graphics` 59/59、`pnpm test` 130 files / 383 tests、`check:compat` 7/7 全绿。
-- **官网改版（`site/`）**：[site/index.html](../../site/index.html) 采用正式中英文文案并新增独立 `中文 / EN` 切换按钮（全站双语文本独立、标题与描述同步、记忆到 localStorage），扩充工程原则（04）与 M0–M7 / P0–P7 / P8 / Future 进展规划（06），刷新实测数字（`23.2 KB`、`0/255`、`1.4 ms`、`92 ADR`、`52 项契约`、`0 依赖`）；Hero 轮播图升级为由 `@ure/core` + `@ure/math` 驱动的双后端（WebGPU 优先 / WebGL2 回退）实时引力透镜黑洞背景（[site/src/hero-blackhole.ts](../../site/src/hero-blackhole.ts) → `site/hero-blackhole.js` 约 `9.2 KB` gzip-9，参考高阶竞技场黑洞风格：Schwarzschild 测地线弯曲、倾斜开普勒吸积盘远侧引力弧、多普勒集束与黑体等离子配色、光子环与爱因斯坦环星空，配合多层星点、蓝青/紫/暖色星云与尘埃带；支持鼠标移动平滑驱动黑洞位移与吸积盘倾角；内部渲染分辨率 0.72× 且限制 900k 像素、30 fps 节流、仅透镜邻域执行测地线积分；已移除叠加在画布下的常驻轮播图与旧轮播样式，静态封面仅在双后端均不可用时按需创建，首屏不加载 `scene-seven.webp`；场景缩略图懒加载、头部/页脚 Logo 改用 8 KB `favicon-64.png`、导航毛玻璃降至 12px；可用 `?hero=webgl2` 强制 WebGL2 验证，`node tools/build-site-hero.mjs` 重构、`pnpm deploy:all --only=site` 发布 Cloudflare Pages），已在本地浏览器 WebGPU 实测通过（`0` 报错）。当前 P5–P7 与 `site/` 改动均在本地工作区未提交。
+- **官网改版与 Cloudflare 发布（`site/`）**：[site/index.html](../../site/index.html) 采用正式中英文文案并配备独立 `中文 / EN` 切换与 `9.2 KB` gzip 双后端实时史瓦西黑洞 Hero（[site/src/hero-blackhole.ts](../../site/src/hero-blackhole.ts)）。本轮已完成同步升级并发布至 **`https://ure-engine.pages.dev`**（`vfx-showcase` 含太阳 Demo 已同步发布至 **`https://ure-vfx-showcase.pages.dev/sun.html`**）：新增无 HUD 实机截图（`site/img/sun.jpg`）驱动的粒子太阳焦点展卡、新增 `03` 节 **`@ure/graphics` 独立轻量化图形库展区**（15 行零构建纯 JS 代码 + 一键复制 + 5 份单文件包体表与能力边界说明），并将全站指标与进展同步刷新至 `22` 子包、`97` ADR、`59` 契约、`64.3×` Compute IBL、`4.0×` BC7 与 `60 FPS` 半分辨率太阳。
 - 不用显示通道差替代物理参考。整数哈希要求逐位一致，连续计算按误差预算验收。全图任一 RGB 通道差超过 10/255 的像素占比上限为 0.5%。不得用自动回退模拟双端成功。
 
 ## 接手复验
@@ -76,7 +76,7 @@ pnpm test:p11-graphics-sdk --replay docs/graphics/evidence/P11-graphics-sdk-nvid
 
 先读 AGENTS.md、本文和 [P11-standalone-graphics-sdk.md](P11-standalone-graphics-sdk.md)，核对已存证据。**Seven Graphics P0–P11 已全部闭环**，后续持续推进方向：
 
-1. **官网 `site/` 同步升级**：补齐 P8–P11 成果、`@ure/graphics` 15 行纯 JS 交互示例与最新体量/实测数据，并将主力精制版鹈鹕演示 [pelican-ride](../../apps/examples/pelican-ride/package.json)（`pnpm demo:ride`）及全原创粒子太阳演示 [sun.html](../../apps/examples/vfx-showcase/sun.html)（`pnpm demo:sun`）接入官网展示。
+1. **独立图形库文档与纯前端 Playground**：完善 `@ure/graphics` 结构化 API 参考与零后端在线 Playground（`srcdoc` iframe 沙盒 + URL Hash 分享 + 预设切换），并按需将主力精制版鹈鹕演示 [pelican-ride](../../apps/examples/pelican-ride/package.json)（`pnpm demo:ride`）独立发布接入官网。
 2. **独立包发布与生态**：评审 `@ure/graphics` 发布流水线（npm / CDN 单文件产物）、示例模板与跨厂商真机矩阵（移动端 `URE-0009`）。
 3. 基于 P8 `SelectionLedger` 持续引入新候选实现（如 GPU 粒子、Compute GTAO、Naga AOT 模块级灰度）。
 

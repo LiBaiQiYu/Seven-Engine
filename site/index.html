@@ -3,17 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>URE / Seven Engine — 浏览器实时 3D 引擎</title>
+    <title>URE / Seven Engine — 浏览器实时 3D 引擎与独立图形库</title>
     <meta
       name="description"
-      content="URE（Universal Realtime Engine / Seven Engine）是使用 TypeScript 开发的浏览器实时 3D 引擎，提供 WebGL2 与 WebGPU 双后端、21 个核心模块包、独立轻量化图形核心与可复现的图形数学契约测试。"
+      content="URE（Universal Realtime Engine / Seven Engine）是使用 TypeScript 开发的浏览器实时 3D 引擎，提供 WebGL2 与 WebGPU 双后端、22 个核心模块包、@ure/graphics 独立轻量化 JS/TS 图形库与可复现的图形数学契约测试。"
     />
     <meta name="theme-color" content="#0a0a0c" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="URE / Seven Engine — 浏览器实时 3D 引擎" />
+    <meta property="og:title" content="URE / Seven Engine — 浏览器实时 3D 引擎与独立图形库" />
     <meta
       property="og:description"
-      content="使用 TypeScript 开发的浏览器实时 3D 引擎：WebGL2 / WebGPU 双后端、零运行时依赖、92 篇 ADR 与可重放图形契约测试。"
+      content="使用 TypeScript 开发的浏览器实时 3D 引擎：WebGL2 / WebGPU 双后端、@ure/graphics 独立图形库、零运行时依赖、97 篇 ADR 与可重放图形契约测试。"
     />
     <meta property="og:image" content="img/scene-seven.webp" />
     <link rel="icon" type="image/png" sizes="64x64" href="img/favicon-64.png" />
@@ -36,7 +36,7 @@
         } catch {}
       })();
     </script>
-    <link rel="stylesheet" href="styles.css?v=12" />
+    <link rel="stylesheet" href="styles.css?v=13" />
   </head>
   <body>
     <div class="grain" aria-hidden="true"></div>
@@ -50,6 +50,7 @@
 
       <nav class="nav" aria-label="Sections">
         <a href="#showcase"><span lang="en">Scenes</span><span lang="zh-CN">场景</span></a>
+        <a href="#graphics"><span lang="en">Graphics</span><span lang="zh-CN">图形库</span></a>
         <a href="#engine"><span lang="en">Engine</span><span lang="zh-CN">引擎</span></a>
         <a href="#principles"><span lang="en">Principles</span><span lang="zh-CN">原则</span></a>
         <a href="#structure"><span lang="en">Structure</span><span lang="zh-CN">结构</span></a>
@@ -136,20 +137,20 @@
         <div class="hero-meta">
           <dl>
             <div>
-              <dt><span lang="en">Core packages</span><span lang="zh-CN">核心模块</span></dt>
-              <dd>21</dd>
+              <dt><span lang="en">Packages</span><span lang="zh-CN">子包数量</span></dt>
+              <dd>22</dd>
             </div>
             <div>
               <dt><span lang="en">Backends</span><span lang="zh-CN">渲染后端</span></dt>
               <dd>WebGL2 / WebGPU</dd>
             </div>
             <div>
-              <dt><span lang="en">Core bundle</span><span lang="zh-CN">轻量化核心</span></dt>
-              <dd>23.2 KB gz</dd>
+              <dt><span lang="en">Core / SDK</span><span lang="zh-CN">核心 / 图形库</span></dt>
+              <dd>23.2 / 37.3 KB gz</dd>
             </div>
             <div>
               <dt><span lang="en">ADRs</span><span lang="zh-CN">架构决策</span></dt>
-              <dd>92</dd>
+              <dd>97</dd>
             </div>
             <div>
               <dt><span lang="en">Runtime deps</span><span lang="zh-CN">第三方依赖</span></dt>
@@ -176,25 +177,76 @@
             <div class="sec-head-row">
               <h2>
                 <span lang="en"
-                  >Nine realtime scenes.<br /><span class="hollow">No prerendered video.</span></span
+                  >Ten realtime scenes.<br /><span class="hollow">No prerendered video.</span></span
                 >
                 <span lang="zh-CN"
-                  >九个实时运行场景<br /><span class="hollow">无视频与预渲染画面</span></span
+                  >十个实时运行场景<br /><span class="hollow">无视频与预渲染画面</span></span
                 >
               </h2>
               <p class="sec-sub">
                 <span lang="en"
-                  >All nine demos are deployed on Cloudflare Pages and can switch backends with
+                  >All ten demos are deployed on Cloudflare Pages and can switch backends with
                   <code>?backend=webgpu</code>. The repository also includes the four-way Graphics
                   Lab and the five-chapter interactive Pelican Ride example.</span
                 >
                 <span lang="zh-CN"
-                  >九个示例均部署于 Cloudflare Pages，可通过 <code>?backend=webgpu</code>
+                  >十个示例均部署于 Cloudflare Pages，可通过 <code>?backend=webgpu</code>
                   切换后端。仓库另含四路对照 Graphics Lab 与五章交互示例「鹈鹕骑行」。</span
                 >
               </p>
             </div>
           </header>
+
+          <a
+            class="spotlight"
+            href="https://ure-vfx-showcase.pages.dev/sun.html"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <div class="spotlight-media">
+              <img
+                src="img/sun.jpg"
+                alt="粒子太阳 Heliosphere Sol：表面贴法线对流粒子、呼吸日冕与 3D 磁力日珥拱桥"
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
+            <div class="spotlight-body">
+              <div>
+                <div class="spotlight-meta">
+                  <span>01 / FEATURED</span>
+                  <span class="spotlight-badge">
+                    <span lang="en">NEW · 60 FPS</span>
+                    <span lang="zh-CN">最新 · 60 FPS</span>
+                  </span>
+                </div>
+                <h3>
+                  <span lang="en">Heliosphere Sol</span>
+                  <span lang="zh-CN">粒子太阳 · Heliosphere Sol</span>
+                </h3>
+                <p lang="en">
+                  Zero-third-party-asset 3D star observatory built with surface-aligned convection
+                  particles, nested 3D dipole magnetic prominence arches, and the dual-backend
+                  half-resolution transparent particle pass (<code>ADR-0097</code>). Supports orbit,
+                  pinch-to-zoom, and double-tap coronal eruption on desktop and mobile.
+                </p>
+                <p lang="zh-CN">
+                  零第三方素材的 3D 粒子太阳观测台：1,600 颗贴法线表面对流粒子、3D 嵌套磁力日珥拱桥与双端半分辨率透明粒子通道（<code>ADR-0097</code>），支持桌面拖拽滚轮与移动端双指缩放、双击爆发脉冲。
+                </p>
+                <div class="spotlight-tags">
+                  <span>WebGPU / WebGL2</span>
+                  <span>halfRes Pass</span>
+                  <span>3D Magnetic Arches</span>
+                  <span>Mobile Touch</span>
+                </div>
+              </div>
+              <span class="spotlight-cta">
+                <span lang="en">Launch realtime demo</span>
+                <span lang="zh-CN">打开实时交互演示</span>
+                <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9 9 3M4 3h5v5" /></svg>
+              </span>
+            </div>
+          </a>
 
           <div class="tiles">
             <a
@@ -209,7 +261,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">01</span>
+              <span class="tile-n">02</span>
               <span class="tile-cap">
                 <b lang="en">Elevation Arena</b>
                 <b lang="zh-CN">高阶竞技场</b>
@@ -231,7 +283,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">02</span>
+              <span class="tile-n">03</span>
               <span class="tile-cap">
                 <b lang="en">The Seven World</b>
                 <b lang="zh-CN">第七世界</b>
@@ -253,7 +305,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">03</span>
+              <span class="tile-n">04</span>
               <span class="tile-cap">
                 <b lang="en">Sunlit Sanctuary</b>
                 <b lang="zh-CN">日光圣所</b>
@@ -275,7 +327,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">04</span>
+              <span class="tile-n">05</span>
               <span class="tile-cap">
                 <b lang="en">Mirror Room</b>
                 <b lang="zh-CN">镜面房间</b>
@@ -297,7 +349,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">05</span>
+              <span class="tile-n">06</span>
               <span class="tile-cap">
                 <b lang="en">Bounce Light</b>
                 <b lang="zh-CN">间接光</b>
@@ -319,7 +371,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">06</span>
+              <span class="tile-n">07</span>
               <span class="tile-cap">
                 <b lang="en">Open Water</b>
                 <b lang="zh-CN">开阔水面</b>
@@ -341,7 +393,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">07</span>
+              <span class="tile-n">08</span>
               <span class="tile-cap">
                 <b lang="en">Wind &amp; Grass</b>
                 <b lang="zh-CN">风与草地</b>
@@ -363,7 +415,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">08</span>
+              <span class="tile-n">09</span>
               <span class="tile-cap">
                 <b lang="en">Special Effects</b>
                 <b lang="zh-CN">特效工坊</b>
@@ -385,7 +437,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">09</span>
+              <span class="tile-n">10</span>
               <span class="tile-cap">
                 <b lang="en">Playground</b>
                 <b lang="zh-CN">实验台</b>
@@ -398,12 +450,175 @@
         </div>
       </section>
 
+      <!-- ============================ GRAPHICS SDK ============================ -->
+      <section class="graphics-sdk" id="graphics">
+        <div class="wrap">
+          <header class="sec-head">
+            <p class="kicker">
+              <span class="k-n">03</span><span class="k-rule"></span>
+              <span class="k-t" lang="en">Seven Graphics</span>
+              <span class="k-t k-zh" lang="zh-CN">独立图形库</span>
+            </p>
+            <div class="sec-head-row">
+              <h2>
+                <span lang="en"
+                  >Standalone graphics library.<br /><span class="hollow"
+                    >Zero build, zero dependencies.</span
+                  ></span
+                >
+                <span lang="zh-CN"
+                  >独立轻量化图形库<br /><span class="hollow">零构建、零第三方依赖</span></span
+                >
+              </h2>
+              <p class="sec-sub">
+                <span lang="en"
+                  >Need only 3D PBR rendering without ECS, physics, or terrain?
+                  <code>@ure/graphics</code> ships a WebGPU-first (WebGL2 fallback) JS/TS facade
+                  with runtime input validation and five single-file ES2022 browser bundles.</span
+                >
+                <span lang="zh-CN"
+                  >只需轻量化 3D / PBR 渲染而无需 ECS、物理或地形模块？<code>@ure/graphics</code>
+                  提供 WebGPU 优先（自动回退 WebGL2）的纯 JS / TS 接口、完整运行期参数防护与 5
+                  份零构建浏览器单文件产物。</span
+                >
+              </p>
+            </div>
+          </header>
+
+          <div class="sdk-grid">
+            <div class="sdk-code-card">
+              <div class="sdk-code-head">
+                <span>hello-js.html · Plain JS (ESM)</span>
+                <button type="button" class="sdk-copy" id="sdk-copy">
+                  <span class="label-copy">
+                    <span lang="en">Copy</span><span lang="zh-CN">复制</span>
+                  </span>
+                  <span class="label-copied">
+                    <span lang="en">Copied</span><span lang="zh-CN">已复制</span>
+                  </span>
+                </button>
+              </div>
+              <pre class="sdk-code"><code id="sdk-snippet">&lt;canvas id="app"&gt;&lt;/canvas&gt;
+&lt;script type="module"&gt;
+  import {
+    createGraphics, createSphere, createMaterial, createCamera,
+  } from './seven-graphics.min.js';
+
+  const gfx = await createGraphics({ canvas: '#app', background: '#0d121a' });
+  const ball = gfx.createMesh(
+    createSphere({ radius: 0.8 }),
+    createMaterial({ color: '#d49a4a', metallic: 0.88, roughness: 0.22 }),
+  );
+  const camera = createCamera({ fov: 45, position: [0, 1.2, 3.2] });
+  gfx.attachOrbit(camera);
+
+  gfx.startLoop((dt) =&gt; {
+    ball.rotation[1] += dt * 0.6;
+    gfx.render(camera, [ball]);
+  });
+&lt;/script&gt;</code></pre>
+              <div class="sdk-code-foot">
+                <a
+                  class="sdk-link"
+                  href="https://github.com/LiBaiQiYu/Seven-Engine/blob/codex/webgpu-iteration/packages/graphics/README.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span lang="en">API Quickstart</span>
+                  <span lang="zh-CN">API 快速上手</span>
+                  <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9 9 3M4 3h5v5" /></svg>
+                </a>
+                <a
+                  class="sdk-link"
+                  href="https://github.com/LiBaiQiYu/Seven-Engine/blob/codex/webgpu-iteration/packages/graphics/examples/hello-js.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span lang="en">hello-js.html Template</span>
+                  <span lang="zh-CN">零构建模板 hello-js.html</span>
+                  <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9 9 3M4 3h5v5" /></svg>
+                </a>
+                <a
+                  class="sdk-link"
+                  href="https://github.com/LiBaiQiYu/Seven-Engine/blob/codex/webgpu-iteration/docs/graphics/P11-standalone-graphics-sdk.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span lang="en">P11 Evidence Report</span>
+                  <span lang="zh-CN">P11 实测报告</span>
+                  <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9 9 3M4 3h5v5" /></svg>
+                </a>
+              </div>
+            </div>
+
+            <div class="sdk-spec">
+              <div class="sdk-bundles" aria-label="Standalone subpath bundles">
+                <div class="sdk-bundle-row">
+                  <code>@ure/graphics</code>
+                  <span class="sdk-size">52.2 KB gz</span>
+                  <span class="sdk-desc">
+                    <span lang="en">Dual-backend (WebGPU → WebGL2 fallback), PBR, geometry, camera &amp; orbit</span>
+                    <span lang="zh-CN">双后端（WebGPU 优先自动回退 WebGL2）、PBR、几何、相机与轨道控制</span>
+                  </span>
+                </div>
+                <div class="sdk-bundle-row">
+                  <code>@ure/graphics/webgl2</code>
+                  <span class="sdk-size">37.3 KB gz</span>
+                  <span class="sdk-desc">
+                    <span lang="en">WebGL2-only single-file bundle (zero WebGPU code)</span>
+                    <span lang="zh-CN">纯 WebGL2 单文件产物（零 WebGPU 代码）</span>
+                  </span>
+                </div>
+                <div class="sdk-bundle-row">
+                  <code>@ure/graphics/webgpu</code>
+                  <span class="sdk-size">40.7 KB gz</span>
+                  <span class="sdk-desc">
+                    <span lang="en">WebGPU-only single-file bundle (zero WebGL2 code)</span>
+                    <span lang="zh-CN">纯 WebGPU 单文件产物（零 WebGL2 代码）</span>
+                  </span>
+                </div>
+                <div class="sdk-bundle-row">
+                  <code>@ure/graphics/ibl</code>
+                  <span class="sdk-size">11.0 KB gz</span>
+                  <span class="sdk-desc">
+                    <span lang="en">Radiance .hdr parser, CPU &amp; 64.3× WebGPU Compute IBL baker</span>
+                    <span lang="zh-CN">Radiance .hdr 解析、CPU 与 64.3× WebGPU Compute IBL 烘焙器</span>
+                  </span>
+                </div>
+                <div class="sdk-bundle-row">
+                  <code>@ure/graphics/textures</code>
+                  <span class="sdk-size">3.8 KB gz</span>
+                  <span class="sdk-desc">
+                    <span lang="en">KTX2 parser, BC7 / ASTC / ETC2 capability selector &amp; upload</span>
+                    <span lang="zh-CN">KTX2 解析、BC7 / ASTC / ETC2 压缩格式选择与硬件直传</span>
+                  </span>
+                </div>
+              </div>
+
+              <p class="sdk-boundary" lang="en">
+                Scope boundary: <code>@ure/graphics</code> covers standalone PBR rendering, HDR
+                IBL, compressed textures, and device-loss recovery. Full interactive scenes—such as
+                Heliosphere Sol, Elevation Arena, and The Seven World—compose the renderer with
+                engine subsystems including <code>@ure/particles</code>, <code>@ure/physics</code>,
+                and <code>@ure/terrain</code>.
+              </p>
+              <p class="sdk-boundary" lang="zh-CN">
+                能力边界：<code>@ure/graphics</code> 独立承担 PBR 渲染、HDR
+                环境光、硬件压缩纹理与设备恢复；复杂交互场景（如粒子太阳、高阶竞技场与第七世界）则由渲染内核与
+                <code>@ure/particles</code>、<code>@ure/physics</code>、<code>@ure/terrain</code>
+                等引擎子系统组合构建。
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- =============================== ENGINE =============================== -->
       <section class="engine" id="engine">
         <div class="wrap">
           <header class="sec-head">
             <p class="kicker">
-              <span class="k-n">03</span><span class="k-rule"></span>
+              <span class="k-n">04</span><span class="k-rule"></span>
               <span class="k-t" lang="en">Engine</span>
               <span class="k-t k-zh" lang="zh-CN">引擎</span>
             </p>
@@ -456,16 +671,17 @@
                 <span lang="zh-CN">完整引擎与独立轻量化核心</span>
               </h3>
               <p class="pr-body" lang="en">
-                The full engine includes ECS, physics, terrain, water, animation, navigation, and
-                audio modules. Seven Graphics Core can create, render, recover, and dispose standalone
-                WebGL2 and WebGPU sessions without an Engine instance. The minimal PBR cube in Core
-                WebGL2 is 23.2 KB (gzip-9).
+                The full engine includes ECS, physics, terrain, water, animation, navigation,
+                particles, and audio modules. <code>@ure/graphics</code> and Core Profile can run
+                standalone WebGL2 and WebGPU sessions without an Engine instance (<code>23.2 KB</code>
+                minimal Core GL2, <code>37.3 KB</code> single-file JS SDK), with <code>64.3×</code>
+                WebGPU Compute IBL and <code>4.0×</code> BC7/ASTC/ETC2 hardware texture compression.
               </p>
               <p class="pr-body" lang="zh-CN">
-                完整引擎包含 ECS、物理、地形、水体、动画、导航与音频模块。Seven Graphics Core
-                可在不创建 Engine 实例的情况下独立完成 WebGL2 与 WebGPU
-                会话的创建、绘制、设备恢复与释放。最小 PBR 立方体的 Core WebGL2 包体为 23.2
-                KB（gzip-9）。
+                完整引擎包含 ECS、物理、地形、水体、动画、导航、粒子与音频模块。<code>@ure/graphics</code>
+                与 Core Profile 支持脱离 Engine 独立运行 WebGL2 / WebGPU 会话（最小 Core WebGL2
+                <code>23.2 KB</code>、单文件 JS 图形库 <code>37.3 KB</code>），并提供
+                <code>64.3×</code> WebGPU Compute IBL 与 <code>4.0×</code> BC7/ASTC/ETC2 硬件纹理压缩。
               </p>
             </li>
             <li>
@@ -494,7 +710,7 @@
         <div class="wrap">
           <header class="sec-head">
             <p class="kicker">
-              <span class="k-n">04</span><span class="k-rule"></span>
+              <span class="k-n">05</span><span class="k-rule"></span>
               <span class="k-t" lang="en">Engineering Principles</span>
               <span class="k-t k-zh" lang="zh-CN">工程原则</span>
             </p>
@@ -530,13 +746,13 @@
                 <span lang="zh-CN">可检查的架构约束</span>
               </h3>
               <p class="pr-body" lang="en">
-                All 21 <code>@ure/*</code> packages follow a one-way dependency allowlist.
+                All 22 <code>@ure/*</code> packages follow a one-way dependency allowlist.
                 Cross-package deep imports, mutable global singletons, <code>any</code>, and
                 <code>@ts-ignore</code> are rejected by <code>check:arch</code>; file size and
                 package boundaries are checked against explicit thresholds.
               </p>
               <p class="pr-body" lang="zh-CN">
-                21 个 <code>@ure/*</code> 包遵循单向依赖白名单。跨包深层导入、全局可变单例、<code
+                22 个 <code>@ure/*</code> 包遵循单向依赖白名单。跨包深层导入、全局可变单例、<code
                   >any</code
                 >
                 与 <code>@ts-ignore</code> 会被 <code>check:arch</code>
@@ -550,13 +766,13 @@
                 <span lang="zh-CN">可追溯的设计与交接记录</span>
               </h3>
               <p class="pr-body" lang="en">
-                92 ADRs record interfaces, responsibilities, and key trade-offs.
+                97 ADRs record interfaces, responsibilities, and key trade-offs.
                 <code>engine-tasks.json</code> stores task status, acceptance criteria, and evidence
                 links. <code>HANDOFF.md</code> summarizes the current baseline, verification
                 commands, and open items.
               </p>
               <p class="pr-body" lang="zh-CN">
-                92 篇 ADR 记录接口、职责与关键取舍。<code>engine-tasks.json</code>
+                97 篇 ADR 记录接口、职责与关键取舍。<code>engine-tasks.json</code>
                 保存任务状态、验收条件与证据链接，<code>HANDOFF.md</code>
                 汇总当前基线、验证命令与未完成事项。
               </p>
@@ -603,7 +819,7 @@
         <div class="wrap">
           <header class="sec-head">
             <p class="kicker">
-              <span class="k-n">05</span><span class="k-rule"></span>
+              <span class="k-n">06</span><span class="k-rule"></span>
               <span class="k-t" lang="en">Structure</span>
               <span class="k-t k-zh" lang="zh-CN">结构</span>
             </p>
@@ -616,12 +832,12 @@
               </h2>
               <p class="sec-sub">
                 <span lang="en"
-                  >21 independent packages are organized into five layers and communicate only
+                  >22 independent packages are organized into five layers and communicate only
                   through typed <code>ModuleToken</code> contracts and stable public interfaces.
                   Each layer can be tested, replaced, or upgraded independently.</span
                 >
                 <span lang="zh-CN"
-                  >21 个独立包按五层组织，仅通过强类型 <code>ModuleToken</code>
+                  >22 个独立包按五层组织，仅通过强类型 <code>ModuleToken</code>
                   与公共契约交互。每层均可独立测试、升级或替换。</span
                 >
               </p>
@@ -632,14 +848,17 @@
             <div class="band">
               <span class="band-n">5</span>
               <span class="band-name">
-                <b lang="en">Apps and Lab</b>
-                <b lang="zh-CN">应用与实验台</b>
+                <b lang="en">Apps, SDK and Lab</b>
+                <b lang="zh-CN">应用、图形库与实验台</b>
               </span>
               <p lang="en">
-                Nine deployed realtime scenes, the five-chapter interactive Pelican Ride example,
-                and the four-way Graphics Lab.
+                Ten deployed realtime scenes (including Heliosphere Sol), the standalone
+                <code>@ure/graphics</code> JS/TS facade, the interactive Pelican Ride example, and
+                the four-way Graphics Lab.
               </p>
-              <p lang="zh-CN">9 个线上实时场景、五章交互示例「鹈鹕骑行」，以及四路同步对照 Graphics Lab。</p>
+              <p lang="zh-CN">
+                10 个线上实时场景（含粒子太阳）、独立 JS/TS 门面库 <code>@ure/graphics</code>、五章交互示例「鹈鹕骑行」，以及四路同步对照 Graphics Lab。
+              </p>
             </div>
             <div class="band">
               <span class="band-n">4</span>
@@ -649,13 +868,12 @@
               </span>
               <p lang="en">
                 <code>@ure/renderer-core</code> defines the shared interfaces, implemented by
-                WebGL2 and WebGPU backends. Both the full engine and the lightweight Core Profile
-                support automatic resource recovery after context or device loss.
+                WebGL2 and WebGPU backends with Compute IBL, BC7/ASTC/ETC2 textures, particle
+                shader specialization, half-res transparent passes, and automatic device recovery.
               </p>
               <p lang="zh-CN">
-                <code>@ure/renderer-core</code> 定义统一接口，由 WebGL2 与 WebGPU
-                后端分别实现。完整引擎与独立轻量化 Core Profile
-                均支持上下文或设备丢失后的资源自动重建。
+                <code>@ure/renderer-core</code> 定义统一接口，由 WebGL2 与 WebGPU 后端分别实现，涵盖
+                Compute IBL、BC7/ASTC/ETC2 压缩纹理、粒子着色器特化、半分辨率透明粒子与设备丢失自动恢复。
               </p>
             </div>
             <div class="band">
@@ -717,7 +935,7 @@
         <div class="wrap">
           <header class="sec-head">
             <p class="kicker">
-              <span class="k-n">06</span><span class="k-rule"></span>
+              <span class="k-n">07</span><span class="k-rule"></span>
               <span class="k-t" lang="en">Progress &amp; Roadmap</span>
               <span class="k-t k-zh" lang="zh-CN">进展与规划</span>
             </p>
@@ -791,98 +1009,103 @@
             </div>
 
             <div class="milestone">
-              <span class="ms-code">P4–P6</span>
+              <span class="ms-code">P4–P7</span>
               <span class="stage-tag is-done">
                 <span lang="en">Done</span><span lang="zh-CN">已完成</span>
               </span>
               <div class="ms-body">
                 <h3>
                   <span lang="en"
-                    >Shader compiler selection, standalone entry, and lightweight core</span
+                    >Compiler audit, standalone core (23.2 KB), and multiscatter HDR IBL</span
                   >
-                  <span lang="zh-CN">着色器编译工具选型、独立图形入口与轻量化核心</span>
+                  <span lang="zh-CN">着色器选型、轻量化核心（23.2 KB）与多次散射 HDR IBL</span>
                 </h3>
                 <p lang="en">
-                  Compared hand-written shaders, WGSL + Naga AOT, and Slang on hardware. Extracted a
-                  standalone <code>GraphicsSession</code> independent of Engine and implemented the
-                  Core Profile. The minimal PBR cube is 23.2 KB (gzip-9), with cold-start time
-                  reduced by up to 111×.
+                  Evaluated hand-written shaders, WGSL + Naga AOT, and Slang on hardware; extracted
+                  standalone <code>GraphicsSession</code> and Core Profile (23.2 KB gzip-9, up to
+                  111× faster cold start); implemented <code>.hdr</code> cubemap prefiltering and
+                  Fdez-Agüera multiscatter IBL (white furnace <code>r=1</code> 83 → 255/255).
                 </p>
                 <p lang="zh-CN">
-                  完成手写着色器、WGSL + Naga AOT 与 Slang
-                  的真机对比。提炼脱离 Engine 的独立
-                  <code>GraphicsSession</code>，并实现 Core Profile：最小 PBR 立方体包体 23.2
-                  KB（gzip-9），冷启动耗时最高降低 111 倍。
+                  完成手写双端、WGSL + Naga AOT 与 Slang 真机评测；提炼独立
+                  <code>GraphicsSession</code> 与 23.2 KB Core Profile（冷启动最高提速 111
+                  倍）；落地 <code>.hdr</code> 立方体贴图预过滤与 Fdez-Agüera 多次散射 IBL（白炉
+                  <code>r=1</code> 由 83/255 恢复至 255/255）。
                 </p>
               </div>
             </div>
 
             <div class="milestone">
-              <span class="ms-code">P7</span>
+              <span class="ms-code">P8–P11</span>
               <span class="stage-tag is-done">
                 <span lang="en">Done</span><span lang="zh-CN">已完成</span>
               </span>
               <div class="ms-body">
                 <h3>
-                  <span lang="en">HDR cubemap environment and multiscatter IBL</span>
-                  <span lang="zh-CN">HDR 立方体环境贴图与多次散射 IBL</span>
+                  <span lang="en"
+                    >Capability selection, 64.3× Compute IBL, BC7 textures, and @ure/graphics SDK</span
+                  >
+                  <span lang="zh-CN">能力选择账本、64.3× Compute IBL、硬件压缩纹理与 @ure/graphics</span>
                 </h3>
                 <p lang="en">
-                  Implemented <code>.hdr</code> (RGBE) decoding, <code>rgba16f</code> six-face mipmapped
-                  cubemaps, a tree-shakeable CPU baker (GGX prefiltering, L2 spherical harmonics, and
-                  BRDF LUT), and Fdez-Agüera multiscatter compensation. White-furnace output at
-                  <code>r=1</code> recovered from 83/255 to 255/255.
+                  Shipped replayable <code>SelectionLedger</code> with deterministic rollback,
+                  production WebGPU Compute HDR IBL baking (2.40 ms vs 154.40 ms CPU LKG), native
+                  BC7/ASTC/ETC2 compressed textures (4.0× VRAM reduction at 0/255 diff), and the
+                  standalone zero-build JS/TS <code>@ure/graphics</code> SDK (5 single-file
+                  bundles).
                 </p>
                 <p lang="zh-CN">
-                  实现 <code>.hdr</code>（RGBE）编解码、<code>rgba16f</code> 六面 Mipmap
-                  立方体贴图、可 Tree-Shake 的 CPU 烘焙器（GGX 预过滤、L2 球谐与 BRDF
-                  LUT）及 Fdez-Agüera 多次散射补偿。白炉 <code>r=1</code> 输出由 83/255 恢复至
-                  255/255。
+                  落地可重放 <code>SelectionLedger</code> 能力选择与确定性回滚、生产级 WebGPU
+                  Compute IBL（2.40 ms vs CPU 154.40 ms）、BC7/ASTC/ETC2 硬件压缩纹理（4.0× 显存压缩且
+                  0/255 一致），以及零构建纯 JS/TS 独立图形库 <code>@ure/graphics</code>（5 份单文件产物）。
                 </p>
               </div>
             </div>
 
             <div class="milestone">
-              <span class="ms-code">P8</span>
+              <span class="ms-code">ADR-0097</span>
+              <span class="stage-tag is-done">
+                <span lang="en">Done</span><span lang="zh-CN">已完成</span>
+              </span>
+              <div class="ms-body">
+                <h3>
+                  <span lang="en"
+                    >Particle specialization, half-res transparent pass, and Heliosphere Sol</span
+                  >
+                  <span lang="zh-CN">粒子着色器特化、双端半分辨率透明通道与粒子太阳升级</span>
+                </h3>
+                <p lang="en">
+                  Split lean standard billboard fragment shaders and added a dual-backend 1/2-res
+                  transparent particle pipeline (<code>halfRes: true</code>, 75% fill-rate cut)
+                  plus surface-aligned particles. Upgraded Heliosphere Sol with 3D magnetic
+                  prominence arches and mobile touch controls, reaching steady 60 FPS on WebGPU.
+                </p>
+                <p lang="zh-CN">
+                  拆分双端极简标准粒子着色器并新增 1/2 分辨率透明粒子通道（<code>halfRes: true</code>，削减 75% 填充率）及贴法线粒子；将粒子太阳升级为 3D 磁力日珥拱桥与全移动端适配，WebGPU 实机稳满 60 FPS。
+                </p>
+              </div>
+            </div>
+
+            <div class="milestone">
+              <span class="ms-code">Next</span>
               <span class="stage-tag is-next">
                 <span lang="en">Next</span><span lang="zh-CN">下一步</span>
               </span>
               <div class="ms-body">
                 <h3>
-                  <span lang="en">Batch capability selection and reproducible optimization</span>
-                  <span lang="zh-CN">批量能力选择与可重放优化</span>
+                  <span lang="en">Interactive API docs, zero-backend Playground, and device matrix</span>
+                  <span lang="zh-CN">API 交互文档、纯前端 Playground 与多设备实测矩阵</span>
                 </h3>
                 <p lang="en">
-                  Build a batch evaluation pipeline for candidate implementations with fixed
-                  versions, devices, and seeds. Select paths by hardware capability and roll back to
-                  the last accepted version on failure. Evaluate WebGPU Compute environment
-                  prefiltering and the Naga AOT single-source pipeline in parallel.
+                  Build structured API documentation for <code>@ure/graphics</code>, a static
+                  browser Playground (sandboxed iframe + shareable URL hash, zero backend),
+                  Render/Physics/Scene Inspectors, physical mobile &amp; second-GPU verification
+                  (<code>URE-0009</code>), and npm/CDN publishing.
                 </p>
                 <p lang="zh-CN">
-                  建立固定版本、设备与种子的候选实现批量评测流程，根据硬件能力选择实现路径，并在失败时回退到上一通过版本。同期评估
-                  WebGPU Compute 环境预过滤与 Naga AOT 单源管线。
-                </p>
-              </div>
-            </div>
-
-            <div class="milestone">
-              <span class="ms-code">Future</span>
-              <span class="stage-tag is-vision">
-                <span lang="en">Vision</span><span lang="zh-CN">规划</span>
-              </span>
-              <div class="ms-body">
-                <h3>
-                  <span lang="en">Debugging tools, broader device coverage, and package release</span>
-                  <span lang="zh-CN">调试工具、更多设备覆盖与独立包发布</span>
-                </h3>
-                <p lang="en">
-                  Planned work includes Render, Physics, and Scene Inspectors; additional physical
-                  mobile devices and a second desktop GPU (<code>URE-0009</code>); and stable
-                  standalone npm packages with project templates.
-                </p>
-                <p lang="zh-CN">
-                  计划实现 Render / Physics / Scene Inspector，补充物理移动设备与第二款桌面 GPU
-                  的实测数据（<code>URE-0009</code>），并推进独立 npm 包发布与项目模板。
+                  完善 <code>@ure/graphics</code> 结构化 API 文档与纯前端在线 Playground（零后端
+                  iframe 沙盒 + URL Hash 分享）、Render / Physics / Scene Inspector、物理移动设备与第二款桌面
+                  GPU 实测（<code>URE-0009</code>）及 npm / CDN 独立发包。
                 </p>
               </div>
             </div>
@@ -895,7 +1118,7 @@
         <div class="wrap">
           <header class="sec-head">
             <p class="kicker">
-              <span class="k-n">07</span><span class="k-rule"></span>
+              <span class="k-n">08</span><span class="k-rule"></span>
               <span class="k-t" lang="en">Numbers</span>
               <span class="k-t k-zh" lang="zh-CN">数据</span>
             </p>
@@ -922,69 +1145,72 @@
             <div class="fact">
               <b>23.2<span>KB</span></b>
               <p lang="en">
-                Gzip-9 size of the minimal PBR cube in Core WebGL2, 82% smaller than the full path
-                and 4.8–5.1× smaller than Three.js r180. None of the 18 unrelated feature modules
-                are bundled.
+                Gzip-9 size of minimal PBR in Core WebGL2 (82% smaller than Full). Standalone
+                <code>@ure/graphics</code> single-file browser bundles are 37.3 KB (GL2), 40.7 KB
+                (GPU), and 52.2 KB (dual-backend).
               </p>
               <p lang="zh-CN">
-                最小 PBR 立方体 Core WebGL2 构建体积（gzip-9），较全量路径减少
-                82%，约为 Three.js r180 的 1/4.8–1/5.1；18 类无关专项模块未进入产物。
+                最小 PBR 的 Core WebGL2 包体（gzip-9，较全量减少 82%）；独立
+                <code>@ure/graphics</code> 单文件产物为 37.3 KB（WebGL2）、40.7 KB（WebGPU）与
+                52.2 KB（双后端）。
               </p>
             </div>
             <div class="fact">
-              <b>0<span>/255</span></b>
+              <b>64.3<span>×</span></b>
               <p lang="en">
-                Maximum pixel difference between Core WebGPU and Core WebGL2 on the Intel integrated
-                GPU across white-furnace IBL, the material sphere ladder, the 69,872-triangle radio,
-                and the coastal scene.
+                WebGPU Compute HDR IBL prefiltering speedup on RTX 4080 (2.40 ms wall / 0.131 ms GPU
+                timestamp vs 154.40 ms CPU LKG), paired with 4.0× BC7 texture compression at 0/255
+                parity.
               </p>
               <p lang="zh-CN">
-                Intel 集显平台实测：Core WebGPU 与 Core WebGL2 在白炉
-                IBL、材质球阶梯、69,872 三角形收音机和海岸场景中的最大像素差。
+                RTX 4080 上 WebGPU Compute HDR IBL 预过滤相对 CPU 提速（2.40 ms 墙钟 / 0.131 ms 硬件计时
+                vs 154.40 ms）；同期 BC7 纹理显存压缩达 4.0× 且双端 0/255 一致。
               </p>
             </div>
             <div class="fact">
-              <b>1.4<span>ms</span></b>
+              <b>60<span>FPS</span></b>
               <p lang="en">
-                Single-frame GPU render time for Elevation Arena (RTX 5060, 1904×985, about 600 fps
-                with frame limits removed; the 60 fps frame budget is 16.7 ms).
+                Steady WebGPU desktop and mobile-portrait frame rate on Heliosphere Sol after
+                <code>ADR-0097</code> particle specialization and half-res pass (up from 20–25 FPS);
+                Elevation Arena runs at 1.4 ms GPU frame time on RTX 5060.
               </p>
               <p lang="zh-CN">
-                「高阶竞技场」单帧 GPU 渲染耗时（RTX 5060，1904×985，解除帧率限制时约 600
-                fps；60 fps 单帧预算为 16.7 ms）。
+                接入 <code>ADR-0097</code> 粒子着色器特化与半分辨率通道后，粒子太阳 WebGPU 桌面与竖屏移动端稳满
+                60 FPS（原 20–25 FPS）；高阶竞技场在 RTX 5060 单帧 GPU 耗时 1.4 ms。
               </p>
             </div>
             <div class="fact">
-              <b>92<span>ADR</span></b>
+              <b>97<span>ADR</span></b>
               <p lang="en">
                 Architecture decision records covering math conventions, module boundaries, render
-                pipelines, device recovery, and the lightweight core.
+                pipelines, <code>@ure/graphics</code>, device recovery, and particle optimization.
               </p>
               <p lang="zh-CN">
-                涵盖数学约定、模块边界、渲染管线、设备恢复与轻量化核心的架构决策记录，用于约束接口与实现演进。
+                涵盖数学约定、模块边界、双后端管线、<code>@ure/graphics</code>
+                独立库、设备恢复与粒子管线的 97 篇架构决策记录。
               </p>
             </div>
             <div class="fact">
-              <b>52<span lang="en">contracts</span><span lang="zh-CN">项契约</span></b>
+              <b>59<span lang="en">contracts</span><span lang="zh-CN">项契约</span></b>
               <p lang="en">
-                Graphics math contracts and archived counterexamples replayed offline by
-                <code>pnpm check:graphics</code>, in addition to Vitest suites and the 13-app build
-                check.
+                Graphics math and pipeline contracts replayed offline by
+                <code>pnpm check:graphics</code>, alongside 130 Vitest suites (383 tests) and
+                full-repo app build checks.
               </p>
               <p lang="zh-CN">
-                <code>pnpm check:graphics</code> 离线重放的图形数学契约与历史反例数量，另含
-                Vitest 单元测试与 13 个应用构建检查。
+                <code>pnpm check:graphics</code> 离线重放的 59 项图形契约与历史反例，另含 130 个
+                Vitest 测试套件（383 条用例）与全仓应用构建校验。
               </p>
             </div>
             <div class="fact">
               <b>0<span lang="en">dependencies</span><span lang="zh-CN">依赖</span></b>
               <p lang="en">
-                The 21 <code>@ure/*</code> core packages have no third-party runtime dependencies.
-                Math, physics, rendering, and asset parsing are implemented in this repository.
+                All 22 <code>@ure/*</code> packages have zero third-party runtime dependencies.
+                Math, physics, rendering, IBL, and asset parsers are implemented in this repository.
               </p>
               <p lang="zh-CN">
-                21 个 <code>@ure/*</code>
-                核心包没有第三方运行时依赖；数学、物理、渲染与资产解析均由仓库自行实现。
+                全部 22 个 <code>@ure/*</code>
+                子包零第三方运行时依赖；数学、物理、渲染、IBL 与资产解析均由仓库从零实现。
               </p>
             </div>
           </div>
@@ -992,13 +1218,13 @@
           <p class="facts-note">
             <span lang="en"
               >Sources: bundle measurements (Vite 6.4.6, ES2022, esbuild, gzip-9); Intel(R)
-              Graphics (0x0000A7AA) P5–P7 archived evidence; NVIDIA RTX 4080 G006–G010 and P4
-              archived evidence; RTX 5060 Elevation Arena measurement.</span
+              Graphics (0x0000A7AA) P5–P7 archived evidence; NVIDIA RTX 4080 G006–G010 and P4/P8–P11
+              archived evidence; RTX 5060 Elevation Arena and ADR-0097 live browser telemetry.</span
             >
             <span lang="zh-CN"
               >数据来源：包体测量（Vite 6.4.6、ES2022、esbuild、gzip-9）、Intel(R) Graphics
-              (0x0000A7AA) P5–P7 归档证据、NVIDIA RTX 4080 G006–G010 与 P4 归档证据，以及 RTX
-              5060「高阶竞技场」实测。</span
+              (0x0000A7AA) P5–P7 归档证据、NVIDIA RTX 4080 G006–G010 与 P4/P8–P11 归档证据，以及 RTX
+              5060「高阶竞技场」与 ADR-0097 浏览器实测。</span
             >
           </p>
         </div>
@@ -1056,6 +1282,7 @@
         </div>
         <nav class="foot-nav" aria-label="Footer">
           <a href="#showcase"><span lang="en">Scenes</span><span lang="zh-CN">场景</span></a>
+          <a href="#graphics"><span lang="en">Graphics</span><span lang="zh-CN">图形库</span></a>
           <a href="#engine"><span lang="en">Engine</span><span lang="zh-CN">引擎</span></a>
           <a href="#principles"><span lang="en">Principles</span><span lang="zh-CN">原则</span></a>
           <a href="#structure"><span lang="en">Structure</span><span lang="zh-CN">结构</span></a>
@@ -1082,7 +1309,7 @@
       </div>
     </footer>
 
-    <script src="main.js?v=12" defer></script>
+    <script src="main.js?v=13" defer></script>
     <script type="module" src="hero-blackhole.js?v=4"></script>
   </body>
 </html>

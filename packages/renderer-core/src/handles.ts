@@ -153,6 +153,11 @@ export interface InstancedBillboardBatch {
   readonly time?: number | undefined;
   /** Depth-fade softness distance in world units (`> 0` enables depth-softened soft particles, ADR-0016). */
   readonly softFadeDistance?: number | undefined;
+  /**
+   * Render into a 1/2-resolution offscreen buffer with scene depth testing and composite back
+   * linearly onto the main target (75% less pixel fill-rate for wide glow/corona/fog batches, ADR-0097).
+   */
+  readonly halfRes?: boolean | undefined;
 }
 
 /** Camera-facing continuous HDR ribbon strip batch for lightning arcs, fire trails & slashes (ADR-0024). */

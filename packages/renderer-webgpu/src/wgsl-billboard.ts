@@ -61,5 +61,13 @@ fn billboard(i:u32,instance:Instance,velocity:vec3f,mode:u32)->Out{
 @vertex fn vs_aligned(@builtin(vertex_index) i:u32,instance:Instance,@location(3) normal:vec3f)->Out{
   return billboard(i,instance,normal,2u);
 }
+@fragment fn fs_billboard_standard_hdr(input:Out)->@location(0) vec4f{
+  let tex=textureSample(sprite,spriteSampler,input.uv);
+  return vec4f(input.color.rgb*tex.rgb,input.color.a*tex.a);
+}
+@fragment fn fs_billboard_standard(input:Out)->@location(0) vec4f{
+  let tex=textureSample(sprite,spriteSampler,input.uv);
+  return vec4f(encode(input.color.rgb*tex.rgb),input.color.a*tex.a);
+}
 ${WGSL_PARTICLE_FX}
 `;

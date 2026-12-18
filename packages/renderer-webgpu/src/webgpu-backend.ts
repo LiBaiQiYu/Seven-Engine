@@ -130,7 +130,7 @@ export class WebGPUBackend implements IRenderBackend {
       clipDepth: this.clipDepth,
     });
     this.frame = new MainFrame(device, this.context, this.store, this.timer);
-    this.particles = new BillboardPass(device, this.store);
+    this.particles = new BillboardPass(device, this.store, this.frame);
     this.shaderModules.length = 0;
     const shader = device.createShaderModule({
       label: 'ure.wgsl.debug-lines',
@@ -436,7 +436,9 @@ export class WebGPUBackend implements IRenderBackend {
     this.boundFramebufferId = null;
   }
 
-  public getDevice(): GpuDeviceLike | null { return this._contextLost ? null : this.device; }
+  public getDevice(): GpuDeviceLike | null {
+    return this._contextLost ? null : this.device;
+  }
   private requireDevice(): GpuDeviceLike {
     if (this.device && !this._contextLost) return this.device;
     throw new EngineError('WebGPU device is unavailable or lost.', {

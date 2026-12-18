@@ -24,6 +24,18 @@ export class MainFrame {
     if (this.encoder && !this.current) this.open();
     return this.current;
   }
+  public get currentEncoder() {
+    return this.encoder;
+  }
+  public get currentDepthTexture() {
+    return this.depthTex;
+  }
+  public get targetWidth() {
+    return this.width;
+  }
+  public get targetHeight() {
+    return this.height;
+  }
   public split() {
     this.current?.end();
     this.current = null;
@@ -41,6 +53,7 @@ export class MainFrame {
         : color.createView({ baseMipLevel: 0, mipLevelCount: 1 });
     this.surface = record?.surfaceView ?? null;
     this.emissionTarget = target?.id === '__ure_distortion_target__';
+    this.depthTex = record ? record.depthTexture : this.store.getBackbufferDepth();
     this.depth = record
       ? record.depthView
       : (this.store.getBackbufferDepth()?.createView() ?? null);
@@ -57,6 +70,7 @@ export class MainFrame {
   private surface: GpuTextureViewLike | null = null;
   private color: GpuTextureViewLike | null = null;
   private depth: GpuTextureViewLike | null = null;
+  private depthTex: GpuTextureLike | null = null;
   private blitter?: Mipmaps;
   private readonly blits = new Map<number, Blit>();
   private width = 0;
@@ -78,6 +92,7 @@ export class MainFrame {
     this.surface = surface;
     this.emissionTarget = false;
     this.color = color.createView({ baseMipLevel: 0, mipLevelCount: 1 });
+    this.depthTex = depth;
     this.depth = depth?.createView() ?? null;
     this.width = width;
     this.height = height;
@@ -178,6 +193,7 @@ export class MainFrame {
     this.color = null;
     this.surface = null;
     this.depth = null;
+    this.depthTex = null;
     return true;
   }
 }

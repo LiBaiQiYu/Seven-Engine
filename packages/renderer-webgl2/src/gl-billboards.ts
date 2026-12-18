@@ -5,8 +5,13 @@ import {
 } from '@ure/renderer-core';
 import type { GlTextureRecord } from './gl-resources';
 import type { GlStateAndResources } from './gl-state';
+import { GlHalfResParticles } from './gl-half-res-particles';
 import { toneMappingToInt } from './gl-uniforms';
-import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
+import { type CompiledGlProgram, compileGlProgram, getCachedUniformLocation } from './gl-utils';
+import {
+  BILLBOARD_FX_VERTEX_SHADER,
+  BILLBOARD_STANDARD_FRAGMENT_SHADER,
+} from './particle-fx-shader';
 
 const QUAD_CORNERS = new Float32Array([-0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5]);
 const QUAD_INDICES = new Uint16Array([0, 1, 2, 0, 2, 3]);
@@ -32,6 +37,9 @@ export class GlBillboardInstancedRenderer {
   private quadIbo: WebGLBuffer | null = null;
   private instanceVbo: WebGLBuffer | null = null;
   private velocityVbo: WebGLBuffer | null = null;
+  private standardProg: CompiledGlProgram | null = null;
+  private standardProgFailed = false;
+  private halfRes: GlHalfResParticles | null = null;
   private capacityInstances = 0;
 
   public initialize(gl: WebGL2RenderingContext): void {
@@ -89,6 +97,33 @@ export class GlBillboardInstancedRenderer {
     command: DrawInstancedBillboardsCommand,
     fallbackWhite: GlTextureRecord,
   ): void {
+    const { batch } = command;
+    if (!this.vao || !this.instanceVbo || !this.velocityVbo || batch.instanceCount <= 0) return;
+
+    if (batch.halfRes && store.boundFramebufferId) {
+      const prevFbo = store.framebuffers.get(store.boundFramebufferId) ?? null;
+      if (prevFbo) {
+        this.halfRes ??= new GlHalfResParticles();
+        const isAdditive = batch.blendMode !== 'alpha' && batch.blendMode !== 'premultiplied';
+        const ran = this.halfRes.execute(gl, store, prevFbo, isAdditive, () => {
+          this.drawCore(gl, store, prog, command, fallbackWhite, !isAdditive, true);
+        });
+        if (ran) return;
+      }
+    }
+
+    this.drawCore(gl, store, prog, command, fallbackWhite, false, false);
+  }
+
+  private drawCore(
+    gl: WebGL2RenderingContext,
+    store: GlStateAndResources,
+    prog: CompiledGlProgram,
+    command: DrawInstancedBillboardsCommand,
+    fallbackWhite: GlTextureRecord,
+    alphaTransmittance: boolean,
+    skipDrawBufferToggle: boolean,
+  ): void {
     const { batch, camera, environment, applyOutputEncoding } = command;
     if (!this.vao || !this.instanceVbo || !this.velocityVbo || batch.instanceCount <= 0) return;
 
@@ -141,9 +176,15 @@ export class GlBillboardInstancedRenderer {
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
-    store.setColorOnlyDrawBuffer(gl, true);
+    if (!skipDrawBufferToggle) store.setColorOnlyDrawBuffer(gl, true);
     const isPremul = batch.blendMode === 'premultiplied';
-    if (isPremul) {
+    if (alphaTransmittance) {
+      if (isPremul) {
+        gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+      } else {
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+      }
+    } else if (isPremul) {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     } else if (batch.blendMode === 'alpha') {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -152,86 +193,96 @@ export class GlBillboardInstancedRenderer {
     }
     store.activePipelineState = null;
 
-    if (store.activeProgramId !== prog.id) {
-      gl.useProgram(prog.program);
-      store.activeProgramId = prog.id;
-    }
-
-    const loc = (n: string) => getCachedUniformLocation(gl, prog, n);
-    gl.uniformMatrix4fv(loc('u_viewMatrix'), false, camera.viewMatrix.elements);
-    gl.uniformMatrix4fv(loc('u_viewProjection'), false, camera.viewProjectionMatrix.elements);
-    gl.uniform2f(loc('u_tiles'), Math.max(1, batch.tilesX ?? 1), Math.max(1, batch.tilesY ?? 1));
-    gl.uniform1i(loc('u_hasVelocity'), hasVelocity ? (batch.surfaceAligned ? 2 : 1) : 0);
-    gl.uniform1f(loc('u_stretchFactor'), batch.stretchFactor ?? 0.18);
-    gl.uniform1i(loc('u_shadingMode'), shadingModeToInt(batch.shadingMode));
-    gl.uniform1i(loc('u_premultiplied'), isPremul ? 1 : 0);
-    gl.uniform1f(loc('u_time'), batch.time ?? 0);
-    gl.uniform3f(
-      loc('u_sunDir'),
-      environment.sun.direction.x,
-      environment.sun.direction.y,
-      environment.sun.direction.z,
-    );
-    gl.uniform3f(
-      loc('u_sunColor'),
-      environment.sun.color.r * environment.sun.intensity * 0.55,
-      environment.sun.color.g * environment.sun.intensity * 0.55,
-      environment.sun.color.b * environment.sun.intensity * 0.55,
-    );
-    gl.uniform3f(
-      loc('u_ambientSky'),
-      environment.ambient.skyColor.r,
-      environment.ambient.skyColor.g,
-      environment.ambient.skyColor.b,
-    );
-    gl.uniform3f(
-      loc('u_ambientGround'),
-      environment.ambient.groundColor.r,
-      environment.ambient.groundColor.g,
-      environment.ambient.groundColor.b,
-    );
-
-    const texRec = batch.texture ? (store.textures.get(batch.texture.id) ?? null) : null;
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, texRec ? texRec.texture : fallbackWhite.texture);
-    gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_particleMap'), 0);
-    gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasTexture'), texRec ? 1 : 0);
-
     const depthCopyRec = command.sceneDepthCopy
       ? (store.framebuffers.get(command.sceneDepthCopy.id) ?? null)
       : null;
     const depthTex = depthCopyRec?.depthTexture ?? null;
     const softDist = batch.softFadeDistance ?? 0;
-    gl.activeTexture(gl.TEXTURE0 + 8);
-    gl.bindTexture(gl.TEXTURE_2D, depthTex ?? fallbackWhite.texture);
-    gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_sceneDepth'), 8);
-    gl.uniform1i(
-      getCachedUniformLocation(gl, prog, 'u_hasSceneDepth'),
-      depthTex && softDist > 0.001 ? 1 : 0,
-    );
-    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_softFadeDistance'), softDist);
-    gl.uniform2f(
-      getCachedUniformLocation(gl, prog, 'u_viewportSize'),
-      command.viewportPhysicalWidth ?? depthCopyRec?.width ?? 1,
-      command.viewportPhysicalHeight ?? depthCopyRec?.height ?? 1,
-    );
-    gl.uniform2f(getCachedUniformLocation(gl, prog, 'u_cameraNearFar'), camera.near, camera.far);
-    const isOrtho = Math.abs((camera.projectionMatrix.elements[15] ?? 0) - 1) < 1e-4 ? 1 : 0;
-    gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_isOrtho'), isOrtho);
+    const useSoftDepth = Boolean(depthTex && softDist > 0.001);
+    const wantsLeanStandard =
+      (batch.shadingMode ?? 'standard') === 'standard' && !isPremul && !useSoftDepth;
+    if (wantsLeanStandard && !this.standardProg && !this.standardProgFailed) {
+      try {
+        this.standardProg = compileGlProgram(
+          gl,
+          'billboard-standard',
+          BILLBOARD_FX_VERTEX_SHADER,
+          BILLBOARD_STANDARD_FRAGMENT_SHADER,
+        );
+      } catch {
+        this.standardProgFailed = true;
+      }
+    }
+    const activeProg = wantsLeanStandard && this.standardProg ? this.standardProg : prog;
+    const isLean = activeProg === this.standardProg;
 
-    gl.uniform1i(
-      getCachedUniformLocation(gl, prog, 'u_applyOutputEncoding'),
-      applyOutputEncoding ? 1 : 0,
-    );
-    gl.uniform1i(
-      getCachedUniformLocation(gl, prog, 'u_toneMappingMode'),
-      toneMappingToInt(environment.postProcess.toneMapping),
-    );
-    gl.uniform1f(
-      getCachedUniformLocation(gl, prog, 'u_exposure'),
-      environment.postProcess.exposure,
-    );
-    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_gamma'), environment.postProcess.gamma);
+    if (store.activeProgramId !== activeProg.id) {
+      gl.useProgram(activeProg.program);
+      store.activeProgramId = activeProg.id;
+    }
+
+    const loc = (n: string) => getCachedUniformLocation(gl, activeProg, n);
+    gl.uniformMatrix4fv(loc('u_viewMatrix'), false, camera.viewMatrix.elements);
+    gl.uniformMatrix4fv(loc('u_viewProjection'), false, camera.viewProjectionMatrix.elements);
+    gl.uniform2f(loc('u_tiles'), Math.max(1, batch.tilesX ?? 1), Math.max(1, batch.tilesY ?? 1));
+    gl.uniform1i(loc('u_hasVelocity'), hasVelocity ? (batch.surfaceAligned ? 2 : 1) : 0);
+    gl.uniform1f(loc('u_stretchFactor'), batch.stretchFactor ?? 0.18);
+    if (!isLean) {
+      gl.uniform1i(loc('u_shadingMode'), shadingModeToInt(batch.shadingMode));
+      gl.uniform1i(loc('u_premultiplied'), isPremul ? 1 : 0);
+      gl.uniform1f(loc('u_time'), batch.time ?? 0);
+      gl.uniform3f(
+        loc('u_sunDir'),
+        environment.sun.direction.x,
+        environment.sun.direction.y,
+        environment.sun.direction.z,
+      );
+      gl.uniform3f(
+        loc('u_sunColor'),
+        environment.sun.color.r * environment.sun.intensity * 0.55,
+        environment.sun.color.g * environment.sun.intensity * 0.55,
+        environment.sun.color.b * environment.sun.intensity * 0.55,
+      );
+      gl.uniform3f(
+        loc('u_ambientSky'),
+        environment.ambient.skyColor.r,
+        environment.ambient.skyColor.g,
+        environment.ambient.skyColor.b,
+      );
+      gl.uniform3f(
+        loc('u_ambientGround'),
+        environment.ambient.groundColor.r,
+        environment.ambient.groundColor.g,
+        environment.ambient.groundColor.b,
+      );
+    }
+
+    const texRec = batch.texture ? (store.textures.get(batch.texture.id) ?? null) : null;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texRec ? texRec.texture : fallbackWhite.texture);
+    gl.uniform1i(loc('u_particleMap'), 0);
+    gl.uniform1i(loc('u_hasTexture'), texRec ? 1 : 0);
+
+    if (!isLean) {
+      gl.activeTexture(gl.TEXTURE0 + 8);
+      gl.bindTexture(gl.TEXTURE_2D, depthTex ?? fallbackWhite.texture);
+      gl.uniform1i(loc('u_sceneDepth'), 8);
+      gl.uniform1i(loc('u_hasSceneDepth'), useSoftDepth ? 1 : 0);
+      gl.uniform1f(loc('u_softFadeDistance'), softDist);
+      gl.uniform2f(
+        loc('u_viewportSize'),
+        command.viewportPhysicalWidth ?? depthCopyRec?.width ?? 1,
+        command.viewportPhysicalHeight ?? depthCopyRec?.height ?? 1,
+      );
+      gl.uniform2f(loc('u_cameraNearFar'), camera.near, camera.far);
+      const isOrtho = Math.abs((camera.projectionMatrix.elements[15] ?? 0) - 1) < 1e-4 ? 1 : 0;
+      gl.uniform1i(loc('u_isOrtho'), isOrtho);
+    }
+
+    gl.uniform1i(loc('u_applyOutputEncoding'), applyOutputEncoding ? 1 : 0);
+    gl.uniform1i(loc('u_toneMappingMode'), toneMappingToInt(environment.postProcess.toneMapping));
+    gl.uniform1f(loc('u_exposure'), environment.postProcess.exposure);
+    gl.uniform1f(loc('u_gamma'), environment.postProcess.gamma);
 
     gl.bindVertexArray(this.vao);
     if (typeof gl.drawElementsInstanced === 'function') {
@@ -240,25 +291,32 @@ export class GlBillboardInstancedRenderer {
       gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
     }
     gl.bindVertexArray(null);
-    gl.activeTexture(gl.TEXTURE0 + 8);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    store.setColorOnlyDrawBuffer(gl, false);
+    if (!isLean) {
+      gl.activeTexture(gl.TEXTURE0 + 8);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+    if (!skipDrawBufferToggle) store.setColorOnlyDrawBuffer(gl, false);
     gl.depthMask(true);
   }
 
   public dispose(gl: WebGL2RenderingContext | null): void {
+    this.halfRes?.dispose(gl);
+    this.halfRes = null;
     if (gl) {
       if (this.vao) gl.deleteVertexArray(this.vao);
       if (this.quadVbo) gl.deleteBuffer(this.quadVbo);
       if (this.quadIbo) gl.deleteBuffer(this.quadIbo);
       if (this.instanceVbo) gl.deleteBuffer(this.instanceVbo);
       if (this.velocityVbo) gl.deleteBuffer(this.velocityVbo);
+      if (this.standardProg) gl.deleteProgram(this.standardProg.program);
     }
     this.vao = null;
     this.quadVbo = null;
     this.quadIbo = null;
     this.instanceVbo = null;
     this.velocityVbo = null;
+    this.standardProg = null;
+    this.standardProgFailed = false;
     this.capacityInstances = 0;
   }
 }

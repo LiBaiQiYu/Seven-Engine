@@ -256,3 +256,35 @@ void main() {
   }
 }
 `;
+
+/**
+ * Ultra-lean GLSL ES 3.00 standard sprite particle fragment shader (ADR-0097).
+ * Omits procedural FBM / smoke / frost / electric branches, `sqrt`, soft-depth reads, and
+ * redundant `discard` to minimize VGPR register pressure under heavy particle overdraw.
+ */
+export const BILLBOARD_STANDARD_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+in vec4 v_color;
+
+uniform int u_hasTexture;
+uniform sampler2D u_particleMap;
+uniform int u_applyOutputEncoding;
+uniform int u_toneMappingMode;
+uniform float u_exposure;
+uniform float u_gamma;
+
+out vec4 outColor;
+${OUTPUT_ENCODING_CHUNK}
+
+void main() {
+  vec4 tex = u_hasTexture == 1 ? texture(u_particleMap, v_uv) : vec4(1.0);
+  vec3 rgb = v_color.rgb * tex.rgb;
+  float alpha = v_color.a * tex.a;
+  if (u_applyOutputEncoding == 1) {
+    rgb = applyToneMappingAndGamma(rgb, u_toneMappingMode, u_exposure, u_gamma);
+  }
+  outColor = vec4(rgb, alpha);
+}
+`;

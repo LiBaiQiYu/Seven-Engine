@@ -152,7 +152,10 @@ export class WebGpuResourceStore {
       label: 'ure.backbuffer.depth',
       size: { width: w, height: h },
       format: 'depth24plus',
-      usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.COPY_SRC,
+      usage:
+        GPU_TEXTURE_USAGE.RENDER_ATTACHMENT |
+        GPU_TEXTURE_USAGE.COPY_SRC |
+        GPU_TEXTURE_USAGE.TEXTURE_BINDING,
     });
     this.depthTarget?.destroy();
     this.depthTarget = replacement;

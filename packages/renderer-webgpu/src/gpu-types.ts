@@ -23,8 +23,8 @@ export const GPU_TEXTURE_USAGE = Object.freeze({
 });
 
 interface BlendComponent {
-  srcFactor: 'src-alpha' | 'one' | 'constant';
-  dstFactor: 'one-minus-src-alpha' | 'one';
+  srcFactor: 'zero' | 'src-alpha' | 'one' | 'constant';
+  dstFactor: 'one-minus-src-alpha' | 'one' | 'src-alpha';
 }
 export interface GpuBufferLike {
   mapAsync?(mode: number): Promise<void>;
@@ -91,7 +91,11 @@ export interface GpuRenderPassEncoderLike {
 export interface GpuComputePassEncoderLike {
   setPipeline(pipeline: PipelineLike): void;
   setBindGroup(index: number, group: object): void;
-  dispatchWorkgroups(workgroupCountX: number, workgroupCountY?: number, workgroupCountZ?: number): void;
+  dispatchWorkgroups(
+    workgroupCountX: number,
+    workgroupCountY?: number,
+    workgroupCountZ?: number,
+  ): void;
   end(): void;
 }
 

@@ -49,6 +49,11 @@ const TARGETS = [
     dir: 'apps/examples/vfx-showcase/dist',
   },
   {
+    slug: 'three-body',
+    filter: '@ure/example-three-body',
+    dir: 'apps/examples/three-body/dist',
+  },
+  {
     slug: 'nature-showcase',
     filter: '@ure/example-nature-showcase',
     dir: 'apps/examples/nature-showcase/dist',

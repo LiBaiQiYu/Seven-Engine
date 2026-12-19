@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>TRISOLARIS · 三体三星观测台 · Seven Engine</title>
+    <script>
+      if (new URLSearchParams(location.search).get('hud') === '0') {
+        document.documentElement.dataset.hud = '0';
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="tb-canvas"></canvas>
+
+    <header class="telemetry" id="telemetry-panel" data-era="stable" aria-label="三体星系遥测面板">
+      <div class="telemetry-top">
+        <div class="telemetry-brand">
+          <div class="telemetry-head">
+            <span class="seal" aria-hidden="true">三體</span>
+            <div class="brand-copy">
+              <strong class="brand-cn">玄穹渾天觀星儀</strong>
+              <span class="title">SOPHON · ARMILLARY</span>
+            </div>
+          </div>
+          <div class="telemetry-status">
+            <span class="badge" id="backend-badge">BOOTING</span>
+            <span class="era-code" id="metric-preset">混沌乱纪元</span>
+          </div>
+        </div>
+        <div class="radar-frame" aria-hidden="true">
+          <canvas id="armillary-radar" width="66" height="66"></canvas>
+        </div>
+      </div>
+
+      <div class="era-banner" id="era-banner" data-era="stable">
+        <span class="era-dot" aria-hidden="true"></span>
+        <div class="era-copy">
+          <strong id="era-label">恒纪元 · 浸泡复苏</strong>
+          <span id="era-detail">辐射通量稳定，文明处于宜居窗口</span>
+        </div>
+      </div>
+
+      <div class="chart-wrap" aria-label="实时温度与潮汐波形图">
+        <div class="chart-head">
+          <span>热力学 · 潮汐示波</span>
+          <span class="chart-legend">
+            <i class="lg-temp"></i>温度 <i class="lg-tidal"></i>潮汐 <i class="lg-zone"></i>宜居带
+          </span>
+        </div>
+        <canvas id="telemetry-chart" width="256" height="58"></canvas>
+      </div>
+
+      <dl class="metrics">
+        <div>
+          <dt>地表温度</dt>
+          <dd id="metric-temp">288 K · +15°C</dd>
+          <span class="gauge" aria-hidden="true"><i id="gauge-temp"></i></span>
+        </div>
+        <div>
+          <dt>辐射照度</dt>
+          <dd id="metric-flux">1.00× S₀</dd>
+        </div>
+        <div>
+          <dt>洛希潮汐</dt>
+          <dd id="metric-tidal">0%</dd>
+          <span class="gauge" aria-hidden="true"><i id="gauge-tidal"></i></span>
+        </div>
+        <div class="metric-desktop-only">
+          <dt>蝴蝶发散 δr</dt>
+          <dd id="metric-butterfly">--</dd>
+        </div>
+        <div class="metric-desktop-only">
+          <dt>三体历时</dt>
+          <dd id="metric-years">0.0 年</dd>
+        </div>
+        <div class="metric-desktop-only">
+          <dt>能量漂移 ΔE/E₀</dt>
+          <dd id="metric-drift">0.00e+0</dd>
+        </div>
+        <div>
+          <dt>帧率</dt>
+          <dd id="metric-fps">--</dd>
+        </div>
+      </dl>
+
+      <div class="star-legend" aria-label="三星光谱图例">
+        <span><i class="swatch s0"></i>天枢 B2</span>
+        <span><i class="swatch s1"></i>玉衡 G2</span>
+        <span><i class="swatch s2"></i>摇光 M1</span>
+        <span><i class="swatch sp"></i>三体</span>
+      </div>
+    </header>
+
+    <aside class="hint" id="hint-pill">
+      <span class="hint-orn" aria-hidden="true">❖</span>
+      拖拽环绕 · 点选恒星调参 · C 切三视角 · H 纯净观赏 · 空格暂停
+    </aside>
+
+    <button type="button" class="hud-restore" id="btn-hud-restore" aria-label="显示控制面板">
+      显界 · H
+    </button>
+
+    <section class="console" id="console-panel" aria-label="三体轨道控制台">
+      <div class="presets" id="preset-bar" role="group" aria-label="轨道预设">
+        <button type="button" class="chip is-active" data-preset="chaotic-trisolaris">
+          壹 · 混沌乱纪元
+        </button>
+        <button type="button" class="chip" data-preset="figure-eight">贰 · 八字恒纪元</button>
+        <button type="button" class="chip" data-preset="trinary-scorch">叁 · 三日凌空</button>
+        <button type="button" class="chip" data-preset="lagrange-dance">肆 · 三颗飞星</button>
+      </div>
+
+      <div class="lab-drawer" id="lab-drawer" aria-label="蝴蝶效应与洛希大撕裂实验台">
+        <div class="star-picker" id="star-picker" role="group" aria-label="选择恒星">
+          <button type="button" class="star-chip is-selected" data-star="0">
+            <i class="swatch s0"></i>天枢 B2
+          </button>
+          <button type="button" class="star-chip" data-star="1">
+            <i class="swatch s1"></i>玉衡 G2
+          </button>
+          <button type="button" class="star-chip" data-star="2">
+            <i class="swatch s2"></i>摇光 M1
+          </button>
+        </div>
+        <div class="lab-row">
+          <label class="mass-label">
+            <span>选中恒星质量 <em id="val-mass">1.18 M☉</em></span>
+            <input id="ctrl-mass" type="range" min="0.4" max="2.2" step="0.02" value="1.18" />
+          </label>
+          <div class="lab-actions">
+            <button type="button" class="btn accent-violet" id="btn-perturb">+1.5% 蝴蝶微扰</button>
+            <button type="button" class="btn accent-danger" id="btn-roche">触发洛希大撕裂</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sliders" id="console-sliders">
+        <label>
+          <span>时间流速 <em id="val-speed">1.0×</em></span>
+          <input id="ctrl-speed" type="range" min="0.1" max="5.0" step="0.1" value="1.0" />
+        </label>
+        <div class="toggles">
+          <button type="button" class="btn is-on" id="btn-trails">轨道丝带</button>
+          <button type="button" class="btn is-on" id="btn-vectors">星盘矢量</button>
+          <button type="button" class="btn" id="btn-gallery">纯净观赏</button>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="btn primary" id="btn-camera">视角: 质心全景</button>
+        <button type="button" class="btn" id="btn-lab" aria-expanded="false">扰动/大撕裂 ▴</button>
+        <button type="button" class="btn" id="btn-play">暂停</button>
+        <button type="button" class="btn" id="btn-reset">重置轨道</button>
+        <button type="button" class="btn mobile-only" id="btn-drawer" aria-expanded="false">
+          调参 ▴
+        </button>
+        <button type="button" class="btn" id="btn-backend">切换后端</button>
+      </div>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

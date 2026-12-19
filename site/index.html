@@ -177,20 +177,22 @@
             <div class="sec-head-row">
               <h2>
                 <span lang="en"
-                  >Ten realtime scenes.<br /><span class="hollow">No prerendered video.</span></span
+                  >Eleven realtime scenes.<br /><span class="hollow"
+                    >No prerendered video.</span
+                  ></span
                 >
                 <span lang="zh-CN"
-                  >十个实时运行场景<br /><span class="hollow">无视频与预渲染画面</span></span
+                  >十一个实时运行场景<br /><span class="hollow">无视频与预渲染画面</span></span
                 >
               </h2>
               <p class="sec-sub">
                 <span lang="en"
-                  >All ten demos are deployed on Cloudflare Pages and can switch backends with
+                  >All eleven demos are deployed on Cloudflare Pages and can switch backends with
                   <code>?backend=webgpu</code>. The repository also includes the four-way Graphics
                   Lab and the five-chapter interactive Pelican Ride example.</span
                 >
                 <span lang="zh-CN"
-                  >十个示例均部署于 Cloudflare Pages，可通过 <code>?backend=webgpu</code>
+                  >十一个示例均部署于 Cloudflare Pages，可通过 <code>?backend=webgpu</code>
                   切换后端。仓库另含四路对照 Graphics Lab 与五章交互示例「鹈鹕骑行」。</span
                 >
               </p>
@@ -199,14 +201,14 @@
 
           <a
             class="spotlight"
-            href="https://ure-vfx-showcase.pages.dev/sun.html"
+            href="https://ure-three-body.pages.dev"
             target="_blank"
             rel="noopener noreferrer"
           >
             <div class="spotlight-media">
               <img
-                src="img/sun.jpg"
-                alt="粒子太阳 Heliosphere Sol：表面贴法线对流粒子、呼吸日冕与 3D 磁力日珥拱桥"
+                src="img/three-body.png"
+                alt="三体三星观测台 TRISOLARIS：4阶 Yoshida 辛积分三星系统、银河深空全景、玄穹浑天观星仪 HUD 与超广角地表仰望"
                 loading="lazy"
                 decoding="async"
               />
@@ -221,23 +223,27 @@
                   </span>
                 </div>
                 <h3>
-                  <span lang="en">Heliosphere Sol</span>
-                  <span lang="zh-CN">粒子太阳 · Heliosphere Sol</span>
+                  <span lang="en">TRISOLARIS · Three-Body Observatory</span>
+                  <span lang="zh-CN">三体三星观测台</span>
                 </h3>
                 <p lang="en">
-                  Zero-third-party-asset 3D star observatory built with surface-aligned convection
-                  particles, nested 3D dipole magnetic prominence arches, and the dual-backend
-                  half-resolution transparent particle pass (<code>ADR-0097</code>). Supports orbit,
-                  pinch-to-zoom, and double-tap coronal eruption on desktop and mobile.
+                  Zero-external-asset WebGPU/WebGL2 Three-Body astrophysical showcase powered by a
+                  deterministic <code>Float64</code> 4th-order Yoshida symplectic solver. Features
+                  procedural spectral photospheres, binary tidal plasma bridges, curved planetary
+                  comet tails, ultra-wide spherical Surface Sky View (Flying Stars night to
+                  Three-Suns-Aloft day), and a bespoke Neo-Chinese Armillary HUD with live
+                  oscilloscope charts.
                 </p>
                 <p lang="zh-CN">
-                  零第三方素材的 3D 粒子太阳观测台：1,600 颗贴法线表面对流粒子、3D 嵌套磁力日珥拱桥与双端半分辨率透明粒子通道（<code>ADR-0097</code>），支持桌面拖拽滚轮与移动端双指缩放、双击爆发脉冲。
+                  零外部素材的独立 WebGPU/WebGL2 三体天体观测台：搭载确定性
+                  <code>Float64</code> 4 阶 Yoshida
+                  辛积分引擎、程序化三光谱恒星与双星潮汐物质桥、宽幅双层弯曲彗尾、超广角曲面地表仰望（真实昼夜大气与「三颗飞星」银河长夜），以及专属新中式「玄穹浑天观星仪」动态图表 HUD。
                 </p>
                 <div class="spotlight-tags">
                   <span>WebGPU / WebGL2</span>
-                  <span>halfRes Pass</span>
-                  <span>3D Magnetic Arches</span>
-                  <span>Mobile Touch</span>
+                  <span>Float64 Yoshida</span>
+                  <span>Surface Sky View</span>
+                  <span>Zero External Assets</span>
                 </div>
               </div>
               <span class="spotlight-cta">
@@ -251,6 +257,28 @@
           <div class="tiles">
             <a
               class="tile"
+              href="https://ure-vfx-showcase.pages.dev/sun.html"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <img
+                src="img/sun.jpg"
+                alt="粒子太阳 Heliosphere Sol：表面贴法线对流粒子、呼吸日冕与 3D 磁力日珥拱桥"
+                loading="lazy"
+                decoding="async"
+              />
+              <span class="tile-n">02</span>
+              <span class="tile-cap">
+                <b lang="en">Heliosphere Sol</b>
+                <b lang="zh-CN">粒子太阳</b>
+              </span>
+              <span class="tile-go" aria-hidden="true">
+                <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
+              </span>
+            </a>
+
+            <a
+              class="tile"
               href="https://ure-elevation-arena.pages.dev"
               target="_blank"
               rel="noopener noreferrer"
@@ -261,7 +289,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">02</span>
+              <span class="tile-n">03</span>
               <span class="tile-cap">
                 <b lang="en">Elevation Arena</b>
                 <b lang="zh-CN">高阶竞技场</b>

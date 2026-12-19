@@ -1,6 +1,6 @@
 # Seven Engine · AI 开发交接
 
-2026-12-18，分支 `codex/webgpu-iteration`，前基线 `a24d6c5`。已完成 URE-0038（**P0–P11 全阶段闭环**：`@ure/graphics` 纯 JS 运行期防护与 5 份零构建单文件产物）、清理旧版 `pelican-chronicle` 保留主力版 `pelican-ride`、`@ure/particles` 5 项新能力与单太阳演示（`pnpm demo:sun`），以及本轮 **[ADR-0097](../adr/0097-particle-shader-specialization-and-half-res-particles.md) 引擎 P0 粒子着色器特化 + 双端半分辨率透明粒子通道**与 **3D 磁力拱桥 + 移动端全栈适配太阳 Demo**（WebGPU 稳满 `60 FPS`）。首先核对 Git 状态及 [任务队列](../development/engine-tasks.json)。旧记录中的“未提交”描述当时实验条件。最新代码以当前分支和本次交接为准。
+2026-12-19，分支 `codex/webgpu-iteration`，前基线 `63134dd`。已完成 URE-0038（**P0–P11 全阶段闭环**：`@ure/graphics` 纯 JS 运行期防护与 5 份零构建单文件产物）、**[ADR-0097](../adr/0097-particle-shader-specialization-and-half-res-particles.md) 引擎 P0 粒子着色器特化 + 双端半分辨率透明粒子通道**与太阳 Demo（`pnpm demo:sun`），以及本轮独立旗舰展品 **TRISOLARIS · 三体三星观测台（`@ure/example-three-body`，`pnpm demo:three-body`，已发布 `https://ure-three-body.pages.dev`）**、官网首焦同步上新（`https://ure-engine.pages.dev`）与引擎后续任务 **`URE-0039`**（WebGPU Compute 万级粒子模拟 + GPU 实例化 3D 热辐射碎块）规划入列。首先核对 Git 状态及 [任务队列](../development/engine-tasks.json)。最新代码以当前分支和本次交接为准。
 
 ## 已交付
 
@@ -29,7 +29,13 @@
   - WebGPU（`fs_billboard_standard_hdr` / `fs_billboard_standard`）与 WebGL2（`BILLBOARD_STANDARD_FRAGMENT_SHADER`）拆出极简 `standard` 粒子入口，消除 Uber-Shader VGPR 压力与冗余 `discard`；
   - `InstancedBillboardBatch` 新增 `halfRes?: boolean`，双端实现 1/2 宽高深度下采样（WebGPU `fs_depth_down` 2×2 最小深度、WebGL2 `blitFramebuffer`）与双线性合成（75% 填充率削减），补齐双端契约测试；
   - 太阳 Demo 升级为 3D 偶极嵌套磁力拱桥 + 沿弧 3D 拉伸等离子体流（[sun-prominences.ts](../../apps/examples/vfx-showcase/src/sun-prominences.ts)）、Nano Banana 重制三张 `512×512` 贴图 + 三线性 Mipmap、呼吸强弱交替日冕、爆发脉冲、修复 WebGPU 画布替换后的拖拽缩放并完成移动端双指缩放/双击脉冲/可折叠抽屉适配；实机 WebGPU 从 `20–25 FPS` 提升至稳满 **`60 FPS`**，WebGL2 提升至 **`51–55 FPS`**。当前门禁：`check:plan` 38/38、`check:graphics` 59/59、`pnpm test` 130 files / 383 tests、`check:compat` 7/7 全绿。
-- **官网改版与 Cloudflare 发布（`site/`）**：[site/index.html](../../site/index.html) 采用正式中英文文案并配备独立 `中文 / EN` 切换与 `9.2 KB` gzip 双后端实时史瓦西黑洞 Hero（[site/src/hero-blackhole.ts](../../site/src/hero-blackhole.ts)）。本轮已完成同步升级并发布至 **`https://ure-engine.pages.dev`**（`vfx-showcase` 含太阳 Demo 已同步发布至 **`https://ure-vfx-showcase.pages.dev/sun.html`**）：新增无 HUD 实机截图（`site/img/sun.jpg`）驱动的粒子太阳焦点展卡、新增 `03` 节 **`@ure/graphics` 独立轻量化图形库展区**（15 行零构建纯 JS 代码 + 一键复制 + 5 份单文件包体表与能力边界说明），并将全站指标与进展同步刷新至 `22` 子包、`97` ADR、`59` 契约、`64.3×` Compute IBL、`4.0×` BC7 与 `60 FPS` 半分辨率太阳。
+- **官网改版与 Cloudflare 发布（`site/`）**：[site/index.html](../../site/index.html) 采用正式中英文文案并配备独立 `中文 / EN` 切换与 `9.2 KB` gzip 双后端实时史瓦西黑洞 Hero（[site/src/hero-blackhole.ts](../../site/src/hero-blackhole.ts)）。本轮已同步上新 **三体三星观测台（`01 / FEATURED` 首焦，配实机截图 `site/img/three-body.png`）**，粒子太阳顺位 `02`（实时展示场景总量升级为 **11 个**），中文标题统一为纯中文，并已发布至 **`https://ure-engine.pages.dev`**。
+- **独立三体三星观测台（`@ure/example-three-body`，`pnpm demo:three-body`，`https://ure-three-body.pages.dev`）**：
+  - 100% 独立包（[apps/examples/three-body](../../apps/examples/three-body/README.md)），零外部素材，与单太阳 Demo 完全解耦；
+  - 物理内核（[simulation.ts](../../apps/examples/three-body/src/simulation.ts)）：无头确定性 `Float64` 4 阶 Yoshida 辛积分纯牛顿引力、解析球体互掩蚀、辐射平衡热力学、8 种三体纪元（含原著「三颗飞星 · 长夜脱水」与「坠日终结 · 文明轮回」）、洛希潮汐应力、蝴蝶效应克隆影子轨道及 4 组编舞（`7/7` 单测 [three-body-sim.test.ts](../../tests/integration/three-body-sim.test.ts) 全绿）；
+  - 视觉与视角：3 颗独立程序化光球恒星（含保体积互潮汐形变、近掠 L1 等离子物质桥、远距钻石飞星演进）、4 贴图 PBR 三体行星（真实引力轴潮汐拉伸 + 动态三色瑞利大气壳 + 宽幅双层连续切线弯曲彗尾 + L1/L2 潮汐剥离流）、360° 无缝银河深空全景穹顶 + 2,200 针尖星场、36 刻度 3D 垂直落线与合力箭头星盘、以及 88° 超广角（滚轮 `58°–108°` 可调）球面曲率地表仰望视角（含真实昼夜大气散射与「三颗飞星」漆黑银河长夜）；
+  - 专属 UI（[hud-charts.ts](../../apps/examples/three-body/src/hud-charts.ts)、[styles.css](../../apps/examples/three-body/src/styles.css)）：新中式 × 未来超现实「玄穹渾天觀星儀」全息浮窗（朱砂印章、榫卯鎏金角标、实时温度/潮汐双通道示波器、十二辰旋转浑天雷达、底部防遮挡敕令 Toast、桌面/移动双端适配及 `H` 纯净观赏模式）；
+  - 同步将下一代粒子能力缺口登记为引擎任务 **`URE-0039`**（WebGPU Compute 万级粒子模拟管线 + GPU 实例化 3D 热辐射碎块，[engine-tasks.json](../development/engine-tasks.json)）。
 - 不用显示通道差替代物理参考。整数哈希要求逐位一致，连续计算按误差预算验收。全图任一 RGB 通道差超过 10/255 的像素占比上限为 0.5%。不得用自动回退模拟双端成功。
 
 ## 接手复验

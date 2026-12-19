@@ -6,7 +6,9 @@ import { DEG_TO_RAD, Matrix4, Quaternion, Ray, Vector3, clamp } from '@ure/math'
 import {
   type ForwardRenderer,
   type InstancedBillboardBatch,
+  type InstancedMeshBatch,
   Material,
+  type MeshHandle,
   type PointLightData,
   RENDER_BACKEND_TOKEN,
   RENDERER_TOKEN,
@@ -43,6 +45,7 @@ import {
 } from './surface-view';
 import { ThreeBodySystemVisuals } from './system-visuals';
 import { TidalDisruptionSystem } from './tidal-disruption';
+import { TrisolarisComputeDust, createMoltenRockMesh } from './debris-and-dust';
 
 type CameraMode = 'barycenter' | 'planet' | 'surface';
 
@@ -119,6 +122,18 @@ async function boot(): Promise<void> {
   let ghostSim: ThreeBodySimulation | null = null;
   const visuals = new ThreeBodySystemVisuals();
   const tidal = new TidalDisruptionSystem(mobile);
+  const computeDust = new TrisolarisComputeDust(mobile);
+  let debrisMeshHandle: MeshHandle | null = null;
+  let lastDebrisCount = 0;
+  let lastDustDt = 0;
+  const debrisMaterial = new Material({
+    id: 'tb-debris-3d-mat',
+    baseColor: { r: 0.52, g: 0.43, b: 0.38, a: 1 },
+    metallic: 0.28,
+    roughness: 0.58,
+    castShadow: false,
+    receiveShadow: false,
+  });
   const surfaceView = new TrisolarisSurfaceView();
   const hudCharts = new TrisolarisHudCharts(
     getEl<HTMLCanvasElement>('telemetry-chart'),
@@ -448,7 +463,7 @@ async function boot(): Promise<void> {
     .registerModule({
       name: 'trisolaris-observatory',
       requires: [RENDER_BACKEND_TOKEN, RENDERER_TOKEN],
-      initialize: (ctx) => {
+      initialize: async (ctx) => {
         const backend = ctx.resolve(RENDER_BACKEND_TOKEN);
         const renderer = ctx.resolve(RENDERER_TOKEN) as ForwardRenderer;
 
@@ -547,6 +562,11 @@ async function boot(): Promise<void> {
         );
         const groundMesh = renderer.uploadMesh(createTrisolaranGroundMesh());
         const horizonDomeMesh = renderer.uploadMesh(createHorizonDomeMesh());
+        debrisMeshHandle = renderer.uploadMesh(createMoltenRockMesh());
+        const hasComputeDust = await computeDust.attach(backend);
+        if (hasComputeDust) {
+          badgeEl.title = `${badgeEl.title} · Compute 粒子 ${computeDust.particleCount}`;
+        }
 
         spaceMeshItems.length = 0;
         surfaceMeshItems.length = 0;
@@ -654,6 +674,7 @@ async function boot(): Promise<void> {
         const clampedDt = Math.min(dt, 0.05);
         elapsed += clampedDt;
         hudAccum += clampedDt;
+        lastDustDt = paused ? 0 : clampedDt * timeScale;
 
         const simDt = clampedDt * timeScale;
         if (!paused) {
@@ -1085,6 +1106,16 @@ async function boot(): Promise<void> {
               elapsed,
             );
 
+        const instancedMeshes: InstancedMeshBatch[] = [];
+        if (!isSurface && debrisMeshHandle) {
+          const debrisBatch = tidal.buildDebrisBatch(debrisMeshHandle, debrisMaterial);
+          if (debrisBatch) instancedMeshes.push(debrisBatch);
+          lastDebrisCount = debrisBatch?.instanceCount ?? 0;
+        } else {
+          lastDebrisCount = 0;
+        }
+        computeDust.stepAndPrepare(lastDustDt, elapsed, sim, camera, isSurface);
+
         renderer.renderFrame(
           camera.getViewSnapshot(),
           vp,
@@ -1096,15 +1127,35 @@ async function boot(): Promise<void> {
           [],
           [],
           ribbons,
+          instancedMeshes,
         );
       },
       dispose: () => {
+        computeDust.dispose();
+        debrisMeshHandle = null;
         spaceMeshItems.length = 0;
         surfaceMeshItems.length = 0;
       },
     });
 
   await engine.initialize();
+  (
+    window as {
+      __TB_METRICS?: () => {
+        backend: string;
+        debrisCount: number;
+        computeActive: boolean;
+        computeParticles: number;
+        tidalStress: number;
+      };
+    }
+  ).__TB_METRICS = () => ({
+    backend: engine.resolve(RENDER_BACKEND_TOKEN).backendId,
+    debrisCount: lastDebrisCount,
+    computeActive: computeDust.isActive,
+    computeParticles: computeDust.particleCount,
+    tidalStress: sim.getTelemetry().tidalStress,
+  });
   const activeCanvas = getEl<HTMLCanvasElement>('tb-canvas');
   engine.resizeViewport(measureViewport(activeCanvas, mobile));
   engine.start();

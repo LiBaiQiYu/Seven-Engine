@@ -1,10 +1,16 @@
-import { SeededRandom, clamp } from '@ure/math';
+import { Matrix4, Quaternion, SeededRandom, Vector3, clamp } from '@ure/math';
 import {
   BILLBOARD_INSTANCE_FLOATS,
   type InstancedBillboardBatch,
+  type InstancedMeshBatch,
+  MESH_INSTANCE_FLOATS,
+  type Material,
+  type MeshHandle,
   RIBBON_VERTEX_FLOATS,
   type RibbonBatch,
   type TextureHandle,
+  packMeshInstance,
+  packMeshInstanceEmissive,
 } from '@ure/renderer-core';
 import {
   PLANET_INDEX,
@@ -65,7 +71,18 @@ export class TidalDisruptionSystem {
   private readonly sHeat: Float32Array;
   private readonly sRot: Float32Array;
   private readonly sSpin: Float32Array;
+  private readonly sAxis: Float32Array;
+  private readonly sAspect: Float32Array;
   private readonly shardInstances: Float32Array;
+  private readonly debrisData: Float32Array;
+  private readonly debrisEmissive: Float32Array;
+  private readonly debrisPos = new Vector3();
+  private readonly debrisAxis = new Vector3();
+  private readonly debrisQuat = new Quaternion();
+  private readonly debrisScale = new Vector3();
+  private readonly debrisMatrix = new Matrix4();
+  private readonly debrisTint = { r: 0.48, g: 0.38, b: 0.33, a: 1 };
+  private debrisVersion = 0;
   private readonly armVerts = new Float32Array(MAX_ARM_VERTS * RIBBON_VERTEX_FLOATS);
   private readonly armX = new Float32Array(ARM_SEGS + 1);
   private readonly armY = new Float32Array(ARM_SEGS + 1);
@@ -99,7 +116,11 @@ export class TidalDisruptionSystem {
     this.sHeat = new Float32Array(this.maxShards);
     this.sRot = new Float32Array(this.maxShards);
     this.sSpin = new Float32Array(this.maxShards);
+    this.sAxis = new Float32Array(this.maxShards * 3);
+    this.sAspect = new Float32Array(this.maxShards * 3);
     this.shardInstances = new Float32Array(this.maxShards * BILLBOARD_INSTANCE_FLOATS);
+    this.debrisData = new Float32Array(this.maxShards * MESH_INSTANCE_FLOATS);
+    this.debrisEmissive = new Float32Array(this.maxShards * 4);
 
     this.pPos = new Float32Array(this.maxPlumes * 3);
     this.pVel = new Float32Array(this.maxPlumes * 3);
@@ -212,7 +233,7 @@ export class TidalDisruptionSystem {
       this.shardInstances[o] = this.sPos[p3] ?? 0;
       this.shardInstances[o + 1] = this.sPos[p3 + 1] ?? 0;
       this.shardInstances[o + 2] = this.sPos[p3 + 2] ?? 0;
-      this.shardInstances[o + 3] = (this.sSize[i] ?? 0.12) * (1.15 - 0.5 * u);
+      this.shardInstances[o + 3] = (this.sSize[i] ?? 0.12) * (0.72 - 0.32 * u);
       this.shardInstances[o + 4] = 1.45 + h * 0.45;
       this.shardInstances[o + 5] = clamp(0.85 * h * (1 - u * 0.65) + 0.18, 0.12, 1.3);
       this.shardInstances[o + 6] = clamp(0.55 * h * (1 - u * 0.88), 0.04, 0.9);
@@ -234,6 +255,54 @@ export class TidalDisruptionSystem {
         shadingMode: 'standard',
       });
     }
+  }
+
+  /**
+   * Build a GPU-instanced batch of normal-lit 3D tumbling molten rock fragments with per-instance
+   * cooling thermal emission (`ADR-0104 / URE-0039`, works on both WebGL2 and WebGPU).
+   */
+  buildDebrisBatch(mesh: MeshHandle, material: Material): InstancedMeshBatch | null {
+    let count = 0;
+    for (let i = 0; i < this.maxShards; i++) {
+      const life = this.sLife[i] ?? 0;
+      if (life <= 0) continue;
+      const u = clamp((this.sAge[i] ?? 0) / life, 0, 1);
+      const scaleFade = (1 - u * 0.5) * Math.min(1, u * 10 + 0.15);
+      const sz = (this.sSize[i] ?? 0.1) * 0.44 * scaleFade;
+      const p3 = i * 3;
+      this.debrisPos.set(this.sPos[p3] ?? 0, this.sPos[p3 + 1] ?? 0, this.sPos[p3 + 2] ?? 0);
+      this.debrisAxis.set(this.sAxis[p3] ?? 0, this.sAxis[p3 + 1] ?? 1, this.sAxis[p3 + 2] ?? 0);
+      const angle = (this.sRot[i] ?? 0) + (this.sSpin[i] ?? 0) * (this.sAge[i] ?? 0);
+      this.debrisQuat.fromAxisAngle(this.debrisAxis, angle);
+      this.debrisScale.set(
+        sz * (this.sAspect[p3] ?? 1),
+        sz * (this.sAspect[p3 + 1] ?? 0.7),
+        sz * (this.sAspect[p3 + 2] ?? 1.2),
+      );
+      this.debrisMatrix.compose(this.debrisPos, this.debrisQuat, this.debrisScale);
+      packMeshInstance(this.debrisData, count, this.debrisMatrix, this.debrisTint);
+
+      const h = this.sHeat[i] ?? 0.8;
+      const cool = Math.pow(1 - u, 1.55);
+      const emR = 1.45;
+      const emG = clamp(0.42 * cool * h + 0.04, 0.02, 0.55);
+      const emB = clamp(0.11 * cool * cool * h, 0.005, 0.14);
+      const intensity = (0.04 + 0.68 * cool) * h * Math.min(1, u * 6 + 0.3);
+      packMeshInstanceEmissive(this.debrisEmissive, count, emR, emG, emB, intensity);
+      count++;
+    }
+    if (count === 0) return null;
+    this.debrisVersion = (this.debrisVersion + 1) & 0x7fffffff;
+    return {
+      id: 'tb-tidal-debris-3d',
+      mesh,
+      material,
+      instanceData: this.debrisData,
+      emissiveData: this.debrisEmissive,
+      instanceCount: count,
+      castShadow: false,
+      version: this.debrisVersion,
+    };
   }
 
   /**
@@ -493,6 +562,16 @@ export class TidalDisruptionSystem {
     this.sHeat[idx] = this.rng.nextRange(0.62, 1.0);
     this.sRot[idx] = this.rng.nextRange(0, Math.PI * 2);
     this.sSpin[idx] = this.rng.nextRange(-2.8, 2.8);
+    const ax = this.rng.nextRange(-1, 1);
+    const ay = this.rng.nextRange(-1, 1);
+    const az = this.rng.nextRange(-1, 1);
+    const aLen = Math.hypot(ax, ay, az) || 1;
+    this.sAxis[o] = ax / aLen;
+    this.sAxis[o + 1] = ay / aLen;
+    this.sAxis[o + 2] = az / aLen;
+    this.sAspect[o] = this.rng.nextRange(0.75, 1.38);
+    this.sAspect[o + 1] = this.rng.nextRange(0.48, 1.05);
+    this.sAspect[o + 2] = this.rng.nextRange(0.65, 1.42);
   }
 
   private spawnPlume(

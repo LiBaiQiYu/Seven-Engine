@@ -75,6 +75,8 @@
     "demo:sun": "pnpm --filter @ure/example-vfx-showcase dev -- --open /sun.html",
     "demo:three-body": "pnpm --filter @ure/example-three-body dev",
     "demo:three-body:build": "pnpm --filter @ure/example-three-body build",
+    "demo:nuc13": "pnpm --filter @ure/example-nuc13-explorer dev",
+    "demo:nuc13:build": "pnpm --filter @ure/example-nuc13-explorer build",
     "demo:three-body:preview": "pnpm --filter @ure/example-three-body preview",
     "demo:vfx:build": "pnpm --filter @ure/example-vfx-showcase build",
     "demo:vfx:preview": "pnpm --filter @ure/example-vfx-showcase preview",

@@ -283,11 +283,13 @@ export class ForwardRenderer {
       Boolean(this.environment.shadows.contactShadowsEnabled) ||
       decals.length > 0;
     const sceneColorAttachments = needSurfaceMrt ? 2 : 1;
+    const sceneSampleCount: 1 | 4 = (this.environment.postProcess.msaaSamples ?? 1) >= 4 ? 4 : 1;
     const activeSceneTarget = postEnabled
       ? this.resources.ensureSceneTarget(
           viewport.physicalWidth,
           viewport.physicalHeight,
           sceneColorAttachments,
+          sceneSampleCount,
         )
       : null;
 

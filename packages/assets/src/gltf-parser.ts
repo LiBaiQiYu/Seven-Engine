@@ -3,6 +3,7 @@ import {
   Mesh,
   MeshPrimitive,
   type PrimitiveTopology,
+  createExtendedVertexBuffer,
   createInterleavedVertexBuffer,
 } from '@ure/geometry';
 import { Matrix4, Quaternion, Vector3 } from '@ure/math';
@@ -43,6 +44,12 @@ interface GltfMeshJson {
 
 interface GltfTextureInfoJson {
   readonly index: number;
+  readonly extensions?: {
+    readonly KHR_texture_transform?: {
+      readonly offset?: readonly number[] | undefined;
+      readonly scale?: readonly number[] | undefined;
+    };
+  };
 }
 
 interface GltfMaterialJson {
@@ -61,6 +68,24 @@ interface GltfMaterialJson {
   readonly alphaMode?: string | undefined;
   readonly alphaCutoff?: number | undefined;
   readonly doubleSided?: boolean | undefined;
+  readonly extensions?: {
+    readonly KHR_materials_unlit?: Record<string, unknown> | undefined;
+    readonly KHR_materials_emissive_strength?: { readonly emissiveStrength?: number | undefined };
+    readonly KHR_materials_ior?: { readonly ior?: number | undefined };
+    readonly KHR_materials_transmission?: { readonly transmissionFactor?: number | undefined };
+    readonly KHR_materials_sheen?: {
+      readonly sheenColorFactor?: readonly number[] | undefined;
+      readonly sheenRoughnessFactor?: number | undefined;
+    };
+    readonly KHR_materials_iridescence?: {
+      readonly iridescenceFactor?: number | undefined;
+      readonly iridescenceIor?: number | undefined;
+    };
+    readonly KHR_materials_anisotropy?: {
+      readonly anisotropyStrength?: number | undefined;
+      readonly anisotropyRotation?: number | undefined;
+    };
+  };
 }
 
 interface GltfNodeJson {
@@ -164,6 +189,9 @@ export function parseGltfJson(
     const pbr = mat.pbrMetallicRoughness;
     const bc = pbr?.baseColorFactor;
     const em = mat.emissiveFactor;
+    const ext = mat.extensions;
+    const tt = pbr?.baseColorTexture?.extensions?.KHR_texture_transform;
+    const sc = ext?.KHR_materials_sheen?.sheenColorFactor;
     return {
       name: mat.name ?? `material-${idx}`,
       baseColor: [bc?.[0] ?? 1, bc?.[1] ?? 1, bc?.[2] ?? 1, bc?.[3] ?? 1],
@@ -173,6 +201,32 @@ export function parseGltfJson(
       alphaMode: toAlphaMode(mat.alphaMode),
       alphaCutoff: mat.alphaCutoff ?? 0.5,
       doubleSided: Boolean(mat.doubleSided),
+      ...(ext?.KHR_materials_unlit ? { unlit: true } : {}),
+      ...(ext?.KHR_materials_emissive_strength?.emissiveStrength !== undefined
+        ? { emissiveStrength: ext.KHR_materials_emissive_strength.emissiveStrength }
+        : {}),
+      ...(ext?.KHR_materials_ior?.ior !== undefined ? { ior: ext.KHR_materials_ior.ior } : {}),
+      ...(ext?.KHR_materials_transmission?.transmissionFactor !== undefined
+        ? { transmissionFactor: ext.KHR_materials_transmission.transmissionFactor }
+        : {}),
+      ...(sc ? { sheenColorFactor: [sc[0] ?? 0, sc[1] ?? 0, sc[2] ?? 0] as const } : {}),
+      ...(ext?.KHR_materials_sheen?.sheenRoughnessFactor !== undefined
+        ? { sheenRoughnessFactor: ext.KHR_materials_sheen.sheenRoughnessFactor }
+        : {}),
+      ...(ext?.KHR_materials_iridescence?.iridescenceFactor !== undefined
+        ? { iridescenceFactor: ext.KHR_materials_iridescence.iridescenceFactor }
+        : {}),
+      ...(ext?.KHR_materials_iridescence?.iridescenceIor !== undefined
+        ? { iridescenceIor: ext.KHR_materials_iridescence.iridescenceIor }
+        : {}),
+      ...(ext?.KHR_materials_anisotropy?.anisotropyStrength !== undefined
+        ? { anisotropyStrength: ext.KHR_materials_anisotropy.anisotropyStrength }
+        : {}),
+      ...(ext?.KHR_materials_anisotropy?.anisotropyRotation !== undefined
+        ? { anisotropyRotation: ext.KHR_materials_anisotropy.anisotropyRotation }
+        : {}),
+      ...(tt?.offset ? { uvOffset: [tt.offset[0] ?? 0, tt.offset[1] ?? 0] as const } : {}),
+      ...(tt?.scale ? { uvScale: [tt.scale[0] ?? 1, tt.scale[1] ?? 1] as const } : {}),
       baseColorTextureIndex: pbr?.baseColorTexture?.index,
       normalTextureIndex: mat.normalTexture?.index,
       metallicRoughnessTextureIndex: pbr?.metallicRoughnessTexture?.index,
@@ -222,7 +276,26 @@ export function parseGltfJson(
           ? readAccessorAsFloat32(accessors[uvIdx] as GltfAccessorJson, bufferViews, buffers)
           : new Float32Array(vertexCount * 2);
 
-      const vertexBuf = createInterleavedVertexBuffer(positions, normals, uvs);
+      const tanIdx = primJson.attributes['TANGENT'];
+      const tangents =
+        tanIdx !== undefined && accessors[tanIdx]
+          ? readAccessorAsFloat32(accessors[tanIdx] as GltfAccessorJson, bufferViews, buffers)
+          : undefined;
+      const colIdx = primJson.attributes['COLOR_0'];
+      const colors =
+        colIdx !== undefined && accessors[colIdx]
+          ? readAccessorAsFloat32(accessors[colIdx] as GltfAccessorJson, bufferViews, buffers)
+          : undefined;
+      const uv1Idx = primJson.attributes['TEXCOORD_1'];
+      const uv1 =
+        uv1Idx !== undefined && accessors[uv1Idx]
+          ? readAccessorAsFloat32(accessors[uv1Idx] as GltfAccessorJson, bufferViews, buffers)
+          : undefined;
+
+      const vertexBuf =
+        tangents || colors || uv1
+          ? createExtendedVertexBuffer({ positions, normals, uvs, tangents, colors, uv1 })
+          : createInterleavedVertexBuffer(positions, normals, uvs);
       const skinning = parsePrimitiveSkinning(
         primJson.attributes,
         vertexCount,

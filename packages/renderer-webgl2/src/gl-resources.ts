@@ -16,6 +16,9 @@ export interface GlPrimitiveRecord {
   readonly skinVbo: WebGLBuffer | null;
   readonly ibo: WebGLBuffer | null;
   readonly hasSkinning: boolean;
+  readonly hasTangent: boolean;
+  readonly hasVertexColor: boolean;
+  readonly hasUv1: boolean;
   readonly mode: number;
   readonly vertexCount: number;
   readonly indexCount: number;
@@ -34,6 +37,7 @@ export interface GlTextureRecord {
   readonly height: number;
   readonly format: 'rgba8' | 'rgb8' | 'rgba16f' | CompressedTextureFormat;
   readonly mipmapped: boolean;
+  readonly isSrgb: boolean;
 }
 
 const GL_COMPRESSED_RGBA_BPTC_UNORM_EXT = 0x8e8c;
@@ -170,6 +174,9 @@ export function createGlMesh(gl: WebGL2RenderingContext, desc: GpuMeshDesc): GlM
       skinVbo,
       ibo,
       hasSkinning: skinVbo !== null,
+      hasTangent: prim.attributes.some((a) => a.location === 3),
+      hasVertexColor: prim.attributes.some((a) => a.location === 4),
+      hasUv1: prim.attributes.some((a) => a.location === 12),
       mode: toGlTopology(gl, prim.topology),
       vertexCount: prim.vertexCount,
       indexCount,
@@ -218,6 +225,10 @@ export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): 
   const format = desc.format ?? 'rgba8';
   const isCompressed = isCompressedTextureFormat(format);
   const isHalfFloat = format === 'rgba16f';
+  const wantSrgb = desc.colorSpace === 'srgb' && !isCompressed && !isHalfFloat;
+  const srgbRgbaFormat = wantSrgb ? gl.SRGB8_ALPHA8 : 0;
+  const srgbRgbFormat = wantSrgb ? gl.SRGB8 : 0;
+  let isSrgb = false;
 
   if (isCompressed) {
     const expectedBytes = compressedTextureByteLength(format, desc.width, desc.height);
@@ -234,7 +245,16 @@ export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): 
         : new Uint8Array(desc.data.buffer, desc.data.byteOffset, desc.data.byteLength);
     gl.compressedTexImage2D(gl.TEXTURE_2D, 0, internalFormat, desc.width, desc.height, 0, bytes);
   } else {
-    const internalFormat = isHalfFloat ? gl.RGBA16F : format === 'rgb8' ? gl.RGB8 : gl.RGBA8;
+    isSrgb = wantSrgb && (format === 'rgb8' ? Boolean(srgbRgbFormat) : Boolean(srgbRgbaFormat));
+    const internalFormat = isHalfFloat
+      ? gl.RGBA16F
+      : format === 'rgb8'
+        ? isSrgb
+          ? srgbRgbFormat
+          : gl.RGB8
+        : isSrgb
+          ? srgbRgbaFormat
+          : gl.RGBA8;
     const glFormat = format === 'rgb8' ? gl.RGB : gl.RGBA;
     const glType = isHalfFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
     gl.texImage2D(
@@ -262,6 +282,23 @@ export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): 
   if (canMipmap) {
     gl.generateMipmap(gl.TEXTURE_2D);
   }
+  if (
+    desc.maxAnisotropy !== undefined &&
+    desc.maxAnisotropy > 1 &&
+    typeof gl.getExtension === 'function'
+  ) {
+    const ext =
+      gl.getExtension('EXT_texture_filter_anisotropic') ??
+      gl.getExtension('MOZ_EXT_texture_filter_anisotropic') ??
+      gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+    if (ext && typeof ext.TEXTURE_MAX_ANISOTROPY_EXT === 'number') {
+      const maxHardware = Number(gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT) ?? 1);
+      const target = Math.max(1, Math.min(desc.maxAnisotropy, maxHardware));
+      if (target > 1) {
+        gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, target);
+      }
+    }
+  }
 
   gl.bindTexture(gl.TEXTURE_2D, null);
   return {
@@ -271,6 +308,7 @@ export function createGlTexture(gl: WebGL2RenderingContext, desc: TextureDesc): 
     height: desc.height,
     format: isCompressed ? format : isHalfFloat ? 'rgba16f' : format === 'rgb8' ? 'rgb8' : 'rgba8',
     mipmapped: canMipmap,
+    isSrgb,
   };
 }
 

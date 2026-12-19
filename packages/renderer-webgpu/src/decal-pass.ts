@@ -49,13 +49,13 @@ export class DecalPass {
   public begin() {
     this.cursor = 0;
   }
-  private resolve(format: string, depth: boolean, mrt: boolean, mask: number) {
+  private resolve(format: string, depth: boolean, mrt: boolean, mask: number, samples: 1 | 4) {
     let cache = this.pipelines.get(format);
     if (!cache) {
       cache = new Map();
       this.pipelines.set(format, cache);
     }
-    const key = mask | (depth ? 16 : 0) | (mrt ? 32 : 0);
+    const key = mask | (depth ? 16 : 0) | (mrt ? 32 : 0) | (samples > 1 ? 64 : 0);
     let pipeline = cache.get(key);
     if (!pipeline) {
       const module = this.shader;
@@ -97,6 +97,7 @@ export class DecalPass {
               },
             }
           : {}),
+        ...(samples > 1 ? { multisample: { count: samples } } : {}),
       });
       cache.set(key, pipeline);
     }
@@ -109,6 +110,7 @@ export class DecalPass {
     format: string,
     hasDepth: boolean,
     mrt: boolean,
+    samples: 1 | 4 = 1,
   ) {
     const d = this.data,
       { sun, ambient, postProcess: post } = cmd.environment;
@@ -134,7 +136,7 @@ export class DecalPass {
         : mrt && decal.roughnessOverride >= 0
           ? 4
           : 0;
-      const pipeline = this.resolve(format, hasDepth, mrt, mask);
+      const pipeline = this.resolve(format, hasDepth, mrt, mask, samples);
       pass.setPipeline(pipeline);
       if (wet) {
         this.constant.a = decal.wetnessBoost;

@@ -21,6 +21,10 @@ interface InstanceSlot {
   count: number;
   id: string;
   frame: number;
+  emissiveBuffer: GpuBufferLike | null;
+  emissiveData: Float32Array | null;
+  emissiveVersion: number | undefined;
+  emissiveCount: number;
 }
 interface PaletteSlot {
   buffer: GpuBufferLike;
@@ -42,7 +46,11 @@ export class VertexStreams {
   private readonly batches: InstanceSlot[] = [];
   public constructor(private readonly device: GpuDeviceLike) {}
 
-  public bindInstances(pass: GpuRenderPassEncoderLike, batch: InstancedMeshBatch | GrassBatch) {
+  public bindInstances(
+    pass: GpuRenderPassEncoderLike,
+    batch: InstancedMeshBatch | GrassBatch,
+    bindEmissive = false,
+  ) {
     const { id, instanceCount: count, instanceData: data } = batch;
     const grass = 'bladeMesh' in batch;
     const version = grass ? (batch.instanceVersion ?? 0) : batch.version;
@@ -64,6 +72,10 @@ export class VertexStreams {
           version,
           count: 0,
           frame: -1,
+          emissiveBuffer: null,
+          emissiveData: null,
+          emissiveVersion: undefined,
+          emissiveCount: 0,
         };
         this.batches.push(slot);
         cache.set(id, slot);
@@ -87,6 +99,32 @@ export class VertexStreams {
       slot.frame = this.frame;
     }
     pass.setVertexBuffer(1, slot.buffer);
+    if (bindEmissive && !grass && batch.emissiveData) {
+      const emFloats = count * 4;
+      if (batch.emissiveData.length >= emFloats) {
+        if (!slot.emissiveBuffer || slot.emissiveBuffer.size < emFloats * 4) {
+          slot.emissiveBuffer?.destroy();
+          slot.emissiveBuffer = this.device.createBuffer({
+            label: 'ure.instances.emissive',
+            size: emFloats * 4,
+            usage: GPU_BUFFER_USAGE.COPY_DST | GPU_BUFFER_USAGE.VERTEX,
+          });
+          slot.emissiveCount = 0;
+        }
+        if (
+          version === undefined ||
+          slot.emissiveVersion !== version ||
+          slot.emissiveData !== batch.emissiveData ||
+          count > slot.emissiveCount
+        ) {
+          this.device.queue.writeBuffer(slot.emissiveBuffer, 0, batch.emissiveData, 0, emFloats);
+          slot.emissiveVersion = version;
+          slot.emissiveData = batch.emissiveData;
+          slot.emissiveCount = count;
+        }
+        pass.setVertexBuffer(2, slot.emissiveBuffer);
+      }
+    }
   }
 
   private createInstances(size: number) {
@@ -149,6 +187,7 @@ export class VertexStreams {
       if (!slot || slot.frame === this.frame) continue;
       (slot.grass ? this.grass : this.instances).delete(slot.id);
       slot.buffer.destroy();
+      slot.emissiveBuffer?.destroy();
       const last = this.batches.pop();
       if (last && last !== slot) this.batches[i] = last;
     }
@@ -161,7 +200,10 @@ export class VertexStreams {
   }
 
   public dispose() {
-    for (const slot of this.batches) slot.buffer.destroy();
+    for (const slot of this.batches) {
+      slot.buffer.destroy();
+      slot.emissiveBuffer?.destroy();
+    }
     for (const slot of this.palettes) slot.buffer.destroy();
     this.instances.clear();
     this.grass.clear();

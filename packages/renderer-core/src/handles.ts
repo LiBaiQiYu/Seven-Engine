@@ -100,6 +100,8 @@ export interface PostProcessConfig {
   lutIntensity?: number | undefined;
   /** LUT cube dimension (`16` = `256×16` strip, default `16`). */
   lutSize?: number | undefined;
+  /** Optional offscreen HDR scene target MSAA sample count (`1` default, `4` for hardware AA, ADR-0100). */
+  msaaSamples?: 1 | 4 | undefined;
 }
 
 /** Packed stride per GPU billboard instance (`[px, py, pz, size, r, g, b, a, rot, frame, sx, sy]`). */
@@ -178,6 +180,7 @@ export interface RibbonBatch {
 
 export type CompressedTextureFormat = 'bc7' | 'astc-4x4' | 'etc2-rgba8';
 export type TextureFormat = 'rgba8' | 'rgb8' | 'rgba16f' | 'depth24' | CompressedTextureFormat;
+export type TextureColorSpace = 'srgb' | 'linear';
 export type CubemapFormat = 'rgba8' | 'rgba16f';
 export type TextureFilter = 'nearest' | 'linear' | 'linear-mipmap-linear';
 export type TextureWrap = 'clamp-to-edge' | 'repeat' | 'mirrored-repeat';
@@ -187,11 +190,15 @@ export interface TextureDesc {
   readonly width: number;
   readonly height: number;
   readonly format?: TextureFormat | undefined;
+  /** Optional hardware color-space hint (ADR-0099). Omit to keep legacy shader sRGB decoding. */
+  readonly colorSpace?: TextureColorSpace | undefined;
   readonly minFilter?: TextureFilter | undefined;
   readonly magFilter?: 'nearest' | 'linear' | undefined;
   readonly wrapS?: TextureWrap | undefined;
   readonly wrapT?: TextureWrap | undefined;
   readonly generateMipmaps?: boolean | undefined;
+  /** Optional anisotropic filtering level `[1, 16]` (clamped to hardware maximum; ignored when unset or `<= 1`, ADR-0098). */
+  readonly maxAnisotropy?: number | undefined;
   /** Tightly packed pixel buffer (`Uint8Array` for `rgba8`/`rgb8`, IEEE-754 half `Uint16Array` for `rgba16f`), or `null`. */
   readonly data: Uint8Array | Uint16Array | null;
 }
@@ -226,6 +233,8 @@ export interface FramebufferDesc {
   readonly depthTexture?: boolean | undefined;
   /** When `true`, allocates a hardware mipmap pyramid on color attachment 0 for blurred sampling (ADR-0019). */
   readonly generateColorMipmaps?: boolean | undefined;
+  /** Optional MSAA sample count (`1` default, `4` for multisampled HDR color/depth with resolve, ADR-0100). */
+  readonly sampleCount?: 1 | 4 | undefined;
 }
 
 export interface GpuVertexAttribute {

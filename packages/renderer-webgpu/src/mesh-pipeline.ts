@@ -7,6 +7,35 @@ type VertexBuffer = Parameters<
   GpuDeviceLike['createRenderPipeline']
 >[0]['vertex']['buffers'][number];
 
+export interface MeshExtFlags {
+  readonly color: number;
+  readonly tangent: number;
+  readonly uv1: number;
+}
+
+interface MeshVariantLayout {
+  readonly key: string;
+  readonly raster: Parameters<GpuDeviceLike['createRenderPipeline']>[0]['primitive'];
+  readonly buffers: VertexBuffer[];
+  readonly entry: string;
+  readonly shadow?: string;
+  readonly ext?: MeshExtFlags;
+}
+
+function findExtFloatAttr(desc: GpuPrimitiveDesc, location: number, components: number) {
+  const bytes = components * 4;
+  return desc.attributes.find(
+    (a) =>
+      a.location === location &&
+      a.type === 'float32' &&
+      a.components === components &&
+      a.strideBytes === desc.strideBytes &&
+      a.offsetBytes >= 0 &&
+      a.offsetBytes % 4 === 0 &&
+      a.offsetBytes + bytes <= desc.strideBytes,
+  );
+}
+
 export function meshLayout(desc: GpuPrimitiveDesc) {
   const topology =
     desc.topology === 'points'
@@ -41,6 +70,34 @@ export function meshLayout(desc: GpuPrimitiveDesc) {
   }
   const fallback = defaults.attributes.length ? [defaults] : [];
   const key = JSON.stringify([buffer, defaults, raster]);
+
+  // Optional PBR/detail streams (ADR-0103): TANGENT (3), COLOR_0 (4), TEXCOORD_1 (12).
+  // Kept isolated from grass layout because grass instance attributes occupy locations 3 and 4.
+  const tanAttr = findExtFloatAttr(desc, 3, 4);
+  const colAttr = findExtFloatAttr(desc, 4, 4);
+  const uv1Attr = findExtFloatAttr(desc, 12, 2);
+  const hasExt = Boolean(tanAttr || colAttr || uv1Attr);
+  let mainBuf: VertexBuffer = buffer;
+  let mainFallback: VertexBuffer[] = fallback;
+  let mainKey = key;
+  let ext: MeshExtFlags | undefined;
+  if (hasExt) {
+    const extAttrs = [...buffer.attributes];
+    const extDefAttrs = [...defaults.attributes];
+    if (tanAttr)
+      extAttrs.push({ shaderLocation: 3, offset: tanAttr.offsetBytes, format: 'float32x4' });
+    else extDefAttrs.push({ shaderLocation: 3, offset: 0, format: 'float32x4' });
+    if (colAttr)
+      extAttrs.push({ shaderLocation: 4, offset: colAttr.offsetBytes, format: 'float32x4' });
+    else extDefAttrs.push({ shaderLocation: 4, offset: 0, format: 'float32x4' });
+    if (uv1Attr)
+      extAttrs.push({ shaderLocation: 12, offset: uv1Attr.offsetBytes, format: 'float32x2' });
+    else extDefAttrs.push({ shaderLocation: 12, offset: 0, format: 'float32x2' });
+    mainBuf = { arrayStride: desc.strideBytes, attributes: extAttrs };
+    mainFallback = extDefAttrs.length ? [{ arrayStride: 0, attributes: extDefAttrs }] : [];
+    ext = { color: colAttr ? 1 : 0, tangent: tanAttr ? 1 : 0, uv1: uv1Attr ? 1 : 0 };
+    mainKey = JSON.stringify([mainBuf, extDefAttrs, raster, ext]);
+  }
   const skin: VertexBuffer = {
     arrayStride: 32,
     stepMode: 'vertex',
@@ -58,6 +115,11 @@ export function meshLayout(desc: GpuPrimitiveDesc) {
       shaderLocation: 7 + i,
     })),
   };
+  const emissive: VertexBuffer = {
+    arrayStride: 16,
+    stepMode: 'instance',
+    attributes: [{ format: 'float32x4', offset: 0, shaderLocation: 13 }],
+  };
   const blade: VertexBuffer = {
     arrayStride: GRASS_INSTANCE_FLOATS * 4,
     stepMode: 'instance',
@@ -67,39 +129,56 @@ export function meshLayout(desc: GpuPrimitiveDesc) {
     ],
   };
   return {
-    needsDefaults: fallback.length > 0,
+    needsDefaults: mainFallback.length > 0,
     grass: {
       key: key + '-grass',
       raster,
       buffers: [buffer, blade, ...fallback],
       entry: 'vs_grass',
-    },
-    static: { raster, key, buffers: [buffer, ...fallback], entry: 'vs_main', shadow: 'vs_shadow' },
+    } satisfies MeshVariantLayout,
+    static: {
+      raster,
+      key: mainKey,
+      buffers: [mainBuf, ...mainFallback],
+      entry: hasExt ? 'vs_main_ext' : 'vs_main',
+      shadow: 'vs_shadow',
+      ...(ext ? { ext } : {}),
+    } satisfies MeshVariantLayout,
     skinned: {
-      key: key + '-skin',
+      key: mainKey + '-skin',
       raster,
-      buffers: [buffer, skin, ...fallback],
-      entry: 'vs_skinned',
+      buffers: [mainBuf, skin, ...mainFallback],
+      entry: hasExt ? 'vs_skinned_ext' : 'vs_skinned',
       shadow: 'vs_shadow_skinned',
-    },
+      ...(ext ? { ext } : {}),
+    } satisfies MeshVariantLayout,
     instanced: {
-      key: key + '-instances',
+      key: mainKey + '-instances',
       raster,
-      buffers: [buffer, instances, ...fallback],
-      entry: 'vs_instanced',
+      buffers: [mainBuf, instances, ...mainFallback],
+      entry: hasExt ? 'vs_instanced_ext' : 'vs_instanced',
       shadow: 'vs_shadow_instanced',
-    },
+      ...(ext ? { ext } : {}),
+    } satisfies MeshVariantLayout,
+    instancedEmissive: {
+      key: mainKey + '-instances-emissive',
+      raster,
+      buffers: [mainBuf, instances, emissive, ...mainFallback],
+      entry: hasExt ? 'vs_instanced_emissive_ext' : 'vs_instanced_emissive',
+      shadow: 'vs_shadow_instanced',
+      ...(ext ? { ext } : {}),
+    } satisfies MeshVariantLayout,
   };
 }
 
 export class MeshPipelines {
-  private readonly layouts = new Map<string, Map<string, Map<number, Pipeline>>>();
+  private readonly layouts = new Map<string, Map<string, Map<string, Pipeline>>>();
   public constructor(
     private readonly device: GpuDeviceLike,
     private readonly shader: GpuShaderModuleLike,
   ) {}
   public resolve(
-    layout: NonNullable<ReturnType<typeof meshLayout>>['static' | 'grass'],
+    layout: MeshVariantLayout,
     format: string,
     depth: boolean,
     state: RenderPipelineState,
@@ -110,6 +189,7 @@ export class MeshPipelines {
     distortion: boolean,
     mrt: boolean,
     foliage = false,
+    samples: 1 | 4 = 1,
   ): Pipeline {
     let formats = this.layouts.get(layout.key);
     if (!formats) {
@@ -137,7 +217,11 @@ export class MeshPipelines {
           : 3;
     const cull = state.cullMode === 'none' ? 0 : state.cullMode === 'front' ? 1 : 2;
     const test = compare === 'always' ? 0 : compare === 'never' ? 1 : compare === 'less' ? 2 : 3;
-    const key =
+    const isTriList = layout.raster.topology === 'triangle-list';
+    const biasSlope = isTriList ? (state.polygonOffsetFactor ?? 0) : 0;
+    const biasUnits = isTriList ? Math.round(state.polygonOffsetUnits ?? 0) : 0;
+    const a2c = samples > 1 && Boolean(state.alphaToCoverage);
+    const baseKey =
       blend |
       (cull << 2) |
       (test << 4) |
@@ -149,7 +233,11 @@ export class MeshPipelines {
       (lens ? 2048 : 0) |
       (distortion ? 4096 : 0) |
       (mrt ? 8192 : 0) |
-      (foliage ? 16384 : 0);
+      (foliage ? 16384 : 0) |
+      (samples > 1 ? 32768 : 0) |
+      (a2c ? 65536 : 0);
+    const key =
+      biasSlope !== 0 || biasUnits !== 0 ? `${baseKey}|${biasSlope}|${biasUnits}` : `${baseKey}`;
     let pipeline = cache.get(key);
     if (!pipeline) {
       const component = {
@@ -168,13 +256,20 @@ export class MeshPipelines {
                 : normal
                   ? 'fs_normal'
                   : 'fs_main';
+      const constants: Record<string, number> = {};
+      if (foliage) constants['foliageEnabled'] = 1;
+      if (layout.ext) {
+        constants['hasVertexColor'] = layout.ext.color;
+        constants['hasVertexTangent'] = layout.ext.tangent;
+        constants['hasVertexUv1'] = layout.ext.uv1;
+      }
       pipeline = this.device.createRenderPipeline({
         layout: 'auto',
         vertex: {
           module: this.shader,
           entryPoint: layout.entry,
           buffers: layout.buffers,
-          ...(foliage ? { constants: { foliageEnabled: 1 } } : {}),
+          ...(Object.keys(constants).length ? { constants } : {}),
         },
         fragment: {
           module: this.shader,
@@ -203,8 +298,14 @@ export class MeshPipelines {
                 format: 'depth24plus',
                 depthWriteEnabled: write,
                 depthCompare: compare,
+                ...(biasSlope !== 0 || biasUnits !== 0
+                  ? { depthBias: biasUnits, depthBiasSlopeScale: biasSlope }
+                  : {}),
               },
             }
+          : {}),
+        ...(samples > 1
+          ? { multisample: { count: samples, ...(a2c ? { alphaToCoverageEnabled: true } : {}) } }
           : {}),
       });
       cache.set(key, pipeline);

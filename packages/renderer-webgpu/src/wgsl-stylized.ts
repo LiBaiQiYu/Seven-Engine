@@ -5,7 +5,8 @@ fn projectionWeights(n:vec3f)->vec3f{
  return w/max(dot(w,vec3f(1)),0.0001);
 }
 fn linearBase(t:vec4f)->vec4f{
- return vec4f(srgbToLinear(t.rgb),t.a);
+ let rgb=select(srgbToLinear(t.rgb),t.rgb,(u32(u.transition.w)&32u)!=0u);
+ return vec4f(rgb,t.a);
 }
 fn projectedBase(p:vec3f,w:vec3f)->vec4f{
  return linearBase(textureSample(baseMap,baseSampler,p.zy))*w.x+

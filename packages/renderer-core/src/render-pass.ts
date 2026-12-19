@@ -10,6 +10,7 @@ import type {
   ShadowMapHandle,
 } from './handles';
 import type { InstancedMeshBatch } from './instanced-mesh';
+import { TransparentInstancedBatchSorter } from './instanced-transparent';
 import type { RenderEnvironment } from './lighting';
 import type {
   FrameRenderStats,
@@ -17,6 +18,7 @@ import type {
   PostProcessDistortionInput,
   RenderCameraView,
 } from './render-backend';
+import { resolveTransformPipelineState } from './pipeline-state';
 import type { QueuedRenderItem, RenderQueue } from './render-queue';
 import { needsSoftDepth, type ScreenSpaceDataPipeline } from './screen-space-data';
 import type { GrassBatch } from './wind-grass';
@@ -113,7 +115,8 @@ export class ShadowRenderPass implements RenderPass {
         for (let i = 0; i < instanced.length; i++) {
           const batch = instanced[i];
           if (!batch || batch.instanceCount <= 0) continue;
-          const casts = batch.castShadow ?? batch.material.castShadow;
+          const casts =
+            batch.castShadow ?? (!batch.material.isTransparent && batch.material.castShadow);
           if (!casts) continue;
           backend.drawInstancedShadowCasters({
             batch,
@@ -152,7 +155,9 @@ function submitBucket(
     const item = items[i];
     if (!item) continue;
 
-    backend.setPipelineState(item.material.getPipelineState());
+    backend.setPipelineState(
+      resolveTransformPipelineState(item.material.getPipelineState(), item.worldMatrix.elements),
+    );
     if (!scratchNormalMatrix.normalFromMatrix4(item.worldMatrix)) {
       scratchNormalMatrix.identity();
     }
@@ -209,7 +214,7 @@ export class OpaqueRenderPass implements RenderPass {
     if (backend.drawInstancedMesh && instancedMeshBatches.length > 0) {
       for (let i = 0; i < instancedMeshBatches.length; i++) {
         const batch = instancedMeshBatches[i];
-        if (!batch || batch.instanceCount <= 0) continue;
+        if (!batch || batch.instanceCount <= 0 || batch.material.isTransparent) continue;
         backend.setPipelineState(batch.material.getPipelineState());
         backend.drawInstancedMesh({
           batch,
@@ -275,9 +280,21 @@ export class TransparentRenderPass implements RenderPass {
   public readonly inputs = ['scene-color', 'scene-depth'] as const;
   public readonly outputs = ['scene-color'] as const;
   public enabled = true;
+  private readonly instancedSorter = new TransparentInstancedBatchSorter();
 
   public execute(ctx: RenderPassContext): void {
     submitBucket(ctx, ctx.queue.transparentItems, true);
+    this.instancedSorter.execute(
+      ctx.backend,
+      ctx.camera,
+      ctx.environment,
+      ctx.shadowMap,
+      ctx.lightViewProjection,
+      ctx.csm,
+      ctx.applyOutputEncodingInMainPass,
+      ctx.instancedMeshBatches,
+      ctx.stats,
+    );
   }
 }
 

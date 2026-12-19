@@ -24,7 +24,7 @@ import {
   meshToGpuMeshDesc,
 } from './handles';
 import type { ClearOptions, RenderPipelineState } from './pipeline-state';
-import { pipelineStatesEqual } from './pipeline-state';
+import { pipelineStatesEqual, resolveTransformPipelineState } from './pipeline-state';
 import type { RenderCameraView } from './render-backend';
 
 const CORE_SCENE_TARGET_ID = '__ure_core_scene_target__';
@@ -56,6 +56,7 @@ export class CoreRenderer {
   private readonly cubemapHandles = new Map<string, CubemapHandle>();
   private shadowMap: ShadowMapHandle | null = null;
   private sceneTarget: FramebufferHandle | null = null;
+  private sceneTargetSamples: 1 | 4 = 1;
 
   private readonly opaqueQueue: QueuedCoreEntry[] = [];
   private readonly transparentQueue: QueuedCoreEntry[] = [];
@@ -302,8 +303,9 @@ export class CoreRenderer {
       this.backend.endShadowPass();
     }
 
+    const coreSamples: 1 | 4 = (this.environment.postProcess.msaaSamples ?? 1) >= 4 ? 4 : 1;
     const activeSceneTarget = this.environment.postProcess.enabled
-      ? this.ensureSceneTarget(viewport.physicalWidth, viewport.physicalHeight)
+      ? this.ensureSceneTarget(viewport.physicalWidth, viewport.physicalHeight, coreSamples)
       : null;
     this._stats.activeRenderTargets = (activeShadow ? 1 : 0) + (activeSceneTarget ? 1 : 0);
 
@@ -323,7 +325,10 @@ export class CoreRenderer {
         const entry = list[i];
         if (!entry) continue;
         const { mesh, material, worldMatrix } = entry.item;
-        const state = material.toPipelineState();
+        const state = resolveTransformPipelineState(
+          material.toPipelineState(),
+          worldMatrix.elements,
+        );
         if (!lastState || !pipelineStatesEqual(lastState, state)) {
           this.backend.setPipelineState(state);
           lastState = state;
@@ -401,10 +406,15 @@ export class CoreRenderer {
     return this.shadowMap;
   }
 
-  private ensureSceneTarget(width: number, height: number): FramebufferHandle {
+  private ensureSceneTarget(width: number, height: number, samples: 1 | 4 = 1): FramebufferHandle {
     const w = Math.max(1, Math.round(width));
     const h = Math.max(1, Math.round(height));
-    if (this.sceneTarget && this.sceneTarget.width === w && this.sceneTarget.height === h) {
+    if (
+      this.sceneTarget &&
+      this.sceneTarget.width === w &&
+      this.sceneTarget.height === h &&
+      this.sceneTargetSamples === samples
+    ) {
       return this.sceneTarget;
     }
     if (this.sceneTarget) {
@@ -418,7 +428,9 @@ export class CoreRenderer {
       colorAttachments: 1,
       depthAttachment: true,
       depthTexture: false,
+      sampleCount: samples,
     });
+    this.sceneTargetSamples = samples;
     return this.sceneTarget;
   }
 }

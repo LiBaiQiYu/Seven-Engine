@@ -16,7 +16,9 @@ export interface CoreMaterialOptions {
   readonly alphaMode?: AlphaMode | undefined;
   readonly blendMode?: BlendMode | undefined;
   readonly alphaCutoff?: number | undefined;
+  readonly alphaToCoverage?: boolean | undefined;
   readonly cullMode?: CullMode | undefined;
+  readonly doubleSided?: boolean | undefined;
   readonly depthTest?: boolean | undefined;
   readonly depthWrite?: boolean | undefined;
   readonly depthCompare?: DepthCompare | undefined;
@@ -26,6 +28,10 @@ export interface CoreMaterialOptions {
   readonly roughness?: number | undefined;
   readonly normalScale?: number | undefined;
   readonly occlusionStrength?: number | undefined;
+  readonly uvScale?: readonly [number, number] | undefined;
+  readonly uvOffset?: readonly [number, number] | undefined;
+  readonly polygonOffsetFactor?: number | undefined;
+  readonly polygonOffsetUnits?: number | undefined;
   readonly baseColorTexture?: TextureHandle | null | undefined;
   readonly normalTexture?: TextureHandle | null | undefined;
   readonly metallicRoughnessTexture?: TextureHandle | null | undefined;
@@ -42,6 +48,7 @@ export class CoreMaterial {
   public alphaMode: AlphaMode;
   public blendMode: BlendMode;
   public alphaCutoff: number;
+  public alphaToCoverage: boolean;
   public cullMode: CullMode;
   public depthTest: boolean;
   public depthWrite: boolean;
@@ -52,6 +59,10 @@ export class CoreMaterial {
   public roughness: number;
   public normalScale: number;
   public occlusionStrength: number;
+  public uvScale: [number, number];
+  public uvOffset: [number, number];
+  public polygonOffsetFactor: number;
+  public polygonOffsetUnits: number;
   public baseColorTexture: TextureHandle | null;
   public normalTexture: TextureHandle | null;
   public metallicRoughnessTexture: TextureHandle | null;
@@ -66,7 +77,8 @@ export class CoreMaterial {
     this.alphaMode = options.alphaMode ?? 'opaque';
     this.blendMode = options.blendMode ?? 'alpha';
     this.alphaCutoff = options.alphaCutoff ?? 0.5;
-    this.cullMode = options.cullMode ?? 'back';
+    this.alphaToCoverage = options.alphaToCoverage ?? false;
+    this.cullMode = options.doubleSided ? 'none' : (options.cullMode ?? 'back');
     this.depthTest = options.depthTest ?? true;
     this.depthWrite = options.depthWrite ?? this.alphaMode !== 'blend';
     this.depthCompare = options.depthCompare ?? 'less';
@@ -86,6 +98,10 @@ export class CoreMaterial {
     this.roughness = clamp(options.roughness ?? 0.5, 0.04, 1);
     this.normalScale = options.normalScale ?? 1;
     this.occlusionStrength = clamp(options.occlusionStrength ?? 1, 0, 1);
+    this.uvScale = options.uvScale ? [options.uvScale[0], options.uvScale[1]] : [1, 1];
+    this.uvOffset = options.uvOffset ? [options.uvOffset[0], options.uvOffset[1]] : [0, 0];
+    this.polygonOffsetFactor = options.polygonOffsetFactor ?? 0;
+    this.polygonOffsetUnits = options.polygonOffsetUnits ?? 0;
     this.baseColorTexture = options.baseColorTexture ?? null;
     this.normalTexture = options.normalTexture ?? null;
     this.metallicRoughnessTexture = options.metallicRoughnessTexture ?? null;
@@ -99,6 +115,55 @@ export class CoreMaterial {
     return this.alphaMode === 'blend';
   }
 
+  /** Deep-clone material fields (keeping opaque GPU texture handles) with optional overrides (ADR-0102). */
+  public clone(idOrOverrides?: string | Partial<CoreMaterialOptions>): CoreMaterial {
+    const ov = typeof idOrOverrides === 'string' ? { id: idOrOverrides } : (idOrOverrides ?? {});
+    return new CoreMaterial({
+      id: ov.id ?? `${this.id}_clone`,
+      shadingModel: ov.shadingModel ?? this.shadingModel,
+      alphaMode: ov.alphaMode ?? this.alphaMode,
+      blendMode: ov.blendMode ?? this.blendMode,
+      alphaCutoff: ov.alphaCutoff ?? this.alphaCutoff,
+      alphaToCoverage: ov.alphaToCoverage ?? this.alphaToCoverage,
+      cullMode: ov.doubleSided ? 'none' : (ov.cullMode ?? this.cullMode),
+      depthTest: ov.depthTest ?? this.depthTest,
+      depthWrite: ov.depthWrite ?? this.depthWrite,
+      depthCompare: ov.depthCompare ?? this.depthCompare,
+      baseColor: ov.baseColor ?? {
+        r: this.baseColor.r,
+        g: this.baseColor.g,
+        b: this.baseColor.b,
+        a: this.baseColor.a,
+      },
+      emissive: ov.emissive ?? {
+        r: this.emissive.r,
+        g: this.emissive.g,
+        b: this.emissive.b,
+        a: 1,
+      },
+      metallic: ov.metallic ?? this.metallic,
+      roughness: ov.roughness ?? this.roughness,
+      normalScale: ov.normalScale ?? this.normalScale,
+      occlusionStrength: ov.occlusionStrength ?? this.occlusionStrength,
+      uvScale: ov.uvScale ?? [this.uvScale[0], this.uvScale[1]],
+      uvOffset: ov.uvOffset ?? [this.uvOffset[0], this.uvOffset[1]],
+      polygonOffsetFactor: ov.polygonOffsetFactor ?? this.polygonOffsetFactor,
+      polygonOffsetUnits: ov.polygonOffsetUnits ?? this.polygonOffsetUnits,
+      baseColorTexture:
+        ov.baseColorTexture !== undefined ? ov.baseColorTexture : this.baseColorTexture,
+      normalTexture: ov.normalTexture !== undefined ? ov.normalTexture : this.normalTexture,
+      metallicRoughnessTexture:
+        ov.metallicRoughnessTexture !== undefined
+          ? ov.metallicRoughnessTexture
+          : this.metallicRoughnessTexture,
+      occlusionTexture:
+        ov.occlusionTexture !== undefined ? ov.occlusionTexture : this.occlusionTexture,
+      emissiveTexture: ov.emissiveTexture !== undefined ? ov.emissiveTexture : this.emissiveTexture,
+      castShadow: ov.castShadow ?? this.castShadow,
+      receiveShadow: ov.receiveShadow ?? this.receiveShadow,
+    });
+  }
+
   public toPipelineState(): RenderPipelineState {
     return {
       cullMode: this.cullMode,
@@ -107,6 +172,13 @@ export class CoreMaterial {
       depthCompare: this.depthCompare,
       blend: this.alphaMode === 'blend',
       blendMode: this.blendMode,
+      ...(this.polygonOffsetFactor !== 0 || this.polygonOffsetUnits !== 0
+        ? {
+            polygonOffsetFactor: this.polygonOffsetFactor,
+            polygonOffsetUnits: this.polygonOffsetUnits,
+          }
+        : {}),
+      ...(this.alphaToCoverage ? { alphaToCoverage: true } : {}),
     };
   }
 }

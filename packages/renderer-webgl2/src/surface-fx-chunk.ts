@@ -1,4 +1,5 @@
 import type { DrawPrimitiveCommand, DrawShadowCasterCommand } from '@ure/renderer-core';
+import type { GlTextureRecord } from './gl-resources';
 import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
 
 /**
@@ -143,4 +144,28 @@ export function uploadShadowDissolveUniforms(
   if (dis && progress > 0.001) {
     gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_dissolveNoiseScale'), dis.noiseScale);
   }
+}
+
+/** Upload alpha-mask cutout uniforms & baseColor texture on unit 0 for shadow passes (ADR-0099). */
+export function uploadShadowMaskUniforms(
+  gl: WebGL2RenderingContext,
+  prog: CompiledGlProgram,
+  material: DrawShadowCasterCommand['material'],
+  textures: ReadonlyMap<string, GlTextureRecord>,
+  fallbackWhite: GlTextureRecord | null,
+): void {
+  const loc = (n: string) => getCachedUniformLocation(gl, prog, n);
+  const cutoff = material?.alphaMode === 'mask' ? material.alphaCutoff : 0;
+  gl.uniform1f(loc('u_alphaCutoff'), cutoff);
+  if (cutoff <= 0 || !material) return;
+  gl.uniform2f(loc('u_uvScale'), material.uvScale[0], material.uvScale[1]);
+  gl.uniform2f(loc('u_uvOffset'), material.uvOffset[0], material.uvOffset[1]);
+  gl.uniform1f(loc('u_baseAlpha'), material.baseColor.a);
+  const baseTex = material.baseColorTexture
+    ? (textures.get(material.baseColorTexture.id) ?? null)
+    : null;
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, baseTex?.texture ?? fallbackWhite?.texture ?? null);
+  gl.uniform1i(loc('u_baseColorMap'), 0);
+  gl.uniform1i(loc('u_hasBaseColorMap'), baseTex ? 1 : 0);
 }

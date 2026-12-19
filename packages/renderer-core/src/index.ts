@@ -23,6 +23,7 @@ export {
   type RefractionQuality,
   type RibbonBatch,
   type ShadowMapHandle,
+  type TextureColorSpace,
   type TextureDesc,
   type TextureFilter,
   type TextureFormat,
@@ -41,7 +42,13 @@ export {
   type DepthCompare,
   type RenderPipelineState,
   pipelineStatesEqual,
+  resolveTransformPipelineState,
 } from './pipeline-state';
+export {
+  MAX_RECT_AREA_LIGHTS,
+  type RectAreaLightData,
+  createRectAreaLight,
+} from './rect-area-light';
 
 export {
   type DistortionMode,
@@ -49,6 +56,7 @@ export {
   type MaterialOptions,
   type MaterialShadingModel,
   type RefractionStyle,
+  createShadowMaterial,
 } from './material';
 export {
   type DissolveParams,
@@ -128,6 +136,7 @@ export {
   type InstancedMeshBatch,
   MESH_INSTANCE_FLOATS,
   packMeshInstance,
+  packMeshInstanceEmissive,
   packMeshInstanceTRS,
 } from './instanced-mesh';
 export {

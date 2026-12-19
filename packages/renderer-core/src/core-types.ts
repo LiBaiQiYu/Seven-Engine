@@ -41,6 +41,8 @@ export interface CorePostProcessConfig {
   toneMapping: ToneMappingMode;
   exposure: number;
   gamma: number;
+  /** Optional offscreen HDR scene target MSAA sample count (`1` default, `4` for hardware AA, ADR-0102). */
+  msaaSamples?: 1 | 4 | undefined;
 }
 
 export interface CoreShadowConfig {
@@ -104,7 +106,7 @@ export function createCoreEnvironment(): CoreEnvironment {
       pcfEnabled: true,
       target: new Vector3(0, 0, 0),
     },
-    postProcess: { enabled: false, toneMapping: 'aces', exposure: 1, gamma: 2.2 },
+    postProcess: { enabled: false, toneMapping: 'aces', exposure: 1, gamma: 2.2, msaaSamples: 1 },
   };
 }
 

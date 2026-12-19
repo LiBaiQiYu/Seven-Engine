@@ -180,6 +180,14 @@ export class GlVolumetricPipeline {
       getCachedUniformLocation(gl, cProg, 'u_contactIntensity'),
       input.contactShadowIntensity,
     );
+    gl.uniform1f(
+      getCachedUniformLocation(gl, cProg, 'u_contactMaxDistance'),
+      Math.max(0.1, input.contactShadowMaxDistance ?? 42.0),
+    );
+    gl.uniform1f(
+      getCachedUniformLocation(gl, cProg, 'u_contactThickness'),
+      Math.max(1e-4, input.contactShadowThickness ?? 0.14),
+    );
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.unbindUnits(gl, 5);

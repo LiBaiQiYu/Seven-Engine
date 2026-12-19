@@ -94,6 +94,10 @@ export interface PostProcessVolumetricInput {
   readonly contactShadowsEnabled: boolean;
   readonly contactShadowLength: number;
   readonly contactShadowIntensity: number;
+  /** Maximum camera depth distance for contact shadows in world units (default `42`, ADR-0100). */
+  readonly contactShadowMaxDistance?: number | undefined;
+  /** Base contact shadow thickness tolerance in world units (default `0.14`, ADR-0100). */
+  readonly contactShadowThickness?: number | undefined;
 }
 
 export interface PostProcessTaaInput {

@@ -14,7 +14,12 @@ import type { GlBuiltInResources } from './gl-programs';
 import { GlSsrPipeline } from './gl-ssr-pipeline';
 import type { GlStateAndResources } from './gl-state';
 import { GlTaaDofPipeline } from './gl-taa-pipeline';
-import { type GlFramebufferRecord, createGlFramebuffer, destroyGlFramebuffer } from './gl-targets';
+import {
+  type GlFramebufferRecord,
+  createGlFramebuffer,
+  destroyGlFramebuffer,
+  resolveGlFramebuffer,
+} from './gl-targets';
 import { uploadUnderwaterUniforms } from './gl-underwater-uniforms';
 import { uploadPostProcessUniforms } from './gl-uniforms';
 import { getCachedUniformLocation } from './gl-utils';
@@ -51,6 +56,9 @@ export class GlPostProcessPipeline {
   ): void {
     if (!builtIn.fullscreenVao) return;
     const src = store.framebuffers.get(sourceTarget.id);
+    if (src?.msaaFramebuffer) {
+      resolveGlFramebuffer(gl, src);
+    }
     const rawSceneColorTex = src?.colorTextures[0];
     if (!rawSceneColorTex) return;
 

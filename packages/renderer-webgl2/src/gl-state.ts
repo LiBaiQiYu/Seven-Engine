@@ -273,6 +273,23 @@ export class GlStateAndResources {
       gl.colorMask(cw, cw, cw, cw);
       this.colorWriteEnabled = cw;
     }
+    const poFactor = state.polygonOffsetFactor ?? 0;
+    const poUnits = state.polygonOffsetUnits ?? 0;
+    if (gl.POLYGON_OFFSET_FILL !== undefined && typeof gl.polygonOffset === 'function') {
+      if (poFactor !== 0 || poUnits !== 0) {
+        gl.enable(gl.POLYGON_OFFSET_FILL);
+        gl.polygonOffset(poFactor, poUnits);
+      } else {
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+      }
+    }
+    if (gl.SAMPLE_ALPHA_TO_COVERAGE !== undefined) {
+      if (state.alphaToCoverage) {
+        gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      } else {
+        gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      }
+    }
     this.activePipelineState = state;
   }
 
@@ -293,7 +310,7 @@ export class GlStateAndResources {
     }
     const rec = this.framebuffers.get(target.id);
     if (rec) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, rec.framebuffer);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, rec.msaaFramebuffer ?? rec.framebuffer);
       gl.viewport(0, 0, rec.width, rec.height);
       this.boundFramebufferId = target.id;
     }

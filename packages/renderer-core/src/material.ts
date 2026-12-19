@@ -9,9 +9,7 @@ import type {
 } from './pipeline-state';
 import {
   type StylizedMaterialParams,
-  type StylizedMaterialParamsOptions,
   type TerrainSplatParams,
-  type TerrainSplatParamsOptions,
   createStylizedMaterialParams,
   createTerrainSplatParams,
 } from './material-stylized';
@@ -27,127 +25,15 @@ import {
 } from './surface-fx';
 import { type WaterMaterialParams, createDefaultWaterMaterialParams } from './water-params';
 import { type FoliageWindParams, createFoliageWindParams } from './wind-grass';
+import { buildClonedMaterialOptions, buildShadowMaterialOptions } from './material-clone';
+import type {
+  DistortionMode,
+  MaterialOptions,
+  MaterialShadingModel,
+  RefractionStyle,
+} from './material-types';
 
-/**
- * Backend-agnostic material contract supporting `unlit`, `lit-basic`, Metallic-Roughness `pbr`,
- * screen-space `distortion`, and Gerstner fluid `water` (URE-TD-001 §9.5, ADR-0006, ADR-0017).
- */
-
-export type MaterialShadingModel = 'unlit' | 'lit-basic' | 'pbr' | 'distortion' | 'water';
-
-/** Optical refraction surface mode (ADR-0014 / ADR-0016 / ADR-0022). */
-export type RefractionStyle = 'lens' | 'water' | 'shield' | 'portal';
-
-/** Screen-space distortion field shape (ADR-0015 / ADR-0016). */
-export type DistortionMode = 'vortex' | 'shockwave' | 'heatwave';
-
-export interface MaterialOptions {
-  readonly id: string;
-  readonly name?: string | undefined;
-  readonly shadingModel?: MaterialShadingModel | undefined;
-  readonly alphaMode?: AlphaMode | undefined;
-  readonly blendMode?: BlendMode | undefined;
-  readonly alphaCutoff?: number | undefined;
-  readonly cullMode?: CullMode | undefined;
-  /** Convenience flag forcing `cullMode: 'none'` for foliage, glass, shields, and double-sided decals. */
-  readonly doubleSided?: boolean | undefined;
-  readonly depthTest?: boolean | undefined;
-  readonly depthWrite?: boolean | undefined;
-  readonly depthCompare?: DepthCompare | undefined;
-  readonly baseColor?: ColorLike | undefined;
-  readonly baseColorTexture?: TextureHandle | null | undefined;
-  readonly metallic?: number | undefined;
-  readonly roughness?: number | undefined;
-  /** glTF 2.0 packed texture (`G = roughness`, `B = metallic`). */
-  readonly metallicRoughnessTexture?: TextureHandle | null | undefined;
-  readonly normalTexture?: TextureHandle | null | undefined;
-  readonly normalScale?: number | undefined;
-  /** Ambient occlusion texture (`R` channel). */
-  readonly occlusionTexture?: TextureHandle | null | undefined;
-  readonly occlusionStrength?: number | undefined;
-  readonly emissiveColor?: ColorLike | undefined;
-  readonly emissiveTexture?: TextureHandle | null | undefined;
-  readonly specularStrength?: number | undefined;
-  readonly shininess?: number | undefined;
-  readonly castShadow?: boolean | undefined;
-  readonly receiveShadow?: boolean | undefined;
-  readonly uvScale?: readonly [number, number] | undefined;
-  readonly uvOffset?: readonly [number, number] | undefined;
-  /** Optical transmission `[0, 1]`; values `> 0.001` route material into `RefractionRenderPass` (ADR-0014). */
-  readonly transmission?: number | undefined;
-  /** Index of refraction `[1.0, 2.4]` controlling Snell screen-space light bending (default `1.22`). */
-  readonly ior?: number | undefined;
-  /** Screen-space refraction bend scale `[0, 2]` (default `0.45`). */
-  readonly refractionThickness?: number | undefined;
-  /** Prismatic RGB channel dispersion `[0, 1]` along refracted ray (default `0.32`). */
-  readonly chromaticDispersion?: number | undefined;
-  /** Grazing-angle optical Fresnel rim tint. */
-  readonly fresnelRimColor?: ColorLike | undefined;
-  /** Fresnel rim intensity `[0, 3]` (default `0.75`). */
-  readonly fresnelRimIntensity?: number | undefined;
-  /** Fresnel exponent `[1, 8]` (default `3.0`). */
-  readonly fresnelPower?: number | undefined;
-  /** Optical glass absorption tint multiplied onto refracted background. */
-  readonly refractionTint?: ColorLike | undefined;
-  /** Enable hardware depth pre-pass before refraction shading to prevent skeletal self-overdraw (default `true`). */
-  readonly refractionDepthPrePass?: boolean | undefined;
-  /** Optical surface shading preset: `'lens'` (cloak/glass), `'water'` (planar ripples/foam), `'shield'` (hex bubble/intersection). */
-  readonly refractionStyle?: RefractionStyle | undefined;
-  /** Animation phase in seconds driving planar water ripples and shield energy scanlines (ADR-0016). */
-  readonly refractionPhase?: number | undefined;
-  /** Spatial frequency multiplier for procedural water ripples or hexagonal shield grid (`[0.05, 32]`). */
-  readonly refractionWaveScale?: number | undefined;
-  /** Procedural surface normal perturbation amplitude `[0, 1]` for water ripples or shield shimmer. */
-  readonly refractionWaveStrength?: number | undefined;
-  /** Beer-Lambert linear depth absorption rate `[0, 8]` for shallow-to-deep water tinting. */
-  readonly depthAbsorption?: number | undefined;
-  /** World-space scene-depth intersection band width `[0, 4]` for water shoreline foam or shield contact glow. */
-  readonly intersectionEdgeWidth?: number | undefined;
-  /** HDR color tint for shoreline foam or shield-terrain intersection seam. */
-  readonly intersectionEdgeColor?: ColorLike | undefined;
-  /** Intensity multiplier `[0, 6]` for depth-intersection glow/foam (values `> 1` feed HDR Bloom). */
-  readonly intersectionEdgeIntensity?: number | undefined;
-  /** Distortion geometry shader mode (`'vortex'` black hole, `'shockwave'` blast ring, `'heatwave'` thermal plume). */
-  readonly distortionMode?: DistortionMode | undefined;
-  /** Spatial frequency multiplier `[0.1, 16]` for thermal heatwave turbulence. */
-  readonly distortionNoiseScale?: number | undefined;
-  /** Screen-space gravitational/optical lensing strength `[0, 3]` for `shadingModel: 'distortion'` (ADR-0015). */
-  readonly distortionStrength?: number | undefined;
-  /** Tangential vortex swirl intensity `[-10, 10]` for `shadingModel: 'distortion'`. */
-  readonly distortionSwirl?: number | undefined;
-  /** Normalized dark event-horizon core radius `[0, 0.65]` (`0` = pure shockwave with no black core). */
-  readonly distortionHorizonRadius?: number | undefined;
-  /** HDR Einstein photon-ring / shockwave glow tint. */
-  readonly distortionRingColor?: ColorLike | undefined;
-  /** HDR intensity multiplier for the photon ring (feeds into Bloom). */
-  readonly distortionRingIntensity?: number | undefined;
-  /** Chromatic dispersion split `[0, 1]` applied during distortion resolve. */
-  readonly distortionChromatic?: number | undefined;
-  /** Animated phase in radians driving vortex/ripple rotation. */
-  readonly distortionPhase?: number | undefined;
-  /** Fluid & ocean parameters used when `shadingModel === 'water'` (ADR-0017). */
-  readonly water?: Partial<WaterMaterialParams> | undefined;
-  /** Surface wetness `[0, 1]` darkening porous albedo, lowering roughness & boosting SSR (ADR-0018). */
-  readonly wetness?: number | undefined;
-  /** Procedural world-XZ rain puddle noise scale (`0` = uniform wetness, `> 0` = patchy puddles). */
-  readonly wetPuddleScale?: number | undefined;
-  /** Per-material screen-space reflection multiplier `[0, 2]` (default `1.0`). */
-  readonly ssrIntensity?: number | undefined;
-  /** Optional Subsurface Scattering (SSS) translucency config (ADR-0022). */
-  readonly subsurface?: Partial<SubsurfaceParams> | undefined;
-  /** Optional procedural 3D edge-glowing Dissolve config (ADR-0022). */
-  readonly dissolve?: Partial<DissolveParams> | undefined;
-  /** Optional sci-fi / arcane Hologram projection config (ADR-0022). */
-  readonly hologram?: Partial<HologramParams> | undefined;
-  /** Optional 3-tier hierarchical GPU vertex wind for dynamic trees & foliage (ADR-0023). */
-  readonly foliageWind?: Partial<FoliageWindParams> | undefined;
-  /** Optional Steep Parallax Occlusion Mapping (POM) relief detail config (URE-TD-001 §11.2). */
-  readonly parallax?: Partial<ParallaxParams> | undefined;
-  /** Optional Dota 2 / stylized unit & prop PBR extensions (gradient, rim, highlight, triplanar, clearcoat, ADR-0025). */
-  readonly stylized?: StylizedMaterialParamsOptions | undefined;
-  /** Optional 4-layer height-blended terrain splat & triplanar cliff config (ADR-0025). */
-  readonly terrainSplat?: TerrainSplatParamsOptions | undefined;
-}
+export type { DistortionMode, MaterialOptions, MaterialShadingModel, RefractionStyle };
 
 export class Material {
   public readonly id: string;
@@ -156,6 +42,7 @@ export class Material {
   public alphaMode: AlphaMode;
   public blendMode: BlendMode;
   public alphaCutoff: number;
+  public alphaToCoverage: boolean;
   public cullMode: CullMode;
   public depthTest: boolean;
   public depthWrite: boolean;
@@ -178,6 +65,8 @@ export class Material {
   public receiveShadow: boolean;
   public uvScale: [number, number];
   public uvOffset: [number, number];
+  public polygonOffsetFactor: number;
+  public polygonOffsetUnits: number;
   public transmission: number;
   public ior: number;
   public refractionThickness: number;
@@ -215,20 +104,29 @@ export class Material {
   public parallax: ParallaxParams | null;
   public stylized: StylizedMaterialParams | null;
   public terrainSplat: TerrainSplatParams | null;
+  public readonly sheenColor: Color;
+  public sheenRoughness: number;
+  public iridescence: number;
+  public iridescenceIor: number;
+  public anisotropy: number;
+  public anisotropyRotation: number;
 
   public constructor(options: MaterialOptions) {
     this.id = options.id;
     this.name = options.name ?? options.id;
     this.shadingModel = options.shadingModel ?? 'pbr';
-    this.alphaMode = options.alphaMode ?? 'opaque';
+    const shadowOnly = this.shadingModel === 'shadow-only';
+    this.alphaMode = options.alphaMode ?? (shadowOnly ? 'blend' : 'opaque');
     this.blendMode = options.blendMode ?? 'alpha';
     this.alphaCutoff = options.alphaCutoff ?? 0.5;
+    this.alphaToCoverage = options.alphaToCoverage ?? false;
     this.cullMode = options.doubleSided ? 'none' : (options.cullMode ?? 'back');
     this.depthTest = options.depthTest ?? true;
-    this.depthWrite = options.depthWrite ?? this.alphaMode !== 'blend';
+    this.depthWrite = options.depthWrite ?? (shadowOnly ? false : this.alphaMode !== 'blend');
     this.depthCompare = options.depthCompare ?? 'less';
 
-    this.baseColor = new Color().copy(options.baseColor ?? Color.WHITE);
+    const defaultBase = shadowOnly ? { r: 0, g: 0, b: 0, a: 0.45 } : Color.WHITE;
+    this.baseColor = new Color().copy(options.baseColor ?? defaultBase);
     this.baseColorTexture = options.baseColorTexture ?? null;
     this.metallic = clamp(options.metallic ?? 0.0, 0, 1);
     this.roughness = clamp(options.roughness ?? 0.5, 0.04, 1);
@@ -241,10 +139,12 @@ export class Material {
     this.emissiveTexture = options.emissiveTexture ?? null;
     this.specularStrength = options.specularStrength ?? 0.25;
     this.shininess = options.shininess ?? 32;
-    this.castShadow = options.castShadow ?? this.alphaMode !== 'blend';
+    this.castShadow = options.castShadow ?? (shadowOnly ? false : this.alphaMode !== 'blend');
     this.receiveShadow = options.receiveShadow ?? true;
     this.uvScale = options.uvScale ? [options.uvScale[0], options.uvScale[1]] : [1, 1];
     this.uvOffset = options.uvOffset ? [options.uvOffset[0], options.uvOffset[1]] : [0, 0];
+    this.polygonOffsetFactor = options.polygonOffsetFactor ?? 0;
+    this.polygonOffsetUnits = options.polygonOffsetUnits ?? 0;
     this.transmission = clamp(options.transmission ?? 0, 0, 1);
     this.ior = clamp(options.ior ?? 1.22, 1.0, 2.4);
     this.refractionThickness = clamp(options.refractionThickness ?? 0.45, 0, 2);
@@ -295,6 +195,12 @@ export class Material {
     this.terrainSplat = options.terrainSplat
       ? createTerrainSplatParams(options.terrainSplat)
       : null;
+    this.sheenColor = new Color().copy(options.sheenColor ?? Color.BLACK);
+    this.sheenRoughness = clamp(options.sheenRoughness ?? 0.5, 0.04, 1);
+    this.iridescence = clamp(options.iridescence ?? 0, 0, 1);
+    this.iridescenceIor = clamp(options.iridescenceIor ?? 1.3, 1.0, 2.5);
+    this.anisotropy = clamp(options.anisotropy ?? 0, 0, 1);
+    this.anisotropyRotation = options.anisotropyRotation ?? 0;
   }
 
   public get isTerrainSplat(): boolean {
@@ -323,8 +229,17 @@ export class Material {
     );
   }
 
+  public get isShadowOnly(): boolean {
+    return this.shadingModel === 'shadow-only';
+  }
+
   public get isRefractive(): boolean {
-    return this.transmission > 0.001 && !this.isDistortion && !this.isWater;
+    return this.transmission > 0.001 && !this.isDistortion && !this.isWater && !this.isShadowOnly;
+  }
+
+  /** Deep-clone material properties (retaining opaque GPU texture handles) with optional overrides (ADR-0099). */
+  public clone(idOrOverrides?: string | Partial<MaterialOptions>): Material {
+    return new Material(buildClonedMaterialOptions(this, idOrOverrides));
   }
 
   public getPipelineState(): RenderPipelineState {
@@ -335,6 +250,22 @@ export class Material {
       cullMode: this.cullMode,
       blend: this.alphaMode === 'blend',
       blendMode: this.blendMode,
+      ...(this.polygonOffsetFactor !== 0 || this.polygonOffsetUnits !== 0
+        ? {
+            polygonOffsetFactor: this.polygonOffsetFactor,
+            polygonOffsetUnits: this.polygonOffsetUnits,
+          }
+        : {}),
+      ...(this.alphaToCoverage ? { alphaToCoverage: true } : {}),
     };
   }
+}
+
+/** Create a transparent shadow-receiving catcher material (e.g. studio backdrop floor, ADR-0099). */
+export function createShadowMaterial(
+  id: string,
+  opacity: number = 0.45,
+  color: ColorLike = { r: 0, g: 0, b: 0, a: 1 },
+): Material {
+  return new Material(buildShadowMaterialOptions(id, opacity, color));
 }

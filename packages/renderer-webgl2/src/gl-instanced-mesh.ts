@@ -13,12 +13,19 @@ import { type UniformUploadScratch, uploadDrawUniforms, uploadEnvIblUniforms } f
 import { getCachedUniformLocation } from './gl-utils';
 import { uploadParallaxUniforms } from './parallax-chunk';
 import { uploadStylizedUniforms } from './stylized-pbr-chunk';
-import { uploadShadowDissolveUniforms, uploadSurfaceFxUniforms } from './surface-fx-chunk';
+import {
+  uploadShadowDissolveUniforms,
+  uploadShadowMaskUniforms,
+  uploadSurfaceFxUniforms,
+} from './surface-fx-chunk';
 
 interface InstancedBatchGpu {
   buffer: WebGLBuffer;
   capacityFloats: number;
   lastVersion: number;
+  emissiveBuffer: WebGLBuffer | null;
+  emissiveCapacityFloats: number;
+  lastEmissiveVersion: number;
 }
 
 const INSTANCE_STRIDE_BYTES = MESH_INSTANCE_FLOATS * 4;
@@ -97,7 +104,9 @@ export class GlInstancedMeshRenderer {
       builtIn.fallbackCubemap,
     );
 
-    this.drawPrimInstanced(gl, prim, instBuf, batch.instanceCount, true);
+    const emBuf = this.ensureEmissiveBuffer(gl, batch);
+    gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasInstEmissive'), emBuf ? 1 : 0);
+    this.drawPrimInstanced(gl, prim, instBuf, batch.instanceCount, true, emBuf);
   }
 
   public drawShadow(
@@ -131,6 +140,7 @@ export class GlInstancedMeshRenderer {
       material: batch.material,
       environment: command.environment,
     });
+    uploadShadowMaskUniforms(gl, prog, batch.material, store.textures, builtIn.fallbackWhiteTex);
     gl.uniformMatrix4fv(
       getCachedUniformLocation(gl, prog, 'u_lightViewProjection'),
       false,
@@ -139,7 +149,7 @@ export class GlInstancedMeshRenderer {
 
     const disableCull = batch.material.cullMode === 'none';
     if (disableCull) gl.disable(gl.CULL_FACE);
-    this.drawPrimInstanced(gl, prim, instBuf, batch.instanceCount, false);
+    this.drawPrimInstanced(gl, prim, instBuf, batch.instanceCount, false, null);
     if (disableCull) gl.enable(gl.CULL_FACE);
   }
 
@@ -151,6 +161,7 @@ export class GlInstancedMeshRenderer {
     if (gl) {
       for (const entry of this.batches.values()) {
         gl.deleteBuffer(entry.buffer);
+        if (entry.emissiveBuffer) gl.deleteBuffer(entry.emissiveBuffer);
       }
     }
     this.batches.clear();
@@ -182,6 +193,9 @@ export class GlInstancedMeshRenderer {
         buffer: buf,
         capacityFloats: cap,
         lastVersion: batch.version ?? -1,
+        emissiveBuffer: null,
+        emissiveCapacityFloats: 0,
+        lastEmissiveVersion: -1,
       };
       this.batches.set(batch.id, entry);
       return buf;
@@ -208,6 +222,43 @@ export class GlInstancedMeshRenderer {
     return entry.buffer;
   }
 
+  private ensureEmissiveBuffer(
+    gl: WebGL2RenderingContext,
+    batch: InstancedMeshBatch,
+  ): WebGLBuffer | null {
+    const data = batch.emissiveData;
+    const req = batch.instanceCount * 4;
+    if (!data || req <= 0 || data.length < req) return null;
+    const entry = this.batches.get(batch.id);
+    if (!entry) return null;
+    const view = data.length === req ? data : data.subarray(0, req);
+    if (!entry.emissiveBuffer) {
+      const buf = gl.createBuffer();
+      if (!buf) return null;
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, view, gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      entry.emissiveBuffer = buf;
+      entry.emissiveCapacityFloats = req;
+      entry.lastEmissiveVersion = batch.version ?? -1;
+      return buf;
+    }
+    const needRealloc = entry.emissiveCapacityFloats < req;
+    const verChanged = batch.version === undefined || batch.version !== entry.lastEmissiveVersion;
+    if (needRealloc || verChanged) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, entry.emissiveBuffer);
+      if (needRealloc) {
+        entry.emissiveCapacityFloats = req;
+        gl.bufferData(gl.ARRAY_BUFFER, view, gl.DYNAMIC_DRAW);
+      } else {
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, view);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      if (batch.version !== undefined) entry.lastEmissiveVersion = batch.version;
+    }
+    return entry.emissiveBuffer;
+  }
+
   private drawPrimInstanced(
     gl: WebGL2RenderingContext,
     prim: {
@@ -221,6 +272,7 @@ export class GlInstancedMeshRenderer {
     instBuf: WebGLBuffer,
     instanceCount: number,
     bindColorAttr: boolean,
+    emissiveBuf: WebGLBuffer | null,
   ): void {
     gl.bindVertexArray(prim.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
@@ -230,6 +282,12 @@ export class GlInstancedMeshRenderer {
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, INSTANCE_STRIDE_BYTES, i * 16);
       gl.vertexAttribDivisor(loc, 1);
+    }
+    if (emissiveBuf && bindColorAttr) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, emissiveBuf);
+      gl.enableVertexAttribArray(13);
+      gl.vertexAttribPointer(13, 4, gl.FLOAT, false, 16, 0);
+      gl.vertexAttribDivisor(13, 1);
     }
 
     if (prim.ibo && prim.indexCount > 0) {
@@ -242,6 +300,10 @@ export class GlInstancedMeshRenderer {
       const loc = 7 + i;
       gl.vertexAttribDivisor(loc, 0);
       gl.disableVertexAttribArray(loc);
+    }
+    if (emissiveBuf && bindColorAttr) {
+      gl.vertexAttribDivisor(13, 0);
+      gl.disableVertexAttribArray(13);
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindVertexArray(null);

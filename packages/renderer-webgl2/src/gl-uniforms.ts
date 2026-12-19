@@ -146,9 +146,15 @@ export function uploadDrawUniforms(
 
   const baseTex = mat.baseColorTexture ? (textures.get(mat.baseColorTexture.id) ?? null) : null;
   bindTextureSlot(gl, prog, 0, 'u_baseColorMap', 'u_hasBaseColorMap', baseTex, fallbackWhite);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_baseColorIsSrgb'), baseTex?.isSrgb ? 1 : 0);
 
   const emissiveTex = mat.emissiveTexture ? (textures.get(mat.emissiveTexture.id) ?? null) : null;
   bindTextureSlot(gl, prog, 4, 'u_emissiveMap', 'u_hasEmissiveMap', emissiveTex, fallbackWhite);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_emissiveIsSrgb'), emissiveTex?.isSrgb ? 1 : 0);
+  gl.uniform1i(
+    getCachedUniformLocation(gl, prog, 'u_isShadowOnly'),
+    mat.shadingModel === 'shadow-only' ? 1 : 0,
+  );
 
   gl.uniform1i(
     getCachedUniformLocation(gl, prog, 'u_applyOutputEncoding'),

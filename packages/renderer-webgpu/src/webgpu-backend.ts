@@ -1,4 +1,3 @@
-import { PassTimer } from './pass-timer';
 import { type CapabilityRegistry, EngineError, type ViewportMetrics } from '@ure/core';
 import type {
   ClearOptions,
@@ -32,23 +31,24 @@ import type {
   TextureDesc,
   TextureHandle,
 } from '@ure/renderer-core';
-import {
-  type GpuCanvasContextLike,
-  GPU_TEXTURE_USAGE,
-  type GpuDeviceLike,
-  type GpuRenderPassEncoderLike,
-  type GpuShaderModuleLike,
+import type {
+  GpuCanvasContextLike,
+  GpuDeviceLike,
+  GpuRenderPassEncoderLike,
+  GpuShaderModuleLike,
+  WebGpuPostSceneHook,
 } from './gpu-types';
-import { MainFrame } from './main-frame';
-import { BillboardPass } from './billboard-pass';
-import { VertexStreams } from './vertex-streams';
+import type { MainFrame } from './main-frame';
+import type { BillboardPass } from './billboard-pass';
+import type { VertexStreams } from './vertex-streams';
 import { PostPass } from './post-pass';
-import { SkyPass } from './sky-pass';
-import { ShadowPass } from './shadow-pass';
-import { MeshPass } from './mesh-pass';
-import { DebugLines } from './debug-lines';
+import type { SkyPass } from './sky-pass';
+import type { ShadowPass } from './shadow-pass';
+import type { MeshPass } from './mesh-pass';
+import type { DebugLines } from './debug-lines';
+import type { PassTimer } from './pass-timer';
+import { initWebGpuBackendSubsystems, invokePostSceneHook } from './webgpu-passes';
 import { WebGpuResourceStore, type WebGpuFramebufferRecord } from './webgpu-resources';
-import { WGSL_DEBUG_LINE_SHADER, WGSL_PBR_SHADER, WGSL_SHADOW_DEPTH_SHADER } from './wgsl-shaders';
 
 export interface WebGPUBackendOptions {
   readonly device: GpuDeviceLike;
@@ -87,6 +87,7 @@ export class WebGPUBackend implements IRenderBackend {
 
   private readonly lostListeners = new Set<() => void>();
   private readonly restoredListeners = new Set<() => void>();
+  private postSceneHook: WebGpuPostSceneHook | null = null;
   private _contextLost = false;
   private disposed = false;
 
@@ -113,40 +114,25 @@ export class WebGPUBackend implements IRenderBackend {
     this.prepareDevice(this.requireDevice());
   }
   private prepareDevice(device: GpuDeviceLike): void {
-    this.context?.configure({
+    const sub = initWebGpuBackendSubsystems(
       device,
-      format: this.format,
-      usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.TEXTURE_BINDING,
-      alphaMode: 'opaque',
-    });
-    this.timer = PassTimer.create(device);
-    this.capabilities?.registerBackend(this.backendId, {
-      instancing: true,
-      gpuTiming: this.timer !== null,
-      maxTextureSize: device.limits.maxTextureDimension2D ?? 8192,
-      maxColorAttachments: device.limits.maxColorAttachments ?? 8,
-      maxVertexAttribs: device.limits.maxVertexAttributes ?? 16,
-      shadingLanguage: 'wgsl',
-      clipDepth: this.clipDepth,
-    });
-    this.frame = new MainFrame(device, this.context, this.store, this.timer);
-    this.particles = new BillboardPass(device, this.store, this.frame);
+      this.context,
+      this.format,
+      this.backendId,
+      this.clipDepth,
+      this.store,
+      this.capabilities,
+    );
+    this.timer = sub.timer;
+    this.frame = sub.frame;
+    this.particles = sub.particles;
+    this.sky = sub.sky;
+    this.lines = sub.lines;
+    this.streams = sub.streams;
+    this.meshPass = sub.meshPass;
+    this.shadows = sub.shadows;
     this.shaderModules.length = 0;
-    const shader = device.createShaderModule({
-      label: 'ure.wgsl.debug-lines',
-      code: WGSL_DEBUG_LINE_SHADER,
-    });
-    this.sky = new SkyPass(device);
-    this.lines = new DebugLines(device, shader);
-    const meshShader = device.createShaderModule({ label: 'ure.wgsl.pbr', code: WGSL_PBR_SHADER });
-    this.streams = new VertexStreams(device);
-    this.meshPass = new MeshPass(device, meshShader, this.store, this.streams);
-    const shadow = device.createShaderModule({
-      label: 'ure.wgsl.shadow',
-      code: WGSL_SHADOW_DEPTH_SHADER,
-    });
-    this.shadows = new ShadowPass(device, shadow, this.store, this.streams, this.timer);
-    this.shaderModules.push(meshShader, shadow, shader);
+    this.shaderModules.push(...sub.shaderModules);
     if (device.lost) {
       void device.lost.then(() => {
         if (!this.disposed && device === this.device) this.simulateDeviceLost();
@@ -240,17 +226,18 @@ export class WebGPUBackend implements IRenderBackend {
       viewport.physicalWidth,
       viewport.physicalHeight,
       clear,
-      fbo?.surfaceView ?? null,
+      fbo,
     );
   }
   private selectTarget(target: WebGpuFramebufferRecord | null | undefined, reset: boolean) {
     const format = target ? 'rgba16float' : this.format;
     const depth = target ? !!target.depthView : !!this.store.getBackbufferDepth();
     const mrt = !!target?.surfaceView;
-    this.meshPass?.setTarget(format, depth, mrt, reset);
-    this.sky?.begin(format, depth, mrt);
-    this.lines?.begin(format, depth, mrt, reset);
-    this.particles?.begin(format, depth, mrt, reset);
+    const s: 1 | 4 = target?.sampleCount ?? 1;
+    this.meshPass?.setTarget(format, depth, mrt, reset, s);
+    this.sky?.begin(format, depth, mrt, s);
+    this.lines?.begin(format, depth, mrt, reset, s);
+    this.particles?.begin(format, depth, mrt, reset, s);
   }
   public bindFramebuffer(target: FramebufferHandle | null): void {
     const nextId = target ? target.id : null;
@@ -324,9 +311,12 @@ export class WebGPUBackend implements IRenderBackend {
     taa?: PostProcessTaaInput | null,
   ): void {
     if (!this.device || this._contextLost || !this.context) return;
-    this.finishMainPass();
     const source = this.store.framebuffers.get(sourceTarget.id);
     if (!source) return;
+    if (invokePostSceneHook(this.postSceneHook, this.activePass, source))
+      this.submittedInstancedCalls++;
+    this.frame?.resolveDepth(source);
+    this.finishMainPass();
     this.post ??= new PostPass(this.device, this.format, this.store, this.timer);
     this.renderTargetSwitches += this.post.draw(
       source.colorTexture,
@@ -406,6 +396,7 @@ export class WebGPUBackend implements IRenderBackend {
     this.resetInternalState();
     this.lostListeners.clear();
     this.restoredListeners.clear();
+    this.postSceneHook = null;
     this.device = null;
   }
 
@@ -419,9 +410,9 @@ export class WebGPUBackend implements IRenderBackend {
       this.shadows,
       this.meshPass,
       this.particles,
-    ]) {
+      this.frame,
+    ])
       part?.dispose();
-    }
     this.timer =
       this.post =
       this.sky =
@@ -436,6 +427,9 @@ export class WebGPUBackend implements IRenderBackend {
     this.boundFramebufferId = null;
   }
 
+  public setPostSceneRenderHook(hook: WebGpuPostSceneHook | null): void {
+    this.postSceneHook = hook;
+  }
   public getDevice(): GpuDeviceLike | null {
     return this._contextLost ? null : this.device;
   }

@@ -60,18 +60,48 @@ struct VertexOut {
   @location(2) uv: vec2f,
   @location(3) tint:vec4f,
   @location(4) localY:f32,
+  @location(5) emissive:vec4f,
+  @location(6) tangent:vec4f,
+  @location(7) uv1:vec2f,
+}
+override hasVertexColor:f32=0.0;
+override hasVertexTangent:f32=0.0;
+override hasVertexUv1:f32=0.0;
+fn transformTangent(m:mat3x3f,t:vec4f)->vec4f{
+  if(hasVertexTangent<=0.5){return vec4f(0);}
+  let raw=m*t.xyz;
+  let lenSq=dot(raw,raw);
+  let hand=select(1.0,-1.0,dot(m[0],cross(m[1],m[2]))<0.0);
+  return vec4f(select(vec3f(0),normalize(raw),lenSq>1e-8),t.w*hand);
 }
 
 @vertex fn vs_main(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f)->VertexOut {
   let world=foliageWorld(u.model,vec4f(position,1),u.wind);
-  return VertexOut(u.vp*world,world.xyz,normalize(u.normal*normal),uv*u.uvTransform.xy+u.uvTransform.zw,vec4f(1),position.y);
+  return VertexOut(u.vp*world,world.xyz,normalize(u.normal*normal),uv*u.uvTransform.xy+u.uvTransform.zw,vec4f(1),position.y,vec4f(0),vec4f(0),uv);
+}
+@vertex fn vs_main_ext(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,@location(3) tangent:vec4f,@location(4) color:vec4f,@location(12) uv1:vec2f)->VertexOut {
+  let world=foliageWorld(u.model,vec4f(position,1),u.wind);
+  let m=mat3x3f(u.model[0].xyz,u.model[1].xyz,u.model[2].xyz);
+  let tint=select(vec4f(1),color,hasVertexColor>0.5);
+  let outUv1=select(uv,uv1,hasVertexUv1>0.5);
+  return VertexOut(u.vp*world,world.xyz,normalize(u.normal*normal),uv*u.uvTransform.xy+u.uvTransform.zw,tint,position.y,vec4f(0),transformTangent(m,tangent),outUv1);
 }
 @vertex fn vs_skinned(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,s:Skin)->VertexOut{
   let skin=skinMatrix(s);
   let local=skin*vec4f(position,1);
   let world=foliageWorld(u.model,local,u.wind);
   let n=u.normal*(skin*vec4f(normal,0)).xyz;
-  return VertexOut(u.vp*world,world.xyz,normalize(n),uv*u.uvTransform.xy+u.uvTransform.zw,vec4f(1),local.y);
+  return VertexOut(u.vp*world,world.xyz,normalize(n),uv*u.uvTransform.xy+u.uvTransform.zw,vec4f(1),local.y,vec4f(0),vec4f(0),uv);
+}
+@vertex fn vs_skinned_ext(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,@location(3) tangent:vec4f,@location(4) color:vec4f,@location(12) uv1:vec2f,s:Skin)->VertexOut{
+  let skin=skinMatrix(s);
+  let local=skin*vec4f(position,1);
+  let world=foliageWorld(u.model,local,u.wind);
+  let n=u.normal*(skin*vec4f(normal,0)).xyz;
+  let m=mat3x3f(u.model[0].xyz,u.model[1].xyz,u.model[2].xyz)*mat3x3f(skin[0].xyz,skin[1].xyz,skin[2].xyz);
+  let tint=select(vec4f(1),color,hasVertexColor>0.5);
+  let outUv1=select(uv,uv1,hasVertexUv1>0.5);
+  return VertexOut(u.vp*world,world.xyz,normalize(n),uv*u.uvTransform.xy+u.uvTransform.zw,tint,local.y,vec4f(0),transformTangent(m,tangent),outUv1);
 }
 // G007: exact inverse-transpose 3x3 normal matrix with identity fallback for singular matrices.
 fn normalMatrixFromMat3(m:mat3x3f)->mat3x3f{
@@ -83,11 +113,33 @@ fn normalMatrixFromMat3(m:mat3x3f)->mat3x3f{
   let inv=1.0/det;
   return mat3x3f(c0*inv,c1*inv,c2*inv);
 }
-@vertex fn vs_instanced(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,i:Instance)->VertexOut{
+fn buildInstancedOut(position:vec3f,normal:vec3f,uv:vec2f,i:Instance,emissive:vec4f)->VertexOut{
   let world=foliageWorld(instanceModel(i),vec4f(position,1),u.wind);
   let m=mat3x3f(i.a.xyz,i.b.xyz,i.c.xyz);
   let n=normalize(normalMatrixFromMat3(m)*normal);
-  return VertexOut(u.vp*world,world.xyz,n,uv*u.uvTransform.xy+u.uvTransform.zw,i.tint,position.y);
+  return VertexOut(u.vp*world,world.xyz,n,uv*u.uvTransform.xy+u.uvTransform.zw,i.tint,position.y,emissive,vec4f(0),uv);
+}
+@vertex fn vs_instanced(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,i:Instance)->VertexOut{
+  return buildInstancedOut(position,normal,uv,i,vec4f(0));
+}
+@vertex fn vs_instanced_emissive(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,i:Instance,em:InstanceEmissive)->VertexOut{
+  return buildInstancedOut(position,normal,uv,i,em.emissive);
+}
+@vertex fn vs_instanced_ext(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,@location(3) tangent:vec4f,@location(4) color:vec4f,@location(12) uv1:vec2f,i:Instance)->VertexOut{
+  var o=buildInstancedOut(position,normal,uv,i,vec4f(0));
+  let m=mat3x3f(i.a.xyz,i.b.xyz,i.c.xyz);
+  o.tint=select(o.tint,o.tint*color,hasVertexColor>0.5);
+  o.tangent=transformTangent(m,tangent);
+  o.uv1=select(uv,uv1,hasVertexUv1>0.5);
+  return o;
+}
+@vertex fn vs_instanced_emissive_ext(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,@location(3) tangent:vec4f,@location(4) color:vec4f,@location(12) uv1:vec2f,i:Instance,em:InstanceEmissive)->VertexOut{
+  var o=buildInstancedOut(position,normal,uv,i,em.emissive);
+  let m=mat3x3f(i.a.xyz,i.b.xyz,i.c.xyz);
+  o.tint=select(o.tint,o.tint*color,hasVertexColor>0.5);
+  o.tangent=transformTangent(m,tangent);
+  o.uv1=select(uv,uv1,hasVertexUv1>0.5);
+  return o;
 }
 
 // G003: Heitz 2014 / glTF 2.0 height-correlated Smith GGX visibility V = G2 / (4*nv*nl).
@@ -253,6 +305,10 @@ fn shadeBasic(input:VertexOut,n:vec3f)->SurfaceOut{
 }
 fn shade_main(input:VertexOut,front:bool)->SurfaceOut{
   let n=normalize(select(-input.normal,input.normal,front));
+  if(u.emission.w==3.0){
+    let s=visibility(input.world,input.normal,max(dot(n,normalize(u.sun.xyz)),0.0));
+    return SurfaceOut(vec4f(u.base.rgb,(1.0-s)*u.base.a),neutralSurface);
+  }
   if(u.emission.w==2.0){return shadeBasic(input,n);}
   let hit=meshHit(input,n);
   return surface(input,n,hit.normal,hit);
@@ -266,7 +322,17 @@ fn shade_normal(input:VertexOut,front:bool)->SurfaceOut{
   // Only the sample position moves with parallax. Derivatives follow the continuous mesh UV.
   let dx=dpdx(input.uv);
   let dy=dpdy(input.uv);
-  let frame=cotangentFrame(hit.normal,dpdx(input.world),-dpdy(input.world),dx,-dy);
+  let dpx=dpdx(input.world);
+  let dpy=-dpdy(input.world);
+  var frame=cotangentFrame(hit.normal,dpx,dpy,dx,-dy);
+  if(dot(input.tangent.xyz,input.tangent.xyz)>0.25){
+    let ortho=input.tangent.xyz-hit.normal*dot(hit.normal,input.tangent.xyz);
+    if(dot(ortho,ortho)>1e-8){
+      let t=normalize(ortho);
+      let b=cross(hit.normal,t)*select(-1.0,1.0,input.tangent.w>=0.0);
+      frame=mat3x3f(t,b,hit.normal);
+    }
+  }
   let mapN=textureSampleGrad(normalMap,normalSampler,hit.uv,dx,dy).xyz*2.0-1.0;
   var n=hit.normal;
   if(any(frame[0]!=vec3f(0)) || any(frame[1]!=vec3f(0))){
@@ -291,7 +357,9 @@ fn surface(input:VertexOut,geom:vec3f,n:vec3f,hit:MeshHit)->SurfaceOut{
     occ=textureSample(aoMap,aoSampler,hit.uv).r;
   }
   let ao=hit.ao*mix(1.0,occ,u.params.z);
-  var emissive=u.emission.rgb*srgbToLinear(textureSample(emissionMap,emissionSampler,hit.uv).rgb);
+  let emSample=textureSample(emissionMap,emissionSampler,hit.uv).rgb;
+  let emLin=select(srgbToLinear(emSample),emSample,(u32(u.transition.w)&64u)!=0u);
+  var emissive=u.emission.rgb*emLin+input.emissive.rgb*input.emissive.a;
   if((u32(u.transition.w)&8u)!=0u){
     let distanceToEdge=dissolveDistance(input.world,u.dissolve.xy);
     if(distanceToEdge<0.0){discard;}

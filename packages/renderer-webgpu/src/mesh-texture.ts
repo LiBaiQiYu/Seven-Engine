@@ -22,6 +22,7 @@ export class MeshTexture {
   public readonly texture: GpuTextureLike;
   public readonly view: GpuTextureViewLike;
   public readonly sampler: object;
+  public readonly isSrgb: boolean;
   private readonly rgba: Uint8Array | null;
   private readonly depth: boolean;
   private readonly halfFloat: boolean;
@@ -55,6 +56,7 @@ export class MeshTexture {
       );
     this.rgba = desc.format === 'rgb8' ? new Uint8Array(width * height * 4) : null;
     const effectiveGen = this.halfFloat || this.compressed ? null : generator;
+    this.isSrgb = desc.colorSpace === 'srgb' && !this.halfFloat && !this.compressed && !this.depth;
     const mipLevelCount = effectiveGen ? 1 + Math.floor(Math.log2(Math.max(width, height))) : 1;
     const trilinear =
       effectiveGen && (!desc.minFilter || desc.minFilter === 'linear-mipmap-linear');
@@ -64,7 +66,9 @@ export class MeshTexture {
         ? 'depth24plus'
         : this.halfFloat
           ? 'rgba16float'
-          : 'rgba8unorm';
+          : this.isSrgb
+            ? 'rgba8unorm-srgb'
+            : 'rgba8unorm';
     this.texture = device.createTexture({
       mipLevelCount,
       label: desc.id,
@@ -79,6 +83,13 @@ export class MeshTexture {
     try {
       this.view = this.texture.createView();
       this.regenerate = effectiveGen?.bind(this.texture, mipLevelCount);
+      const anisotropy =
+        trilinear &&
+        desc.maxAnisotropy !== undefined &&
+        desc.maxAnisotropy > 1 &&
+        desc.magFilter !== 'nearest'
+          ? Math.max(1, Math.min(16, Math.round(desc.maxAnisotropy)))
+          : 1;
       this.sampler = device.createSampler({
         mipmapFilter: trilinear ? 'linear' : 'nearest',
         lodMaxClamp: trilinear ? mipLevelCount - 1 : 0,
@@ -86,6 +97,7 @@ export class MeshTexture {
         magFilter: desc.magFilter ?? 'linear',
         addressModeU: desc.wrapS === 'mirrored-repeat' ? 'mirror-repeat' : (desc.wrapS ?? 'repeat'),
         addressModeV: desc.wrapT === 'mirrored-repeat' ? 'mirror-repeat' : (desc.wrapT ?? 'repeat'),
+        ...(anisotropy > 1 ? { maxAnisotropy: anisotropy } : {}),
       });
       if (desc.data) this.upload(device, desc.data);
     } catch (error) {
@@ -99,7 +111,8 @@ export class MeshTexture {
     const { width, height } = this.texture;
     if (this.compressed) {
       const expected = compressedTextureByteLength(this.compressed, width, height);
-      if (data.byteLength !== expected) throw new RangeError('Compressed texture data size mismatch');
+      if (data.byteLength !== expected)
+        throw new RangeError('Compressed texture data size mismatch');
       const blocksX = Math.ceil(width / 4);
       const blocksY = Math.ceil(height / 4);
       device.queue.writeTexture(

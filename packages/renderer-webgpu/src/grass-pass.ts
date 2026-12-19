@@ -92,6 +92,7 @@ export class GrassPass {
     format: string,
     depth: boolean,
     mrt: boolean,
+    samples: 1 | 4 = 1,
   ) {
     const { batch, environment: env } = cmd;
     const layout = this.store.meshes.get(batch.bladeMesh.id)?.primitives[0]?.layout;
@@ -107,6 +108,8 @@ export class GrassPass {
       false,
       false,
       mrt,
+      false,
+      samples,
     );
     const map =
       env.shadows.enabled && cmd.shadowMap && cmd.lightViewProjection

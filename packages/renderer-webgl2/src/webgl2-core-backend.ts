@@ -289,7 +289,7 @@ export class WebGL2CoreBackend implements ICoreRenderBackend {
     }
     const rec = this.framebuffers.get(target.id);
     if (rec) {
-      this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, rec.framebuffer);
+      this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, rec.msaaFramebuffer ?? rec.framebuffer);
       this.gl.viewport(0, 0, rec.width, rec.height);
     }
   }

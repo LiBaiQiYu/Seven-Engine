@@ -17,6 +17,8 @@ export interface TransientTargetSpec {
   readonly depthAttachment?: boolean | undefined;
   readonly depthTexture?: boolean | undefined;
   readonly generateColorMipmaps?: boolean | undefined;
+  /** Optional MSAA sample count (`1` default, `4` for multisampled targets, ADR-0100). */
+  readonly sampleCount?: 1 | 4 | undefined;
   /** Optional debug label prefix (does not affect pooling bucket compatibility). */
   readonly label?: string | undefined;
 }
@@ -47,15 +49,19 @@ function makeTargetKey(spec: TransientTargetSpec): string {
   const depth = spec.depthAttachment !== false ? 1 : 0;
   const depthTex = spec.depthTexture ? 1 : 0;
   const mips = spec.generateColorMipmaps ? 1 : 0;
-  return `${w}x${h}:c${colors}:d${depth}:dt${depthTex}:m${mips}`;
+  const samples = (spec.sampleCount ?? 1) >= 4 ? 4 : 1;
+  return `${w}x${h}:c${colors}:d${depth}:dt${depthTex}:m${mips}:s${samples}`;
 }
 
 function estimateTargetBytes(desc: FramebufferDesc): number {
   const colors = Math.max(1, desc.colorAttachments ?? 1);
   const mipFactor = desc.generateColorMipmaps ? 1.334 : 1.0;
+  const samples = (desc.sampleCount ?? 1) >= 4 ? 4 : 1;
+  const sampleFactor = samples > 1 ? samples + 1 : 1;
   // Estimate RGBA16F HDR color attachments (8 Bpp) + optional DEPTH24 (4 Bpp)
-  const colorBytes = Math.round(desc.width * desc.height * colors * 8 * mipFactor);
-  const depthBytes = desc.depthAttachment !== false ? desc.width * desc.height * 4 : 0;
+  const colorBytes = Math.round(desc.width * desc.height * colors * 8 * mipFactor * sampleFactor);
+  const depthBytes =
+    desc.depthAttachment !== false ? desc.width * desc.height * 4 * sampleFactor : 0;
   return colorBytes + depthBytes;
 }
 
@@ -114,6 +120,7 @@ export class TransientRenderTargetPool {
       depthAttachment: spec.depthAttachment ?? false,
       depthTexture: spec.depthTexture ?? false,
       generateColorMipmaps: spec.generateColorMipmaps ?? false,
+      sampleCount: (spec.sampleCount ?? 1) >= 4 ? 4 : 1,
     };
     const handle = this.backend.createFramebuffer(desc);
     const entry: PooledTargetEntry = {
@@ -201,6 +208,7 @@ export function computeTrackerMemoryBytes(
   sceneCopyHasMipmaps: boolean,
   distortionTarget: FramebufferHandle | null,
   poolBytes: number,
+  sceneTargetSampleCount: number = 1,
 ): { readonly geometryBytes: number; readonly textureBytes: number } {
   let geometryBytes = 0;
   for (const desc of meshes) {
@@ -221,7 +229,9 @@ export function computeTrackerMemoryBytes(
   }
   if (shadowMap) textureBytes += shadowMap.resolution * shadowMap.resolution * 4;
   if (sceneTarget) {
-    textureBytes += sceneTarget.width * sceneTarget.height * (sceneColorAttachments * 8 + 4);
+    const sampleFactor = sceneTargetSampleCount > 1 ? sceneTargetSampleCount + 1 : 1;
+    textureBytes +=
+      sceneTarget.width * sceneTarget.height * (sceneColorAttachments * 8 + 4) * sampleFactor;
   }
   if (sceneCopy) {
     const colorBpp = sceneCopyHasMipmaps ? 10.67 : 8;

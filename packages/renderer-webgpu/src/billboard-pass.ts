@@ -58,8 +58,10 @@ export class BillboardPass {
     private readonly frame?: MainFrame,
   ) {}
   private mrt = false;
-  public begin(format: string, depth: boolean, mrt: boolean, reset: boolean) {
+  private samples: 1 | 4 = 1;
+  public begin(format: string, depth: boolean, mrt: boolean, reset: boolean, samples: 1 | 4 = 1) {
     this.mrt = mrt;
+    this.samples = samples;
     if (reset) {
       this.cursor = 0;
       this.halfRes?.resetFrame();
@@ -77,8 +79,10 @@ export class BillboardPass {
     depth: boolean,
     mrt: boolean,
     alphaTransmittance: boolean,
+    samples: 1 | 4,
   ) {
     const key =
+      (samples > 1 ? 1024 : 0) +
       (alphaTransmittance ? 512 : 0) +
       lean * 128 +
       (aligned ? 64 : 0) +
@@ -167,6 +171,7 @@ export class BillboardPass {
             },
           }
         : {}),
+      ...(samples > 1 ? { multisample: { count: samples } } : {}),
     });
     cache.set(key, pipeline);
     return pipeline;
@@ -177,7 +182,9 @@ export class BillboardPass {
   ) {
     if (isBillboardCmd(cmd) && cmd.batch.halfRes && this.frame) {
       this.halfRes ??= new HalfResParticles(this.device);
-      if (this.halfRes.draw(this.frame, this, cmd, this.format, this.depth, this.mrt)) {
+      if (
+        this.halfRes.draw(this.frame, this, cmd, this.format, this.depth, this.mrt, this.samples)
+      ) {
         return true;
       }
     }
@@ -212,6 +219,7 @@ export class BillboardPass {
     const hasDepth = targetOverride ? targetOverride.depth : this.depth;
     const hasMrt = targetOverride ? targetOverride.mrt : this.mrt;
     const alphaTrans = targetOverride ? targetOverride.alphaTransmittance : false;
+    const samples: 1 | 4 = targetOverride ? 1 : this.samples;
     const pipeline = this.resolve(
       batch.blendMode,
       ribbon,
@@ -222,6 +230,7 @@ export class BillboardPass {
       hasDepth,
       hasMrt,
       alphaTrans,
+      samples,
     );
     const texture = ribbon
       ? null

@@ -15,6 +15,7 @@ uniform mat3 u_normalMatrix;
 uniform mat4 u_viewProj;
 uniform mat4 u_lightViewProj;
 uniform float u_shadowNormalBias;
+uniform vec4 u_uvTransform;
 
 out vec3 v_worldPos;
 out vec3 v_worldNormal;
@@ -25,7 +26,7 @@ void main() {
   vec4 worldPos = u_model * vec4(a_position, 1.0);
   v_worldPos = worldPos.xyz;
   v_worldNormal = normalize(u_normalMatrix * a_normal);
-  v_uv = a_uv;
+  v_uv = a_uv * u_uvTransform.xy + u_uvTransform.zw;
   v_shadowCoord = u_lightViewProj * vec4(worldPos.xyz + v_worldNormal * u_shadowNormalBias, 1.0);
   gl_Position = u_viewProj * worldPos;
   gl_PointSize = 4.0;

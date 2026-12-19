@@ -27,6 +27,7 @@ struct CoreUniforms {
   outputParams : vec4<f32>,   // x=applyOutputEncoding, y=toneMappingMode, z=exposure, w=gamma
   envParams : vec4<f32>,      // x=hasEnvMap, y=envMaxMip, z=envRotation, w=multiScatter
   irradianceSh : array<vec4<f32>, 9>, // rgb=SH coeff, [0].w=hasIrradianceSh
+  uvTransform : vec4<f32>,            // xy=scale, zw=offset
 };
 
 @group(0) @binding(0) var<uniform> u : CoreUniforms;
@@ -64,7 +65,7 @@ fn vs_main(input : VertexIn) -> VertexOut {
   out.clipPos = u.viewProj * wp;
   out.worldPos = wp.xyz;
   out.worldNormal = wn;
-  out.uv = input.uv;
+  out.uv = input.uv * u.uvTransform.xy + u.uvTransform.zw;
   out.shadowCoord = u.lightViewProj * vec4<f32>(wp.xyz + wn * u.cameraShadow.w, 1.0);
   return out;
 }

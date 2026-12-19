@@ -84,7 +84,14 @@ export function packMeshUniforms(
     m.occlusionStrength,
     m.alphaMode === 'mask' ? m.alphaCutoff : 0,
   );
-  vector(dst, 72, e.r, e.g, e.b, basic ? 2 : m.shadingModel === 'unlit' ? 1 : 0);
+  vector(
+    dst,
+    72,
+    e.r,
+    e.g,
+    e.b,
+    basic ? 2 : m.shadingModel === 'unlit' ? 1 : m.shadingModel === 'shadow-only' ? 3 : 0,
+  );
 }
 export function packSceneUniforms(
   dst: Float32Array,

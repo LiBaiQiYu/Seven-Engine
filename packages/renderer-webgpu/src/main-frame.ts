@@ -8,8 +8,9 @@ import type {
   GpuTextureLike,
   GpuTextureViewLike,
 } from './gpu-types';
+import { DepthResolvePass } from './depth-resolve';
 import { Mipmaps } from './mipmaps';
-import type { WebGpuResourceStore } from './webgpu-resources';
+import type { WebGpuFramebufferRecord, WebGpuResourceStore } from './webgpu-resources';
 
 interface Blit {
   source: GpuTextureLike;
@@ -48,15 +49,21 @@ export class MainFrame {
     this.current?.end();
     this.current = null;
     this.color =
-      record?.levels === 1
+      record?.msaaColorView ??
+      (record?.levels === 1
         ? record.colorView
-        : color.createView({ baseMipLevel: 0, mipLevelCount: 1 });
-    this.surface = record?.surfaceView ?? null;
+        : color.createView({ baseMipLevel: 0, mipLevelCount: 1 }));
+    this.colorResolve = record?.msaaColorView ? record.colorView : null;
+    this.surface = record?.msaaSurfaceView ?? record?.surfaceView ?? null;
+    this.surfaceResolve = record?.msaaSurfaceView ? record.surfaceView : null;
     this.emissionTarget = target?.id === '__ure_distortion_target__';
     this.depthTex = record ? record.depthTexture : this.store.getBackbufferDepth();
     this.depth = record
-      ? record.depthView
+      ? (record.msaaDepthView ?? record.depthView)
       : (this.store.getBackbufferDepth()?.createView() ?? null);
+    this.msaaDepth = record?.msaaDepthView ?? null;
+    this.resolvedDepth = record?.msaaDepthView ? record.depthView : null;
+    this.depthDirty = Boolean(this.msaaDepth);
     this.width = color.width;
     this.height = color.height;
   }
@@ -68,8 +75,14 @@ export class MainFrame {
   private encoder: GpuCommandEncoderLike | null = null;
   private emissionTarget = false;
   private surface: GpuTextureViewLike | null = null;
+  private surfaceResolve: GpuTextureViewLike | null = null;
   private color: GpuTextureViewLike | null = null;
+  private colorResolve: GpuTextureViewLike | null = null;
   private depth: GpuTextureViewLike | null = null;
+  private msaaDepth: GpuTextureViewLike | null = null;
+  private resolvedDepth: GpuTextureViewLike | null = null;
+  private depthDirty = false;
+  private depthResolver?: DepthResolvePass;
   private depthTex: GpuTextureLike | null = null;
   private blitter?: Mipmaps;
   private readonly blits = new Map<number, Blit>();
@@ -87,26 +100,65 @@ export class MainFrame {
     width: number,
     height: number,
     clear: ClearOptions,
-    surface: GpuTextureViewLike | null,
+    target: WebGpuFramebufferRecord | null | undefined,
   ) {
-    this.surface = surface;
+    this.surface = target?.msaaSurfaceView ?? target?.surfaceView ?? null;
+    this.surfaceResolve = target?.msaaSurfaceView ? target.surfaceView : null;
     this.emissionTarget = false;
-    this.color = color.createView({ baseMipLevel: 0, mipLevelCount: 1 });
+    this.color = target?.msaaColorView ?? color.createView({ baseMipLevel: 0, mipLevelCount: 1 });
+    this.colorResolve = target?.msaaColorView ? target.colorView : null;
     this.depthTex = depth;
-    this.depth = depth?.createView() ?? null;
+    this.depth = target?.msaaDepthView ?? depth?.createView() ?? null;
+    this.msaaDepth = target?.msaaDepthView ?? null;
+    this.resolvedDepth = target?.msaaDepthView ? target.depthView : null;
+    this.depthDirty = Boolean(this.msaaDepth);
     this.width = width;
     this.height = height;
     const raw = this.device.createCommandEncoder({ label: 'ure.main-frame' });
     this.encoder = this.timer?.wrap('main-frame', raw) ?? raw;
     this.open(clear);
   }
+  public resolveCurrentDepth(): void {
+    if (!this.encoder || !this.depthDirty || !this.msaaDepth || !this.resolvedDepth) return;
+    this.current?.end();
+    this.current = null;
+    (this.depthResolver ??= new DepthResolvePass(this.device)).encode(
+      this.encoder,
+      this.msaaDepth,
+      this.resolvedDepth,
+      this.width,
+      this.height,
+    );
+    this.depthDirty = false;
+  }
+  public resolveDepth(source: WebGpuFramebufferRecord): void {
+    if (!source.msaaDepthView || !source.depthView) return;
+    if (this.encoder && this.msaaDepth === source.msaaDepthView && !this.depthDirty) return;
+    const ownEncoder = !this.encoder;
+    if (!ownEncoder) {
+      this.current?.end();
+      this.current = null;
+    }
+    const enc = this.encoder ?? this.device.createCommandEncoder({ label: 'ure.depth-resolve' });
+    (this.depthResolver ??= new DepthResolvePass(this.device)).encode(
+      enc,
+      source.msaaDepthView,
+      source.depthView,
+      source.width,
+      source.height,
+    );
+    if (this.msaaDepth === source.msaaDepthView) this.depthDirty = false;
+    if (ownEncoder) this.device.queue.submit([enc.finish()]);
+  }
   private open(clear?: ClearOptions) {
     if (!this.encoder || !this.color) return;
+    if (this.msaaDepth) this.depthDirty = true;
     const c = clear?.color;
     this.current = this.encoder.beginRenderPass({
       colorAttachments: [
         {
           view: this.color,
+          ...(this.colorResolve ? { resolveTarget: this.colorResolve } : {}),
           clearValue: { r: c?.r ?? 0, g: c?.g ?? 0, b: c?.b ?? 0, a: c?.a ?? 1 },
           loadOp: clear?.clearColor ? 'clear' : 'load',
           storeOp: 'store',
@@ -115,6 +167,7 @@ export class MainFrame {
           ? [
               {
                 view: this.surface,
+                ...(this.surfaceResolve ? { resolveTarget: this.surfaceResolve } : {}),
                 clearValue: this.emissionTarget
                   ? { r: 0, g: 0, b: 0, a: 0 }
                   : { r: 0.5, g: 0.5, b: 1, a: 0 },
@@ -174,6 +227,16 @@ export class MainFrame {
       }
       job.encode(enc);
     }
+    if (copyDepth && source?.msaaDepthView && source.depthView) {
+      (this.depthResolver ??= new DepthResolvePass(this.device)).encode(
+        enc,
+        source.msaaDepthView,
+        source.depthView,
+        source.width,
+        source.height,
+      );
+      if (this.msaaDepth === source.msaaDepthView) this.depthDirty = false;
+    }
     if (copyDepth && depth && target.depthTexture)
       enc.copyTextureToTexture(
         { texture: depth },
@@ -191,9 +254,17 @@ export class MainFrame {
     this.encoder = null;
     this.current = null;
     this.color = null;
+    this.colorResolve = null;
     this.surface = null;
+    this.surfaceResolve = null;
     this.depth = null;
+    this.msaaDepth = null;
+    this.resolvedDepth = null;
+    this.depthDirty = false;
     this.depthTex = null;
     return true;
+  }
+  public dispose() {
+    this.depthResolver?.dispose();
   }
 }

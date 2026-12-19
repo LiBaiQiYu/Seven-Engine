@@ -19,14 +19,18 @@ precision highp float;
 #define MAX_SKIN_JOINTS 48
 
 layout(location = 0) in vec3 a_position;
+layout(location = 2) in vec2 a_texcoord;
 layout(location = 5) in vec4 a_joints;
 layout(location = 6) in vec4 a_weights;
 
 uniform mat4 u_model;
 uniform mat4 u_lightViewProjection;
+uniform vec2 u_uvScale;
+uniform vec2 u_uvOffset;
 uniform int u_skinningEnabled;
 uniform mat4 u_jointMatrices[MAX_SKIN_JOINTS];
 out vec3 v_worldPos;
+out vec2 v_uv;
 ${FOLIAGE_WIND_VERTEX_CHUNK}
 void main() {
   vec4 localPos = vec4(a_position, 1.0);
@@ -44,6 +48,7 @@ void main() {
     worldPos.xyz += computeFoliageWindOffset(localPos.xyz, worldPos.xyz, u_model[3].xyz);
   }
   v_worldPos = worldPos.xyz;
+  v_uv = a_texcoord * u_uvScale + u_uvOffset;
   gl_PointSize = 1.0;
   gl_Position = u_lightViewProjection * worldPos;
 }
@@ -53,11 +58,20 @@ export const SHADOW_DEPTH_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 
 in vec3 v_worldPos;
+in vec2 v_uv;
 
+uniform float u_alphaCutoff;
+uniform float u_baseAlpha;
+uniform int u_hasBaseColorMap;
+uniform sampler2D u_baseColorMap;
 uniform float u_dissolveProgress;
 uniform float u_dissolveNoiseScale;
 ${DISSOLVE_NOISE_CHUNK}
 void main() {
+  if (u_alphaCutoff > 0.0) {
+    float a = u_baseAlpha * (u_hasBaseColorMap == 1 ? texture(u_baseColorMap, v_uv).a : 1.0);
+    if (a < u_alphaCutoff) discard;
+  }
   if (u_dissolveProgress > 0.001) {
     if (sfxFbm3(v_worldPos * u_dissolveNoiseScale) < u_dissolveProgress) discard;
   }

@@ -263,17 +263,22 @@ uniform int u_hasSurfaceTex;
 uniform vec3 u_sunDir;
 uniform float u_contactLength;
 uniform float u_contactIntensity;
+uniform float u_contactMaxDistance;
+uniform float u_contactThickness;
 
 ${LINEAR_DEPTH_CHUNK}
 ${OCT_NORMAL_CHUNK}
 
 float evaluateContactShadow(vec3 worldPos, vec3 N, float linZ, vec3 sunL) {
   float ndotl = dot(N, sunL);
-  if (ndotl <= 0.06 || linZ > 42.0) return 0.0;
-  float distFade = 1.0 - smoothstep(24.0, 42.0, linZ);
+  float maxDist = max(0.1, u_contactMaxDistance);
+  float baseThick = max(1e-4, u_contactThickness);
+  float scale = baseThick / 0.14;
+  if (ndotl <= 0.06 || linZ > maxDist) return 0.0;
+  float distFade = 1.0 - smoothstep(maxDist * (24.0 / 42.0), maxDist, linZ);
   float facingFade = smoothstep(0.06, 0.28, ndotl);
   float stepLen = u_contactLength / 10.0;
-  vec3 startPos = worldPos + vec3(0.0, 0.022, 0.0) + N * 0.015;
+  vec3 startPos = worldPos + vec3(0.0, 0.022 * scale, 0.0) + N * (0.015 * scale);
   float maxOcc = 0.0;
 
   for (int i = 1; i <= 10; i++) {
@@ -289,10 +294,12 @@ float evaluateContactShadow(vec3 worldPos, vec3 N, float linZ, vec3 sunL) {
     if (bufRaw >= 0.9998) continue;
     float bufLin = linearizeSceneDepth(bufRaw, u_cameraNearFar, u_isOrtho);
     float diff = rayLin - bufLin;
-    float thickness = 0.14 + linZ * 0.006;
-    if (diff > 0.014 && diff < thickness) {
+    float thickness = baseThick + linZ * 0.006;
+    float minDiff = 0.014 * scale;
+    float softDiff = 0.04 * scale;
+    if (diff > minDiff && diff < thickness) {
       float falloff = 1.0 - float(i) / 11.0;
-      float soft = smoothstep(0.014, 0.04, diff) * (1.0 - smoothstep(thickness * 0.55, thickness, diff));
+      float soft = smoothstep(minDiff, softDiff, diff) * (1.0 - smoothstep(thickness * 0.55, thickness, diff));
       maxOcc = max(maxOcc, falloff * soft);
     }
   }

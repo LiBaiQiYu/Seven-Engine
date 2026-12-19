@@ -10,6 +10,9 @@ struct Instance {
   @location(10) d:vec4f,
   @location(11) tint:vec4f,
 }
+struct InstanceEmissive {
+  @location(13) emissive:vec4f,
+}
 struct Skin {
   @location(5) joints:vec4f,
   @location(6) weights:vec4f,

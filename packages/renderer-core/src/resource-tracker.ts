@@ -14,17 +14,13 @@ import {
   meshToGpuMeshDesc,
 } from './handles';
 import type { FrameRenderStats, IRenderBackend } from './render-backend';
+import { ManagedRenderTargets } from './managed-targets';
 import {
   type TransientPoolStats,
   TransientRenderTargetPool,
   type TransientTargetSpec,
   computeTrackerMemoryBytes,
 } from './transient-target-pool';
-
-const SCENE_TARGET_ID = '__ure_scene_target__';
-const SCENE_COPY_TARGET_ID = '__ure_scene_copy__';
-const DISTORTION_TARGET_ID = '__ure_distortion_target__';
-const SHADOW_MAP_ID = '__ure_dir_shadow__';
 
 /**
  * Tracks uploaded GPU meshes, textures, framebuffers, and managed internal targets
@@ -41,19 +37,14 @@ export class RendererResourceTracker {
   private readonly framebufferDescriptors = new Map<string, FramebufferDesc>();
   private readonly framebufferHandles = new Map<string, FramebufferHandle>();
 
-  private shadowMapHandle: ShadowMapHandle | null = null;
-  private sceneTargetHandle: FramebufferHandle | null = null;
-  private sceneTargetColorAttachments = 1;
-  private sceneCopyTargetHandle: FramebufferHandle | null = null;
-  private sceneCopyHasDepthTexture = false;
-  private sceneCopyHasColorMipmaps = false;
-  private distortionTargetHandle: FramebufferHandle | null = null;
+  private readonly managed: ManagedRenderTargets;
   private readonly transientPool: TransientRenderTargetPool;
 
   public constructor(
     private readonly backend: IRenderBackend,
     private readonly stats: FrameRenderStats,
   ) {
+    this.managed = new ManagedRenderTargets(backend, () => this.recomputeMemoryStats());
     this.transientPool = new TransientRenderTargetPool(backend, 60);
   }
 
@@ -231,56 +222,16 @@ export class RendererResourceTracker {
   }
 
   public ensureShadowMap(resolution: number): ShadowMapHandle {
-    const desired = Math.max(128, Math.round(resolution));
-    if (this.shadowMapHandle && this.shadowMapHandle.resolution === desired) {
-      return this.shadowMapHandle;
-    }
-    if (this.shadowMapHandle) {
-      this.backend.destroyShadowMap(this.shadowMapHandle);
-      this.shadowMapHandle = null;
-    }
-    try {
-      this.shadowMapHandle = this.backend.createShadowMap(SHADOW_MAP_ID, desired);
-    } finally {
-      this.recomputeMemoryStats();
-    }
-    return this.shadowMapHandle;
+    return this.managed.ensureShadowMap(resolution);
   }
 
   public ensureSceneTarget(
     width: number,
     height: number,
     colorAttachments: number = 1,
+    sampleCount: 1 | 4 = 1,
   ): FramebufferHandle {
-    const w = Math.max(1, Math.round(width));
-    const h = Math.max(1, Math.round(height));
-    const attachments = Math.max(1, Math.min(2, Math.round(colorAttachments)));
-    if (
-      this.sceneTargetHandle &&
-      this.sceneTargetHandle.width === w &&
-      this.sceneTargetHandle.height === h &&
-      this.sceneTargetColorAttachments === attachments
-    ) {
-      return this.sceneTargetHandle;
-    }
-    if (this.sceneTargetHandle) {
-      this.backend.destroyFramebuffer(this.sceneTargetHandle);
-      this.sceneTargetHandle = null;
-    }
-    try {
-      this.sceneTargetHandle = this.backend.createFramebuffer({
-        id: SCENE_TARGET_ID,
-        width: w,
-        height: h,
-        colorAttachments: attachments,
-        depthAttachment: true,
-        depthTexture: true,
-      });
-      this.sceneTargetColorAttachments = attachments;
-    } finally {
-      this.recomputeMemoryStats();
-    }
-    return this.sceneTargetHandle;
+    return this.managed.ensureSceneTarget(width, height, colorAttachments, sampleCount);
   }
 
   public ensureSceneCopyTarget(
@@ -289,75 +240,15 @@ export class RendererResourceTracker {
     withDepthTexture: boolean,
     withColorMipmaps: boolean = false,
   ): FramebufferHandle {
-    const w = Math.max(1, Math.round(width));
-    const h = Math.max(1, Math.round(height));
-    if (
-      this.sceneCopyTargetHandle &&
-      this.sceneCopyTargetHandle.width === w &&
-      this.sceneCopyTargetHandle.height === h &&
-      this.sceneCopyHasDepthTexture === withDepthTexture &&
-      this.sceneCopyHasColorMipmaps === withColorMipmaps
-    ) {
-      return this.sceneCopyTargetHandle;
-    }
-    if (this.sceneCopyTargetHandle) {
-      this.backend.destroyFramebuffer(this.sceneCopyTargetHandle);
-      this.sceneCopyTargetHandle = null;
-    }
-    try {
-      this.sceneCopyTargetHandle = this.backend.createFramebuffer({
-        id: SCENE_COPY_TARGET_ID,
-        width: w,
-        height: h,
-        colorAttachments: 1,
-        depthAttachment: withDepthTexture,
-        depthTexture: withDepthTexture,
-        generateColorMipmaps: withColorMipmaps,
-      });
-      this.sceneCopyHasDepthTexture = withDepthTexture;
-      this.sceneCopyHasColorMipmaps = withColorMipmaps;
-    } finally {
-      this.recomputeMemoryStats();
-    }
-    return this.sceneCopyTargetHandle;
+    return this.managed.ensureSceneCopyTarget(width, height, withDepthTexture, withColorMipmaps);
   }
 
   public ensureDistortionTarget(width: number, height: number): FramebufferHandle {
-    const w = Math.max(2, Math.round(width));
-    const h = Math.max(2, Math.round(height));
-    if (
-      this.distortionTargetHandle &&
-      this.distortionTargetHandle.width === w &&
-      this.distortionTargetHandle.height === h
-    ) {
-      return this.distortionTargetHandle;
-    }
-    if (this.distortionTargetHandle) {
-      this.backend.destroyFramebuffer(this.distortionTargetHandle);
-      this.distortionTargetHandle = null;
-    }
-    try {
-      this.distortionTargetHandle = this.backend.createFramebuffer({
-        id: DISTORTION_TARGET_ID,
-        width: w,
-        height: h,
-        colorAttachments: 2,
-        depthAttachment: false,
-      });
-    } finally {
-      this.recomputeMemoryStats();
-    }
-    return this.distortionTargetHandle;
+    return this.managed.ensureDistortionTarget(width, height);
   }
 
   public handleContextLost(): void {
-    this.shadowMapHandle = null;
-    this.sceneTargetHandle = null;
-    this.sceneTargetColorAttachments = 1;
-    this.sceneCopyTargetHandle = null;
-    this.sceneCopyHasDepthTexture = false;
-    this.sceneCopyHasColorMipmaps = false;
-    this.distortionTargetHandle = null;
+    this.managed.handleContextLost();
     this.transientPool.handleContextLost();
     this.recomputeMemoryStats();
   }
@@ -380,24 +271,7 @@ export class RendererResourceTracker {
   }
 
   public disposeAll(): void {
-    if (this.shadowMapHandle) {
-      this.backend.destroyShadowMap(this.shadowMapHandle);
-      this.shadowMapHandle = null;
-    }
-    if (this.sceneTargetHandle) {
-      this.backend.destroyFramebuffer(this.sceneTargetHandle);
-      this.sceneTargetHandle = null;
-    }
-    if (this.sceneCopyTargetHandle) {
-      this.backend.destroyFramebuffer(this.sceneCopyTargetHandle);
-      this.sceneCopyTargetHandle = null;
-      this.sceneCopyHasDepthTexture = false;
-      this.sceneCopyHasColorMipmaps = false;
-    }
-    if (this.distortionTargetHandle) {
-      this.backend.destroyFramebuffer(this.distortionTargetHandle);
-      this.distortionTargetHandle = null;
-    }
+    this.managed.disposeAll();
     this.transientPool.disposeAll();
     for (const handle of this.meshHandles.values()) this.backend.destroyMesh(handle);
     for (const handle of this.textureHandles.values()) this.backend.destroyTexture(handle);
@@ -426,22 +300,18 @@ export class RendererResourceTracker {
       this.meshDescriptors.values(),
       this.textureDescriptors.values(),
       this.framebufferDescriptors.values(),
-      this.shadowMapHandle,
-      this.sceneTargetHandle,
-      this.sceneTargetColorAttachments,
-      this.sceneCopyTargetHandle,
-      this.sceneCopyHasDepthTexture,
-      this.sceneCopyHasColorMipmaps,
-      this.distortionTargetHandle,
+      this.managed.shadowMapHandle,
+      this.managed.sceneTargetHandle,
+      this.managed.sceneTargetColorAttachments,
+      this.managed.sceneCopyTargetHandle,
+      this.managed.sceneCopyHasDepthTexture,
+      this.managed.sceneCopyHasColorMipmaps,
+      this.managed.distortionTargetHandle,
       poolStats.estimatedMemoryBytes,
+      this.managed.sceneTargetSampleCount,
     );
-    const managedTargets =
-      (this.shadowMapHandle ? 1 : 0) +
-      (this.sceneTargetHandle ? 1 : 0) +
-      (this.sceneCopyTargetHandle ? 1 : 0) +
-      (this.distortionTargetHandle ? 1 : 0);
     this.stats.activeRenderTargets =
-      managedTargets + this.framebufferHandles.size + poolStats.totalTargets;
+      this.managed.activeCount + this.framebufferHandles.size + poolStats.totalTargets;
     this.stats.geometryMemoryBytes = mem.geometryBytes;
     this.stats.textureMemoryBytes = mem.textureBytes;
   }

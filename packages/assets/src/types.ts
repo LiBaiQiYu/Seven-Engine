@@ -99,6 +99,18 @@ export interface GltfMaterialAsset {
   readonly alphaMode: 'opaque' | 'mask' | 'blend';
   readonly alphaCutoff: number;
   readonly doubleSided: boolean;
+  readonly unlit?: boolean | undefined;
+  readonly emissiveStrength?: number | undefined;
+  readonly ior?: number | undefined;
+  readonly transmissionFactor?: number | undefined;
+  readonly sheenColorFactor?: readonly [number, number, number] | undefined;
+  readonly sheenRoughnessFactor?: number | undefined;
+  readonly iridescenceFactor?: number | undefined;
+  readonly iridescenceIor?: number | undefined;
+  readonly anisotropyStrength?: number | undefined;
+  readonly anisotropyRotation?: number | undefined;
+  readonly uvOffset?: readonly [number, number] | undefined;
+  readonly uvScale?: readonly [number, number] | undefined;
   readonly baseColorTextureIndex?: number | undefined;
   readonly normalTextureIndex?: number | undefined;
   readonly metallicRoughnessTextureIndex?: number | undefined;

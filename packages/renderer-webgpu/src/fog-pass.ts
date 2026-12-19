@@ -27,9 +27,11 @@ interface Targets {
   stages: Stage[];
 }
 
+const CONTACT_OFFSET = 140 + 16 * MAX_LOCAL_FOG_VOLUMES;
+
 export class FogPass {
   private readonly inverse = new InverseVP();
-  private readonly data = new Float32Array(140 + 16 * MAX_LOCAL_FOG_VOLUMES);
+  private readonly data = new Float32Array(CONTACT_OFFSET + 4);
   private readonly buffer;
   private readonly module;
   private readonly pipelines = new Map<string, Pipeline>();
@@ -144,6 +146,14 @@ export class FogPass {
       dir.z,
       hasSurface && input.contactShadowsEnabled ? input.contactShadowIntensity : 0,
     );
+    put(
+      d,
+      CONTACT_OFFSET,
+      Math.max(0.1, input.contactShadowMaxDistance ?? 42.0),
+      Math.max(1e-4, input.contactShadowThickness ?? 0.14),
+      0,
+      0,
+    );
     if (!c.enabled) return;
     put(d, 40, eye.x, eye.y, eye.z, c.steps);
     color(d, 44, sun.color, sun.intensity);
@@ -201,7 +211,12 @@ export class FogPass {
       t = this.targets = this.create(src, surface, depth, shadow, mode);
     }
     this.pack(input, !!surface, !!shadow);
-    this.device.queue.writeBuffer(this.buffer, 0, this.data, 0, mode ? this.data.length : 40);
+    if (mode) {
+      this.device.queue.writeBuffer(this.buffer, 0, this.data, 0, this.data.length);
+    } else {
+      this.device.queue.writeBuffer(this.buffer, 0, this.data, 0, 40);
+      this.device.queue.writeBuffer(this.buffer, CONTACT_OFFSET * 4, this.data, CONTACT_OFFSET, 4);
+    }
     for (const s of t.stages) {
       const pass = enc.beginRenderPass(s.descriptor);
       pass.setPipeline(s.pipeline);

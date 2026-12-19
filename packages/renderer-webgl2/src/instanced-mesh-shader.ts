@@ -19,19 +19,24 @@ layout(location = 8) in vec4 a_instCol1;
 layout(location = 9) in vec4 a_instCol2;
 layout(location = 10) in vec4 a_instCol3;
 layout(location = 11) in vec4 a_instColor;
+layout(location = 13) in vec4 a_instEmissive;
 
 uniform mat4 u_viewProjection;
 uniform mat4 u_lightViewProjection;
 uniform float u_shadowNormalBias;
 uniform vec2 u_uvScale;
 uniform vec2 u_uvOffset;
+uniform int u_hasInstEmissive;
 
 out vec3 v_worldPos;
 out vec3 v_worldNormal;
 out vec2 v_uv;
+out vec2 v_uv1;
+out vec4 v_worldTangent;
 out vec4 v_shadowCoord;
 out float v_localY;
 out vec4 v_instanceColor;
+out vec4 v_instanceEmissive;
 ${FOLIAGE_WIND_VERTEX_CHUNK}
 // G007: exact inverse-transpose 3x3 normal matrix with identity fallback for singular matrices.
 mat3 normalMatrixFromMat3(mat3 m) {
@@ -52,11 +57,14 @@ void main() {
   v_worldPos = worldPos.xyz;
   v_localY = localPos.y;
   v_instanceColor = a_instColor;
+  v_instanceEmissive = u_hasInstEmissive == 1 ? a_instEmissive : vec4(0.0);
 
   // G007: exact inverse-transpose normal transform for non-uniform scale, shear, and mirror.
   vec3 wn = normalize(normalMatrixFromMat3(mat3(instModel)) * a_normal);
   v_worldNormal = wn;
+  v_worldTangent = vec4(0.0, 0.0, 0.0, 1.0);
   v_uv = a_texcoord * u_uvScale + u_uvOffset;
+  v_uv1 = a_texcoord;
   v_shadowCoord = u_lightViewProjection * vec4(worldPos.xyz + wn * u_shadowNormalBias, 1.0);
   gl_PointSize = 1.0;
   gl_Position = u_viewProjection * worldPos;
@@ -67,13 +75,17 @@ export const INSTANCED_SHADOW_VERTEX_SHADER = `#version 300 es
 precision highp float;
 
 layout(location = 0) in vec3 a_position;
+layout(location = 2) in vec2 a_texcoord;
 layout(location = 7) in vec4 a_instCol0;
 layout(location = 8) in vec4 a_instCol1;
 layout(location = 9) in vec4 a_instCol2;
 layout(location = 10) in vec4 a_instCol3;
 
 uniform mat4 u_lightViewProjection;
+uniform vec2 u_uvScale;
+uniform vec2 u_uvOffset;
 out vec3 v_worldPos;
+out vec2 v_uv;
 ${FOLIAGE_WIND_VERTEX_CHUNK}
 void main() {
   mat4 instModel = mat4(a_instCol0, a_instCol1, a_instCol2, a_instCol3);
@@ -83,6 +95,7 @@ void main() {
     worldPos.xyz += computeFoliageWindOffset(localPos.xyz, worldPos.xyz, instModel[3].xyz);
   }
   v_worldPos = worldPos.xyz;
+  v_uv = a_texcoord * u_uvScale + u_uvOffset;
   gl_PointSize = 1.0;
   gl_Position = u_lightViewProjection * worldPos;
 }

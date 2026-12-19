@@ -26,8 +26,10 @@ export class DebugLines {
     private readonly shader: GpuShaderModuleLike,
   ) {}
   private mrt = false;
-  public begin(format: string, depth: boolean, mrt: boolean, reset: boolean) {
+  private samples: 1 | 4 = 1;
+  public begin(format: string, depth: boolean, mrt: boolean, reset: boolean, samples: 1 | 4 = 1) {
     this.mrt = mrt;
+    this.samples = samples;
     this.format = format;
     this.depth = depth;
     if (reset) this.cursor = 0;
@@ -61,7 +63,8 @@ export class DebugLines {
       this.pipelines.set(this.format, variants);
     }
     const variant = !this.depth ? 0 : depthTest === false ? 1 : 2;
-    const pipeline = (variants[variant + (this.mrt ? 3 : 0)] ??= this.createPipeline(variant));
+    const key = variant + (this.mrt ? 3 : 0) + (this.samples > 1 ? 6 : 0);
+    const pipeline = (variants[key] ??= this.createPipeline(variant));
     let group = slot.groups.get(pipeline);
     if (!group) {
       group = device.createBindGroup({
@@ -120,6 +123,7 @@ export class DebugLines {
               depthCompare: variant === 1 ? 'always' : 'less-equal',
             },
           }),
+      ...(this.samples > 1 ? { multisample: { count: this.samples } } : {}),
     });
   }
   public dispose(): void {

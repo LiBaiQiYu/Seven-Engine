@@ -81,8 +81,8 @@ export function uploadMeshBuffers(
 
       const layout = meshLayout(p);
       if (layout?.needsDefaults && !defaults) {
-        // WebGPU initializes buffers to zero, matching disabled WebGL vertex attributes.
-        defaults = allocate(12, GPU_BUFFER_USAGE.VERTEX, 'ure.default-attributes');
+        // WebGPU initializes buffers to zero, matching disabled WebGL vertex attributes (16 B covers vec4f).
+        defaults = allocate(16, GPU_BUFFER_USAGE.VERTEX, 'ure.default-attributes');
       }
       prims.push({
         conversion,

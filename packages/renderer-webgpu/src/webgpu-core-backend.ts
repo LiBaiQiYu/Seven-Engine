@@ -31,9 +31,8 @@ import {
   SHADOW_UNIFORM_FLOATS,
   WebGpuCorePipelineCache,
   createCoreGpuFallbacks,
-  createCorePbrBindGroup,
-  packCoreDrawUniforms,
 } from './webgpu-core-pipelines';
+import { drawCoreWebGpuPost, drawCoreWebGpuPrimitive } from './webgpu-core-draw';
 import { WebGpuResourceStore } from './webgpu-resources';
 
 export interface WebGPUCoreBackendOptions {
@@ -205,10 +204,13 @@ export class WebGPUCoreBackend implements ICoreRenderBackend {
     this.drawUniformCursor = 0;
     this.encoder ??= this.device.createCommandEncoder();
     const fb = this.boundTargetId ? this.store.framebuffers.get(this.boundTargetId) : undefined;
-    const colorView = fb ? fb.colorView : this.context?.getCurrentTexture().createView();
+    const colorView = fb
+      ? (fb.msaaColorView ?? fb.colorView)
+      : this.context?.getCurrentTexture().createView();
     if (!colorView) return;
+    const resolveTarget = fb?.msaaColorView ? fb.colorView : undefined;
     const depthView = fb
-      ? fb.depthView
+      ? (fb.msaaDepthView ?? fb.depthView)
       : this.store
           .ensureBackbufferDepth(this.device, viewport.physicalWidth, viewport.physicalHeight)
           .createView();
@@ -217,6 +219,7 @@ export class WebGPUCoreBackend implements ICoreRenderBackend {
       colorAttachments: [
         {
           view: colorView,
+          ...(resolveTarget ? { resolveTarget } : {}),
           clearValue: c,
           loadOp: clear.clearColor ? 'clear' : 'load',
           storeOp: 'store',
@@ -240,56 +243,27 @@ export class WebGPUCoreBackend implements ICoreRenderBackend {
   }
 
   public drawMeshPrimitive(cmd: CoreDrawPrimitiveCommand): void {
-    if (!this.device || !this.pass || this._contextLost) return;
-    const prim = this.store.meshes.get(cmd.mesh.id)?.primitives[cmd.primitiveIndex];
-    if (!prim?.layout) return;
+    if (!this.device || !this.pass || this._contextLost || !this.fallbacks) return;
+    const fbRec = this.boundTargetId ? this.store.framebuffers.get(this.boundTargetId) : undefined;
     const targetFmt = this.boundTargetId ? 'rgba16float' : this.format;
-    const pipeline = this.pipelines.getPbr(this.device, prim.layout, targetFmt, this.activeState);
-    const mat = cmd.material;
-    const getTex = (h: TextureHandle | null | undefined) =>
-      h ? this.store.textures.get(h.id) : undefined;
-    const baseTex = getTex(mat.baseColorTexture);
-    const normTex = getTex(mat.normalTexture);
-    const mrTex = getTex(mat.metallicRoughnessTexture);
-    const aoTex = getTex(mat.occlusionTexture);
-    const emTex = getTex(mat.emissiveTexture);
-    const smRec = cmd.shadowMap ? this.store.shadowMaps.get(cmd.shadowMap.id) : undefined;
-    const useShadow = Boolean(smRec && mat.receiveShadow && cmd.environment.shadows.enabled);
-    const envCube = cmd.environment.ambient.envMap
-      ? this.store.cubemaps.get(cmd.environment.ambient.envMap.id)
-      : undefined;
-    const brdfTex = getTex(cmd.environment.ambient.brdfLut);
-    packCoreDrawUniforms(this.uniformData, cmd, {
-      base: Boolean(baseTex),
-      norm: Boolean(normTex),
-      mr: Boolean(mrTex),
-      ao: Boolean(aoTex),
-      em: Boolean(emTex),
-      shadow: useShadow,
-      env: Boolean(envCube && brdfTex),
-      envMaxMip: envCube ? Math.max(0, envCube.mipLevels - 1) : 0,
-    });
     const uBuf = this.nextUniformBuffer(
       this.drawUniformPool,
       this.drawUniformCursor++,
       CORE_UNIFORM_FLOATS * 4,
     );
-    this.device.queue.writeBuffer(uBuf, 0, this.uniformData);
-    const fb = this.fallbacks;
-    if (!fb) return;
-    const bg = createCorePbrBindGroup(this.device, pipeline, uBuf, fb, {
-      base: baseTex?.view,
-      norm: normTex?.view,
-      mr: mrTex?.view,
-      ao: aoTex?.view,
-      em: emTex?.view,
-      shadow: smRec?.view,
-      envCube,
-      brdfLut: brdfTex?.view,
-    });
-    this.pass.setPipeline(pipeline);
-    this.pass.setBindGroup(0, bg);
-    this.store.drawPrimitive(this.pass, cmd.mesh.id, cmd.primitiveIndex);
+    drawCoreWebGpuPrimitive(
+      this.device,
+      this.pass,
+      this.store,
+      this.pipelines,
+      this.fallbacks,
+      cmd,
+      targetFmt,
+      fbRec?.sampleCount ?? 1,
+      this.activeState,
+      this.uniformData,
+      uBuf,
+    );
   }
 
   public renderPostProcess(
@@ -297,47 +271,24 @@ export class WebGPUCoreBackend implements ICoreRenderBackend {
     _viewport: ViewportMetrics,
     config: CorePostProcessConfig,
   ): void {
-    if (!this.device || !this.encoder || this._contextLost) return;
+    if (!this.device || !this.encoder || this._contextLost || !this.fallbacks) return;
     this.pass?.end();
     this.pass = null;
     const src = this.store.framebuffers.get(sourceTarget.id);
     const outView = this.context?.getCurrentTexture().createView();
     if (!src || !outView) return;
-    const pipeline = this.pipelines.getPost(this.device, this.format);
-    this.postData[0] =
-      config.toneMapping === 'reinhard' ? 1 : config.toneMapping === 'aces' ? 2 : 0;
-    this.postData[1] = config.exposure;
-    this.postData[2] = config.gamma;
-    this.postData[3] = 0;
-    this.postUniformBuf ??= this.device.createBuffer({
-      size: 16,
-      usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
-    });
-    this.device.queue.writeBuffer(this.postUniformBuf, 0, this.postData);
-    const fb = this.fallbacks;
-    if (!fb) return;
-    const bg = this.device.createBindGroup({
-      layout: pipeline.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: this.postUniformBuf } },
-        { binding: 1, resource: fb.sampler },
-        { binding: 2, resource: src.colorView },
-      ],
-    });
-    const postPass = this.encoder.beginRenderPass({
-      colorAttachments: [
-        {
-          view: outView,
-          loadOp: 'clear',
-          storeOp: 'store',
-          clearValue: { r: 0, g: 0, b: 0, a: 1 },
-        },
-      ],
-    });
-    postPass.setPipeline(pipeline);
-    postPass.setBindGroup(0, bg);
-    postPass.draw(3);
-    postPass.end();
+    this.postUniformBuf = drawCoreWebGpuPost(
+      this.device,
+      this.encoder,
+      this.pipelines,
+      this.fallbacks,
+      src,
+      outView,
+      this.format,
+      config,
+      this.postData,
+      this.postUniformBuf,
+    );
   }
 
   public endFrame(): void {

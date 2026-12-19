@@ -82,6 +82,7 @@ export class HalfResParticles {
     mainFormat: string,
     mainDepth: boolean,
     mainMrt: boolean,
+    mainSamples: 1 | 4 = 1,
   ): boolean {
     const enc = frame.currentEncoder;
     const fullW = frame.targetWidth;
@@ -101,6 +102,7 @@ export class HalfResParticles {
     }));
 
     // End the active full-res pass (stays inside the same GPUCommandEncoder)
+    frame.resolveCurrentDepth();
     frame.split();
 
     // 1. Downsample scene depth once per frame using conservative 2x2 min depth
@@ -168,6 +170,7 @@ export class HalfResParticles {
         mainDepth,
         mainMrt,
         isAdditive,
+        mainSamples,
       );
       if (!this.compositeGroup) {
         this.sampler ??= this.device.createSampler({
@@ -243,8 +246,9 @@ export class HalfResParticles {
     hasDepth: boolean,
     mrt: boolean,
     isAdditive: boolean,
+    samples: 1 | 4,
   ): Pipeline {
-    const key = `${format}|${hasDepth ? 1 : 0}|${mrt ? 1 : 0}|${isAdditive ? 1 : 0}`;
+    const key = `${format}|${hasDepth ? 1 : 0}|${mrt ? 1 : 0}|${isAdditive ? 1 : 0}|${samples}`;
     const existing = this.compositePipelines.get(key);
     if (existing) return existing;
     const colorBlend = isAdditive
@@ -274,6 +278,7 @@ export class HalfResParticles {
             },
           }
         : {}),
+      ...(samples > 1 ? { multisample: { count: samples } } : {}),
     });
     this.compositePipelines.set(key, pipe);
     return pipe;

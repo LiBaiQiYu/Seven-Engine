@@ -24,19 +24,8 @@ import {
 import { MeshPipelines, type Pipeline } from './mesh-pipeline';
 import { type MeshCubemap, buildMeshBindGroupEntries, createFallbackCubemap } from './mesh-cubemap';
 import { MeshTexture } from './mesh-texture';
-import { color, put } from './uniform-helpers';
-import { packOverlay } from './world-overlay';
-import {
-  FULL_MESH_FLOATS,
-  OVERLAY_FLOATS,
-  PARALLAX_FLOATS,
-  SCATTER_FLOATS,
-  DISSOLVE_FLOATS,
-  MESH_FLOATS,
-  TERRAIN_FLOATS,
-  packLens,
-  packMeshUniforms,
-} from './mesh-uniforms';
+import { packMeshPassUniforms } from './mesh-pass-pack';
+import { FULL_MESH_FLOATS } from './mesh-uniforms';
 import { ForwardLights } from './forward-lights';
 import type { WebGpuResourceStore } from './webgpu-resources';
 
@@ -108,8 +97,16 @@ export class MeshPass {
     this.pipelines = new MeshPipelines(device, shader);
   }
   private mrt = false;
-  public setTarget(format: string, depth: boolean, mrt: boolean, reset: boolean) {
+  private samples: 1 | 4 = 1;
+  public setTarget(
+    format: string,
+    depth: boolean,
+    mrt: boolean,
+    reset: boolean,
+    samples: 1 | 4 = 1,
+  ) {
     this.mrt = mrt;
+    this.samples = samples;
     if (reset) {
       this.grass?.begin();
       this.lightsReady = false;
@@ -149,13 +146,13 @@ export class MeshPass {
       this.texture(null),
       this.dummyView,
     );
-    return this.grass.draw(pass, cmd, this.format, this.depth, this.mrt);
+    return this.grass.draw(pass, cmd, this.format, this.depth, this.mrt, this.samples);
   }
   public drawDecals(pass: GpuRenderPassEncoderLike, cmd: DrawDecalsCommand) {
     const depth = this.store.framebuffers.get(cmd.sceneDepthCopy.id)?.depthView;
     if (!depth || !cmd.decals.length) return 0;
     this.decals ??= new DecalPass(this.device, this.store, this.texture(null));
-    return this.decals.draw(pass, cmd, depth, this.format, this.depth, this.mrt);
+    return this.decals.draw(pass, cmd, depth, this.format, this.depth, this.mrt, this.samples);
   }
   public draw(
     pass: GpuRenderPassEncoderLike,
@@ -191,11 +188,17 @@ export class MeshPass {
         this.depth,
         this.state ?? m.getPipelineState(),
         this.mrt,
+        this.samples,
       );
     }
+    const hasInstEmissive = Boolean(
+      batch && batch.emissiveData && batch.emissiveData.length >= batch.instanceCount * 4,
+    );
     const skin = pose && pose.length >= 16 ? primitive.skinBuffer : null;
     const layout = batch
-      ? primitive.layout.instanced
+      ? hasInstEmissive
+        ? primitive.layout.instancedEmissive
+        : primitive.layout.instanced
       : skin
         ? primitive.layout.skinned
         : primitive.layout.static;
@@ -235,6 +238,7 @@ export class MeshPass {
       distortion,
       this.mrt,
       foliage,
+      this.samples,
     );
     const optical = lens || distortion;
     const base = this.texture(distortion ? null : m.baseColorTexture),
@@ -341,89 +345,37 @@ export class MeshPass {
       this.slots[this.cursor] = slot;
     }
     this.cursor++;
-    packMeshUniforms(this.scratch, command, !!map, terrain);
-    if (distortion) {
-      const d = this.scratch;
-      d.set(command.camera.viewMatrix.elements, 80);
-      d[158] = command.viewportPhysicalWidth ?? 1;
-      d[159] = command.viewportPhysicalHeight ?? 1;
-      d[144] = m.distortionMode === 'heatwave' ? 2 : m.distortionMode === 'shockwave' ? 1 : 0;
-      d[145] = m.distortionStrength;
-      d[146] = m.distortionPhase;
-      d[147] = m.distortionNoiseScale;
-      d[148] = Number(!!sceneDepth);
-      d[149] = m.distortionSwirl;
-      d[150] = m.distortionHorizonRadius;
-      color(d, 152, m.distortionRingColor, m.distortionRingIntensity);
-    }
-    if (lens) packLens(this.scratch, command, !!scene, !!sceneDepth, !!normal);
-    // light.w is reset to zero by packMeshUniforms, so inactive overlays need no tail upload.
-    if (overlay) {
-      this.scratch[55] = 1;
-      packOverlay(this.scratch, TERRAIN_FLOATS, ov, true);
-    }
-    if (pom && height) {
-      const d = this.scratch;
-      d[159] = m.stylized ? 3 : 2;
-      put(d, OVERLAY_FLOATS, pom.uvScale, pom.scale, Math.trunc(pom.steps), pom.selfShadowStrength);
-      put(
-        d,
-        OVERLAY_FLOATS + 4,
-        pom.cavityStrength,
-        pom.normalStrength,
-        Number(pom.displaceBaseUv),
-        0,
-      );
-    }
-    const pbr = !optical && !terrain && m.shadingModel === 'pbr';
-    const sss = pbr ? m.subsurface : null;
-    let count = height
-      ? PARALLAX_FLOATS
-      : overlay
-        ? OVERLAY_FLOATS
-        : terrain || lens || (!distortion && this.scratch[159] === 1)
-          ? TERRAIN_FLOATS
-          : MESH_FLOATS;
-    if (sss && sss.strength > 0.001) {
-      this.scratch[159] = (this.scratch[159] ?? 0) | 4;
-      color(this.scratch, PARALLAX_FLOATS, sss.color, sss.strength);
-      put(this.scratch, PARALLAX_FLOATS + 4, sss.power, sss.distortion, 0, 0);
-      count = SCATTER_FLOATS;
-    }
-    const dissolve = pbr ? m.dissolve : null;
-    if (dissolve && dissolve.progress > 0.001) {
-      this.scratch[159] = (this.scratch[159] ?? 0) | 8;
-      color(this.scratch, SCATTER_FLOATS, dissolve.edgeColor, dissolve.edgeIntensity);
-      put(
-        this.scratch,
-        SCATTER_FLOATS + 4,
-        dissolve.progress,
-        dissolve.noiseScale,
-        dissolve.edgeWidth,
-        0,
-      );
-      count = DISSOLVE_FLOATS;
-    }
-    const holo = pbr ? m.hologram : null;
-    if (holo && holo.strength > 0.001) {
-      this.scratch[159] = (this.scratch[159] ?? 0) | 16;
-      color(this.scratch, DISSOLVE_FLOATS, holo.color, holo.strength);
-      put(this.scratch, DISSOLVE_FLOATS + 4, holo.scanlineDensity, holo.phase, 0, 0);
-      count = this.scratch.length;
-    }
+    const count = packMeshPassUniforms({
+      scratch: this.scratch,
+      command,
+      hasShadowMap: !!map,
+      terrain,
+      distortion,
+      lens,
+      optical,
+      scene,
+      sceneDepth: sceneDepth ?? null,
+      normal,
+      overlay,
+      pom,
+      height,
+      base,
+      emission,
+      fallback: this.fallback,
+    });
     if (foliage)
       this.device.queue.writeBuffer(slot.buffer, 0, this.withWind, 0, this.withWind.length);
     else this.device.queue.writeBuffer(slot.buffer, 0, this.scratch, 0, count);
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, slot.group);
-    if (batch) this.streams.bindInstances(pass, batch);
+    if (batch) this.streams.bindInstances(pass, batch, hasInstEmissive);
     else if (skin && pose) this.streams.bindSkin(pass, pipeline, skin, pose);
     return this.store.drawPrimitive(
       pass,
       mesh.id,
       primitiveIndex,
       batch?.instanceCount ?? 1,
-      batch || skin ? 2 : 1,
+      hasInstEmissive ? 3 : batch || skin ? 2 : 1,
     );
   }
   public dispose() {

@@ -1,5 +1,8 @@
 import { EngineError } from '@ure/core';
 import type { FramebufferCopyOptions, FramebufferDesc } from '@ure/renderer-core';
+import { createGlMsaaAttachments, destroyGlMsaaAttachments, resolveGlFramebuffer } from './gl-msaa';
+
+export { resolveGlFramebuffer };
 
 export interface GlFramebufferRecord {
   readonly id: string;
@@ -10,6 +13,10 @@ export interface GlFramebufferRecord {
   readonly width: number;
   readonly height: number;
   readonly hasColorMipmaps: boolean;
+  readonly sampleCount: number;
+  readonly msaaFramebuffer: WebGLFramebuffer | null;
+  readonly msaaColorBuffers: readonly WebGLRenderbuffer[];
+  readonly msaaDepthBuffer: WebGLRenderbuffer | null;
 }
 
 export interface GlShadowMapRecord {
@@ -125,11 +132,13 @@ export function createGlFramebuffer(
   }
 
   // Graceful fallback to LDR RGBA8 if driver rejects HDR FBO completeness
+  let finalHdr = hdrSupported;
   if (
     hdrSupported &&
     typeof gl.checkFramebufferStatus === 'function' &&
     gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE
   ) {
+    finalHdr = false;
     for (const tex of colorTextures) {
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texImage2D(
@@ -152,6 +161,18 @@ export function createGlFramebuffer(
     gl.generateMipmap(gl.TEXTURE_2D);
   }
 
+  // Optional multisampled renderbuffer FBO resolved into single-sampled textures (ADR-0100)
+  const reqSamples = (desc.sampleCount ?? 1) >= 4 ? 4 : 1;
+  const msaa = createGlMsaaAttachments(
+    gl,
+    desc.width,
+    desc.height,
+    colorCount,
+    desc.depthAttachment !== false,
+    finalHdr,
+    reqSamples,
+  );
+
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.bindTexture(gl.TEXTURE_2D, null);
   gl.bindRenderbuffer(gl.RENDERBUFFER, null);
@@ -165,6 +186,10 @@ export function createGlFramebuffer(
     width: desc.width,
     height: desc.height,
     hasColorMipmaps: wantMipmaps,
+    sampleCount: msaa.sampleCount,
+    msaaFramebuffer: msaa.msaaFramebuffer,
+    msaaColorBuffers: msaa.msaaColorBuffers,
+    msaaDepthBuffer: msaa.msaaDepthBuffer,
   };
 }
 
@@ -182,6 +207,10 @@ export function copyGlFramebuffer(
 
   if (typeof gl.blitFramebuffer !== 'function' || !gl.READ_FRAMEBUFFER || !gl.DRAW_FRAMEBUFFER) {
     return;
+  }
+
+  if (src?.msaaFramebuffer) {
+    resolveGlFramebuffer(gl, src);
   }
 
   const srcW = src ? src.width : dst.width;
@@ -232,7 +261,7 @@ export function copyGlFramebuffer(
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
-  gl.bindFramebuffer(gl.FRAMEBUFFER, src ? src.framebuffer : null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, src ? (src.msaaFramebuffer ?? src.framebuffer) : null);
   gl.viewport(0, 0, srcW, srcH);
 }
 
@@ -240,6 +269,7 @@ export function destroyGlFramebuffer(
   gl: WebGL2RenderingContext,
   record: GlFramebufferRecord,
 ): void {
+  destroyGlMsaaAttachments(gl, record);
   gl.deleteFramebuffer(record.framebuffer);
   for (const tex of record.colorTextures) gl.deleteTexture(tex);
   if (record.depthBuffer) gl.deleteRenderbuffer(record.depthBuffer);

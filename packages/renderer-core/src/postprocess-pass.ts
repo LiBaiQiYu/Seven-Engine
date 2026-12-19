@@ -74,6 +74,8 @@ export class PostProcessRenderPass implements RenderPass {
             contactShadowsEnabled: contactEnabled,
             contactShadowLength: environment.shadows.contactShadowLength ?? 0.42,
             contactShadowIntensity: environment.shadows.contactShadowIntensity ?? 0.55,
+            contactShadowMaxDistance: environment.shadows.contactShadowMaxDistance ?? 42,
+            contactShadowThickness: environment.shadows.contactShadowThickness ?? 0.14,
           }
         : null;
     const needTaaInput = environment.taa.enabled || Boolean(environment.postProcess.dofEnabled);

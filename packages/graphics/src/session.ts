@@ -18,7 +18,9 @@ import {
 import {
   type ColorInput,
   type MeshObjectOptions,
+  type NodeOptions,
   MeshObject,
+  SceneGroup,
   type Vec3Tuple,
   parseColor,
 } from './helpers';
@@ -175,16 +177,52 @@ export class SevenGraphics {
     return new MeshObject(handle, material, options);
   }
 
+  public createGroup(options?: NodeOptions): SceneGroup {
+    this.assertAlive('createGroup');
+    return new SceneGroup(options);
+  }
+
+  public setMsaa(samples: 1 | 4): this {
+    this.assertAlive('setMsaa');
+    this.session.environment.postProcess.msaaSamples = samples >= 4 ? 4 : 1;
+    return this;
+  }
+
+  public destroyMesh(id: string): void {
+    this.assertAlive('destroyMesh');
+    this.session.destroyMesh(id);
+  }
+
+  public updateMeshVertices(id: string, primitiveIndex: number, vertexData: Float32Array): boolean {
+    this.assertAlive('updateMeshVertices');
+    return this.session.updateMeshVertices(id, primitiveIndex, vertexData);
+  }
+
   public uploadTexture(desc: TextureDesc): TextureHandle {
     this.assertAlive('uploadTexture');
     assertPlainObject(desc, 'gfx.uploadTexture(desc)');
     return this.session.uploadTexture(desc);
   }
 
+  public updateTexture(id: string, data: Uint8Array): boolean {
+    this.assertAlive('updateTexture');
+    return this.session.updateTexture(id, data);
+  }
+
+  public destroyTexture(id: string): void {
+    this.assertAlive('destroyTexture');
+    this.session.destroyTexture(id);
+  }
+
   public uploadCubemap(desc: CubemapDesc): CubemapHandle {
     this.assertAlive('uploadCubemap');
     assertPlainObject(desc, 'gfx.uploadCubemap(desc)');
     return this.session.uploadCubemap(desc);
+  }
+
+  public destroyCubemap(id: string): void {
+    this.assertAlive('destroyCubemap');
+    this.session.destroyCubemap(id);
   }
 
   public resize(width?: number, height?: number): void {
@@ -204,7 +242,7 @@ export class SevenGraphics {
 
   public render(
     camera: PerspectiveCamera,
-    items: readonly (MeshObject | CoreRenderItem)[],
+    items: readonly (SceneGroup | CoreRenderItem)[],
   ): CoreFrameStats {
     this.assertAlive('render');
     if (!camera || typeof camera.getViewSnapshot !== 'function') {
@@ -223,13 +261,13 @@ export class SevenGraphics {
 
     this.renderBuffer.length = 0;
     for (const item of items) {
-      if (item instanceof MeshObject) {
-        if (item.visible) this.renderBuffer.push(item.toRenderItem());
+      if (item instanceof SceneGroup) {
+        item.collectRenderItems(this.renderBuffer);
       } else if (item && typeof item === 'object') {
         this.renderBuffer.push(item);
       } else {
         throw new TypeError(
-          'gfx.render(camera, items): each item must be a MeshObject or CoreRenderItem.',
+          'gfx.render(camera, items): each item must be a MeshObject, SceneGroup, or CoreRenderItem.',
         );
       }
     }

@@ -10,17 +10,32 @@ import { assertEnum, assertPlainObject, resolveCanvas } from './validate';
 const BACKEND_MODES = ['auto', 'webgpu', 'webgl2'] as const;
 
 export {
+  buildMeshBVH,
   createBoxGeometry as createBox,
+  createCapsuleGeometry as createCapsule,
+  createConeGeometry as createCone,
   createCylinderGeometry as createCylinder,
+  createLatheGeometry as createLathe,
+  createLoftGeometry as createLoft,
   createPlaneGeometry as createPlane,
+  createRoundedBoxGeometry as createRoundedBox,
   createSphereGeometry as createSphere,
+  createTorusGeometry as createTorus,
+  createTubeGeometry as createTube,
+  extrudeShape2D,
+  intersectMeshBVH,
+  mergeMeshes,
+  sampleCatmullRom3,
+  sampleFilletPolyline,
 } from '@ure/geometry';
-export { PerspectiveCamera } from '@ure/camera';
+export { OrthographicCamera, PerspectiveCamera } from '@ure/camera';
 export { Matrix4, Quaternion, Vector3 } from '@ure/math';
 export {
   type ColorInput,
   MeshObject,
   type MeshObjectOptions,
+  type NodeOptions,
+  SceneGroup,
   type SimpleCameraOptions,
   type SimpleMaterialOptions,
   type Vec3Tuple,

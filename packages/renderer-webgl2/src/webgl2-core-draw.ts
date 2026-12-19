@@ -16,7 +16,11 @@ import {
   CORE_VERTEX_SHADER,
 } from './core-shaders';
 import type { GlCubemapRecord, GlPrimitiveRecord, GlTextureRecord } from './gl-resources';
-import type { GlFramebufferRecord, GlShadowMapRecord } from './gl-targets';
+import {
+  type GlFramebufferRecord,
+  type GlShadowMapRecord,
+  resolveGlFramebuffer,
+} from './gl-targets';
 import {
   type CompiledGlProgram,
   compileGlProgram,
@@ -113,6 +117,20 @@ export function applyCoreGlPipelineState(
     else if (state.blendMode === 'premultiplied') gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     else gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
+  const poF = state.polygonOffsetFactor ?? 0;
+  const poU = state.polygonOffsetUnits ?? 0;
+  if (gl.POLYGON_OFFSET_FILL !== undefined && typeof gl.polygonOffset === 'function') {
+    if (poF !== 0 || poU !== 0) {
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(poF, poU);
+    } else {
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+  }
+  if (gl.SAMPLE_ALPHA_TO_COVERAGE !== undefined) {
+    if (state.alphaToCoverage) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    else gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+  }
 }
 
 function bindCoreTex(
@@ -158,6 +176,13 @@ export function drawCoreGlMeshPrimitive(
     cmd.lightViewProjection ? cmd.lightViewProjection.elements : IDENTITY_MAT4,
   );
   gl.uniform1f(u('u_shadowNormalBias'), env.shadows.normalBias);
+  gl.uniform4f(
+    u('u_uvTransform'),
+    mat.uvScale[0],
+    mat.uvScale[1],
+    mat.uvOffset[0],
+    mat.uvOffset[1],
+  );
   gl.uniform4f(
     u('u_baseColor'),
     mat.baseColor.r,
@@ -300,6 +325,7 @@ export function renderCoreGlPostProcess(
   config: CorePostProcessConfig,
   fullscreenVao: WebGLVertexArrayObject | null,
 ): void {
+  if (src.msaaFramebuffer) resolveGlFramebuffer(gl, src);
   const colorTex = src.colorTextures[0];
   if (!colorTex) return;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);

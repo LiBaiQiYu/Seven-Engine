@@ -23,8 +23,26 @@ export interface InstancedMeshBatch {
   readonly instanceCount: number;
   /** Cast shadows into directional / CSM shadow passes (default `material.castShadow`). */
   readonly castShadow?: boolean | undefined;
+  /** Optional per-instance thermal/emissive stream (`instanceCount * 4` floats `[r, g, b, intensity]`, ADR-0104 / URE-0039). */
+  readonly emissiveData?: Float32Array | undefined;
   /** Monotonic version counter: bump only when `instanceData` changes to avoid redundant GPU uploads. */
   readonly version?: number | undefined;
+}
+
+/** Write one per-instance linear HDR emissive/thermal color + intensity multiplier (`[r, g, b, intensity]`). */
+export function packMeshInstanceEmissive(
+  out: Float32Array,
+  index: number,
+  r: number,
+  g: number,
+  b: number,
+  intensity: number = 1,
+): void {
+  const base = index * 4;
+  out[base] = r;
+  out[base + 1] = g;
+  out[base + 2] = b;
+  out[base + 3] = intensity;
 }
 
 /** Write one column-major world `Matrix4` + optional RGBA tint into an `InstancedMeshBatch` buffer with zero GC. */

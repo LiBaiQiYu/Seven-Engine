@@ -34,6 +34,13 @@ export interface WebGpuFramebufferRecord {
   readonly depthView: GpuTextureViewLike | null;
   readonly levels: number;
   readonly depthTexture: GpuTextureLike | null;
+  readonly sampleCount: 1 | 4;
+  readonly msaaColorTexture: GpuTextureLike | null;
+  readonly msaaColorView: GpuTextureViewLike | null;
+  readonly msaaSurfaceTexture: GpuTextureLike | null;
+  readonly msaaSurfaceView: GpuTextureViewLike | null;
+  readonly msaaDepthTexture: GpuTextureLike | null;
+  readonly msaaDepthView: GpuTextureViewLike | null;
 }
 
 function checkTargetSize(device: GpuDeviceLike, width: number, height: number) {
@@ -49,6 +56,7 @@ function checkTargetSize(device: GpuDeviceLike, width: number, height: number) {
 export class WebGpuResourceStore {
   private defaultAttributes: GpuBufferLike | null = null;
   private mipmaps: Mipmaps | null = null;
+  private mipmapsSrgb: Mipmaps | null = null;
   public readonly meshes = new Map<string, WebGpuMeshRecord>();
   public readonly textures = new Map<string, MeshTexture>();
   public readonly cubemaps = new Map<string, MeshCubemap>();
@@ -112,10 +120,16 @@ export class WebGpuResourceStore {
   }
 
   public createTexture(device: GpuDeviceLike, desc: TextureDesc): TextureHandle {
-    const generator =
-      desc.generateMipmaps && desc.format !== 'depth24' && Math.max(desc.width, desc.height) > 1
-        ? (this.mipmaps ??= new Mipmaps(device))
-        : null;
+    const canMipmap =
+      Boolean(desc.generateMipmaps) &&
+      desc.format !== 'depth24' &&
+      desc.format !== 'rgba16f' &&
+      Math.max(desc.width, desc.height) > 1;
+    const generator = canMipmap
+      ? desc.colorSpace === 'srgb'
+        ? (this.mipmapsSrgb ??= new Mipmaps(device, 'rgba8unorm-srgb'))
+        : (this.mipmaps ??= new Mipmaps(device))
+      : null;
     const texture = new MeshTexture(device, desc, generator);
     this.textures.get(desc.id)?.texture.destroy();
     this.textures.set(desc.id, texture);
@@ -180,6 +194,10 @@ export class WebGpuResourceStore {
     });
     let depthTexture: GpuTextureLike | null = null;
     let surfaceTexture: GpuTextureLike | null = null;
+    let msaaColorTexture: GpuTextureLike | null = null;
+    let msaaSurfaceTexture: GpuTextureLike | null = null;
+    let msaaDepthTexture: GpuTextureLike | null = null;
+    const sampleCount: 1 | 4 = (desc.sampleCount ?? 1) >= 4 && levels === 1 ? 4 : 1;
     let record: WebGpuFramebufferRecord;
     try {
       depthTexture =
@@ -204,6 +222,33 @@ export class WebGpuResourceStore {
               usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.TEXTURE_BINDING,
             })
           : null;
+      if (sampleCount > 1) {
+        msaaColorTexture = device.createTexture({
+          label: `${desc.id}:msaa-color`,
+          size: { width: w, height: h },
+          format: 'rgba16float',
+          sampleCount,
+          usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT,
+        });
+        if (surfaceTexture) {
+          msaaSurfaceTexture = device.createTexture({
+            label: `${desc.id}:msaa-surface`,
+            size: { width: w, height: h },
+            format: 'rgba16float',
+            sampleCount,
+            usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT,
+          });
+        }
+        if (depthTexture) {
+          msaaDepthTexture = device.createTexture({
+            label: `${desc.id}:msaa-depth`,
+            size: { width: w, height: h },
+            format: 'depth24plus',
+            sampleCount,
+            usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.TEXTURE_BINDING,
+          });
+        }
+      }
       record = {
         surfaceTexture,
         surfaceView: surfaceTexture?.createView() ?? null,
@@ -215,11 +260,21 @@ export class WebGpuResourceStore {
         colorView: colorTexture.createView(),
         depthView: depthTexture?.createView() ?? null,
         depthTexture,
+        sampleCount,
+        msaaColorTexture,
+        msaaColorView: msaaColorTexture?.createView() ?? null,
+        msaaSurfaceTexture,
+        msaaSurfaceView: msaaSurfaceTexture?.createView() ?? null,
+        msaaDepthTexture,
+        msaaDepthView: msaaDepthTexture?.createView() ?? null,
       };
     } catch (error) {
       colorTexture.destroy();
       depthTexture?.destroy();
       surfaceTexture?.destroy();
+      msaaColorTexture?.destroy();
+      msaaSurfaceTexture?.destroy();
+      msaaDepthTexture?.destroy();
       throw error;
     }
     if (this.framebuffers.has(desc.id)) this.destroyFramebuffer(record);
@@ -233,6 +288,9 @@ export class WebGpuResourceStore {
     rec.colorTexture.destroy();
     rec.surfaceTexture?.destroy();
     rec.depthTexture?.destroy();
+    rec.msaaColorTexture?.destroy();
+    rec.msaaSurfaceTexture?.destroy();
+    rec.msaaDepthTexture?.destroy();
     this.framebuffers.delete(handle.id);
   }
 
@@ -291,6 +349,9 @@ export class WebGpuResourceStore {
       fb.colorTexture.destroy();
       fb.surfaceTexture?.destroy();
       fb.depthTexture?.destroy();
+      fb.msaaColorTexture?.destroy();
+      fb.msaaSurfaceTexture?.destroy();
+      fb.msaaDepthTexture?.destroy();
     }
     for (const sm of this.shadowMaps.values()) sm.texture.destroy();
 
@@ -302,6 +363,7 @@ export class WebGpuResourceStore {
   public clearTables(): void {
     this.defaultAttributes = null;
     this.mipmaps = null;
+    this.mipmapsSrgb = null;
     this.meshes.clear();
     this.textures.clear();
     this.cubemaps.clear();

@@ -23,8 +23,11 @@ precision highp float;
 layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec3 a_normal;
 layout(location = 2) in vec2 a_texcoord;
+layout(location = 3) in vec4 a_tangent;
+layout(location = 4) in vec4 a_color;
 layout(location = 5) in vec4 a_joints;
 layout(location = 6) in vec4 a_weights;
+layout(location = 12) in vec2 a_texcoord1;
 
 uniform mat4 u_model;
 uniform mat4 u_viewProjection;
@@ -33,15 +36,19 @@ uniform mat4 u_lightViewProjection;
 uniform float u_shadowNormalBias;
 uniform vec2 u_uvScale;
 uniform vec2 u_uvOffset;
+uniform int u_hasVertexColor;
 uniform int u_skinningEnabled;
 uniform mat4 u_jointMatrices[MAX_SKIN_JOINTS];
 
 out vec3 v_worldPos;
 out vec3 v_worldNormal;
 out vec2 v_uv;
+out vec2 v_uv1;
+out vec4 v_worldTangent;
 out vec4 v_shadowCoord;
 out float v_localY;
 out vec4 v_instanceColor;
+out vec4 v_instanceEmissive;
 ${FOLIAGE_WIND_VERTEX_CHUNK}
 void main() {
   vec4 localPos = vec4(a_position, 1.0);
@@ -63,10 +70,14 @@ void main() {
   }
   v_worldPos = worldPos.xyz;
   v_localY = localPos.y;
-  v_instanceColor = vec4(1.0);
+  v_instanceColor = u_hasVertexColor == 1 ? a_color : vec4(1.0);
+  v_instanceEmissive = vec4(0.0);
   vec3 wn = normalize(u_normalMatrix * localNorm);
   v_worldNormal = wn;
+  vec3 rawT = mat3(u_model) * a_tangent.xyz;
+  v_worldTangent = vec4(dot(rawT, rawT) > 1e-8 ? normalize(rawT) : vec3(0.0), a_tangent.w);
   v_uv = a_texcoord * u_uvScale + u_uvOffset;
+  v_uv1 = a_texcoord1;
   v_shadowCoord = u_lightViewProjection * vec4(worldPos.xyz + wn * u_shadowNormalBias, 1.0);
   gl_PointSize = 1.0;
   gl_Position = u_viewProjection * worldPos;

@@ -21,8 +21,13 @@ import { getCachedUniformLocation } from './gl-utils';
 import { uploadWaterUniforms } from './gl-water-uniforms';
 import { uploadTerrainSplatUniforms } from './gl-terrain-uniforms';
 import { uploadParallaxUniforms } from './parallax-chunk';
+import { uploadPbrExtensionUniforms } from './pbr-ext-chunk';
 import { uploadStylizedUniforms } from './stylized-pbr-chunk';
-import { uploadShadowDissolveUniforms, uploadSurfaceFxUniforms } from './surface-fx-chunk';
+import {
+  uploadShadowDissolveUniforms,
+  uploadShadowMaskUniforms,
+  uploadSurfaceFxUniforms,
+} from './surface-fx-chunk';
 
 /**
  * Low-level WebGL2 shadow-map depth pass and mesh draw dispatch helpers (PBR, Refraction, Distortion).
@@ -97,6 +102,7 @@ export function executeDrawShadowCaster(
   uploadSkinningUniforms(gl, prog, prim.hasSkinning, command.jointMatrices);
   uploadFoliageWindUniforms(gl, prog, command.environment, command.material);
   uploadShadowDissolveUniforms(gl, prog, command);
+  uploadShadowMaskUniforms(gl, prog, command.material, store.textures, builtIn.fallbackWhiteTex);
   gl.uniformMatrix4fv(
     getCachedUniformLocation(gl, prog, 'u_model'),
     false,
@@ -302,6 +308,14 @@ export function executeDrawMeshPrimitive(
     uploadSurfaceFxUniforms(gl, program, command);
     uploadParallaxUniforms(gl, program, command, store.textures, builtIn.fallbackWhiteTex);
     uploadStylizedUniforms(gl, program, command);
+    uploadPbrExtensionUniforms(
+      gl,
+      program,
+      command.material,
+      command.environment,
+      prim.hasVertexColor,
+      prim.hasTangent,
+    );
     uploadEnvIblUniforms(
       gl,
       program,

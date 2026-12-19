@@ -4,7 +4,7 @@ struct Volume{center:vec4f,extent:vec4f,scale:vec4f,tint:vec4f}
 struct Params{
  vp:mat4x4f,inverse:mat4x4f,planes:vec4f,sun:vec4f,eye:vec4f,light:vec4f,
  fog:vec4f,height:vec4f,distance:vec4f,phase:vec4f,shadow:vec4f,row:vec4f,
- splits:vec4f,lightVP:array<mat4x4f,4>,volumes:array<Volume,4>
+ splits:vec4f,lightVP:array<mat4x4f,4>,volumes:array<Volume,4>,contact:vec4f
 }
 @group(0) @binding(0) var<uniform> u:Params;
 @group(0) @binding(1) var sceneDepth:texture_depth_2d;
@@ -57,7 +57,10 @@ fn blur(p:vec2i,dir:vec2i)->vec4f{
 fn contact(i:Out,d:f32,z:f32)->vec4f{
  let p=vec2i(i.pos.xy);
  let scene=textureLoad(color,p,0);
- if(u.sun.w<=0.0||d>=0.9998||z>42.0){return scene;}
+ let maxDist=max(u.contact.x,0.1);
+ let baseThick=max(u.contact.y,1e-4);
+ let scale=baseThick/0.14;
+ if(u.sun.w<=0.0||d>=0.9998||z>maxDist){return scene;}
  let xy=textureLoad(surface,p,0).rg*2.0-1.0;
  let nz=1.0-abs(xy.x)-abs(xy.y);
  let t=saturate(-nz);
@@ -65,8 +68,10 @@ fn contact(i:Out,d:f32,z:f32)->vec4f{
  let l=normalize(u.sun.xyz);
  let facing=dot(n,l);
  if(facing<=0.06){return scene;}
- let origin=world(i.uv,d)+vec3f(0,0.022,0)+n*0.015;
- let thickness=0.14+z*0.006;
+ let origin=world(i.uv,d)+vec3f(0,0.022*scale,0)+n*(0.015*scale);
+ let thickness=baseThick+z*0.006;
+ let minDiff=0.014*scale;
+ let softDiff=0.04*scale;
  var occ=0.0;
  for(var j=1;j<=10;j++){
    let clip=u.vp*vec4f(origin+l*(u.planes.w/10.0*f32(j)),1);
@@ -77,12 +82,12 @@ fn contact(i:Out,d:f32,z:f32)->vec4f{
    let raw=textureLoad(sceneDepth,vec2i(uv*vec2f(textureDimensions(sceneDepth))),0);
    if(raw>=0.9998){continue;}
    let diff=linear(ndc.z)-linear(raw);
-   if(diff>0.014&&diff<thickness){
-     let soft=smoothstep(0.014,0.04,diff)*(1.0-smoothstep(thickness*0.55,thickness,diff));
+   if(diff>minDiff&&diff<thickness){
+     let soft=smoothstep(minDiff,softDiff,diff)*(1.0-smoothstep(thickness*0.55,thickness,diff));
      occ=max(occ,(1.0-f32(j)/11.0)*soft);
    }
  }
- let fade=(1.0-smoothstep(24.0,42.0,z))*smoothstep(0.06,0.28,facing);
+ let fade=(1.0-smoothstep(maxDist*(24.0/42.0),maxDist,z))*smoothstep(0.06,0.28,facing);
  return vec4f(scene.rgb*(1.0-saturate(occ*fade)*u.sun.w),scene.a);
 }
 @fragment fn fs_contact(i:Out)->@location(0) vec4f{

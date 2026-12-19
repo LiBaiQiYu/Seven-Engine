@@ -1,6 +1,7 @@
 import type { PassTimer } from './pass-timer';
 import type { VertexStreams } from './vertex-streams';
 import { packFoliageWind, WIND_FLOATS } from './foliage-wind';
+import { MeshTexture } from './mesh-texture';
 import type {
   DrawInstancedShadowCommand,
   DrawShadowCasterCommand,
@@ -18,9 +19,15 @@ import {
 import type { Pipeline } from './mesh-pipeline';
 import type { WebGpuResourceStore } from './webgpu-resources';
 
+interface GroupEntry {
+  group: object;
+  view: object | null;
+}
+
 interface Slot {
   buffer: GpuBufferLike;
-  groups: Map<Pipeline, object>;
+  maskBuffer: GpuBufferLike | null;
+  groups: Map<Pipeline, GroupEntry>;
 }
 
 export class ShadowPass {
@@ -28,6 +35,8 @@ export class ShadowPass {
   private readonly slots: Slot[] = [];
   private readonly withWind = new Float32Array(36 + WIND_FLOATS);
   private readonly scratch = this.withWind.subarray(0, -WIND_FLOATS);
+  private readonly maskScratch = new Float32Array(8);
+  private fallback: MeshTexture | null = null;
   private cursor = 0;
   private encoder: GpuCommandEncoderLike | null = null;
   private pass: GpuRenderPassEncoderLike | null = null;
@@ -38,6 +47,14 @@ export class ShadowPass {
     private readonly streams: VertexStreams,
     private readonly timer: PassTimer | null = null,
   ) {}
+  private fallbackWhite(): MeshTexture {
+    return (this.fallback ??= new MeshTexture(this.device, {
+      id: 'ure.shadow-white',
+      width: 1,
+      height: 1,
+      data: new Uint8Array([255, 255, 255, 255]),
+    }));
+  }
   public begin(map: ShadowMapHandle, rect?: ShadowViewportRect) {
     const view = this.store.shadowMaps.get(map.id)?.view;
     if (!view) return;
@@ -72,29 +89,28 @@ export class ShadowPass {
       : skin
         ? primitive.layout.skinned
         : primitive.layout.static;
-    const dissolve = source.material?.dissolve;
-    const cut = dissolve && dissolve.progress > 0.001;
-    const foliage = packFoliageWind(
-      this.withWind,
-      command.environment?.wind,
-      source.material?.foliageWind,
-    );
-    const doubleSided = source.material?.cullMode === 'none';
+    const mat = source.material;
+    const dissolve = mat?.dissolve;
+    const cut = Boolean(dissolve && dissolve.progress > 0.001);
+    const mask = Boolean(mat && mat.alphaMode === 'mask' && mat.alphaCutoff > 0);
+    const foliage = packFoliageWind(this.withWind, command.environment?.wind, mat?.foliageWind);
+    const doubleSided = mat?.cullMode === 'none';
     // Separate raster state and shader variants even when meshes share a vertex layout.
-    const variant = (foliage ? 4 : 0) | (cut ? 2 : 0) | (doubleSided ? 1 : 0);
+    const variant = (mask ? 8 : 0) | (foliage ? 4 : 0) | (cut ? 2 : 0) | (doubleSided ? 1 : 0);
     const cache = (this.variants[variant] ??= new Map<string, Pipeline>());
     let pipeline = cache.get(layout.key);
     if (!pipeline) {
+      const fragEntry = mask ? 'fs_shadow_mask' : cut ? 'fs_shadow_dissolve' : null;
       pipeline = this.device.createRenderPipeline({
         layout: 'auto',
         vertex: {
           module: this.shader,
-          entryPoint: layout.shadow,
+          entryPoint: mask ? `${layout.shadow}_mask` : layout.shadow,
           buffers: layout.buffers,
           ...(foliage ? { constants: { foliageEnabled: 1 } } : {}),
         },
-        ...(cut
-          ? { fragment: { module: this.shader, entryPoint: 'fs_shadow_dissolve', targets: [] } }
+        ...(fragEntry
+          ? { fragment: { module: this.shader, entryPoint: fragEntry, targets: [] } }
           : {}),
         primitive: { ...layout.raster, cullMode: doubleSided ? 'none' : 'back' },
         depthStencil: {
@@ -115,30 +131,62 @@ export class ShadowPass {
           size: this.withWind.byteLength,
           usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
         }),
+        maskBuffer: null,
         groups: new Map(),
       };
       this.slots.push(slot);
     }
     this.cursor++;
-    let group = slot.groups.get(pipeline);
-    if (!group) {
-      group = this.device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
-        entries: [{ binding: 0, resource: { buffer: slot.buffer } }],
+    if (mask && !slot.maskBuffer) {
+      slot.maskBuffer = this.device.createBuffer({
+        size: this.maskScratch.byteLength,
+        usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
       });
-      slot.groups.set(pipeline, group);
+    }
+    const baseTex = mask
+      ? ((mat?.baseColorTexture ? this.store.textures.get(mat.baseColorTexture.id) : null) ??
+        this.fallbackWhite())
+      : null;
+    const boundView = baseTex?.view ?? null;
+    let entry = slot.groups.get(pipeline);
+    if (!entry || entry.view !== boundView) {
+      const group = this.device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries:
+          baseTex && slot.maskBuffer
+            ? [
+                { binding: 0, resource: { buffer: slot.buffer } },
+                { binding: 1, resource: baseTex.view },
+                { binding: 2, resource: baseTex.sampler },
+                { binding: 3, resource: { buffer: slot.maskBuffer } },
+              ]
+            : [{ binding: 0, resource: { buffer: slot.buffer } }],
+      });
+      entry = { group, view: boundView };
+      slot.groups.set(pipeline, entry);
     }
     this.scratch.set(command.lightViewProjection.elements);
     if ('modelMatrix' in command) this.scratch.set(command.modelMatrix.elements, 16);
-    if (cut) {
+    if (cut && dissolve) {
       this.scratch[32] = dissolve.progress;
       this.scratch[33] = dissolve.noiseScale;
+    } else if (mask) {
+      this.scratch[32] = 0;
+    }
+    if (mask && mat && slot.maskBuffer) {
+      this.maskScratch[0] = mat.uvScale[0];
+      this.maskScratch[1] = mat.uvScale[1];
+      this.maskScratch[2] = mat.uvOffset[0];
+      this.maskScratch[3] = mat.uvOffset[1];
+      this.maskScratch[4] = mat.alphaCutoff;
+      this.maskScratch[5] = mat.baseColor.a;
+      this.device.queue.writeBuffer(slot.maskBuffer, 0, this.maskScratch, 0, 8);
     }
     if (foliage)
       this.device.queue.writeBuffer(slot.buffer, 0, this.withWind, 0, this.withWind.length);
-    else this.device.queue.writeBuffer(slot.buffer, 0, this.scratch, 0, cut ? 36 : 32);
+    else this.device.queue.writeBuffer(slot.buffer, 0, this.scratch, 0, cut || mask ? 36 : 32);
     pass.setPipeline(pipeline);
-    pass.setBindGroup(0, group);
+    pass.setBindGroup(0, entry.group);
     if (batch) this.streams.bindInstances(pass, batch);
     else if (skin && pose) this.streams.bindSkin(pass, pipeline, skin, pose);
     return this.store.drawPrimitive(
@@ -157,8 +205,13 @@ export class ShadowPass {
     this.encoder = null;
   }
   public dispose() {
-    for (const slot of this.slots) slot.buffer.destroy();
+    for (const slot of this.slots) {
+      slot.buffer.destroy();
+      slot.maskBuffer?.destroy();
+    }
     this.slots.length = 0;
     this.variants.length = 0;
+    this.fallback?.texture.destroy();
+    this.fallback = null;
   }
 }

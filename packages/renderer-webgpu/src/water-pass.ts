@@ -56,6 +56,7 @@ export class WaterPass {
     hasDepth: boolean,
     state: RenderPipelineState,
     mrt: boolean,
+    samples: 1 | 4 = 1,
   ) {
     const pipeline = this.pipelines.resolve(
       layout,
@@ -68,6 +69,8 @@ export class WaterPass {
       false,
       false,
       mrt,
+      false,
+      samples,
     );
     const copy = cmd.sceneColorCopy && this.store.framebuffers.get(cmd.sceneColorCopy.id);
     const color = copy?.colorView ?? this.white.view;

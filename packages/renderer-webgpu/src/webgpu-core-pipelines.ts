@@ -53,7 +53,7 @@ export function createCoreGpuFallbacks(device: GpuDeviceLike): CoreGpuFallbackRe
   };
 }
 
-export const CORE_UNIFORM_FLOATS = 144;
+export const CORE_UNIFORM_FLOATS = 148;
 export const SHADOW_UNIFORM_FLOATS = 32;
 const IDENTITY_MAT4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
@@ -150,6 +150,10 @@ export function packCoreDrawUniforms(
     out[o + 2] = hasSh ? (sh?.[k * 3 + 2] ?? 0) : 0;
     out[o + 3] = k === 0 && hasSh ? 1 : 0;
   }
+  out[144] = mat.uvScale[0];
+  out[145] = mat.uvScale[1];
+  out[146] = mat.uvOffset[0];
+  out[147] = mat.uvOffset[1];
 }
 
 export function createCorePbrBindGroup(
@@ -205,9 +209,13 @@ export class WebGpuCorePipelineCache {
     layout: MeshLayout,
     colorFormat: string,
     state: RenderPipelineState,
+    samples: 1 | 4 = 1,
   ): CorePipelineObj {
     const st = layout.static;
-    const key = `${st.key}|${colorFormat}|${state.cullMode}|${state.depthTest}|${state.depthWrite}|${state.depthCompare}|${state.blend}|${state.blendMode ?? 'alpha'}`;
+    const poF = state.polygonOffsetFactor ?? 0;
+    const poU = Math.round(state.polygonOffsetUnits ?? 0);
+    const a2c = samples > 1 && Boolean(state.alphaToCoverage);
+    const key = `${st.key}|${colorFormat}|${state.cullMode}|${state.depthTest}|${state.depthWrite}|${state.depthCompare}|${state.blend}|${state.blendMode ?? 'alpha'}|${poF}|${poU}|${samples}|${a2c ? 1 : 0}`;
     const cached = this.pbrPipelines.get(key);
     if (cached) return cached;
     this.pbrModule ??= device.createShaderModule({
@@ -244,7 +252,15 @@ export class WebGpuCorePipelineCache {
         targets: [{ format: colorFormat, ...(blend ? { blend } : {}) }],
       },
       primitive: { ...st.raster, cullMode: state.cullMode },
-      depthStencil: { format: 'depth24plus', depthWriteEnabled: state.depthWrite, depthCompare },
+      depthStencil: {
+        format: 'depth24plus',
+        depthWriteEnabled: state.depthWrite,
+        depthCompare,
+        ...(poF !== 0 || poU !== 0 ? { depthBias: poU, depthBiasSlopeScale: poF } : {}),
+      },
+      ...(samples > 1
+        ? { multisample: { count: samples, ...(a2c ? { alphaToCoverageEnabled: true } : {}) } }
+        : {}),
     });
     this.pbrPipelines.set(key, pipe);
     return pipe;

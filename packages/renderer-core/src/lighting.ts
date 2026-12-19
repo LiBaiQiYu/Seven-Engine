@@ -1,3 +1,9 @@
+import type { RectAreaLightData } from './rect-area-light';
+export {
+  MAX_RECT_AREA_LIGHTS,
+  type RectAreaLightData,
+  createRectAreaLight,
+} from './rect-area-light';
 import type { SeascapeConfig, SingularitySkyConfig } from './sky-backdrops';
 import { type ColorLike, Matrix4, type Vec3Like, Vector3 } from '@ure/math';
 import type {
@@ -101,6 +107,10 @@ export interface ShadowConfig {
   contactShadowLength?: number | undefined;
   /** Contact shadow darkening strength `[0, 1]` (default `0.55`). */
   contactShadowIntensity?: number | undefined;
+  /** Maximum camera depth distance where screen-space contact shadows apply (default `42`, ADR-0100). */
+  contactShadowMaxDistance?: number | undefined;
+  /** Base depth thickness tolerance for screen-space contact shadows in world units (default `0.14`, ADR-0100). */
+  contactShadowThickness?: number | undefined;
   /** Shadow map square texture resolution (auto-linked to `QualityProfile.shadowMapSize`). */
   resolution: number;
   /** Orthographic half-extent in world units around `target`. */
@@ -176,6 +186,7 @@ export interface RenderEnvironment {
   readonly sun: DirectionalLightData;
   readonly pointLights: PointLightData[];
   readonly spotLights: SpotLightData[];
+  readonly rectAreaLights?: RectAreaLightData[] | undefined;
   readonly shadows: ShadowConfig;
   readonly sky: SkyConfig;
   readonly postProcess: PostProcessConfig;
@@ -261,6 +272,7 @@ export function createDefaultPostProcessConfig(): PostProcessConfig {
     dofFocusDistance: 10,
     dofFocusRange: 4.5,
     dofMaxBlur: 6,
+    msaaSamples: 1,
   };
 }
 
@@ -315,6 +327,7 @@ export function createDefaultEnvironment(): RenderEnvironment {
     },
     pointLights: [],
     spotLights: [],
+    rectAreaLights: [],
     shadows: {
       enabled: true,
       resolution: 1024,
@@ -332,6 +345,8 @@ export function createDefaultEnvironment(): RenderEnvironment {
       contactShadowsEnabled: false,
       contactShadowLength: 0.42,
       contactShadowIntensity: 0.55,
+      contactShadowMaxDistance: 42,
+      contactShadowThickness: 0.14,
       target: new Vector3(0, 0.5, 0),
     },
     sky: createDefaultSkyConfig(),

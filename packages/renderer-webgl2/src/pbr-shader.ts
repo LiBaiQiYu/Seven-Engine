@@ -12,6 +12,7 @@ import {
   WORLD_OVERLAY_CHUNK,
 } from './shader-chunks';
 import { SURFACE_FX_CHUNK } from './surface-fx-chunk';
+import { PBR_EXT_CHUNK } from './pbr-ext-chunk';
 
 /**
  * GLSL ES 3.00 Cook-Torrance Metallic-Roughness PBR Fragment Shader with:
@@ -25,9 +26,12 @@ precision highp float;
 in vec3 v_worldPos;
 in vec3 v_worldNormal;
 in vec2 v_uv;
+in vec2 v_uv1;
+in vec4 v_worldTangent;
 in vec4 v_shadowCoord;
 in float v_localY;
 in vec4 v_instanceColor;
+in vec4 v_instanceEmissive;
 
 uniform vec4 u_baseColor;
 uniform vec3 u_emissive;
@@ -41,6 +45,7 @@ uniform float u_wetPuddleScale;
 uniform float u_ssrIntensity;
 
 uniform int u_hasBaseColorMap;
+uniform int u_baseColorIsSrgb;
 uniform sampler2D u_baseColorMap;
 uniform int u_hasNormalMap;
 uniform sampler2D u_normalMap;
@@ -49,7 +54,9 @@ uniform sampler2D u_metallicRoughnessMap;
 uniform int u_hasOcclusionMap;
 uniform sampler2D u_occlusionMap;
 uniform int u_hasEmissiveMap;
+uniform int u_emissiveIsSrgb;
 uniform sampler2D u_emissiveMap;
+uniform int u_isShadowOnly;
 
 uniform vec3 u_cameraPos;
 uniform vec3 u_ambientSky;
@@ -97,6 +104,7 @@ ${PBR_BRDF_CHUNK}
 ${WORLD_OVERLAY_CHUNK}
 ${LIGHT_PROBE_GI_CHUNK}
 ${SURFACE_FX_CHUNK}
+${PBR_EXT_CHUNK}
 ${LIGHTS_UBO_CHUNK}
 ${PARALLAX_OCCLUSION_CHUNK}
 ${OUTPUT_ENCODING_CHUNK}
@@ -146,7 +154,8 @@ void main() {
       albedo = vec4(u_baseColor.rgb * tri.rgb, u_baseColor.a * tri.a);
     } else {
       vec4 texColor = texture(u_baseColorMap, uv);
-      albedo = vec4(u_baseColor.rgb * srgbToLinear(texColor.rgb), u_baseColor.a * texColor.a);
+      vec3 baseLin = u_baseColorIsSrgb == 1 ? texColor.rgb : srgbToLinear(texColor.rgb);
+      albedo = vec4(u_baseColor.rgb * baseLin, u_baseColor.a * texColor.a);
     }
   } else {
     albedo = u_baseColor;
@@ -240,6 +249,14 @@ void main() {
     }
   }
   shadow *= evaluateWorldCloudShadow(v_worldPos, sunL) * pom.selfShadow;
+  if (u_isShadowOnly == 1) {
+    vec3 col = u_applyOutputEncoding == 1
+      ? applyToneMappingAndGamma(u_baseColor.rgb, u_toneMappingMode, u_exposure, u_gamma)
+      : u_baseColor.rgb;
+    outColor = vec4(col, (1.0 - shadow) * u_baseColor.a);
+    outSurface = vec4(encodeOctNormal(geomN), 1.0, 0.0);
+    return;
+  }
 
   vec3 sunRadiance = u_sunColor * (u_sunIntensity * shadow);
   float directRough = filterDirectRoughness(roughness, alphaFloor);
@@ -256,6 +273,7 @@ void main() {
   Lo += evaluateSubsurfaceBounce(N, V, sunL, sunRadiance, albedo.rgb);
   Lo += evaluateClearcoatDirect(N, V, sunL, sunRadiance, alphaFloor);
   Lo += evaluateDynamicLights(v_worldPos, N, V, albedo.rgb, metallic, directRough, F0, true);
+  Lo += evaluatePbrExtensions(v_worldPos, N, V, sunL, sunRadiance, u_hasTangent == 1 ? v_worldTangent.xyz : vec3(0.0), albedo.rgb, directRough, metallic);
 
   vec3 ambient = vec3(0.0);
   if (u_hasEnvMap == 1) {
@@ -321,8 +339,9 @@ void main() {
   ambient += evaluateClearcoatIbl(N, V, u_ambientSky, u_ambientGround, u_iblIntensity, ao);
   Lo += evaluateStylizedRimAndHighlight(N, V);
 
-  vec3 emissiveTex = u_hasEmissiveMap == 1 ? srgbToLinear(texture(u_emissiveMap, uv).rgb) : vec3(1.0);
-  vec3 emissiveTerm = u_emissive * emissiveTex + u_dissolveEdgeColor * (u_dissolveEdgeIntensity * dissolveEdge * dissolveEdge);
+  vec3 emissiveRaw = u_hasEmissiveMap == 1 ? texture(u_emissiveMap, uv).rgb : vec3(1.0);
+  vec3 emissiveTex = u_hasEmissiveMap == 1 && u_emissiveIsSrgb == 0 ? srgbToLinear(emissiveRaw) : emissiveRaw;
+  vec3 emissiveTerm = u_emissive * emissiveTex + v_instanceEmissive.rgb * v_instanceEmissive.a + u_dissolveEdgeColor * (u_dissolveEdgeIntensity * dissolveEdge * dissolveEdge);
   vec3 color = applyWorldOverlay(ambient + Lo + emissiveTerm, v_worldPos);
 
   float outAlpha = albedo.a;

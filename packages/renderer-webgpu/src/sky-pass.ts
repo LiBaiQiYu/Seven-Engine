@@ -26,10 +26,12 @@ export class SkyPass {
     });
   }
   private mrt = false;
+  private samples: 1 | 4 = 1;
   private readonly withSurface = new Map<string, Entry>();
   private readonly surfaceOnly = new Map<string, Entry>();
-  public begin(format: string, depth: boolean, mrt: boolean) {
+  public begin(format: string, depth: boolean, mrt: boolean, samples: 1 | 4 = 1) {
     this.mrt = mrt;
+    this.samples = samples;
     this.format = format;
     this.depth = depth;
   }
@@ -42,7 +44,8 @@ export class SkyPass {
         ? this.withDepth
         : this.withoutDepth;
     const format = this.format;
-    const previous = cache.get(format);
+    const key = this.samples > 1 ? `${format}|${this.samples}` : format;
+    const previous = cache.get(key);
     if (previous) return previous;
     const module = (this.shader ??= this.device.createShaderModule({
       label: 'ure.wgsl.sky',
@@ -66,13 +69,14 @@ export class SkyPass {
             },
           }
         : {}),
+      ...(this.samples > 1 ? { multisample: { count: this.samples } } : {}),
     });
     const group = this.device.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: this.buffer } }],
     });
     const entry = { pipeline, group };
-    cache.set(format, entry);
+    cache.set(key, entry);
     return entry;
   }
   private color(offset: number, c: { r: number; g: number; b: number }, w: number) {

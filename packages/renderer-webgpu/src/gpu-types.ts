@@ -142,6 +142,7 @@ export interface GpuCommandEncoderLike {
       | undefined;
     readonly colorAttachments: readonly {
       readonly view: GpuTextureViewLike;
+      readonly resolveTarget?: GpuTextureViewLike | undefined;
       readonly clearValue?: { r: number; g: number; b: number; a: number } | undefined;
       readonly loadOp: 'clear' | 'load';
       readonly storeOp: 'store' | 'discard';
@@ -208,6 +209,7 @@ export interface GpuDeviceLike {
     magFilter: 'linear' | 'nearest';
     addressModeU: string;
     addressModeV: string;
+    maxAnisotropy?: number | undefined;
   }): object;
   createRenderPipeline(desc: {
     layout: 'auto';
@@ -242,6 +244,10 @@ export interface GpuDeviceLike {
       depthBiasSlopeScale?: number;
       depthCompare: 'always' | 'less-equal' | 'less' | 'never';
     };
+    multisample?: {
+      readonly count: number;
+      readonly alphaToCoverageEnabled?: boolean | undefined;
+    };
   }): PipelineLike;
   createBindGroup(desc: {
     layout: object;
@@ -271,6 +277,7 @@ export interface GpuDeviceLike {
     };
     readonly format: string;
     readonly usage: number;
+    readonly sampleCount?: number | undefined;
   }): GpuTextureLike;
   createShaderModule(descriptor: {
     readonly label?: string | undefined;
@@ -279,6 +286,14 @@ export interface GpuDeviceLike {
   createCommandEncoder(descriptor?: { readonly label?: string | undefined }): GpuCommandEncoderLike;
   destroy(): void;
 }
+
+export type WebGpuPostSceneHook = (
+  pass: GpuRenderPassEncoderLike,
+  format: string,
+  hasDepth: boolean,
+  samples: 1 | 4,
+  mrt: boolean,
+) => boolean;
 
 export interface GpuCanvasContextLike {
   configure(configuration: {

@@ -12,6 +12,7 @@ export {
   type GpuTextureLike,
   type GpuTextureViewLike,
   type WebGPUSupportReport,
+  type WebGpuPostSceneHook,
   probeWebGPUSupport,
 } from './gpu-types';
 export { WGSL_DEBUG_LINE_SHADER, WGSL_PBR_SHADER, WGSL_SHADOW_DEPTH_SHADER } from './wgsl-shaders';
@@ -35,3 +36,19 @@ export {
   bakeHdrEnvironmentWebGPU,
   supportsWebGpuComputeBake,
 } from './compute-ibl-baker';
+export {
+  COMPUTE_PARTICLE_BYTES,
+  COMPUTE_PARTICLE_FLOATS,
+  COMPUTE_PARTICLE_WORKGROUP_SIZE,
+  type ComputeAttractor,
+  type ComputeMat4Like,
+  type ComputeParticleStepParams,
+  type ComputeParticleSystemOptions,
+  type ComputeVec3Like,
+  GpuComputeParticleSystem,
+  MAX_COMPUTE_ATTRACTORS,
+  WGSL_COMPUTE_PARTICLES,
+  WGSL_COMPUTE_PARTICLE_RENDER,
+  buildDefaultComputeParticles,
+  supportsWebGpuComputeParticles,
+} from './compute-particles';

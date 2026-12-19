@@ -109,7 +109,7 @@ export function createHorizonDomeMesh(): Mesh {
   // Full closed upper sky hemisphere (+90 deg zenith pole down to -1.5 deg horizon): ZERO zenith hole!
   const radius = GROUND_RADIUS * 0.99;
   const maxElev = Math.PI * 0.5;
-  const minElev = -0.026;
+  const minElev = -0.1;
   for (let r = 0; r <= rows; r++) {
     const v = r / rows;
     const elev = maxElev - v * (maxElev - minElev);
@@ -268,31 +268,51 @@ export class TrisolarisSurfaceView {
       }
     }
 
-    // Smooth threshold so distant Flying Stars (skyFlux < 0.12) yield true pitch-black starry night!
+    // Smooth threshold so distant Flying Stars (skyFlux < 0.08) yield true pitch-black starry night!
     const effFlux = Math.max(0, skyFlux - 0.08);
-    const daylight = clamp(Math.log1p(effFlux * 1.6) / 2.2, 0, 1);
-    const starVisibility = clamp(1 - daylight * 1.1, 0.05, 1.0);
+    const daylight = clamp(Math.log1p(effFlux * 2.2) / 1.85, 0, 1);
+    const scorch = clamp(Math.log1p(Math.max(0, skyFlux - 1.2) * 1.4) / 2.0, 0, 1);
+    const starVisibility = clamp(1 - daylight * 1.45, 0, 1);
     const invFlux = skyFlux > 1e-4 ? 1 / skyFlux : 0;
     const avgR = skyFlux > 1e-4 ? sunTintR * invFlux : 0.6;
     const avgG = skyFlux > 1e-4 ? sunTintG * invFlux : 0.75;
     const avgB = skyFlux > 1e-4 ? sunTintB * invFlux : 1.0;
 
-    // Pitch-black starry night (0.001..0.004) -> Rayleigh cerulean day -> Scorching crimson-amber day
-    const dayR = 0.001 + daylight * (0.024 * avgR + heat * 0.085);
-    const dayG = 0.002 + daylight * (0.062 * avgG * (1 - heat * 0.45) + heat * 0.032);
-    const dayB = 0.005 + daylight * (0.155 * avgB * (1 - heat * 0.72) + cold * 0.03);
+    // Pitch-black starry night -> Earth-like Rayleigh cerulean day -> blazing golden/amber close approach
+    const heatMix = clamp(heat * 0.75 + scorch * 0.55, 0, 1);
+    const dayR = 0.001 + daylight * (0.11 * avgR + heatMix * 0.62) + scorch * (0.48 * avgR + 0.18);
+    const dayG =
+      0.002 +
+      daylight * (0.34 * avgG * (1 - heatMix * 0.35) + heatMix * 0.24) +
+      scorch * (0.36 * avgG + 0.1);
+    const dayB =
+      0.005 +
+      daylight * (0.82 * avgB * (1 - heatMix * 0.65) + cold * 0.14) +
+      scorch * (0.22 * avgB);
 
     this.sunsAbove = aboveCount;
-    this.skyR = clamp(dayR, 0.001, 0.14);
-    this.skyG = clamp(dayG, 0.002, 0.11);
-    this.skyB = clamp(dayB, 0.005, 0.2);
+    this.skyR = clamp(dayR, 0.001, 1.45);
+    this.skyG = clamp(dayG, 0.002, 1.25);
+    this.skyB = clamp(dayB, 0.005, 1.35);
 
     // Horizon mist vanishes to a whisper at night / Flying Stars, blooms warmly at twilight & daytime
-    const twi = clamp(Math.log1p(Math.max(0, twilightFlux - 0.06) * 2.4) * 0.55, 0, 1);
-    const horizonR = clamp(0.03 + daylight * 0.16 + twi * 0.36 + heat * 0.3, 0.02, 0.68);
-    const horizonG = clamp(0.06 + daylight * 0.22 + twi * 0.14 + cold * 0.06, 0.03, 0.48);
-    const horizonB = clamp(0.14 + daylight * 0.36 - heat * 0.24 + cold * 0.12, 0.04, 0.72);
-    const horizonAlpha = clamp(0.015 + daylight * 0.28 + twi * 0.22, 0.015, 0.44);
+    const twi = clamp(Math.log1p(Math.max(0, twilightFlux - 0.06) * 2.4) * 0.6, 0, 1);
+    const horizonR = clamp(
+      0.02 + daylight * (0.42 * avgR + 0.18) + twi * 0.68 + heatMix * 0.58 + scorch * 0.45,
+      0.02,
+      1.85,
+    );
+    const horizonG = clamp(
+      0.04 + daylight * (0.58 * avgG + 0.16) + twi * 0.32 + heatMix * 0.22 + scorch * 0.32,
+      0.03,
+      1.55,
+    );
+    const horizonB = clamp(
+      0.08 + daylight * (0.85 * avgB * (1 - heatMix * 0.55) + 0.14) + cold * 0.22 + scorch * 0.14,
+      0.04,
+      1.65,
+    );
+    const horizonAlpha = clamp(0.015 + daylight * 0.62 + twi * 0.32 + scorch * 0.22, 0.015, 0.92);
 
     return {
       eyePos: this.eyePos,

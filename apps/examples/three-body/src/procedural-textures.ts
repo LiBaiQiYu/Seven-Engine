@@ -365,11 +365,10 @@ export function createHorizonGradientTexture(height = 64): RgbaImageData {
   const width = 4;
   const data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) {
-    // v = 0 at zenith (+86 deg, strictly 0 alpha) -> v = 1 at horizon (-1 deg, soft peak then feather)
+    // v = 0 at zenith (+86 deg) -> v = 1 at horizon (-1 deg, soft peak then feather)
     const v = (y + 0.5) / height;
-    const skyFade = Math.pow(clamp((v - 0.45) / 0.55, 0, 1), 3.6);
-    const groundFeather = clamp((1 - v) * 14, 0, 1);
-    const alpha = clamp(skyFade * groundFeather, 0, 1);
+    const skyFade = 0.12 + 0.88 * Math.pow(v, 1.85);
+    const alpha = clamp(skyFade, 0, 1);
     const aByte = byte(alpha * 255);
     for (let x = 0; x < width; x++) {
       const idx = (y * width + x) * 4;

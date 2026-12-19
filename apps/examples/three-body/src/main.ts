@@ -998,9 +998,24 @@ async function boot(): Promise<void> {
           surfaceStarVis = sf.starVisibility;
           const skyVis = 0.92 * sf.starVisibility;
           cosmicSkyMaterial.baseColor.set(skyVis, skyVis, skyVis, skyVis);
-          env.ambient.intensity = clamp(0.04 + sf.daylight * 0.26, 0.04, 0.34);
+          Object.assign(env.ambient.skyColor, {
+            r: 0.07 + sf.skyClearR * 0.85,
+            g: 0.1 + sf.skyClearG * 0.85,
+            b: 0.18 + sf.skyClearB * 0.85,
+            a: 1,
+          });
+          Object.assign(env.ambient.groundColor, {
+            r: 0.03 + sf.daylight * 0.18,
+            g: 0.04 + sf.daylight * 0.16,
+            b: 0.08 + sf.daylight * 0.15,
+            a: 1,
+          });
+          env.ambient.intensity = clamp(0.05 + sf.daylight * 0.58, 0.05, 0.72);
+          pp.bloomIntensity *= 1 - sf.daylight * 0.28;
         } else {
           Object.assign(env.clearColor, { r: 0.002, g: 0.004, b: 0.011, a: 1 });
+          Object.assign(env.ambient.skyColor, { r: 0.07, g: 0.1, b: 0.18, a: 1 });
+          Object.assign(env.ambient.groundColor, { r: 0.03, g: 0.04, b: 0.08, a: 1 });
           cosmicSkyMaterial.baseColor.set(1, 1, 1, 0.92);
           env.ambient.intensity = 0.06;
           if (cameraMode === 'planet') {

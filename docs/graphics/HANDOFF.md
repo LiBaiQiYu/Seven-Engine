@@ -1,6 +1,6 @@
 # Seven Engine · AI 开发交接
 
-2026-12-19，分支 `codex/webgpu-iteration`，前基线 `63134dd`。已完成 URE-0038（**P0–P11 全阶段闭环**：`@ure/graphics` 纯 JS 运行期防护与 5 份零构建单文件产物）、**[ADR-0097](../adr/0097-particle-shader-specialization-and-half-res-particles.md) 引擎 P0 粒子着色器特化 + 双端半分辨率透明粒子通道**与太阳 Demo（`pnpm demo:sun`），以及本轮独立旗舰展品 **TRISOLARIS · 三体三星观测台（`@ure/example-three-body`，`pnpm demo:three-body`，已发布 `https://ure-three-body.pages.dev`）**、官网首焦同步上新（`https://ure-engine.pages.dev`）与引擎后续任务 **`URE-0039`**（WebGPU Compute 万级粒子模拟 + GPU 实例化 3D 热辐射碎块）规划入列。首先核对 Git 状态及 [任务队列](../development/engine-tasks.json)。最新代码以当前分支和本次交接为准。
+2026-12-19，分支 `codex/webgpu-iteration`，前基线 `2d5651d`。已完成 URE-0038（**P0–P11 全阶段闭环**）、[ADR-0097](../adr/0097-particle-shader-specialization-and-half-res-particles.md)、**[ADR-0098](../adr/0098-anisotropy-polygon-offset-and-geometry-ops.md)–[ADR-0105](../adr/0105-solid-csg-boolean-operations.md) 全套几何/材质/MSAA/glTF/WebGPU 顶点属性/CSG 与 `URE-0039` 收口**、独立机箱拆解展品 **`@ure/example-nuc13-explorer`**（`pnpm demo:nuc13`，模型设计来源于 minimax M4 模型实现）以及 **TRISOLARIS · 三体三星观测台**（`@ure/example-three-body`，`https://ure-three-body.pages.dev`）升级接入 24,576 Compute 粒子星尘与 3D 棱面熔岩碎块。任务队列共 **39 项，`Eligible 0`**（`URE-0009` `blocked`，`URE-0015`/`URE-0017`–`URE-0039` `review`）。首先核对 Git 状态及 [任务队列](../development/engine-tasks.json)。最新代码以当前分支和本次交接为准。
 
 ## 已交付
 
@@ -35,7 +35,10 @@
   - 物理内核（[simulation.ts](../../apps/examples/three-body/src/simulation.ts)）：无头确定性 `Float64` 4 阶 Yoshida 辛积分纯牛顿引力、解析球体互掩蚀、辐射平衡热力学、8 种三体纪元（含原著「三颗飞星 · 长夜脱水」与「坠日终结 · 文明轮回」）、洛希潮汐应力、蝴蝶效应克隆影子轨道及 4 组编舞（`7/7` 单测 [three-body-sim.test.ts](../../tests/integration/three-body-sim.test.ts) 全绿）；
   - 视觉与视角：3 颗独立程序化光球恒星（含保体积互潮汐形变、近掠 L1 等离子物质桥、远距钻石飞星演进）、4 贴图 PBR 三体行星（真实引力轴潮汐拉伸 + 动态三色瑞利大气壳 + 宽幅双层连续切线弯曲彗尾 + L1/L2 潮汐剥离流）、360° 无缝银河深空全景穹顶 + 2,200 针尖星场、36 刻度 3D 垂直落线与合力箭头星盘、以及 88° 超广角（滚轮 `58°–108°` 可调）球面曲率地表仰望视角（含真实昼夜大气散射与「三颗飞星」漆黑银河长夜）；
   - 专属 UI（[hud-charts.ts](../../apps/examples/three-body/src/hud-charts.ts)、[styles.css](../../apps/examples/three-body/src/styles.css)）：新中式 × 未来超现实「玄穹渾天觀星儀」全息浮窗（朱砂印章、榫卯鎏金角标、实时温度/潮汐双通道示波器、十二辰旋转浑天雷达、底部防遮挡敕令 Toast、桌面/移动双端适配及 `H` 纯净观赏模式）；
-  - 同步将下一代粒子能力缺口登记为引擎任务 **`URE-0039`**（WebGPU Compute 万级粒子模拟管线 + GPU 实例化 3D 热辐射碎块，[engine-tasks.json](../development/engine-tasks.json)）。
+  - [ADR-0098](../adr/0098-anisotropy-polygon-offset-and-geometry-ops.md)–[ADR-0105](../adr/0105-solid-csg-boolean-operations.md) 已落地：各向异性过滤 / `polygonOffset` / Alpha Mask 阴影 / 透明实例化 / 离屏 HDR 4× MSAA & `alphaToCoverage` & 尺度感知接触阴影（`ADR-0100`）；`@ure/geometry` 扩展属性（`TEXCOORD_1 = 12`）、参数体素、曲线/轮廓、OBB/凸包/TLAS、`refitMeshBVH` 及**双精度迭代 BSP 实体 CSG 布尔运算内核**（`ADR-0101` / `ADR-0105`）；Core 材质对齐与 `@ure/graphics` `SceneGroup` / `OrbitController` 升级（`ADR-0102`）；glTF PBR 扩展解析、运行期 `det < 0` 剔除翻转、双端 `TANGENT`/`COLOR_0`/`TEXCOORD_1` 对齐（`ADR-0103`，WebGPU `wgsl-pbr.ts` 已实测 7 管线 0 错误）。
+  - **`URE-0039` 收口（[ADR-0104](../adr/0104-compute-particles-and-instanced-emissive.md)，`review`）**：双端 `InstancedMeshBatch.emissiveData`（loc 13）+ WebGPU Compute `24,576`（桌面）/ `20,480`（移动）粒子四体引力与 Curl-Noise 星尘场（MRT-safe `fs_particle_mrt`，`writeMask: 0`，零逐粒子 CPU 拷贝，含设备丢失/恢复；WebGL2 明确返回 `false` 降级）已接入 `apps/examples/three-body`；桌面无头 Chrome 双端实测均 **`160 FPS`、`0` 错误**（WebGPU `debrisCount=28`、`computeParticles=24576`；WebGL2 `debrisCount=30`、`computeParticles=0`）。
+  - **Intel NUC 13 Extreme 机箱拆解展品（`@ure/example-nuc13-explorer`，`pnpm demo:nuc13`）**：双端 335 网格、158 鳍片、7 转子同步、科技半透玻璃 HUD、气流流线与 4× MSAA / `alphaToCoverage` 实测双端 `0` 错误；界面保留「模型设计来源于 minimax M4 模型实现」署名。
+  - 当前全仓门禁：`pnpm check:plan`（39 项，`Eligible 0`，5/5 测试）、`pnpm check:arch`（0 错误）、`pnpm check:graphics`（59/59）、`pnpm typecheck`、`pnpm test`（**151 files / 441 tests**）全部通过。
 - 不用显示通道差替代物理参考。整数哈希要求逐位一致，连续计算按误差预算验收。全图任一 RGB 通道差超过 10/255 的像素占比上限为 0.5%。不得用自动回退模拟双端成功。
 
 ## 接手复验

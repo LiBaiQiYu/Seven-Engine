@@ -4,7 +4,7 @@
 
 长期设计、开发、验收与维护遵循 [URE-PLAN-001](./docs/architecture/URE-PLAN-001.md)。开始一轮工作时按[迭代手册](./docs/development/agent-iteration.md)核对范围、契约与证据。用户指定的任务或在途专项优先。通用维护任务从[任务队列](./docs/development/engine-tasks.json)选择，运行 `node tools/engine-plan.mjs --next` 可只读查看首选项、依赖和在途工作。队列不授予 Git 操作或发布权限。
 
-**2026-12-19 交接**　从 [Seven Graphics 当前进度与接手任务](./docs/graphics/HANDOFF.md) 恢复（**P0–P11 全阶段闭环 + ADR-0097 粒子特化与半分辨率通道 + 独立三体三星观测台 `@ure/example-three-body` (`https://ure-three-body.pages.dev`) + 官网上新 (`https://ure-engine.pages.dev`) + 新任务 `URE-0039` 入列**），按任务队列复核历史证据。
+**2026-12-19 交接**　从 [Seven Graphics 当前进度与接手任务](./docs/graphics/HANDOFF.md) 恢复（**P0–P11 全阶段闭环 + ADR-0097..0105 全套引擎与 `@ure/geometry` / `@ure/graphics` 升级 + 实体 CSG + `URE-0039` 接入 `@ure/example-three-body` (`https://ure-three-body.pages.dev`) + `@ure/example-nuc13-explorer` 机箱拆解展品 + 官网上新 (`https://ure-engine.pages.dev`)；队列 39 项 `Eligible 0`**），按任务队列复核历史证据。
 
 Seven Graphics 专项从[研发路线与交接](./docs/graphics/README.md)进入。[P0 分层与交接](./docs/graphics/P0-boundaries.md)定义实验边界，`pnpm check:graphics` 可重放契约反例。先区分已验证的数值、尚待验证的 GPU 行为和架构提案。实验编号与队列任务号分别记录，首项为 [G001 / URE-0015](./docs/graphics/G001-ggx.md)。
 
@@ -181,3 +181,11 @@ _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/chec
   - [ADR-0095](./docs/adr/0095-compressed-textures-and-capability-selection.md) — 硬件压缩纹理上传（BC7 / ASTC / ETC2）与能力门控选型
   - [ADR-0096](./docs/adr/0096-standalone-graphics-library-package.md) — 独立轻量图形门面包 `@ure/graphics`（JS / TS 双兼容与子路径按需导出）
   - [ADR-0097](./docs/adr/0097-particle-shader-specialization-and-half-res-particles.md) — 粒子着色器管线特化与双后端半分辨率透明粒子通道
+  - [ADR-0098](./docs/adr/0098-anisotropy-polygon-offset-and-geometry-ops.md) — 各向异性过滤、多边形偏移与几何建模运算扩展
+  - [ADR-0099](./docs/adr/0099-alpha-mask-shadows-transparent-instancing-srgb-and-bvh.md) — Alpha Mask 阴影、透明实例化网格、sRGB 贴图管线与网格 BVH
+  - [ADR-0100](./docs/adr/0100-offscreen-hdr-msaa-alpha-to-coverage-and-contact-scale.md) — 离屏 HDR 4× MSAA、`alphaToCoverage` 与尺度感知接触阴影
+  - [ADR-0101](./docs/adr/0101-geometry-attributes-primitives-and-spatial-ops.md) — `@ure/geometry` 扩展顶点属性、参数体素、曲线/轮廓、OBB、凸包与 TLAS
+  - [ADR-0102](./docs/adr/0102-core-material-parity-msaa-and-graphics-sdk.md) — Core 材质对齐、MSAA 与 `@ure/graphics` 层级/轨道控制器升级
+  - [ADR-0103](./docs/adr/0103-gltf-extensions-det-cull-flip-pbr-ext-and-vertex-attribs.md) — glTF PBR 扩展解析、负缩放剔除翻转与双端 `TANGENT` / `COLOR_0` / `TEXCOORD_1` 对齐
+  - [ADR-0104](./docs/adr/0104-compute-particles-and-instanced-emissive.md) — WebGPU Compute 万级粒子模拟管线与 `InstancedMesh` 每实例热辐射通道（`URE-0039`）
+  - [ADR-0105](./docs/adr/0105-solid-csg-boolean-operations.md) — `@ure/geometry` 双精度迭代 BSP 实体 CSG 布尔运算内核

@@ -1417,16 +1417,24 @@
       "id": "URE-0039",
       "title": "WebGPU Compute 万级粒子模拟管线与 GPU 实例化 3D 热辐射碎块",
       "priority": "P1",
-      "status": "ready",
+      "status": "review",
       "dependsOn": [],
       "scope": "扩展 @ure/renderer-core、@ure/renderer-webgpu 与 @ure/particles，引入可选能力分层的 WebGPU Compute Shader + Storage Buffer 驻留粒子管线（支持 20,000+ 引力场/Curl-Noise 微尘粒子零 CPU 拷贝 60 FPS 更新，WebGL2 保持分级回退），并为 InstancedMesh 补充每实例热辐射/冷却自发光通道，支撑近景 3D 翻滚熔岩碎块与高精度天体撕裂特效。",
       "paths": [
-        "packages/particles/src/index.ts",
-        "packages/renderer-core/src/handles.ts",
-        "packages/renderer-core/src/render-backend.ts",
+        "packages/renderer-core/src/instanced-mesh.ts",
+        "packages/renderer-core/src/index.ts",
+        "packages/renderer-webgpu/src/wgsl-compute-particles.ts",
+        "packages/renderer-webgpu/src/compute-particles.ts",
+        "packages/renderer-webgpu/src/webgpu-passes.ts",
+        "packages/renderer-webgpu/src/webgpu-backend.ts",
+        "packages/renderer-webgpu/src/gpu-types.ts",
         "packages/renderer-webgpu/src/index.ts",
         "packages/renderer-webgl2/src/instanced-mesh-shader.ts",
-        "apps/examples/three-body/src/tidal-disruption.ts"
+        "packages/renderer-webgl2/src/gl-instanced-mesh.ts",
+        "packages/renderer-webgl2/src/pbr-shader.ts",
+        "apps/examples/three-body/src/tidal-disruption.ts",
+        "apps/examples/three-body/src/debris-and-dust.ts",
+        "apps/examples/three-body/src/main.ts"
       ],
       "acceptance": [
         "WebGPU Compute 粒子管线在桌面端支持 >= 20,000 粒子在多体引力/Curl-Noise 场下 60 FPS 零 CPU 逐粒子拷贝更新，支持设备丢失恢复与零 WebGPU 校验错误；WebGL2 清晰降级不伪装 Compute 能力。",
@@ -1434,7 +1442,8 @@
       ],
       "checks": ["verify", "check:plan", "check:graphics"],
       "rollback": "移除新增 Compute 粒子管线分支与 InstancedMesh 每实例热辐射属性，回退至既有 CPU SoA 粒子与静态实例化路径。",
-      "note": "URE-0039 · 2026-12-18，由独立三体演示（apps/examples/three-body）近景洛希撕裂与宽幅彗尾验收引出：2D 公告板与 CPU 粒子在极近景 3D 碎石与万级微尘流体密度上触及上限，列入引擎下一代特效专项规划。"
+      "evidence": "docs/adr/0104-compute-particles-and-instanced-emissive.md",
+      "note": "URE-0039 · 2026-12-19（基于 2d5651d + 未提交工作区）。已完成双端 InstancedMesh 每实例热辐射通道（loc 13）与 WebGPU Compute 24,576 粒子星尘场（MRT-safe，零逐粒子 CPU 拷贝，设备丢失恢复）并接入 apps/examples/three-body。桌面无头 Chrome 真实 GPU 双端实测：WebGPU computeActive=true/24576 粒子/debrisCount=28/160 FPS/0 校验错误；WebGL2 computeActive=false/0 粒子/debrisCount=30/160 FPS/0 错误。待跨厂商/移动设备复核。"
     }
   ]
 }

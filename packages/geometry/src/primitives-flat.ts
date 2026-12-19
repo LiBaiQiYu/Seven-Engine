@@ -5,8 +5,9 @@ export interface PlaneOptions {
   readonly depth?: number | undefined;
   readonly widthSegments?: number | undefined;
   readonly depthSegments?: number | undefined;
-  /** `'up'` lies on XZ facing `+Y` (ground); `'front'` lies on XY facing `+Z` (wall/quad). */
-  readonly facing?: 'up' | 'front' | undefined;
+  /** Facing axis orientation (default `'up'` on XZ facing `+Y`). */
+  readonly facing?: 'up' | 'down' | 'front' | 'back' | 'right' | 'left' | undefined;
+  readonly uvScale?: readonly [number, number] | undefined;
   readonly id?: string | undefined;
 }
 
@@ -19,6 +20,8 @@ export function createPlaneGeometry(options: PlaneOptions = {}): Mesh {
   const segX = Math.max(1, Math.floor(options.widthSegments ?? 1));
   const segZ = Math.max(1, Math.floor(options.depthSegments ?? 1));
   const facing = options.facing ?? 'up';
+  const su = options.uvScale?.[0] ?? 1;
+  const sv = options.uvScale?.[1] ?? 1;
 
   const cols = segX + 1;
   const rows = segZ + 1;
@@ -35,17 +38,28 @@ export function createPlaneGeometry(options: PlaneOptions = {}): Mesh {
     for (let ix = 0; ix < cols; ix++) {
       const u = ix / segX;
       const x = u * width - halfW;
+      const z = v * depth - halfD;
+      const y = halfD - v * depth;
       if (facing === 'up') {
-        const z = v * depth - halfD;
         positions.push(x, 0, z);
         normals.push(0, 1, 0);
-        uvs.push(u, 1 - v);
+      } else if (facing === 'down') {
+        positions.push(x, 0, -z);
+        normals.push(0, -1, 0);
+      } else if (facing === 'back') {
+        positions.push(-x, y, 0);
+        normals.push(0, 0, -1);
+      } else if (facing === 'right') {
+        positions.push(0, y, -x);
+        normals.push(1, 0, 0);
+      } else if (facing === 'left') {
+        positions.push(0, y, x);
+        normals.push(-1, 0, 0);
       } else {
-        const y = halfD - v * depth;
         positions.push(x, y, 0);
         normals.push(0, 0, 1);
-        uvs.push(u, 1 - v);
       }
+      uvs.push(u * su, (1 - v) * sv);
     }
   }
 
@@ -113,106 +127,74 @@ export interface BoxOptions {
   readonly width?: number | undefined;
   readonly height?: number | undefined;
   readonly depth?: number | undefined;
+  readonly widthSegments?: number | undefined;
+  readonly heightSegments?: number | undefined;
+  readonly depthSegments?: number | undefined;
+  /** Optional world/repeat UV scale (`[su, sv]`, default `[1, 1]`). */
+  readonly uvScale?: readonly [number, number] | undefined;
   readonly id?: string | undefined;
 }
 
 /**
- * Create a right-handed CCW box with 24 crisp face-split vertices and 36 indices.
+ * Create a right-handed CCW box with crisp face splits, optional subdivisions, and UV scaling.
  */
 export function createBoxGeometry(options: BoxOptions = {}): Mesh {
-  const hx = (options.width ?? 1) * 0.5;
-  const hy = (options.height ?? 1) * 0.5;
-  const hz = (options.depth ?? 1) * 0.5;
-
-  // Each face: 4 corners in CCW order when looking at the face from outside.
-  const faces: ReadonlyArray<{
-    readonly normal: readonly [number, number, number];
-    readonly corners: readonly [
-      readonly [number, number, number],
-      readonly [number, number, number],
-      readonly [number, number, number],
-      readonly [number, number, number],
-    ];
-  }> = [
-    // +Z front
-    {
-      normal: [0, 0, 1],
-      corners: [
-        [-hx, -hy, hz],
-        [hx, -hy, hz],
-        [hx, hy, hz],
-        [-hx, hy, hz],
-      ],
-    },
-    // -Z back
-    {
-      normal: [0, 0, -1],
-      corners: [
-        [hx, -hy, -hz],
-        [-hx, -hy, -hz],
-        [-hx, hy, -hz],
-        [hx, hy, -hz],
-      ],
-    },
-    // +X right
-    {
-      normal: [1, 0, 0],
-      corners: [
-        [hx, -hy, hz],
-        [hx, -hy, -hz],
-        [hx, hy, -hz],
-        [hx, hy, hz],
-      ],
-    },
-    // -X left
-    {
-      normal: [-1, 0, 0],
-      corners: [
-        [-hx, -hy, -hz],
-        [-hx, -hy, hz],
-        [-hx, hy, hz],
-        [-hx, hy, -hz],
-      ],
-    },
-    // +Y top
-    {
-      normal: [0, 1, 0],
-      corners: [
-        [-hx, hy, hz],
-        [hx, hy, hz],
-        [hx, hy, -hz],
-        [-hx, hy, -hz],
-      ],
-    },
-    // -Y bottom
-    {
-      normal: [0, -1, 0],
-      corners: [
-        [-hx, -hy, -hz],
-        [hx, -hy, -hz],
-        [hx, -hy, hz],
-        [-hx, -hy, hz],
-      ],
-    },
-  ];
+  const w = options.width ?? 1;
+  const h = options.height ?? 1;
+  const d = options.depth ?? 1;
+  const hx = w * 0.5;
+  const hy = h * 0.5;
+  const hz = d * 0.5;
+  const ws = Math.max(1, Math.floor(options.widthSegments ?? 1));
+  const hs = Math.max(1, Math.floor(options.heightSegments ?? 1));
+  const ds = Math.max(1, Math.floor(options.depthSegments ?? 1));
+  const su = options.uvScale?.[0] ?? 1;
+  const sv = options.uvScale?.[1] ?? 1;
 
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  for (let f = 0; f < faces.length; f++) {
-    const face = faces[f];
-    if (!face) continue;
-    const base = f * 4;
-    const [nx, ny, nz] = face.normal;
-    for (const [x, y, z] of face.corners) {
-      positions.push(x, y, z);
-      normals.push(nx, ny, nz);
+  const addGridFace = (
+    origin: readonly [number, number, number],
+    uVec: readonly [number, number, number],
+    vVec: readonly [number, number, number],
+    normal: readonly [number, number, number],
+    segU: number,
+    segV: number,
+  ): void => {
+    const base = positions.length / 3;
+    const cols = segU + 1;
+    for (let j = 0; j <= segV; j++) {
+      const vt = j / segV;
+      for (let i = 0; i <= segU; i++) {
+        const ut = i / segU;
+        positions.push(
+          origin[0] + uVec[0] * ut + vVec[0] * vt,
+          origin[1] + uVec[1] * ut + vVec[1] * vt,
+          origin[2] + uVec[2] * ut + vVec[2] * vt,
+        );
+        normals.push(normal[0], normal[1], normal[2]);
+        uvs.push(ut * su, vt * sv);
+      }
     }
-    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
-    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  }
+    for (let j = 0; j < segV; j++) {
+      for (let i = 0; i < segU; i++) {
+        const a = base + j * cols + i;
+        const b = a + 1;
+        const c = a + cols;
+        indices.push(a, b, c + 1, a, c + 1, c);
+      }
+    }
+  };
+
+  addGridFace([-hx, -hy, hz], [w, 0, 0], [0, h, 0], [0, 0, 1], ws, hs); // +Z
+  addGridFace([hx, -hy, -hz], [-w, 0, 0], [0, h, 0], [0, 0, -1], ws, hs); // -Z
+  addGridFace([hx, -hy, hz], [0, 0, -d], [0, h, 0], [1, 0, 0], ds, hs); // +X
+  addGridFace([-hx, -hy, -hz], [0, 0, d], [0, h, 0], [-1, 0, 0], ds, hs); // -X
+  addGridFace([-hx, hy, hz], [w, 0, 0], [0, 0, -d], [0, 1, 0], ws, ds); // +Y
+  addGridFace([-hx, -hy, -hz], [w, 0, 0], [0, 0, d], [0, -1, 0], ws, ds); // -Y
 
   const id = options.id ?? 'ure.geometry.box';
   const vertices = createInterleavedVertexBuffer(positions, normals, uvs);

@@ -5,14 +5,27 @@ export interface SphereOptions {
   readonly radius?: number | undefined;
   readonly widthSegments?: number | undefined;
   readonly heightSegments?: number | undefined;
+  /** Polar angle start from `+Y` pole in radians (default `0`). */
+  readonly phiStart?: number | undefined;
+  /** Polar angle span in radians (default `Math.PI`). */
+  readonly phiLength?: number | undefined;
+  /** Azimuthal angle start in radians (default `0`). */
+  readonly thetaStart?: number | undefined;
+  /** Azimuthal angle span in radians (default `Math.PI * 2`). */
+  readonly thetaLength?: number | undefined;
   readonly id?: string | undefined;
 }
 
-/** Create a right-handed CCW UV sphere centered at the origin. */
+/** Create a right-handed CCW UV sphere (or dome/cap/wedge slice) centered at the origin. */
 export function createSphereGeometry(options: SphereOptions = {}): Mesh {
   const radius = options.radius ?? 0.5;
   const wSeg = Math.max(3, Math.floor(options.widthSegments ?? 24));
   const hSeg = Math.max(2, Math.floor(options.heightSegments ?? 16));
+  const phiStart = options.phiStart ?? 0;
+  const phiLength = options.phiLength ?? PI;
+  const thetaStart = options.thetaStart ?? 0;
+  const thetaLength = options.thetaLength ?? TWO_PI;
+  const phiEnd = phiStart + phiLength;
 
   const positions: number[] = [];
   const normals: number[] = [];
@@ -21,13 +34,13 @@ export function createSphereGeometry(options: SphereOptions = {}): Mesh {
 
   for (let iy = 0; iy <= hSeg; iy++) {
     const v = iy / hSeg;
-    const phi = v * PI;
+    const phi = phiStart + v * phiLength;
     const sinPhi = Math.sin(phi);
     const cosPhi = Math.cos(phi);
 
     for (let ix = 0; ix <= wSeg; ix++) {
       const u = ix / wSeg;
-      const theta = u * TWO_PI;
+      const theta = thetaStart + u * thetaLength;
       const nx = sinPhi * Math.sin(theta);
       const ny = cosPhi;
       const nz = sinPhi * Math.cos(theta);
@@ -46,10 +59,10 @@ export function createSphereGeometry(options: SphereOptions = {}): Mesh {
       const c = b + 1;
       const d = a + 1;
 
-      if (iy !== 0) {
+      if (iy !== 0 || phiStart > 1e-6) {
         indices.push(a, b, d);
       }
-      if (iy !== hSeg - 1) {
+      if (iy !== hSeg - 1 || phiEnd < PI - 1e-6) {
         indices.push(b, c, d);
       }
     }
@@ -70,17 +83,28 @@ export interface CylinderOptions {
   readonly radiusBottom?: number | undefined;
   readonly height?: number | undefined;
   readonly radialSegments?: number | undefined;
+  readonly heightSegments?: number | undefined;
+  readonly thetaStart?: number | undefined;
+  readonly thetaLength?: number | undefined;
   readonly openEnded?: boolean | undefined;
+  readonly openTop?: boolean | undefined;
+  readonly openBottom?: boolean | undefined;
+  readonly axis?: 'x' | 'y' | 'z' | undefined;
   readonly id?: string | undefined;
 }
 
-/** Create a right-handed CCW cylinder (or frustum/cone when `radiusTop === 0`) along the Y axis. */
+/** Create a right-handed CCW cylinder, frustum, wedge, or cone (default along `+Y`). */
 export function createCylinderGeometry(options: CylinderOptions = {}): Mesh {
   const rTop = Math.max(0, options.radiusTop ?? 0.5);
   const rBottom = Math.max(0, options.radiusBottom ?? 0.5);
   const height = options.height ?? 1;
   const seg = Math.max(3, Math.floor(options.radialSegments ?? 24));
-  const openEnded = options.openEnded ?? false;
+  const hSeg = Math.max(1, Math.floor(options.heightSegments ?? 1));
+  const thetaStart = options.thetaStart ?? 0;
+  const thetaLength = options.thetaLength ?? TWO_PI;
+  const openTop = options.openTop ?? options.openEnded ?? false;
+  const openBottom = options.openBottom ?? options.openEnded ?? false;
+  const axis = options.axis ?? 'y';
 
   const halfH = height * 0.5;
   const slope = (rBottom - rTop) / height;
@@ -90,36 +114,42 @@ export function createCylinderGeometry(options: CylinderOptions = {}): Mesh {
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  // Side wall (2 rings: top y=+halfH, bottom y=-halfH)
-  for (let iy = 0; iy <= 1; iy++) {
-    const v = iy;
-    const y = halfH - iy * height;
-    const r = iy === 0 ? rTop : rBottom;
+  const pushP = (x: number, y: number, z: number) => {
+    if (axis === 'x') positions.push(y, -x, z);
+    else if (axis === 'z') positions.push(x, -z, y);
+    else positions.push(x, y, z);
+  };
+  const pushN = (x: number, y: number, z: number) => {
+    if (axis === 'x') normals.push(y, -x, z);
+    else if (axis === 'z') normals.push(x, -z, y);
+    else normals.push(x, y, z);
+  };
 
+  for (let iy = 0; iy <= hSeg; iy++) {
+    const v = iy / hSeg;
+    const y = halfH - v * height;
+    const r = rTop + (rBottom - rTop) * v;
     for (let ix = 0; ix <= seg; ix++) {
       const u = ix / seg;
-      const theta = u * TWO_PI;
+      const theta = thetaStart + u * thetaLength;
       const sinT = Math.sin(theta);
       const cosT = Math.cos(theta);
-
       const nLen = Math.hypot(sinT, slope, cosT) || 1;
-      positions.push(r * sinT, y, r * cosT);
-      normals.push(sinT / nLen, slope / nLen, cosT / nLen);
+      pushP(r * sinT, y, r * cosT);
+      pushN(sinT / nLen, slope / nLen, cosT / nLen);
       uvs.push(u, 1 - v);
     }
   }
 
   const stride = seg + 1;
-  for (let ix = 0; ix < seg; ix++) {
-    const a = ix;
-    const b = ix + stride;
-    const c = b + 1;
-    const d = a + 1;
-    if (rTop > 0) {
-      indices.push(a, b, d);
-    }
-    if (rBottom > 0) {
-      indices.push(b, c, d);
+  for (let iy = 0; iy < hSeg; iy++) {
+    for (let ix = 0; ix < seg; ix++) {
+      const a = iy * stride + ix;
+      const b = a + stride;
+      const c = b + 1;
+      const d = a + 1;
+      if (rTop > 0 || iy > 0) indices.push(a, b, d);
+      if (rBottom > 0 || iy < hSeg - 1) indices.push(b, c, d);
     }
   }
 
@@ -128,35 +158,30 @@ export function createCylinderGeometry(options: CylinderOptions = {}): Mesh {
     const y = isTop ? halfH : -halfH;
     const ny = isTop ? 1 : -1;
     const centerIndex = positions.length / 3;
-    positions.push(0, y, 0);
-    normals.push(0, ny, 0);
+    pushP(0, y, 0);
+    pushN(0, ny, 0);
     uvs.push(0.5, 0.5);
 
     const ringStart = positions.length / 3;
     for (let ix = 0; ix <= seg; ix++) {
-      const theta = (ix / seg) * TWO_PI;
+      const theta = thetaStart + (ix / seg) * thetaLength;
       const sinT = Math.sin(theta);
       const cosT = Math.cos(theta);
-      positions.push(radius * sinT, y, radius * cosT);
-      normals.push(0, ny, 0);
+      pushP(radius * sinT, y, radius * cosT);
+      pushN(0, ny, 0);
       uvs.push(0.5 + sinT * 0.5, 0.5 + cosT * 0.5 * ny);
     }
 
     for (let ix = 0; ix < seg; ix++) {
       const cur = ringStart + ix;
       const next = cur + 1;
-      if (isTop) {
-        indices.push(centerIndex, cur, next);
-      } else {
-        indices.push(centerIndex, next, cur);
-      }
+      if (isTop) indices.push(centerIndex, cur, next);
+      else indices.push(centerIndex, next, cur);
     }
   };
 
-  if (!openEnded) {
-    addCap(true, rTop);
-    addCap(false, rBottom);
-  }
+  if (!openTop) addCap(true, rTop);
+  if (!openBottom) addCap(false, rBottom);
 
   const id = options.id ?? 'ure.geometry.cylinder';
   const vertices = createInterleavedVertexBuffer(positions, normals, uvs);

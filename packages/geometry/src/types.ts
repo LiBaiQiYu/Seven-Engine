@@ -4,7 +4,14 @@
  */
 
 export type VertexSemantic =
-  'POSITION' | 'NORMAL' | 'TEXCOORD_0' | 'TANGENT' | 'COLOR_0' | 'JOINTS_0' | 'WEIGHTS_0';
+  | 'POSITION'
+  | 'NORMAL'
+  | 'TEXCOORD_0'
+  | 'TANGENT'
+  | 'COLOR_0'
+  | 'JOINTS_0'
+  | 'WEIGHTS_0'
+  | 'TEXCOORD_1';
 
 export const VERTEX_ATTRIBUTE_LOCATIONS: Readonly<Record<VertexSemantic, number>> = Object.freeze({
   POSITION: 0,
@@ -14,6 +21,8 @@ export const VERTEX_ATTRIBUTE_LOCATIONS: Readonly<Record<VertexSemantic, number>
   COLOR_0: 4,
   JOINTS_0: 5,
   WEIGHTS_0: 6,
+  /** Free slot across WebGL2/WebGPU (7..11 reserved for instanced mesh matrices/colors). */
+  TEXCOORD_1: 12,
 });
 
 export type VertexComponentType = 'float32' | 'uint16' | 'uint8';

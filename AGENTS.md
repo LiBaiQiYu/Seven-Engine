@@ -4,7 +4,7 @@
 
 长期设计、开发、验收与维护遵循 [URE-PLAN-001](./docs/architecture/URE-PLAN-001.md)。开始一轮工作时按[迭代手册](./docs/development/agent-iteration.md)核对范围、契约与证据。用户指定的任务或在途专项优先。通用维护任务从[任务队列](./docs/development/engine-tasks.json)选择，运行 `node tools/engine-plan.mjs --next` 可只读查看首选项、依赖和在途工作。队列不授予 Git 操作或发布权限。
 
-**2026-12-19 交接**　从 [Seven Graphics 当前进度与接手任务](./docs/graphics/HANDOFF.md) 恢复（**P0–P11 全阶段闭环 + ADR-0097..0105 全套引擎与 `@ure/geometry` / `@ure/graphics` 升级 + 实体 CSG + `URE-0039` 接入 `@ure/example-three-body` (`https://ure-three-body.pages.dev`) + `@ure/example-nuc13-explorer` 机箱拆解展品 + 官网上新 (`https://ure-engine.pages.dev`)；队列 39 项 `Eligible 0`**），按任务队列复核历史证据。
+**2026-12-19 交接**　从 [Seven Graphics 当前进度与接手任务](./docs/graphics/HANDOFF.md) 恢复（**P0–P11 全阶段闭环 + ADR-0097..0105 全套引擎与 `@ure/geometry` / `@ure/graphics` 升级 + 实体 CSG + `URE-0039` 接入 `@ure/example-three-body` (`https://ure-three-body.pages.dev`) + `@ure/example-nuc13-explorer` 机箱拆解展品 (`https://ure-nuc13-explorer.pages.dev`) + 三体地表大气修正 + 官网上新 (`https://ure-engine.pages.dev`)；队列 39 项 `Eligible 0`；本地领先远端 6 个提交待推送**），按任务队列复核历史证据。
 
 Seven Graphics 专项从[研发路线与交接](./docs/graphics/README.md)进入。[P0 分层与交接](./docs/graphics/P0-boundaries.md)定义实验边界，`pnpm check:graphics` 可重放契约反例。先区分已验证的数值、尚待验证的 GPU 行为和架构提案。实验编号与队列任务号分别记录，首项为 [G001 / URE-0015](./docs/graphics/G001-ggx.md)。
 

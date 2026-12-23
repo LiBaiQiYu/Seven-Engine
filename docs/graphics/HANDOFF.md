@@ -1,5 +1,15 @@
 # Seven Engine · AI 开发交接
 
+## 2026-12-23 增量交接 · 官网 13 场景收口 + Seven World 新专项启动（分支 `dev-7w`）
+
+- **官网与示例收口（基线 `codex/webgpu-iteration` @ `daf35ae`）**：官网 `https://ure-engine.pages.dev` 扩容至 13 个线上场景（`#12 羽毛蜂鸟`、`#13 NUC 13 机箱拆解`），`tools/deploy-cloudflare.mjs` 已收录 `nuc13-explorer`；`apps/examples/nuc13-explorer` 页面及元数据统一修正为官方写法 **`MiniMax M4`** 并重部署 `https://ure-nuc13-explorer.pages.dev`（`a3692a2f`）。注：官网封面图 `site/img/nuc13-explorer.png` 仍为上一版截图，如需同步左上角 `MiniMax M4` 字样可后续补截。
+- **新专项分支 `dev-7w`（从 `daf35ae` 切出）**：正式启动原创立体战术 MOBA **Seven World** 长期研发。已建立活文档目录 [docs/seven-world/](../seven-world/README.md)：
+  - [README.md](../seven-world/README.md)：Zero-Legacy 隔离声明、`[Invariant]`/`[Baseline]`/`[Hypothesis]` 弹性标签规范、文档索引与决策修订日志；
+  - [01-design-blueprint.md](../seven-world/01-design-blueprint.md)：完整 14 章设计总纲 + 待验证假设调优追踪表；
+  - [02-v1-architecture-and-data-model.md](../seven-world/02-v1-architecture-and-data-model.md)：独立 `apps/seven-world/` 五层单向依赖、30Hz 确定性模拟循环、核心概念契约、Stage 0 参数化白模管线与 M0–M5 里程碑。
+- **核心约束**：不复用旧 `apps/the-seven-world` 地图/模型/耦合结构；严禁将 MOBA 业务写入 `packages/@ure/*`；当前阶段**零代码改动**。
+- **下一步接手项**：**M0**（新建 `apps/seven-world/` 骨架 + `MapBlueprint` 单一数据源编译 Stage 0 标准白模竞技场 + `TopDownCameraController` / 右键移动 / 调试视图）。
+
 ## 2026-12-23 收口交接 · ADR-0130..0133 + feather-bird 苔藓/脚爪精修 + 远端部署与合并
 
 - **`ADR-0130..0132`（MOBA / 通用游戏底座）**：双后端 GPU 实例化 VAT 骨骼蒙皮、通用动画关键帧事件、无头世界 HUD 与战争迷雾小地图（`@ure/graphics/advanced`）。

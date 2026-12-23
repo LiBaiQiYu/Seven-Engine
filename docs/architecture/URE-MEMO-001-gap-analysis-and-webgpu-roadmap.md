@@ -2,6 +2,11 @@
 
 > **用途**：长期记忆文档。新会话接手渲染、WebGPU 或工程质量任务时，先读本文 + [AGENTS.md](../../AGENTS.md) + [URE-TD-001](./URE-TD-001.md) + [URE-PLAN-001](./URE-PLAN-001.md)，避免重复调研。
 >
+> **2026-12-23 · ADR-0126..0133 收口、官网 13 场景同步与 Seven World 专项启动（分支 `dev-7w`）**
+>
+> - **引擎收口与发布（`c9411c8..daf35ae`）**：ADR-0126..0133 已全部完成并通过全仓门禁（`203 files / 574 tests`、`check:graphics` 58 pass / 1 skip / 0 fail、`check:arch` / `typecheck` / `lint` 0 错误），并入 `codex/webgpu-iteration` 并推送远端；官网扩容至 13 个线上实时场景（`#12 羽毛蜂鸟`、`#13 NUC 13 机箱拆解`），`ure-nuc13-explorer` 已以官方写法 `MiniMax M4` 重部署。
+> - **Seven World 长期专项启动（分支 `dev-7w`，基于 `daf35ae`）**：建立活文档体系 [docs/seven-world/README.md](../seven-world/README.md)（`01-design-blueprint.md`、`02-v1-architecture-and-data-model.md`），定调为「立体战术大乱斗（单路立体起步 → 三路 MOBA）」；明确**不复用旧 `apps/the-seven-world` 地图与 `.glb` 模型**，规划独立目录 `apps/seven-world/` 从零渐进式构建 `MapBlueprint` 单一数据源 Stage 0 参数化白模场景。严守 `packages/@ure/*` 零 MOBA 业务污染边界（仅当实测暴露通用缺口如增量 Viewshed、局部导航修复、地面预警贴花批渲染时反向走 ADR 演进引擎）。当前零代码改动，下一阶段为 **M0**。
+>
 > **2026-12-23 · 缺口升级与四阶段渲染交付（ADR-0110..0125，分支 `dev/nuc13-engine-fixes`，未提交）**
 >
 > - **总体**：12-22 蜂鸟全场景移植暴露的视觉/材质/资产/音频/门面缺口已按 [feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md) 批量落地引擎能力，示例 `apps/examples/feather-bird` 接入预热门面/实时双场景 Reveal、裁剪平面、`MaterialShaderExtension`、`buildGltfResources`、`@ure/audio` 空间声景、billboard 散景/深度写与多方向光；缺口清单 §10 记录详细验证与仍未接入项。
@@ -115,7 +120,7 @@ Babylon 的两个 demo 是同一管线，真正卡住的是一条从资产到 GI
 | 无 cubemap / 3D 纹理 / 纹理数组 | 单一 2D 纹理契约                                            | 环境贴图、体素、LUT 阵列全部不可做 | M    |
 | 无材质 shader 注入              | 33 个固定 program，无插件点                                 | 每个新光照特性都要改核心           | L    |
 | 点光/聚光无阴影                 | `ShadowTechnique` 只有单图/CSM                              | 室内/夜景失真                      | L    |
-| LOD / 遮挡剔除                  | 离散 LOD 已落地（ADR-0127）；遮挡剔除仍仅 CPU AABB 视锥      | 大场景过绘制                       | M    |
+| LOD / 遮挡剔除                  | 离散 LOD 已落地（ADR-0127）；遮挡剔除仍仅 CPU AABB 视锥     | 大场景过绘制                       | M    |
 | HDR 仅 RGBA16F                  | 无 32F 回退                                                 | 长链精度不足                       | S    |
 
 ### 3.2 渲染（P1，能力类）

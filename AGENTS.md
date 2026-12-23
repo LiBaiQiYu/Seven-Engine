@@ -14,6 +14,8 @@ Seven Graphics 专项从[研发路线与交接](./docs/graphics/README.md)进入
 
 2026-12-23 续作补充：新增 ADR-0126..0133（WebGL2 内置 shader 懒编译 + `KHR_parallel_shader_compile` 并行预热、`RenderSubmissionItem.lods` 离散 LOD 与 `buildStaticBatches` 静态合批、4-tap tent 渐进多级 HDR Bloom、深度重投影相机运动模糊、双后端 GPU 实例化 VAT 骨骼蒙皮、通用动画关键帧事件、无头世界 HUD 与战争迷雾小地图、`MeshSurfaceSampler` + `samplePixelBuffer` 与双后端零模板 VBO GPU 实例化微卡片/丝状毛发）；`feather-bird` 已迁至 `SurfaceStrandBatch`（云雾林苔藓垫 `10,500` 根 + 裸皮剔除）并完成基于实拍微距照片的蜂鸟脚爪精细修正（`bird.feet.mat` 角质半高光），关闭 `GAP-A02`；全仓门禁通过（`203 files / 574 tests`、`check:graphics` 58 pass / 1 skip / 0 fail、`check:arch` / `typecheck` / `lint` 0 错误），已更新官网、重新部署 Cloudflare Pages 并并入 `codex/webgpu-iteration`。
 
+2026-12-23 Seven World 新专项启动（分支 `dev-7w`）：`codex/webgpu-iteration`（`daf35ae`）已收口官网 13 个线上场景（`#12 羽毛蜂鸟`、`#13 NUC 13 机箱拆解`）及 `ure-nuc13-explorer` 的 `MiniMax M4` 官方命名重部署（`tools/deploy-cloudflare.mjs` 已同步收录 `nuc13-explorer`）。现基于 `daf35ae` 创建并切换至 **`dev-7w`** 分支正式启动 **Seven World** 长期 MOBA 研发专项，建立活文档体系 [docs/seven-world/README.md](./docs/seven-world/README.md)（含 [01-design-blueprint.md](./docs/seven-world/01-design-blueprint.md) 与 [02-v1-architecture-and-data-model.md](./docs/seven-world/02-v1-architecture-and-data-model.md)，以 `[Invariant]` / `[Baseline]` / `[Hypothesis]` 分级并维护调优追踪表）。已拍板 4 项基线：① 现代敏捷手感 + 近战移速/草丛补偿 + 硬控 ≤ `1.8 s` 与连控递减 + 壁撞（Wall Slam）+ 主动反制装；② 底层规则参数化支持 1v1–5v5，V1 默认 **3v3** 主验证模式；③ **零复用旧 `apps/the-seven-world` 地图与 `.glb` 模型**，规划在独立目录 `apps/seven-world/` 从零渐进式构建 `MapBlueprint` 单一数据源 Stage 0 参数化白模场景（不污染 `@ure/*` 引擎包）；④ 改良死亡消费制（禁回城，破塔/抢符印开 `10 s` 战场空投买装不回血）+ 4 格精简装备（最多 2 主动槽）与 Ⅰ/Ⅱ/Ⅲ 阶标签驱动强化职责彻底分离。当前零代码改动，下一执行项：**M0**（新建 `apps/seven-world/` 五层目录骨架 + `MapBlueprint` → 地形/导航/视野/白模网格编译器 + 镜头/移动/调试视图）。
+
 ---
 
 ## 1. 核心架构目标

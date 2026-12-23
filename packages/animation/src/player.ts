@@ -1,5 +1,10 @@
 import { type Matrix4, clamp } from '@ure/math';
 import type { IAnimatableInstance, IAnimationPoseSource } from './contracts';
+import {
+  type AnimationEventListener,
+  type AnimationEventTrigger,
+  collectClipEventsInStep,
+} from './events';
 import type { AnimationClip } from './keyframe';
 import { type AnimationBlendMode, AnimationPose, blendPosesInPlace } from './pose';
 import type { SkeletonInstance } from './skeleton-instance';
@@ -14,6 +19,7 @@ export interface PlayClipOptions {
   readonly blendMode?: AnimationBlendMode | undefined;
   readonly startTime?: number | undefined;
   readonly layer?: number | undefined;
+  readonly minEventWeight?: number | undefined;
   readonly onFinished?: ((clipId: string) => void) | undefined;
 }
 
@@ -22,7 +28,10 @@ export interface ActiveClipState {
   readonly layer: number;
   readonly blendMode: AnimationBlendMode;
   readonly cursors: Int32Array;
+  readonly minEventWeight: number;
   time: number;
+  unwrappedTime: number;
+  eventArmed: boolean;
   speed: number;
   wrapMode: AnimationWrapMode;
   weight: number;
@@ -71,6 +80,9 @@ export class AnimationPlayer implements IAnimationPoseSource, IAnimatableInstanc
 
   private readonly clips = new Map<string, AnimationClip>();
   private readonly activeStates: ActiveClipState[] = [];
+  private readonly eventListeners = new Set<AnimationEventListener>();
+  private readonly pendingEvents: AnimationEventTrigger[] = [];
+  private readonly stepEvents: AnimationEventTrigger[] = [];
   private readonly scratchSample: AnimationPose;
   private readonly scratchLayer: AnimationPose;
 
@@ -103,6 +115,28 @@ export class AnimationPlayer implements IAnimationPoseSource, IAnimatableInstanc
     return this.activeStates.find((s) => s.clip.id === clipId);
   }
 
+  /** Subscribe to animation keyframe events emitted during `evaluate()` / `update()` (ADR-0131). */
+  public onEvent(listener: AnimationEventListener): () => void {
+    this.eventListeners.add(listener);
+    return () => {
+      this.eventListeners.delete(listener);
+    };
+  }
+
+  public offEvent(listener: AnimationEventListener): void {
+    this.eventListeners.delete(listener);
+  }
+
+  /** Drain queued keyframe events into `out` (zero-GC pull API for ECS/gameplay systems). */
+  public drainEvents(out: AnimationEventTrigger[] = []): AnimationEventTrigger[] {
+    for (let i = 0; i < this.pendingEvents.length; i++) {
+      const ev = this.pendingEvents[i];
+      if (ev) out.push(ev);
+    }
+    this.pendingEvents.length = 0;
+    return out;
+  }
+
   public play(
     clipOrId: AnimationClip | string,
     options: PlayClipOptions = {},
@@ -120,7 +154,18 @@ export class AnimationPlayer implements IAnimationPoseSource, IAnimatableInstanc
 
     const existing = this.activeStates.find((s) => s.clip.id === clip.id && s.layer === layer);
     if (existing) {
-      existing.time = options.startTime ?? existing.time;
+      if (options.startTime !== undefined) {
+        existing.time = options.startTime;
+        existing.unwrappedTime = options.startTime;
+        existing.eventArmed = true;
+      }
+      if (options.minEventWeight !== undefined) {
+        (existing as { minEventWeight: number }).minEventWeight = clamp(
+          options.minEventWeight,
+          0,
+          1,
+        );
+      }
       existing.speed = options.speed ?? existing.speed;
       existing.wrapMode = options.wrapMode ?? existing.wrapMode;
       existing.targetWeight = targetWeight;
@@ -132,12 +177,16 @@ export class AnimationPlayer implements IAnimationPoseSource, IAnimatableInstanc
       return existing;
     }
 
+    const startTime = options.startTime ?? 0;
     const state: ActiveClipState = {
       clip,
       layer,
       blendMode,
       cursors: new Int32Array(clip.tracks.length),
-      time: options.startTime ?? 0,
+      minEventWeight: clamp(options.minEventWeight ?? 0.05, 0, 1),
+      time: startTime,
+      unwrappedTime: startTime,
+      eventArmed: true,
       speed: options.speed ?? 1,
       wrapMode: options.wrapMode ?? 'loop',
       weight: fadeIn > 1e-5 ? 0 : targetWeight,
@@ -246,7 +295,33 @@ export class AnimationPlayer implements IAnimationPoseSource, IAnimatableInstanc
         }
 
         if (!s.finished) {
-          const wrapped = wrapClipTime(s.time + dt * s.speed, s.clip.duration, s.wrapMode);
+          const prevUnwrapped = s.unwrappedTime;
+          const nextUnwrapped = prevUnwrapped + dt * s.speed;
+          const includeStart = s.eventArmed;
+          s.eventArmed = false;
+          s.unwrappedTime = nextUnwrapped;
+          if (s.clip.events.length > 0 && s.weight >= s.minEventWeight && s.speed !== 0) {
+            this.stepEvents.length = 0;
+            collectClipEventsInStep(
+              s.clip.events,
+              s.clip.id,
+              s.layer,
+              s.clip.duration,
+              s.wrapMode,
+              prevUnwrapped,
+              nextUnwrapped,
+              s.weight,
+              includeStart,
+              this.stepEvents,
+            );
+            for (let ei = 0; ei < this.stepEvents.length; ei++) {
+              const trigger = this.stepEvents[ei];
+              if (!trigger) continue;
+              if (this.pendingEvents.length < 256) this.pendingEvents.push(trigger);
+              for (const listener of this.eventListeners) listener(trigger);
+            }
+          }
+          const wrapped = wrapClipTime(nextUnwrapped, s.clip.duration, s.wrapMode);
           s.time = wrapped.time;
           if (wrapped.finished) {
             s.finished = true;

@@ -86,6 +86,7 @@ export {
   generateTangents,
   quantizeNormalizedAttribute,
 } from './vertex-utils';
+export { countMeshLineSegments, createWireframeMesh } from './wireframe';
 
 export {
   computeBoxUV,
@@ -141,3 +142,12 @@ export {
   type CsgVec3,
   type CsgVertex,
 } from './csg-bsp';
+export {
+  MeshSurfaceSampler,
+  type MeshSurfaceSamplerOptions,
+  type SurfacePixelBuffer,
+  type SurfacePixelSampleOptions,
+  type SurfaceSample,
+  createSurfaceSample,
+  samplePixelBuffer,
+} from './surface-sampler';

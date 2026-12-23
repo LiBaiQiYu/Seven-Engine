@@ -1,5 +1,6 @@
 import type { AABB, Matrix4 } from '@ure/math';
 import type { MeshHandle } from './handles';
+import type { RenderLodLevel } from './lod';
 import type { Material } from './material';
 import type { RenderCameraView } from './render-backend';
 
@@ -7,11 +8,28 @@ export interface RenderSubmissionItem {
   readonly mesh: MeshHandle;
   readonly material: Material;
   readonly worldMatrix: Matrix4;
+  /** Explicit world-space bounds (skip if omitted and engine derives from mesh upload bounds). */
   readonly worldBounds?: AABB | undefined;
+  /** Optional local-space bounds override used for automatic world-space frustum culling. */
+  readonly localBounds?: AABB | undefined;
   readonly renderOrder?: number | undefined;
   readonly layerMask?: number | undefined;
   readonly castShadow?: boolean | undefined;
   /** Optional contiguous column-major skinning matrices (`jointCount * 16` floats). */
+  readonly jointMatrices?: Float32Array | null | undefined;
+  /** Optional discrete LOD levels (LOD 1..N) selected by projected screen radius (ADR-0127). */
+  readonly lods?: readonly RenderLodLevel[] | undefined;
+}
+
+/** Per-submission effective overrides used by LOD selection without allocating a new item. */
+export interface RenderSubmissionOverride {
+  readonly mesh?: MeshHandle | undefined;
+  readonly material?: Material | undefined;
+  readonly worldBounds?: AABB | undefined;
+  readonly localBounds?: AABB | undefined;
+  readonly renderOrder?: number | undefined;
+  readonly layerMask?: number | undefined;
+  readonly castShadow?: boolean | undefined;
   readonly jointMatrices?: Float32Array | null | undefined;
 }
 
@@ -119,59 +137,57 @@ export class RenderQueue {
     item: RenderSubmissionItem,
     camera: RenderCameraView,
     layerMask: number = 0xffffffff,
+    derivedWorldBounds?: AABB | null,
+    override?: RenderSubmissionOverride,
   ): boolean {
-    if (item.layerMask !== undefined && (item.layerMask & layerMask) === 0) {
+    const itemLayerMask = override?.layerMask ?? item.layerMask;
+    if (itemLayerMask !== undefined && (itemLayerMask & layerMask) === 0) {
       this._culledCount++;
       return false;
     }
 
-    if (item.worldBounds && !item.worldBounds.isEmpty()) {
-      if (!camera.frustum.intersectsAABB(item.worldBounds)) {
+    const bounds = override?.worldBounds ?? item.worldBounds ?? derivedWorldBounds ?? null;
+    if (bounds && !bounds.isEmpty()) {
+      if (!camera.frustum.intersectsAABB(bounds)) {
         this._culledCount++;
         return false;
       }
     }
 
+    const material = override?.material ?? item.material;
+    const mesh = override?.mesh ?? item.mesh;
     const e = item.worldMatrix.elements;
     const dx = (e[12] ?? 0) - camera.worldPosition.x;
     const dy = (e[13] ?? 0) - camera.worldPosition.y;
     const dz = (e[14] ?? 0) - camera.worldPosition.z;
     const distanceSq = dx * dx + dy * dy + dz * dz;
 
-    const renderOrder = item.renderOrder ?? 0;
+    const renderOrder = override?.renderOrder ?? item.renderOrder ?? 0;
     const shadingSortKey =
-      item.material.shadingModel === 'unlit'
-        ? 0
-        : item.material.shadingModel === 'lit-basic'
-          ? 1
-          : 2;
+      material.shadingModel === 'unlit' ? 0 : material.shadingModel === 'lit-basic' ? 1 : 2;
     const blendSortKey =
-      item.material.blendMode === 'alpha' ? 0 : item.material.blendMode === 'premultiplied' ? 1 : 2;
+      material.blendMode === 'alpha' ? 0 : material.blendMode === 'premultiplied' ? 1 : 2;
     const refractionLayerKey =
-      item.material.refractionStyle === 'water'
-        ? 0
-        : item.material.refractionStyle === 'lens'
-          ? 1
-          : 2;
-    const castShadow = item.castShadow ?? item.material.castShadow;
-    const jointMatrices = item.jointMatrices ?? null;
+      material.refractionStyle === 'water' ? 0 : material.refractionStyle === 'lens' ? 1 : 2;
+    const castShadow = override?.castShadow ?? item.castShadow ?? material.castShadow;
+    const jointMatrices = override?.jointMatrices ?? item.jointMatrices ?? null;
 
-    const targetPool = item.material.isDistortion
+    const targetPool = material.isDistortion
       ? this.distortionPool
-      : item.material.isWater
+      : material.isWater
         ? this.waterPool
-        : item.material.isRefractive
+        : material.isRefractive
           ? this.refractionPool
-          : item.material.isTransparent
+          : material.isTransparent
             ? this.transparentPool
             : this.opaquePool;
-    const targetList = item.material.isDistortion
+    const targetList = material.isDistortion
       ? this._distortionItems
-      : item.material.isWater
+      : material.isWater
         ? this._waterItems
-        : item.material.isRefractive
+        : material.isRefractive
           ? this._refractionItems
-          : item.material.isTransparent
+          : material.isTransparent
             ? this._transparentItems
             : this._opaqueItems;
 
@@ -179,8 +195,8 @@ export class RenderQueue {
     let slot = targetPool[idx];
     if (!slot) {
       slot = {
-        mesh: item.mesh,
-        material: item.material,
+        mesh,
+        material,
         worldMatrix: item.worldMatrix,
         renderOrder,
         distanceSq,
@@ -192,8 +208,8 @@ export class RenderQueue {
       };
       targetPool.push(slot);
     } else {
-      slot.mesh = item.mesh;
-      slot.material = item.material;
+      slot.mesh = mesh;
+      slot.material = material;
       slot.worldMatrix = item.worldMatrix;
       slot.renderOrder = renderOrder;
       slot.distanceSq = distanceSq;

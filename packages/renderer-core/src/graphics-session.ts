@@ -2,23 +2,27 @@ import {
   type CapabilityRegistry,
   type Disposable,
   LifecycleStateError,
-  QUALITY_PRESETS,
   type QualityProfile,
   type QualityTier,
   type ViewportInput,
   type ViewportMetrics,
-  computeViewportMetrics,
-  resolveQualityProfile,
 } from '@ure/core';
 import type { Mesh } from '@ure/geometry';
-import type { ClipSpaceDepth } from '@ure/math';
+import type { ClipSpaceDepth, Ray } from '@ure/math';
+import type { EnvironmentBakeOptions, EnvironmentBakeResult } from './environment-bake';
 import type {
+  AdaptiveResolutionOptions,
+  GraphicsBakedEnvironment,
   GraphicsBackendAdapter,
   GraphicsBackendAttempt,
   GraphicsFrameInput,
   GraphicsSessionState,
   GraphicsStatusEvent,
 } from './graphics-types';
+import { bakeHdrEnvironment, type HdrEnvironmentSource } from './ibl-bake';
+import type { ScenePickHit, ScenePickInput } from './picking';
+import { SessionResolution, isViewportMetrics, resolveSessionQuality } from './session-resolution';
+export { resolveSessionQuality };
 import type {
   CubemapDesc,
   CubemapHandle,
@@ -30,16 +34,11 @@ import type {
 } from './handles';
 import type { RenderEnvironment } from './lighting';
 import type { FrameRenderStats, IRenderBackend } from './render-backend';
+import type { FrameCaptureOptions, FrameCaptureResult } from './capture-types';
+import type { RenderPass } from './render-pass';
+import { type PrewarmResult, createEmptyPrewarmResult } from './prewarm-types';
+import type { PrewarmSceneInput } from './prewarm';
 import { ForwardRenderer } from './renderer';
-
-function isViewportMetrics(value: ViewportInput | ViewportMetrics): value is ViewportMetrics {
-  return 'physicalWidth' in value && 'physicalHeight' in value;
-}
-
-export function resolveSessionQuality(quality?: QualityTier | QualityProfile): QualityProfile {
-  if (!quality) return QUALITY_PRESETS.quality;
-  return typeof quality === 'string' ? resolveQualityProfile(quality) : quality;
-}
 
 export interface GraphicsSessionInitConfig {
   readonly adapter: GraphicsBackendAdapter;
@@ -74,9 +73,7 @@ export class GraphicsSession implements Disposable {
   private readonly unsubRestored: () => void;
 
   private _state: GraphicsSessionState = 'ready';
-  private _qualityProfile: QualityProfile;
-  private _viewportInput: ViewportInput;
-  private _viewport: ViewportMetrics;
+  private readonly resolution: SessionResolution;
   private pendingRecovery: Promise<boolean> | null = null;
   private disposed = false;
 
@@ -89,16 +86,18 @@ export class GraphicsSession implements Disposable {
     this.fallbackUsed = config.fallbackUsed;
     this.attempts = config.attempts;
     this.autoRecover = config.autoRecover;
-    this._qualityProfile = config.qualityProfile;
-    this._viewportInput = { ...config.viewportInput };
-    this._viewport = config.viewport;
+    this.resolution = new SessionResolution(config.viewportInput, config.qualityProfile);
 
     if (config.onStatusChange) {
       this.statusListeners.add(config.onStatusChange);
     }
 
     this.renderer = new ForwardRenderer(this.backend, config.environment);
-    this.renderer.applyQualityProfile(this._qualityProfile);
+    // An explicit environment is authoritative; quality adaptation only fills defaults when no
+    // environment was supplied by the caller (ADR-0106).
+    if (!config.environment) {
+      this.renderer.applyQualityProfile(config.qualityProfile);
+    }
     // Warm device info while the freshly initialized context is active.
     void this.deviceInfo;
 
@@ -130,11 +129,11 @@ export class GraphicsSession implements Disposable {
   }
 
   public get viewport(): ViewportMetrics {
-    return this._viewport;
+    return this.resolution.viewport;
   }
 
   public get qualityProfile(): QualityProfile {
-    return this._qualityProfile;
+    return this.resolution.profile;
   }
 
   public get environment(): RenderEnvironment {
@@ -149,6 +148,15 @@ export class GraphicsSession implements Disposable {
     return this.renderer.stats;
   }
 
+  /** Effective internal resolution multiplier (manual, adaptive, or quality default). */
+  public get renderScale(): number {
+    return this.resolution.renderScale;
+  }
+
+  public get adaptiveResolutionEnabled(): boolean {
+    return this.resolution.adaptiveEnabled;
+  }
+
   public onStatusChange(listener: (event: GraphicsStatusEvent) => void): () => void {
     if (this.disposed) return () => {};
     this.statusListeners.add(listener);
@@ -156,47 +164,54 @@ export class GraphicsSession implements Disposable {
       this.statusListeners.delete(listener);
     };
   }
-
   public resize(viewport: ViewportInput): ViewportMetrics {
-    this._viewportInput = { ...viewport };
-    this._viewport = computeViewportMetrics(this._viewportInput, this._qualityProfile);
-    if (!this.disposed && !this.backend.isContextLost) {
-      this.syncSurfaceSize();
-    }
-    return this._viewport;
+    const next = this.resolution.setInput(viewport);
+    this.syncSurfaceIfActive();
+    return next;
   }
-
   public setQuality(quality: QualityTier | QualityProfile): ViewportMetrics {
-    this._qualityProfile = resolveSessionQuality(quality);
-    if (!this.disposed) {
-      this.renderer.applyQualityProfile(this._qualityProfile);
-    }
-    this._viewport = computeViewportMetrics(this._viewportInput, this._qualityProfile);
-    if (!this.disposed && !this.backend.isContextLost) {
-      this.syncSurfaceSize();
-    }
-    return this._viewport;
+    const profile = resolveSessionQuality(quality);
+    const next = this.resolution.setProfile(profile);
+    if (!this.disposed) this.renderer.applyQualityProfile(profile);
+    this.syncSurfaceIfActive();
+    return next;
   }
-
+  /** Set a manual render-scale multiplier (`null` restores quality default / adaptive control). */
+  public setRenderScale(scale: number | null): ViewportMetrics {
+    const next = this.resolution.setRenderScale(scale);
+    this.syncSurfaceIfActive();
+    return next;
+  }
+  /** Enable frame-time driven dynamic resolution (feed `sampleFrameTime(ms)` from the frame loop). */
+  public enableAdaptiveResolution(options?: AdaptiveResolutionOptions): void {
+    if (this.disposed) throw new LifecycleStateError('GraphicsSession is disposed.');
+    this.resolution.enableAdaptive(options);
+    if (!this.backend.isContextLost) this.syncSurfaceSize();
+  }
+  public disableAdaptiveResolution(): void {
+    if (!this.resolution.disableAdaptive()) return;
+    this.syncSurfaceIfActive();
+  }
+  public sampleFrameTime(frameTimeMs: number): boolean {
+    if (this.disposed || this.backend.isContextLost) return false;
+    if (!this.resolution.sampleFrameTime(frameTimeMs)) return false;
+    this.syncSurfaceSize();
+    return true;
+  }
   public uploadMesh(mesh: Mesh, dynamic: boolean = false): MeshHandle {
     this.assertActive();
     return this.renderer.uploadMesh(mesh, dynamic);
   }
-
   public updateMeshVertices(id: string, primitiveIndex: number, vertexData: Float32Array): boolean {
     if (this.disposed || this.backend.isContextLost) return false;
     return this.renderer.updateMeshVertices(id, primitiveIndex, vertexData);
   }
-
   public getMeshHandle(id: string): MeshHandle | undefined {
     return this.renderer.getMeshHandle(id);
   }
-
   public destroyMesh(id: string): void {
-    if (this.disposed) return;
-    this.renderer.destroyMesh(id);
+    if (!this.disposed) this.renderer.destroyMesh(id);
   }
-
   public uploadTexture(desc: TextureDesc): TextureHandle {
     this.assertActive();
     return this.renderer.uploadTexture(desc);
@@ -226,18 +241,54 @@ export class GraphicsSession implements Disposable {
   }
 
   public destroyCubemap(id: string): void {
-    if (this.disposed) return;
-    this.renderer.destroyCubemap(id);
+    if (!this.disposed) this.renderer.destroyCubemap(id);
   }
-
   public createFramebuffer(desc: FramebufferDesc): FramebufferHandle {
     this.assertActive();
     return this.renderer.createFramebuffer(desc);
   }
-
   public destroyFramebuffer(id: string): void {
-    if (this.disposed) return;
-    this.renderer.destroyFramebuffer(id);
+    if (!this.disposed) this.renderer.destroyFramebuffer(id);
+  }
+  /** Bake an HDR environment and bind the resulting IBL resources to this session. */
+  public async bakeEnvironment(
+    source: HdrEnvironmentSource,
+    options: EnvironmentBakeOptions = {},
+  ): Promise<GraphicsBakedEnvironment> {
+    if (this.disposed) throw new LifecycleStateError('GraphicsSession is disposed.');
+    if (this.backend.isContextLost) {
+      throw new LifecycleStateError('Cannot bake environment while the graphics context is lost.');
+    }
+    const output: EnvironmentBakeResult = this.adapter.bakeEnvironment
+      ? await this.adapter.bakeEnvironment(source, options)
+      : { baked: bakeHdrEnvironment(source, options), backendUsed: 'cpu-lkg', bakeMs: 0 };
+    if (this.disposed) {
+      throw new LifecycleStateError('GraphicsSession was disposed during environment bake.');
+    }
+    if (this.backend.isContextLost) {
+      throw new LifecycleStateError('Graphics backend was lost during environment bake.');
+    }
+    const envMap = this.uploadCubemap(output.baked.prefilteredCubemap);
+    const brdfLut = this.uploadTexture(output.baked.brdfLut);
+    const irradianceSh = new Float32Array(output.baked.irradianceSh);
+    this.environment.ambient.envMap = envMap;
+    this.environment.ambient.brdfLut = brdfLut;
+    this.environment.ambient.irradianceSh = irradianceSh;
+    this.environment.ambient.multiScatterEnabled = true;
+    return {
+      id: output.baked.id,
+      envMap,
+      brdfLut,
+      irradianceSh,
+      backendUsed: output.backendUsed,
+      bakeMs: output.bakeMs,
+    };
+  }
+
+  /** Exact CPU triangle pick against visible submissions and instanced mesh batches. */
+  public pick(input: ScenePickInput, worldRay: Ray, out?: ScenePickHit): ScenePickHit | null {
+    if (this.disposed || this.backend.isContextLost || this._state !== 'ready') return null;
+    return this.renderer.pick(input, worldRay, out);
   }
 
   public render(frame: GraphicsFrameInput): Readonly<FrameRenderStats> {
@@ -248,7 +299,7 @@ export class GraphicsSession implements Disposable {
       ? isViewportMetrics(frame.viewport)
         ? frame.viewport
         : this.resize(frame.viewport)
-      : this._viewport;
+      : this.resolution.viewport;
     return this.renderer.renderFrame(
       frame.camera,
       vp,
@@ -261,7 +312,38 @@ export class GraphicsSession implements Disposable {
       frame.grassBatches ?? [],
       frame.ribbonBatches ?? [],
       frame.instancedMeshBatches ?? [],
+      frame.surfaceStrandBatches ?? [],
     );
+  }
+
+  /** Register or inspect custom `RenderPass` instances on the underlying `ForwardRenderer`. */
+  public addPass(pass: RenderPass): this {
+    this.renderer.addPass(pass);
+    return this;
+  }
+  public insertPassBefore(targetName: string, pass: RenderPass): this {
+    this.renderer.insertPassBefore(targetName, pass);
+    return this;
+  }
+  public insertPassAfter(targetName: string, pass: RenderPass): this {
+    this.renderer.insertPassAfter(targetName, pass);
+    return this;
+  }
+  public removePass(name: string): boolean {
+    return this.renderer.removePass(name);
+  }
+  public getPass(name: string): RenderPass | undefined {
+    return this.renderer.getPass(name);
+  }
+  public getPasses(): readonly RenderPass[] {
+    return this.renderer.getPasses();
+  }
+  /** Precompile scene pipelines ahead of first draw (ADR-0110). */
+  public prewarm(input?: PrewarmSceneInput): Promise<PrewarmResult> {
+    if (this.disposed || this.backend.isContextLost || this._state !== 'ready') {
+      return Promise.resolve(createEmptyPrewarmResult({ cancelled: true }));
+    }
+    return this.renderer.prewarm(input);
   }
 
   public async renderValidated(frame: GraphicsFrameInput): Promise<Readonly<FrameRenderStats>> {
@@ -294,6 +376,12 @@ export class GraphicsSession implements Disposable {
     return this.pendingRecovery;
   }
 
+  public captureFrame(options?: FrameCaptureOptions): Promise<FrameCaptureResult | null> {
+    if (this.disposed || this.backend.isContextLost || this._state !== 'ready') {
+      return Promise.resolve(null);
+    }
+    return this.renderer.captureFrame(options);
+  }
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -327,17 +415,18 @@ export class GraphicsSession implements Disposable {
     return true;
   }
 
+  private syncSurfaceIfActive(): void {
+    if (!this.disposed && !this.backend.isContextLost) this.syncSurfaceSize();
+  }
+
   private syncSurfaceSize(): void {
-    this.adapter.resizeSurface?.(this._viewport.physicalWidth, this._viewport.physicalHeight);
-    this.backend.resize(this._viewport.physicalWidth, this._viewport.physicalHeight);
+    const viewport = this.resolution.viewport;
+    this.adapter.resizeSurface?.(viewport.physicalWidth, viewport.physicalHeight);
+    this.backend.resize(viewport.physicalWidth, viewport.physicalHeight);
   }
-
   private assertActive(): void {
-    if (this.disposed) {
-      throw new LifecycleStateError('GraphicsSession is disposed.');
-    }
+    if (this.disposed) throw new LifecycleStateError('GraphicsSession is disposed.');
   }
-
   private setState(next: GraphicsSessionState, error?: unknown): void {
     if (this._state === next && error === undefined) return;
     this._state = next;
@@ -347,8 +436,6 @@ export class GraphicsSession implements Disposable {
       deviceInfo: this.deviceInfo,
       ...(error !== undefined ? { error } : {}),
     };
-    for (const listener of this.statusListeners) {
-      listener(event);
-    }
+    for (const listener of this.statusListeners) listener(event);
   }
 }

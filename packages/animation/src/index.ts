@@ -37,3 +37,21 @@ export {
   type AnimationStateMachineParams,
   type AnimationTransitionDefinition,
 } from './state-machine';
+export {
+  type AnimationEvent,
+  type AnimationEventListener,
+  type AnimationEventPayload,
+  type AnimationEventTrigger,
+  collectClipEventsInStep,
+  sortAnimationEvents,
+} from './events';
+export {
+  type BakeBoneVatOptions,
+  type BakedBoneVatData,
+  type VatClipRange,
+  type VatRowSample,
+  bakeBoneAnimationVat,
+  decodeFloat16,
+  encodeFloat16,
+  sampleVatClipRow,
+} from './vat-baker';

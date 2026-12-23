@@ -1,7 +1,8 @@
 import { packDiskDensity, packKerrVolume } from '@ure/renderer-core';
-import type { DrawSkyCommand } from '@ure/renderer-core';
+import { toneMappingModeToInt, type DrawSkyCommand } from '@ure/renderer-core';
 import {
   GPU_BUFFER_USAGE,
+  compilePipelineAsync,
   type GpuDeviceLike,
   type GpuRenderPassEncoderLike,
   type GpuShaderModuleLike,
@@ -29,48 +30,59 @@ export class SkyPass {
   private samples: 1 | 4 = 1;
   private readonly withSurface = new Map<string, Entry>();
   private readonly surfaceOnly = new Map<string, Entry>();
+  private readonly inFlight = new Map<
+    string,
+    Promise<ReturnType<GpuDeviceLike['createRenderPipeline']>>
+  >();
   public begin(format: string, depth: boolean, mrt: boolean, samples: 1 | 4 = 1) {
     this.mrt = mrt;
     this.samples = samples;
     this.format = format;
     this.depth = depth;
   }
-  private resolve() {
-    const cache = this.mrt
-      ? this.depth
+  private prepare(format: string, depth: boolean, mrt: boolean, samples: 1 | 4) {
+    const cache = mrt
+      ? depth
         ? this.withSurface
         : this.surfaceOnly
-      : this.depth
+      : depth
         ? this.withDepth
         : this.withoutDepth;
-    const format = this.format;
-    const key = this.samples > 1 ? `${format}|${this.samples}` : format;
-    const previous = cache.get(key);
-    if (previous) return previous;
-    const module = (this.shader ??= this.device.createShaderModule({
-      label: 'ure.wgsl.sky',
-      code: WGSL_SKY,
-    }));
-    const pipeline = this.device.createRenderPipeline({
-      layout: 'auto',
-      vertex: { module, entryPoint: 'vs_sky', buffers: [] },
-      fragment: {
-        module,
-        entryPoint: 'fs_sky',
-        targets: [{ format }, ...(this.mrt ? [{ format: 'rgba16float', writeMask: 0 }] : [])],
-      },
-      primitive: { topology: 'triangle-list' },
-      ...(this.depth
-        ? {
-            depthStencil: {
-              format: 'depth24plus',
-              depthWriteEnabled: false,
-              depthCompare: 'less-equal' as const,
-            },
-          }
-        : {}),
-      ...(this.samples > 1 ? { multisample: { count: this.samples } } : {}),
-    });
+    const key = samples > 1 ? `${format}|${samples}` : format;
+    const fullKey = `${mrt ? 1 : 0}|${depth ? 1 : 0}|${key}`;
+    const build = () => {
+      const module = (this.shader ??= this.device.createShaderModule({
+        label: 'ure.wgsl.sky',
+        code: WGSL_SKY,
+      }));
+      return {
+        layout: 'auto' as const,
+        vertex: { module, entryPoint: 'vs_sky', buffers: [] },
+        fragment: {
+          module,
+          entryPoint: 'fs_sky',
+          targets: [{ format }, ...(mrt ? [{ format: 'rgba16float', writeMask: 0 }] : [])],
+        },
+        primitive: { topology: 'triangle-list' as const },
+        ...(depth
+          ? {
+              depthStencil: {
+                format: 'depth24plus' as const,
+                depthWriteEnabled: false,
+                depthCompare: 'less-equal' as const,
+              },
+            }
+          : {}),
+        ...(samples > 1 ? { multisample: { count: samples } } : {}),
+      };
+    };
+    return { cache, key, fullKey, existing: cache.get(key), build };
+  }
+  private finishEntry(
+    cache: Map<string, Entry>,
+    key: string,
+    pipeline: ReturnType<GpuDeviceLike['createRenderPipeline']>,
+  ): Entry {
     const group = this.device.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: this.buffer } }],
@@ -78,6 +90,35 @@ export class SkyPass {
     const entry = { pipeline, group };
     cache.set(key, entry);
     return entry;
+  }
+  private resolve() {
+    const p = this.prepare(this.format, this.depth, this.mrt, this.samples);
+    if (p.existing) return p.existing;
+    return this.finishEntry(p.cache, p.key, this.device.createRenderPipeline(p.build()));
+  }
+  public async prewarm(
+    format: string,
+    depth: boolean,
+    mrt: boolean,
+    samples: 1 | 4,
+    isStale: () => boolean,
+  ): Promise<'cached' | 'compiled'> {
+    const p = this.prepare(format, depth, mrt, samples);
+    if (p.existing) return 'cached';
+    const pending = this.inFlight.get(p.fullKey);
+    if (pending) {
+      await pending;
+      return 'cached';
+    }
+    const task = compilePipelineAsync(this.device, p.build());
+    this.inFlight.set(p.fullKey, task);
+    try {
+      const pipeline = await task;
+      if (!isStale() && !p.cache.has(p.key)) this.finishEntry(p.cache, p.key, pipeline);
+      return 'compiled';
+    } finally {
+      if (this.inFlight.get(p.fullKey) === task) this.inFlight.delete(p.fullKey);
+    }
   }
   private color(offset: number, c: { r: number; g: number; b: number }, w: number) {
     this.data[offset] = c.r;
@@ -104,13 +145,7 @@ export class SkyPass {
     d[37] = sky.cloudDensity ?? 0.95;
     d[38] = (sky.cloudTime ?? 0) * (sky.cloudSpeed ?? 0.45);
     d[39] = sky.cloudsEnabled ? 1 : 0;
-    d[40] = !command.applyOutputEncoding
-      ? -1
-      : post.toneMapping === 'aces'
-        ? 2
-        : post.toneMapping === 'reinhard'
-          ? 1
-          : 0;
+    d[40] = !command.applyOutputEncoding ? -1 : toneMappingModeToInt(post.toneMapping);
     d[41] = post.exposure;
     d[42] = post.gamma;
     const sea = sky.seascape;

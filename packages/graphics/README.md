@@ -47,13 +47,19 @@ Run `pnpm build:graphics-sdk` to emit standalone single-file ES2022 bundles into
 
 ## 3. Subpath Exports & Standalone Single-File Bundles
 
-| Subpath                  | Standalone Bundle (`dist/graphics-sdk/`)        | Scope                                                                                                    |
-| ------------------------ | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `@ure/graphics`          | `seven-graphics.min.js` (~52 KB gzip)           | Dual-backend (`webgpu` → `webgl2` auto fallback), PBR, geometry, camera, `MeshObject`, `OrbitController` |
-| `@ure/graphics/webgl2`   | `seven-graphics-webgl2.min.js` (~37 KB gzip)    | WebGL2-only (zero WebGPU code)                                                                           |
-| `@ure/graphics/webgpu`   | `seven-graphics-webgpu.min.js` (~41 KB gzip)    | WebGPU-only (zero WebGL2 code)                                                                           |
-| `@ure/graphics/ibl`      | `seven-graphics-ibl.min.js` (~11 KB gzip)       | Optional `.hdr` parser, CPU + WebGPU Compute IBL baker, presets                                          |
-| `@ure/graphics/textures` | `seven-graphics-textures.min.js` (~3.8 KB gzip) | Optional KTX2 parser, BC7 / ASTC / ETC2 compressed texture upload & capability selector                  |
+| Subpath                  | Standalone Bundle (`dist/graphics-sdk/`)        | Scope                                                                                                                                                                                                                                                                          |
+| ------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@ure/graphics`          | `seven-graphics.min.js` (~52 KB gzip)           | Dual-backend (`webgpu` → `webgl2` auto fallback), PBR, geometry, camera, `MeshObject`, `OrbitController`                                                                                                                                                                       |
+| `@ure/graphics/webgl2`   | `seven-graphics-webgl2.min.js` (~37 KB gzip)    | WebGL2-only (zero WebGPU code)                                                                                                                                                                                                                                                 |
+| `@ure/graphics/webgpu`   | `seven-graphics-webgpu.min.js` (~41 KB gzip)    | WebGPU-only (zero WebGL2 code)                                                                                                                                                                                                                                                 |
+| `@ure/graphics/ibl`      | `seven-graphics-ibl.min.js` (~11 KB gzip)       | Optional `.hdr` parser, CPU + WebGPU Compute IBL baker, presets                                                                                                                                                                                                                |
+| `@ure/graphics/textures` | `seven-graphics-textures.min.js` (~3.8 KB gzip) | Optional KTX2 parser, BC7 / ASTC / ETC2 compressed texture upload & capability selector                                                                                                                                                                                        |
+| `@ure/graphics/advanced` | Tree-shaken ESM subpath                         | Full `ForwardRenderer` / `GraphicsSession` pipeline, `Material` (`alphaMap`, `useVertexAlpha`, `wireframe`, `clippingPlanes`, `shaderExtension`), `SceneOverlayRenderPass`, `prewarm`, `captureFrame`, wireframe helpers & `AsyncAssetParser` / `buildGlbResources` (ADR-0120) |
+
+### Choosing Core vs Advanced
+
+- **Stay on `@ure/graphics` (Core)** for lightweight product viewers, simple PBR/unlit scenes, minimal bundle size, or zero-build `<script type="module">` demos.
+- **Import `@ure/graphics/advanced`** when you need 4× MSAA HDR post-processing (Bloom / DOF / TAA / LUT / dual-scene Reveal overlay), custom `RenderPass`, local clipping planes, custom GLSL/WGSL shader extensions, `shadingModel: 'feather'`, `Material.wireframe` / `alphaMap` / `useVertexAlpha`, `captureFrame()` async readback, `prewarm()`, or background-thread GLB/KTX2 parsing.
 
 ## 4. Plain-JS Runtime Safety
 

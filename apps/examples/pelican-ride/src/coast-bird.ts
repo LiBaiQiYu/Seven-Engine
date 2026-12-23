@@ -1,3 +1,4 @@
+import type { BirdFeathers } from './bird-feathers';
 import { createExpression, Expression } from './expression';
 import { createPlumage } from './plumage';
 import { createScarf, createLegSkin, createWingSkin } from './limb';
@@ -59,7 +60,7 @@ function createFace(shop: Workshop) {
   return createExpression(shop, head, true);
 }
 
-export function createCoastBird(shop: Workshop) {
+export function createCoastBird(shop: Workshop, feathers?: BirdFeathers) {
   const expression = new Expression(),
     plumage = createPlumage(shop, 'coast');
   const near = createLeg(shop, 1),
@@ -114,6 +115,12 @@ export function createCoastBird(shop: Workshop) {
       ax + 65 * nx + 56 * ny,
       ay + 65 * ny - 56 * nx,
       0.026 * load + 0.04 * Math.sin(ride.seconds * 1.8),
+      ride.seconds,
+    );
+    feathers?.pose(
+      { torso: torso.worldMatrix, neck: neck.worldMatrix, head: face.head.worldMatrix },
+      ride.seconds,
+      speed,
     );
     const wind = ride.seconds * 5.1 + 0.67 * ride.phase;
     const tx = ax + 53 * nx + 30 * ny,

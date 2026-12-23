@@ -103,7 +103,7 @@ fn computeSmokeLitColor(centered:vec2f,r2:f32,tint:vec3f)->vec3f{
     let gap=linearDepth(z,u.camera.xyz)-linearDepth(input.clip.z,u.camera.xyz);
     alpha*=smoothstep(0.0,u.camera.w,gap);
   }
-  if(alpha<0.004){discard;}
+  if(alpha<max(0.004,u.dofScale.y)){discard;}
   rgb=encode(rgb);
   if(u.fx.z>0.5){return vec4f(rgb*alpha,alpha*saturate(1.0-addWeight*0.94));}
   return vec4f(rgb,alpha);

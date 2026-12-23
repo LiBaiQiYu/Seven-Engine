@@ -61,8 +61,8 @@
 | **仓库规模**       | `22` 个 `@ure/*` 子包 · `12` 个应用 + `site/` · `0` 外部运行时依赖                  | [`tools/check-architecture.mjs`](./tools/check-architecture.mjs)                                                                            |
 | **轻量化图形核**   | `23.2 KB` Core GL2 · `37.3 KB` `@ure/graphics` GL2 · `52.2 KB` 双端单文件（gzip-9） | [`P6`](./docs/graphics/P6-lightweight.md) · [`P11`](./docs/graphics/P11-standalone-graphics-sdk.md)                                         |
 | **双端一致与性能** | 双端 `0/255` · Compute IBL 提速 `64.3×` · BC7 压缩 `4.0×` · 太阳 Demo 稳满 `60 FPS` | [`P8`](./docs/graphics/P8-capability-selection.md) · [`ADR-0097`](./docs/adr/0097-particle-shader-specialization-and-half-res-particles.md) |
-| **自动化验证**     | `130` 个 Vitest 套件（`383` 条用例）· `59` 项图形契约 · `0` 架构错误                | `pnpm verify` · `pnpm check:plan`                                                                                                           |
-| **治理归档**       | `97` 篇 ADR（`ADR-0001`–`ADR-0097`）· `23` 份 API 文档 · `38` 项任务                | [`docs/adr/`](./docs/adr) · [`docs/api/`](./docs/api)                                                                                       |
+| **自动化验证**     | `203` 个 Vitest 套件（`574` 条用例）· `59` 项图形契约 · `0` 架构错误                | `pnpm verify` · `pnpm check:plan`                                                                                                           |
+| **治理归档**       | `133` 篇 ADR（`ADR-0001`–`ADR-0133`）· `23` 份 API 文档 · `38` 项任务               | [`docs/adr/`](./docs/adr) · [`docs/api/`](./docs/api)                                                                                       |
 
 ### 近期迭代（滚动保留最新 4 项）
 
@@ -335,26 +335,27 @@ flowchart TB
 
 ### 交互演示与在线预览
 
-| 启动命令                | 场景名称             | 核心展示内容                                                               | 在线预览                                                                           |
-| :---------------------- | :------------------- | :------------------------------------------------------------------------- | :--------------------------------------------------------------------------------- |
-| `pnpm game:seven-world` | **The Seven World**  | 《第七世界》MOBA：GLB 英雄/兵线/建筑、河道瀑布、MOBA 语义输入与双端恢复    | [ure-seven-world.pages.dev](https://ure-seven-world.pages.dev)                     |
-| `pnpm demo:arena`       | **Elevation Arena**  | 四层地形、POM、GTAO、32 光源夜景 LUT、`@ure/nav`、树林视野、黑洞与战斗 HUD | [ure-elevation-arena.pages.dev](https://ure-elevation-arena.pages.dev)             |
-| `pnpm demo:atmosphere`  | **Sunlit Sanctuary** | 三级 CSM、接触阴影、体积光柱 God Rays、局部雾体与深度投影贴花              | [ure-atmosphere-showcase.pages.dev](https://ure-atmosphere-showcase.pages.dev)     |
-| `pnpm demo:gi`          | **Cornell GI & TAA** | 108 探针 L2 球谐 GI（实时重烘）、16× Halton TAA + CAS、运动向量与景深散景  | [ure-gi-taa-showcase.pages.dev](https://ure-gi-taa-showcase.pages.dev)             |
-| `pnpm demo:vfx`         | **VFX Foundry**      | 奥术传送门、HDR 电弧条带、SSS 次表面散射、3D 溶解、全息投影与体积云        | [ure-vfx-showcase.pages.dev](https://ure-vfx-showcase.pages.dev)                   |
-| `pnpm demo:sun`         | **Heliosphere Sol**  | 3D 磁力日珥拱桥、贴法线对流粒子、半分辨率烟雾通道与移动端 60 FPS 触控适配  | [ure-vfx-showcase.pages.dev/sun.html](https://ure-vfx-showcase.pages.dev/sun.html) |
-| `pnpm demo:nature`      | **Wind & Meadow**    | 2 万株 GPU 交互草地（1 DC）、零 GC PBD 布料与三层级风动树木                | [ure-nature-showcase.pages.dev](https://ure-nature-showcase.pages.dev)             |
-| `pnpm demo:ssr`         | **SSR Showcase**     | Hi-Z 时域 SSR、粗糙度金属梯度、湿石砖积水与 4-Mip Hi-Z 诊断视图            | [ure-ssr-showcase.pages.dev](https://ure-ssr-showcase.pages.dev)                   |
-| `pnpm demo:fluid`       | **Fluid Ocean**      | 4 波 Gerstner 海浪、焦散、点击交互涟漪与水下 Snell 窗口                    | [ure-fluid-ocean.pages.dev](https://ure-fluid-ocean.pages.dev)                     |
-| `pnpm playground`       | **URE Playground**   | 全系统沙盒 + `/dimensions.html`（2D/2.5D/3D 维度实验室）+ `/parity.html`   | [ure-playground.pages.dev](https://ure-playground.pages.dev)                       |
-| `pnpm demo:lab`         | **P2 Graphics Lab**  | 四路同步对照：CPU Float64 · Three.js r180 · Seven WebGL2 · Seven WebGPU    | 本地（`studio-compare`）                                                           |
-| `pnpm demo:ride`        | **Pelican Ride**     | 程序化海天背景、平面双骨 IK 与纸面湿颜料合成                               | 本地（`pelican-ride`）                                                             |
-| `pnpm demo:ibl`         | **IBL Probe**        | 解析 IBL 对照展台与能力缺口诊断面板                                        | 本地（`ibl-probe`）                                                                |
+| 启动命令                 | 场景名称             | 核心展示内容                                                                                                       | 在线预览                                                                           |
+| :----------------------- | :------------------- | :----------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------- |
+| `pnpm game:seven-world`  | **The Seven World**  | 《第七世界》MOBA：GLB 英雄/兵线/建筑、河道瀑布、MOBA 语义输入与双端恢复                                            | [ure-seven-world.pages.dev](https://ure-seven-world.pages.dev)                     |
+| `pnpm demo:arena`        | **Elevation Arena**  | 四层地形、POM、GTAO、32 光源夜景 LUT、`@ure/nav`、树林视野、黑洞与战斗 HUD                                         | [ure-elevation-arena.pages.dev](https://ure-elevation-arena.pages.dev)             |
+| `pnpm demo:atmosphere`   | **Sunlit Sanctuary** | 三级 CSM、接触阴影、体积光柱 God Rays、局部雾体与深度投影贴花                                                      | [ure-atmosphere-showcase.pages.dev](https://ure-atmosphere-showcase.pages.dev)     |
+| `pnpm demo:gi`           | **Cornell GI & TAA** | 108 探针 L2 球谐 GI（实时重烘）、16× Halton TAA + CAS、运动向量与景深散景                                          | [ure-gi-taa-showcase.pages.dev](https://ure-gi-taa-showcase.pages.dev)             |
+| `pnpm demo:vfx`          | **VFX Foundry**      | 奥术传送门、HDR 电弧条带、SSS 次表面散射、3D 溶解、全息投影与体积云                                                | [ure-vfx-showcase.pages.dev](https://ure-vfx-showcase.pages.dev)                   |
+| `pnpm demo:sun`          | **Heliosphere Sol**  | 3D 磁力日珥拱桥、贴法线对流粒子、半分辨率烟雾通道与移动端 60 FPS 触控适配                                          | [ure-vfx-showcase.pages.dev/sun.html](https://ure-vfx-showcase.pages.dev/sun.html) |
+| `pnpm demo:nature`       | **Wind & Meadow**    | 2 万株 GPU 交互草地（1 DC）、零 GC PBD 布料与三层级风动树木                                                        | [ure-nature-showcase.pages.dev](https://ure-nature-showcase.pages.dev)             |
+| `pnpm demo:ssr`          | **SSR Showcase**     | Hi-Z 时域 SSR、粗糙度金属梯度、湿石砖积水与 4-Mip Hi-Z 诊断视图                                                    | [ure-ssr-showcase.pages.dev](https://ure-ssr-showcase.pages.dev)                   |
+| `pnpm demo:fluid`        | **Fluid Ocean**      | 4 波 Gerstner 海浪、焦散、点击交互涟漪与水下 Snell 窗口                                                            | [ure-fluid-ocean.pages.dev](https://ure-fluid-ocean.pages.dev)                     |
+| `pnpm playground`        | **URE Playground**   | 全系统沙盒 + `/dimensions.html`（2D/2.5D/3D 维度实验室）+ `/parity.html`                                           | [ure-playground.pages.dev](https://ure-playground.pages.dev)                       |
+| `pnpm demo:lab`          | **P2 Graphics Lab**  | 四路同步对照：CPU Float64 · Three.js r180 · Seven WebGL2 · Seven WebGPU                                            | 本地（`studio-compare`）                                                           |
+| `pnpm demo:ride`         | **Pelican Ride**     | 程序化海天背景、平面双骨 IK 与纸面湿颜料合成                                                                       | 本地（`pelican-ride`）                                                             |
+| `pnpm demo:ibl`          | **IBL Probe**        | 解析 IBL 对照展台与能力缺口诊断面板                                                                                | 本地（`ibl-probe`）                                                                |
+| `pnpm demo:feather-bird` | **Feather Bird**     | 84 骨骼程序化蜂鸟、羽毛着色、空间音频、实时线稿 Reveal 与双后端移植（原作 Theo Tillberg · Codevember 2026 Day 12） | [ure-feather-bird.pages.dev](https://ure-feather-bird.pages.dev)                   |
 
 ### 自动化验证与性能回归
 
 ```bash
-pnpm verify             # 全量门禁：架构 + 59 项图形契约 + TS Strict + ESLint + Prettier + 130 套 Vitest
+pnpm verify             # 全量门禁：架构 + 59 项图形契约 + TS Strict + ESLint + Prettier + 203 套 Vitest（574 用例）
 pnpm check:graphics     # 在 Node 中重放 G001–G010 及 P2–P11 全部图形契约
 pnpm check:plan         # 校验 engine-tasks.json 结构、引用与交接一致性
 pnpm bench              # Vitest 性能微基准（数学、ECS、120 刚体物理、通视场、粒子）
@@ -376,13 +377,14 @@ README 仅维护分类导航入口，完整细目由对应专题文档持续维�
 | **性能实测档案**   | [`docs/performance/`](./docs/performance)（微基准、120 刚体 CPU 档案与首帧数据集）                                                                                                                         |
 
 <details>
-<summary><strong>ADR 阶段区间索引（ADR-0001 ~ ADR-0097 · 完整列表见 <code>docs/adr/</code> 与 <code>AGENTS.md</code>）</strong></summary>
+<summary><strong>ADR 阶段区间索引（ADR-0001 ~ ADR-0133 · 完整列表见 <code>docs/adr/</code> 与 <code>AGENTS.md</code>）</strong></summary>
 
 - `ADR-0001`–`ADR-0011`：数学约定、Monorepo DAG、AI-Native 架构及 M1–M7 基础系统（渲染、物理、PBR、动画、地形、粒子、资产/音频、WebGPU 原型）。
 - `ADR-0012`–`ADR-0028`：ECS、高度场碰撞、通视场、光学折射、黑洞扭曲、水体、Hi-Z SSR、RenderGraph、CSM/体积雾、TAA/球谐 GI、`@ure/vfx`、`@ure/dynamics`、四层地形/GTAO、32 光源 UBO/LUT、`@ure/nav` 与 MOBA 战术输入。
 - `ADR-0029`–`ADR-0068`：WebGPU 全管线特性对等、全应用接入、设备丢失恢复与可选硬件通道计时。
 - `ADR-0069`–`ADR-0080`：动态网格恢复、地形编辑失效、球-盒连续扫掠、零分配空间哈希、初始化取消安全释放、双骨 IK、程序化海天、黑洞测地线/Kerr 盘与纸面颜料合成。
 - `ADR-0081`–`ADR-0097`：图形契约（`0081`）、WebGPU 黑洞/紧缩顶点/重试（`0082`–`0089`）、独立 `GraphicsSession`（`0090`）、轻量化核心（`0091`）、HDR 多次散射 IBL（`0092`）、能力选择与回滚（`0093`）、Compute IBL（`0094`）、BC7/ASTC/ETC2 硬件压缩（`0095`）、`@ure/graphics` 独立库（`0096`）、粒子特化与半分辨率通道（`0097`）。
+- `ADR-0098`–`ADR-0133`：实体 CSG 与空间/材质/音频/资产管线升级、羽毛着色与 128 骨蒙皮（`0107`–`0108`）、异步预热与实时双场景 Reveal（`0110`–`0111`）、着色器扩展与局部裁剪（`0112`–`0113`）、空间声景与 `buildGltfResources`（`0114`–`0115`）、`@ure/graphics/advanced`（`0120`）、AgX/PBR Neutral/薄透镜 DOF/多方向光/局部阴影/3D 纹理体素 IBL（`0122`–`0125`）、WebGL2 懒编译并行预热（`0126`）、离散 LOD 与静态合批（`0127`）、渐进多级 HDR Bloom（`0128`）、深度重投影运动模糊（`0129`）、双端 GPU 实例化 VAT 蒙皮（`0130`）、通用动画关键帧事件（`0131`）、无头世界 HUD/迷雾小地图（`0132`）、`MeshSurfaceSampler` 与双端实例化微卡片/丝状毛发（`0133`）。
 
 </details>
 

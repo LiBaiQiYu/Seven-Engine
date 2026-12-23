@@ -140,6 +140,7 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     LINE_STRIP: 0x0003,
     POINTS: 0x0000,
     TEXTURE_2D: 0x0de1,
+    TEXTURE_3D: 0x806f,
     TEXTURE0: 0x84c0,
     TEXTURE1: 0x84c1,
     TEXTURE2: 0x84c2,
@@ -148,6 +149,7 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     TEXTURE5: 0x84c5,
     UNPACK_ALIGNMENT: 0x0cf5,
     RGBA8: 0x8058,
+    R8: 0x8229,
     RGBA16F: 0x881a,
     R32F: 0x822e,
     RGB8: 0x8051,
@@ -161,6 +163,7 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     TEXTURE_MAG_FILTER: 0x2800,
     TEXTURE_WRAP_S: 0x2802,
     TEXTURE_WRAP_T: 0x2803,
+    TEXTURE_WRAP_R: 0x8072,
     TEXTURE_BASE_LEVEL: 0x813c,
     TEXTURE_MAX_LEVEL: 0x813d,
     TEXTURE_COMPARE_MODE: 0x884c,
@@ -313,9 +316,11 @@ function createFakeWebGL2Context(): { gl: WebGL2RenderingContext; spy: GlSpyMetr
     bindTexture: () => {},
     pixelStorei: () => {},
     texImage2D: () => {},
+    texImage3D: () => {},
     texSubImage2D: () => {
       spy.texSubImage2DCalls++;
     },
+    texSubImage3D: () => {},
     texParameteri: () => {},
     generateMipmap: () => {
       spy.generateMipmapCalls++;
@@ -472,7 +477,8 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     expect(caps.hasBackend('webgl2')).toBe(true);
     expect(caps.getLimit('webgl2', 'maxTextureSize')).toBe(8192);
     expect(spy.liveShaders.size).toBe(0);
-    expect(spy.livePrograms.size).toBe(38); // 36 prior + Instanced PBR & Instanced Shadow programs
+    // Built-in programs are compiled lazily on first use (ADR-0126), not during initialize().
+    expect(spy.livePrograms.size).toBe(0);
 
     const renderer = new ForwardRenderer(backend);
     const box = renderer.uploadMesh(createBoxGeometry());
@@ -624,9 +630,11 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     // 3 mesh buffers (VBO + skinVBO + IBO) + 4 billboard buffers + 1 debug-line VBO + 2 decal cube + 1 ribbon VBO + 1 Lights UBO
     expect(spy.liveBuffers.size).toBe(12);
 
-    const jointMats = new Float32Array(32);
+    // ADR-0108: an 84-joint rig (reference feather bird) fits the 128-joint palette.
+    const jointMats = new Float32Array(84 * 16);
     jointMats.set(new Matrix4().identity().elements, 0);
     jointMats.set(new Matrix4().makeTranslation(0, 0.5, 0).elements, 16);
+    jointMats.set(new Matrix4().makeTranslation(0, 1, 0).elements, 83 * 16);
 
     const vp = computeViewportMetrics(
       { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
@@ -644,6 +652,13 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     expect(stats.shadowDrawCalls).toBe(1);
     expect(stats.opaqueCalls).toBe(1);
     expect(spy.matrixTransposeFlags.every((f) => f === false)).toBe(true);
+    // The 128-joint palette is uploaded into the dedicated skinning UBO (binding point 1).
+    expect(spy.liveBuffers.size).toBe(13);
+    expect(spy.bufferSubDataCalls).toBeGreaterThanOrEqual(1);
+    const skinShaders = spy.shaderSources.filter((src) => src.includes('uniform SkinPalette'));
+    expect(skinShaders.length).toBeGreaterThan(0);
+    expect(skinShaders.every((src) => src.includes('MAX_SKIN_JOINTS 128'))).toBe(true);
+    expect(spy.shaderSources.some((src) => src.includes('u_jointMatrices[48]'))).toBe(false);
 
     renderer.dispose();
     backend.dispose();
@@ -1914,12 +1929,60 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     expect(spy.liveBuffers.size).toBe(0);
   });
 
-  it('uses scale-invariant cotangent frames and binary-search POM refinement with zero distance-underflow cutoffs', () => {
+  it('uses scale-invariant cotangent frames and binary-search POM refinement with zero distance-underflow cutoffs', async () => {
     const { gl, spy } = createFakeWebGL2Context();
     const { canvas } = createFakeCanvas(gl);
     const caps = new CapabilityRegistry();
     const backend = new WebGL2Backend({ canvas });
     backend.initialize(caps);
+    const meshHandle = { id: 'm', primitiveCount: 1, triangleCount: 12, vertexCount: 24 };
+    const texHandle = { id: 't', width: 1, height: 1, format: 'rgba8' as const };
+    await backend.prewarmPipelines({
+      meshes: [
+        {
+          mesh: meshHandle,
+          material: new Material({ id: 'pbr', shadingModel: 'pbr' }),
+          skinned: false,
+          instanced: false,
+          instancedEmissive: false,
+          castShadow: false,
+        },
+        {
+          mesh: meshHandle,
+          material: new Material({ id: 'pbr-inst', shadingModel: 'pbr' }),
+          skinned: false,
+          instanced: true,
+          instancedEmissive: false,
+          castShadow: false,
+        },
+        {
+          mesh: meshHandle,
+          material: new Material({
+            id: 'terrain',
+            shadingModel: 'pbr',
+            terrainSplat: {
+              weightMap: texHandle,
+              albedoAtlas: texHandle,
+              normalHeightAtlas: texHandle,
+            },
+          }),
+          skinned: false,
+          instanced: false,
+          instancedEmissive: false,
+          castShadow: false,
+        },
+      ],
+      billboards: [],
+      hasGrass: false,
+      hasDecals: false,
+      environment: createDefaultEnvironment(),
+      useHdrSceneTarget: false,
+      useSurfaceMrt: false,
+      sampleCount: 1,
+      includeShadows: false,
+      includePostProcess: false,
+      includeSky: false,
+    });
 
     const cotangentShaders = spy.shaderSources.filter((src) => src.includes('dp2perp'));
     expect(cotangentShaders.length).toBeGreaterThanOrEqual(3);
@@ -1938,12 +2001,76 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     expect(spy.livePrograms.size).toBe(0);
   });
 
-  it('supports MOBA tactical decals (move-click, target-ring, skillshot-line) and organic quintic vision edges', () => {
+  it('supports MOBA tactical decals (move-click, target-ring, skillshot-line) and organic quintic vision edges', async () => {
     const { gl, spy } = createFakeWebGL2Context();
     const { canvas } = createFakeCanvas(gl);
     const caps = new CapabilityRegistry();
     const backend = new WebGL2Backend({ canvas });
     backend.initialize(caps);
+    const meshHandle = { id: 'm2', primitiveCount: 1, triangleCount: 12, vertexCount: 24 };
+    const texHandle = { id: 't2', width: 1, height: 1, format: 'rgba8' as const };
+    await backend.prewarmPipelines({
+      meshes: [
+        {
+          mesh: meshHandle,
+          material: new Material({ id: 'pbr2', shadingModel: 'pbr' }),
+          skinned: false,
+          instanced: false,
+          instancedEmissive: false,
+          castShadow: false,
+        },
+        {
+          mesh: meshHandle,
+          material: new Material({ id: 'pbr2-inst', shadingModel: 'pbr' }),
+          skinned: false,
+          instanced: true,
+          instancedEmissive: false,
+          castShadow: false,
+        },
+        {
+          mesh: meshHandle,
+          material: new Material({ id: 'lit2', shadingModel: 'lit-basic' }),
+          skinned: false,
+          instanced: false,
+          instancedEmissive: false,
+          castShadow: false,
+        },
+        {
+          mesh: meshHandle,
+          material: new Material({
+            id: 'terrain2',
+            shadingModel: 'pbr',
+            terrainSplat: {
+              weightMap: texHandle,
+              albedoAtlas: texHandle,
+              normalHeightAtlas: texHandle,
+            },
+          }),
+          skinned: false,
+          instanced: false,
+          instancedEmissive: false,
+          castShadow: false,
+        },
+        {
+          mesh: meshHandle,
+          material: new Material({ id: 'water2', shadingModel: 'water' }),
+          skinned: false,
+          instanced: false,
+          instancedEmissive: false,
+          castShadow: false,
+        },
+      ],
+      billboards: [],
+      hasGrass: false,
+      hasDecals: true,
+      environment: createDefaultEnvironment(),
+      useHdrSceneTarget: false,
+      useSurfaceMrt: false,
+      sampleCount: 1,
+      includeShadows: false,
+      includePostProcess: false,
+      includeSky: false,
+    });
     const renderer = new ForwardRenderer(backend);
 
     const vp = computeViewportMetrics(

@@ -50,6 +50,7 @@ export class CoreRenderer {
 
   private readonly meshDescs = new Map<string, GpuMeshDesc>();
   private readonly meshHandles = new Map<string, MeshHandle>();
+  private readonly meshBounds = new Map<string, AABB>();
   private readonly textureDescs = new Map<string, TextureDesc>();
   private readonly textureHandles = new Map<string, TextureHandle>();
   private readonly cubemapDescs = new Map<string, CubemapDesc>();
@@ -108,11 +109,15 @@ export class CoreRenderer {
   public uploadMesh(mesh: Mesh, dynamic: boolean = false): MeshHandle {
     if (this.disposed) throw new LifecycleStateError('CoreRenderer is disposed.');
     const existing = this.meshHandles.get(mesh.id);
-    if (existing) return existing;
+    if (existing) {
+      this.meshBounds.set(mesh.id, mesh.bounds.clone());
+      return existing;
+    }
     const desc = meshToGpuMeshDesc(mesh, dynamic);
     const handle = this.backend.createMesh(desc);
     this.meshDescs.set(mesh.id, desc);
     this.meshHandles.set(mesh.id, handle);
+    this.meshBounds.set(mesh.id, mesh.bounds.clone());
     this._stats.gpuMeshes = this.meshHandles.size;
     return handle;
   }
@@ -143,6 +148,7 @@ export class CoreRenderer {
       primitives[primitiveIndex] = { ...prim, dynamic: true, vertexData: owned };
       this.meshDescs.set(id, { ...desc, primitives });
     }
+    this.meshBounds.delete(id);
     return true;
   }
 
@@ -156,6 +162,7 @@ export class CoreRenderer {
     this.backend.destroyMesh(handle);
     this.meshHandles.delete(id);
     this.meshDescs.delete(id);
+    this.meshBounds.delete(id);
     this._stats.gpuMeshes = this.meshHandles.size;
   }
 
@@ -254,8 +261,9 @@ export class CoreRenderer {
       const item = items[i];
       if (!item || item.visible === false) continue;
       this._stats.submittedObjects++;
-      if (item.localBounds) {
-        this.scratchAabb.copy(item.localBounds).transformByMatrix4(item.worldMatrix);
+      const localBounds = item.localBounds ?? this.meshBounds.get(item.mesh.id);
+      if (localBounds && !localBounds.isEmpty()) {
+        this.scratchAabb.copy(localBounds).transformByMatrix4(item.worldMatrix);
         if (!camera.frustum.intersectsAABB(this.scratchAabb)) {
           this._stats.culledObjects++;
           continue;
@@ -386,6 +394,7 @@ export class CoreRenderer {
     for (const h of this.cubemapHandles.values()) this.backend.destroyCubemap?.(h);
     this.meshHandles.clear();
     this.meshDescs.clear();
+    this.meshBounds.clear();
     this.textureHandles.clear();
     this.textureDescs.clear();
     this.cubemapHandles.clear();

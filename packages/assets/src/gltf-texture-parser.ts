@@ -19,6 +19,12 @@ export interface GltfTextureJson {
   readonly name?: string | undefined;
   readonly sampler?: number | undefined;
   readonly source?: number | undefined;
+  /** EXT_texture_webp replaces `source` with a WebP image index (webp source takes precedence when both are present). */
+  readonly extensions?:
+    | {
+        readonly EXT_texture_webp?: { readonly source?: number | undefined } | undefined;
+      }
+    | undefined;
 }
 
 const DEFAULT_SAMPLER: GltfSamplerAsset = Object.freeze({
@@ -96,11 +102,12 @@ export function parseGltfImagesAndTextures(
   const textures: GltfTextureAsset[] = [];
   for (let i = 0; i < (texturesJson?.length ?? 0); i++) {
     const tex = texturesJson?.[i];
-    if (!tex || tex.source === undefined) continue;
+    const source = tex?.extensions?.EXT_texture_webp?.source ?? tex?.source;
+    if (!tex || source === undefined) continue;
     const samplerJson = tex.sampler !== undefined ? samplersJson?.[tex.sampler] : undefined;
     textures.push({
       name: tex.name ?? `texture-${i}`,
-      imageIndex: tex.source,
+      imageIndex: source,
       sampler: parseSampler(samplerJson),
     });
   }

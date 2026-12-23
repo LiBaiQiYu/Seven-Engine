@@ -52,5 +52,31 @@ export {
 } from './ktx2-parser';
 
 export { type HdrImageData, encodeHdr, parseHdr } from './hdr-parser';
+export {
+  type BuildGltfResourcesOptions,
+  type DecodedGltfImage,
+  type GltfBuiltResources,
+  type GltfImageDecoder,
+  type GltfMaterialBuildInput,
+  type GltfMaterialOptionsLike,
+  type GltfResourceTarget,
+  type GltfSceneEntry,
+  type GltfTextureColorSpace,
+  type GltfTextureUploadDesc,
+  buildGltfResources,
+  toGltfMaterialOptions,
+} from './gltf-resource-builder';
 export { AssetManager, type AssetManagerStats, type AssetPreloadTask } from './asset-manager';
+export {
+  ASSET_WORKER_TASKS,
+  type AssetAbortSignal,
+  type AssetParsePayload,
+  type AssetWorkerDispatchResult,
+  type AssetWorkerParseOptions,
+  AsyncAssetParser,
+  collectGltfTransferables,
+  collectKtx2Transferables,
+  createAssetWorkerMessageHandler,
+  registerAssetWorkerHandlers,
+} from './worker-parser';
 export { ASSETS_TOKEN, AssetsModule } from './assets-module';

@@ -42,7 +42,7 @@ export interface GpuTextureLike {
   readonly width: number;
   readonly height: number;
   createView(options?: {
-    dimension?: '2d' | 'cube' | '2d-array';
+    dimension?: '2d' | 'cube' | '2d-array' | '3d';
     baseMipLevel?: number;
     mipLevelCount?: number;
     baseArrayLayer?: number;
@@ -132,6 +132,30 @@ export interface GpuCommandEncoderLike {
     destination: { texture: GpuTextureLike },
     size: { width: number; height: number },
   ): void;
+  copyTextureToBuffer?(
+    source: {
+      readonly texture: GpuTextureLike;
+      readonly mipLevel?: number | undefined;
+      readonly origin?:
+        | {
+            readonly x?: number | undefined;
+            readonly y?: number | undefined;
+            readonly z?: number | undefined;
+          }
+        | undefined;
+    },
+    destination: {
+      readonly buffer: GpuBufferLike;
+      readonly offset?: number | undefined;
+      readonly bytesPerRow: number;
+      readonly rowsPerImage?: number | undefined;
+    },
+    copySize: {
+      readonly width: number;
+      readonly height: number;
+      readonly depthOrArrayLayers?: number | undefined;
+    },
+  ): void;
   beginRenderPass(descriptor: {
     timestampWrites?:
       | {
@@ -209,6 +233,7 @@ export interface GpuDeviceLike {
     magFilter: 'linear' | 'nearest';
     addressModeU: string;
     addressModeV: string;
+    addressModeW?: string | undefined;
     maxAnisotropy?: number | undefined;
   }): object;
   createRenderPipeline(desc: {
@@ -249,6 +274,9 @@ export interface GpuDeviceLike {
       readonly alphaToCoverageEnabled?: boolean | undefined;
     };
   }): PipelineLike;
+  createRenderPipelineAsync?(
+    desc: Parameters<GpuDeviceLike['createRenderPipeline']>[0],
+  ): Promise<PipelineLike>;
   createBindGroup(desc: {
     layout: object;
     entries: { binding: number; resource: object }[];
@@ -269,6 +297,7 @@ export interface GpuDeviceLike {
   }): GpuBufferLike;
   createTexture(descriptor: {
     readonly label?: string | undefined;
+    readonly dimension?: '2d' | '3d' | undefined;
     readonly mipLevelCount?: number;
     readonly size: {
       readonly width: number;
@@ -357,4 +386,15 @@ export async function probeWebGPUSupport(): Promise<WebGPUSupportReport> {
       reason: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+/** Compile a render pipeline asynchronously when supported, falling back to synchronous creation. */
+export function compilePipelineAsync(
+  device: GpuDeviceLike,
+  desc: Parameters<GpuDeviceLike['createRenderPipeline']>[0],
+): Promise<PipelineLike> {
+  if (typeof device.createRenderPipelineAsync === 'function') {
+    return device.createRenderPipelineAsync(desc);
+  }
+  return Promise.resolve(device.createRenderPipeline(desc));
 }

@@ -24,7 +24,7 @@ export interface AppState {
   xray: boolean;
   dof: boolean;
   backend: string;
-  iblBackend: 'webgpu-compute' | 'cpu-lkg';
+  iblBackend: string;
 }
 
 export interface UIActions {
@@ -362,7 +362,14 @@ export function createUI(host: HTMLElement, app: UIActions): { refresh(s: AppSta
     modeEngineer.classList.toggle('on', s.mode === 'engineer');
     backendGpu.classList.toggle('on', s.backend === 'webgpu');
     backendGl2.classList.toggle('on', s.backend === 'webgl2');
-    iblPill.textContent = s.iblBackend === 'webgpu-compute' ? 'GPU COMPUTE IBL' : 'CPU IBL';
+    iblPill.textContent =
+      s.iblBackend === 'pending'
+        ? 'IBL…'
+        : s.iblBackend === 'webgpu-compute'
+          ? 'GPU COMPUTE IBL'
+          : s.iblBackend === 'failed'
+            ? 'IBL FALLBACK'
+            : 'CPU IBL';
     iblPill.classList.toggle('gpu', s.iblBackend === 'webgpu-compute');
     tAir.sync(s.airflow);
     tXray.sync(s.xray);

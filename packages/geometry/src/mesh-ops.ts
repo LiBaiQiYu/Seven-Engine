@@ -245,8 +245,13 @@ export function mergeMeshPrimitives(
   const baked = inputs.map((item) =>
     item instanceof MeshPrimitive ? item : transformMeshPrimitive(item.primitive, item.matrix),
   );
-  const allNormals = baked.every((p) => p.vertices.attributes.some((a) => a.semantic === 'NORMAL'));
-  const allUvs = baked.every((p) => p.vertices.attributes.some((a) => a.semantic === 'TEXCOORD_0'));
+  const hasSemantic = (s: string) => (p: MeshPrimitive) =>
+    p.vertices.attributes.some((a) => a.semantic === s);
+  const allNormals = baked.every(hasSemantic('NORMAL'));
+  const allUvs = baked.every(hasSemantic('TEXCOORD_0'));
+  const anyTangents = baked.some(hasSemantic('TANGENT'));
+  const anyColors = baked.some(hasSemantic('COLOR_0'));
+  const anyUv1 = baked.some(hasSemantic('TEXCOORD_1'));
 
   let totalVerts = 0;
   for (const p of baked) totalVerts += p.vertexCount;
@@ -254,38 +259,65 @@ export function mergeMeshPrimitives(
   const positions = new Float32Array(totalVerts * 3);
   const normals = allNormals ? new Float32Array(totalVerts * 3) : undefined;
   const uvs = allUvs ? new Float32Array(totalVerts * 2) : undefined;
+  const tangents = anyTangents ? new Float32Array(totalVerts * 4) : undefined;
+  const colors = anyColors ? new Float32Array(totalVerts * 4) : undefined;
+  const uv1 = anyUv1 ? new Float32Array(totalVerts * 2) : undefined;
   const indices: number[] = [];
 
   let vBase = 0;
   for (const p of baked) {
     const buf = p.vertices;
-    const posAttr = buf.attributes.find((a) => a.semantic === 'POSITION');
-    if (!posAttr) continue;
+    const findOff = (s: string): number => {
+      const a = buf.attributes.find((at) => at.semantic === s);
+      return a ? a.offsetBytes / 4 : -1;
+    };
+    const posOffF = findOff('POSITION');
+    if (posOffF < 0) continue;
     const strideF = buf.strideBytes / 4;
-    const posOffF = posAttr.offsetBytes / 4;
-    const nrmOffF = normals
-      ? (buf.attributes.find((a) => a.semantic === 'NORMAL')?.offsetBytes ?? 0) / 4
-      : -1;
-    const uvOffF = uvs
-      ? (buf.attributes.find((a) => a.semantic === 'TEXCOORD_0')?.offsetBytes ?? 0) / 4
-      : -1;
+    const nrmOffF = normals ? findOff('NORMAL') : -1;
+    const uvOffF = uvs ? findOff('TEXCOORD_0') : -1;
+    const tanOffF = tangents ? findOff('TANGENT') : -1;
+    const colOffF = colors ? findOff('COLOR_0') : -1;
+    const uv1OffF = uv1 ? findOff('TEXCOORD_1') : -1;
 
     for (let i = 0; i < p.vertexCount; i++) {
       const dst = vBase + i;
+      const d3 = dst * 3;
+      const d2 = dst * 2;
+      const d4 = dst * 4;
       const pt = readF3(buf.data, strideF, posOffF, i);
-      positions[dst * 3] = pt[0];
-      positions[dst * 3 + 1] = pt[1];
-      positions[dst * 3 + 2] = pt[2];
+      positions[d3] = pt[0];
+      positions[d3 + 1] = pt[1];
+      positions[d3 + 2] = pt[2];
       if (normals && nrmOffF >= 0) {
         const n = readF3(buf.data, strideF, nrmOffF, i);
-        normals[dst * 3] = n[0];
-        normals[dst * 3 + 1] = n[1];
-        normals[dst * 3 + 2] = n[2];
+        normals[d3] = n[0];
+        normals[d3 + 1] = n[1];
+        normals[d3 + 2] = n[2];
       }
       if (uvs && uvOffF >= 0) {
         const uv = readF2(buf.data, strideF, uvOffF, i);
-        uvs[dst * 2] = uv[0];
-        uvs[dst * 2 + 1] = uv[1];
+        uvs[d2] = uv[0];
+        uvs[d2 + 1] = uv[1];
+      }
+      if (tangents) {
+        const o = tanOffF >= 0 ? i * strideF + tanOffF : -1;
+        tangents[d4] = o >= 0 ? (buf.data[o] ?? 1) : 1;
+        tangents[d4 + 1] = o >= 0 ? (buf.data[o + 1] ?? 0) : 0;
+        tangents[d4 + 2] = o >= 0 ? (buf.data[o + 2] ?? 0) : 0;
+        tangents[d4 + 3] = o >= 0 ? (buf.data[o + 3] ?? 1) : 1;
+      }
+      if (colors) {
+        const o = colOffF >= 0 ? i * strideF + colOffF : -1;
+        colors[d4] = o >= 0 ? (buf.data[o] ?? 1) : 1;
+        colors[d4 + 1] = o >= 0 ? (buf.data[o + 1] ?? 1) : 1;
+        colors[d4 + 2] = o >= 0 ? (buf.data[o + 2] ?? 1) : 1;
+        colors[d4 + 3] = o >= 0 ? (buf.data[o + 3] ?? 1) : 1;
+      }
+      if (uv1) {
+        const o = uv1OffF >= 0 ? i * strideF + uv1OffF : -1;
+        uv1[d2] = o >= 0 ? (buf.data[o] ?? 0) : 0;
+        uv1[d2 + 1] = o >= 0 ? (buf.data[o + 1] ?? 0) : 0;
       }
     }
 
@@ -297,9 +329,13 @@ export function mergeMeshPrimitives(
     vBase += p.vertexCount;
   }
 
+  const vertices =
+    tangents || colors || uv1
+      ? createExtendedVertexBuffer({ positions, normals, uvs, tangents, colors, uv1 })
+      : createInterleavedVertexBuffer(positions, normals, uvs);
   return new MeshPrimitive({
     id,
-    vertices: createInterleavedVertexBuffer(positions, normals, uvs),
+    vertices,
     indices: createIndexArray(indices, totalVerts),
     topology: 'triangles',
   });

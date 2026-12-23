@@ -1,8 +1,68 @@
 # Seven Engine · AI 开发交接
 
-2026-12-19，分支 `codex/webgpu-iteration`，前基线 `2d5651d`。已完成 URE-0038（**P0–P11 全阶段闭环**）、[ADR-0097](../adr/0097-particle-shader-specialization-and-half-res-particles.md)、**[ADR-0098](../adr/0098-anisotropy-polygon-offset-and-geometry-ops.md)–[ADR-0105](../adr/0105-solid-csg-boolean-operations.md) 全套几何/材质/MSAA/glTF/WebGPU 顶点属性/CSG 与 `URE-0039` 收口**、独立机箱拆解展品 **`@ure/example-nuc13-explorer`**（`pnpm demo:nuc13`，模型设计来源于 minimax M4 模型实现）以及 **TRISOLARIS · 三体三星观测台**（`@ure/example-three-body`，`https://ure-three-body.pages.dev`）升级接入 24,576 Compute 粒子星尘与 3D 棱面熔岩碎块。任务队列共 **39 项，`Eligible 0`**（`URE-0009` `blocked`，`URE-0015`/`URE-0017`–`URE-0039` `review`）。首先核对 Git 状态及 [任务队列](../development/engine-tasks.json)。最新代码以当前分支和本次交接为准。
+## 2026-12-23 收口交接 · ADR-0130..0133 + feather-bird 苔藓/脚爪精修 + 远端部署与合并
 
-## 已交付
+- **`ADR-0130..0132`（MOBA / 通用游戏底座）**：双后端 GPU 实例化 VAT 骨骼蒙皮、通用动画关键帧事件、无头世界 HUD 与战争迷雾小地图（`@ure/graphics/advanced`）。
+- **`ADR-0133`（`GAP-A02` 已解决）**：`@ure/geometry` 新增 `MeshSurfaceSampler` 与 `samplePixelBuffer`（256 项 IEC sRGB→linear LUT）；双后端零模板 VBO GPU 实例化微卡片/丝状毛发（`SurfaceStrandBatch`，支持 `MaterialShaderExtension`、`minPixelWidth`、root AO、Kajiya-Kay 光泽、逆光透射、CSM/单图阴影、MRT）；`createSurfaceFuzz` 暴露于 `@ure/graphics/advanced`。
+- **`feather-bird` 精修**：栖枝苔藓重构为云雾林生态分布（`10,500` 根，裸皮概率剔除、细毛 `6.5%`、`minPixelWidth: 0.78`）；对照实拍微距照片完成脚爪四点精修（`spread: 0.062`、`rt: 0.0058` 并爪、锐利纯黑新月弯钩、藏跗跖、独立 `bird.feet.mat` `roughness: 0.44`）。实机 WebGPU 验证 `0 console error / 0 WGSL warning`。
+- **全仓门禁（2026-12-23）**：`check:arch` 0 错误、`check:graphics` 58 pass / 1 skip / 0 fail、`typecheck` 0 错误、`lint` 0 错误、Vitest **`203/203 files, 574/574 tests`** 全部通过。
+- **发布与合并**：更新 `site/index.html`（修复重复 `03` 编号、`133` ADRs、`203/574` 测试数据、新增 `ADR-0098–0133` 里程碑）与 README，重新部署 `ure-feather-bird`、`ure-nuc13-explorer` 与 `ure-engine`，提交并快进合并至 `codex/webgpu-iteration`。
+
+## 2026-12-23 增量交接（续 3）· 表面采样 `MeshSurfaceSampler` 与 GPU 实例化微卡片/丝状毛发（ADR-0133，未提交）
+
+- **`@ure/geometry`（`GAP-A02` 已解决）**：新增 `surface-sampler.ts`（`MeshSurfaceSampler` 面积加权 CDF + 零分配重心采样 + `triangleWeight` 过滤、`samplePixelBuffer` 静态 256 项 IEC sRGB→linear LUT + `bilinear`/`nearest` + `repeat`/`clamp`）。
+- **双后端 GPU 实例化微卡片路径（`ADR-0133`）**：`@ure/renderer-core` 新增 `SurfaceStrandBatch`（48 bytes/根、`computeSurfaceStrandLodCount`）；WebGL2（`gl-surface-strands.ts`）与 WebGPU（`surface-strand-pass.ts`）从 `gl_VertexID`/`vertex_index` 零模板 VBO 生成视图对齐尖锥微卡片，支持 `minPixelWidth` 防闪烁、root AO、Kajiya-Kay 光泽、逆光透射、最多 4 盏附加方向光、单图/CSM 阴影、MRT 及 `MaterialShaderExtension` 顶点钩子。
+- **`@ure/graphics/advanced` 与 `feather-bird`**：`packages/graphics/src/surface-fuzz.ts`（`createSurfaceFuzz`）仅从 `/advanced` 导出；`feather-bird` 的 `branch-glb.ts` 保留 `baseColorPixels`，`branch-extras.ts` 迁为交错 36k 根 `SurfaceStrandBatch`（接入 `sway` 弯曲与距离减密 LOD），`stage.ts` 经 `renderFrame` 第 12 参数提交。
+
+## 2026-12-23 增量交接（续 2）· MOBA / RTS / ARPG 底座三件套 ADR-0130..0132（未提交）
+
+> **分支 / 状态**：`dev/nuc13-engine-fixes`，接续下方 12-23 交接；所有改动仍未提交，勿回退/清理。
+
+- **GPU 实例化骨骼动画纹理蒙皮（[ADR-0130](../adr/0130-instanced-vat-skinning.md)）**：`@ure/animation` 新增无头 `bakeBoneAnimationVat` / `encodeFloat16` / `decodeFloat16` / `sampleVatClipRow`（`rgba16f` 3 行仿射矩阵打包）；`@ure/renderer-core` 扩展 `InstancedMeshBatch.vatTexture`/`animData`、`packMeshInstanceAnim`、`createVatTextureDesc`；WebGL2（单元 `16` + `location 14`、`instModel * computeVatSkin` 保持 G007 法线契约）与 WebGPU（`@group(1) @binding(1)` + `vs_instanced_vat` / `vs_shadow_instanced_vat` + `VertexStreams.bindVatInstances`）双端对齐主 pass 与阴影 pass。
+- **通用动画关键帧事件（[ADR-0131](../adr/0131-animation-keyframe-events.md)）**：`@ure/animation` 新增 `events.ts`（`sortAnimationEvents`、`collectClipEventsInStep`，完整支持 `once` 正/倒放、`loop` 跨圈与大 `dt` 多圈零漏零重、`ping-pong` 折返）；`AnimationClip` 新增只读 `events`，`AnimationPlayer` 支持 `minEventWeight`、push `onEvent` 与 pull 零 GC `drainEvents`。
+- **无头世界空间 HUD 与战争迷雾小地图（[ADR-0132](../adr/0132-world-hud-and-minimap-module.md)）**：`@ure/graphics/advanced` 新增零 DOM 依赖 `WorldHudController` / `drawWorldHudToCanvas2D`（分段血条、延迟扣血残影、环形池飘字、迷雾与视锥裁剪、深度排序）及 `worldToMinimap`/`minimapToWorld`/`projectCameraFrustumFootprint`/`rasterizeMinimapFog`/`drawMinimapToCanvas2D`；默认 Core `@ure/graphics` 保持轻量不变。
+
+## 2026-12-23 增量交接（续）· 性能/渲染架构 ADR-0126..0129 审计重构 + fuzzShells 轻量化（未提交）
+
+> **分支 / 状态**：`dev/nuc13-engine-fixes`，接续下方 12-23 交接；所有改动仍未提交（含既有 NUC13 / pelican-ride 在途改动），勿回退/清理。
+
+- **WebGL2 冷启动编译（ADR-0126，已重构）**：`GlBuiltInResources` 懒编译表（42 项，含 `bloomDownsampleProgram`，`initialize()` 0 个程序）；新增 `gl-prewarm-plan.ts` 的 `selectBuiltInProgramKeysForPlan(plan)` 按实际计划选择内置程序子集（空计划编译 0 个内置程序）；`GlShaderExtensionCache` 新增 `prewarmPlanAsync` 并与内置程序通过 `Promise.all` 并发执行 `KHR_parallel_shader_compile`；同步访问 `pending` 中程序直接 `completeGlProgram` 去重收口，避免重复 `linkProgram`。
+- **大规模场景基础（ADR-0127，已重构）**：`computeScreenSpaceRadius` 支持正交相机（`|P[15]-1|<1e-4 && |P[11]|<1e-4` 不再除距离）；`selectLodLevelIndex` 改为无序遍历取最紧阈值；`mergeMeshPrimitives` 与 `buildStaticBatches` 放开支持 `TANGENT`（含负行列式 `w` 翻转）/`COLOR_0`/`TEXCOORD_1`，并按材质对象引用区分桶（避免同 `id` 不同实例误合并），仍拒绝蒙皮/非三角形/`CUSTOM_*`。
+- **多级 Bloom（ADR-0128，已修复严重竞态与 viewport bug）**：双后端从“每层重采全分辨率”升级为真正 **4-tap tent 渐进降采样 (`i-1 -> i`) + 渐进上采样 (`i -> i-1`)**；WebGL2 新增 `bloomDownsampleProgram` 并在上采样时显式重置 `gl.viewport(dst)` + 几何衰减 `DEFAULT_BLOOM_LEVEL_DECAY`；WebGPU 拆分独立 `extractBuffer` / `mergeBuffer`，彻底消除单 submit 内 `queue.writeBuffer` 覆盖阈值的竞态，并发预热含 `fs_bloom_downsample`。
+- **相机运动模糊（ADR-0129，已修复泄漏/光晕/条带）**：`GlMotionBlurPass` 新增 `release(gl)`，关闭或无深度缓冲时立即释放 HDR 目标（与 WebGPU 对齐）；双后端去除 `depth >= 0.9998` 硬裁切，天空/远平面按 `depth = 1.0` 重投影消除轮廓光晕，并引入确定性 Interleaved Gradient Noise (IGN) 分层采样消除 8 采样条带。
+- **feather-bird 苔藓/细毛（恢复 4 小时前表面采样卡片版 `createBranchFuzz`）**：`scene/branch-extras.ts` 恢复为基于 `perch` 三角面面积加权 CDF 采样的 `28k` 短苔藓/绒毛 + `8k` 细毛三角形卡片（单网格单 draw，趾部变稀、根暗尖亮、顶面混苔），接入 `sway` 悬臂顶点弯曲（ADR-0112）；完整场景基线恢复为 **`~329k tris / 26 draws`**。
+- **验证（2026-12-23 审计重构）**：`check:arch` 0 error（`mesh-ops.ts` 433 行、`gl-programs.ts` 426 行）；`check:graphics` 58 pass / 1 skip / 0 fail；`tsc -b`、`tsc -p tsconfig.tests.json --noEmit`、示例 tsc、改动文件 ESLint 全部通过；全仓 Vitest 194 files 中 192 files 在全量运行通过，`webgl2-backend.contract.test.ts`（适配按需预热计划，25/25）与 `kerr-torus.contract.test.ts`（并发超时复跑，2/2）随后全绿（合计 **194 files / 559 tests**）；`@ure/example-feather-bird build` 通过。
+- **未完成/下一步**（对应 URE-MEMO-001 §3.1–3.2）：GPU Hi-Z 遮挡剔除、WebGPU drawIndirect / 静态 GPU 剔除；Compute 候选扩容（GTAO / 视锥剔除 / Bloom 计算化）与 `SelectionLedger` 实测门控；Naga 离线 AOT 模块级灰度工具；morph target、OIT；示例侧 AgX/Neutral/物理 DOF、`wingBlur` alphaMap、`?nopost` captureFrame、`AsyncAssetParser`、`@ure/graphics/advanced` 迁移。
+
+## 2026-12-23 增量交接 · 图形缺口升级 ADR-0110..0125（未提交）
+
+> **分支 / 状态**：`dev/nuc13-engine-fixes`，含 12-22 蜂鸟移植与既有 NUC13 / pelican-ride 改动，**全部未提交**，接手勿回退/清理。入口：[feather-bird README](../../apps/examples/feather-bird/README.md)、[缺口清单](feather-bird-port-gaps.md)、[ADR-0110..0125](../adr/)。
+
+- **渲染 / 材质 / 后处理**：[ADR-0110](../adr/0110-pipeline-prewarm-and-async-compilation.md) `ForwardRenderer.prewarm()` / `GraphicsSession.prewarm()` + WebGPU `createRenderPipelineAsync`；[ADR-0111](../adr/0111-custom-render-pass-and-dual-scene-reveal.md) 公开自定义 `RenderPass` + `SceneOverlayRenderPass` 双场景 overlay/reveal；[ADR-0112](../adr/0112-material-shader-extensions.md) `MaterialShaderExtension`（GLSL/WGSL 注入、阴影同步、uniform 热更新）；[ADR-0113](../adr/0113-local-clipping-planes-and-material-overrides.md) 局部世界空间裁剪平面 + `SubmissionOverrideBuilder`；[ADR-0116](../adr/0116-material-wireframe-and-line-stats.md) `Material.wireframe` / `createWireframeMesh` / `FrameRenderStats.lines`；[ADR-0117](../adr/0117-cross-backend-frame-capture.md) 双后端 `captureFrame`；[ADR-0118](../adr/0118-material-alpha-map-and-vertex-alpha.md) `alphaMap` / `useVertexAlpha`；[ADR-0121](../adr/0121-billboard-dof-bokeh-and-depth-write.md) billboard DOF 散景 / `depthWrite` / `alphaCutoff` / unlit 片元钩子。
+- **四阶段渲染升级**：`GAP-R06` / [ADR-0122](../adr/0122-postprocess-agx-neutral-grading-and-physical-dof.md) 双后端 `AgX` / `Khronos PBR Neutral` 色调映射、线性 `whiteBalance`、`lift`/`gradeGamma`/`gain` 与物理薄透镜 `dofAperture`/`dofFocalLengthMm`（保留 Reinhard/ACES 原文满足 G009 提取）；`GAP-R07` / [ADR-0123](../adr/0123-multi-directional-lighting.md) `MAX_EXTRA_DIRECTIONAL_LIGHTS = 3` + `RenderEnvironment.directionalLights`；[ADR-0124](../adr/0124-local-spot-and-point-light-shadows.md) 4×4 方形图集局部阴影（最多 8 瓦片，聚光 1 瓦片 / 点光 6 面，3×3 PCF）；[ADR-0125](../adr/0125-texture3d-and-voxel-ibl-occlusion.md) 原生 3D 纹理 + CPU 保守体素化 `voxelizeMeshesToTexture3D` + 3 漫反射半球锥 / 1 反射锥，`ibl-probe` 接入 `48×32×48 r8`（`voxel` 项转原生）。
+- **资产 / 音频 / 图形门面**：`GAP-A01` / [ADR-0115](../adr/0115-gltf-gpu-resource-builder.md) `buildGltfResources` / `toGltfMaterialOptions` 与 `@ure/graphics` browser decoder / loaders；`GAP-A03` / [ADR-0119](../adr/0119-async-worker-asset-parsing.md) `AsyncAssetParser` + `AssetManager.loadGlbAsync` / `loadKtx2Async`；`GAP-G01` / [ADR-0120](../adr/0120-graphics-capability-layering.md) `@ure/graphics/advanced`；[ADR-0114](../adr/0114-spatial-audio-buses-doppler-and-procedural-generators.md) 空间音频总线、多普勒、空气吸收/背向遮蔽与程序化 PCM 生成器。
+- **示例接入（feather-bird）**：实时双场景 Reveal（`?nopost` 保留 2D 回退）、后台 `prewarmColorScene()`、`H` 沿 `neck2→head` 真实裁剪 + 线框覆写、`sway` 顶点着色器悬臂弯曲（阴影同步）/`forest.ts` 360° 程序化散景背景球/`parts.ts` 眼睛 glint 着色器扩展、`branch-glb.ts` 迁至 `buildGltfResources`、`ambient.ts` 散景/深度写、`bird.fill`/`bird.rim` 改方向光、`sound.ts` + `sound-clips.ts` 纯程序化空间声景接入设置/`M` 键/按钮；界面升级为 Seven Engine 风格 HUD，加入原版 GitHub 链接、致谢与「仅用于演示/测试引擎/学习」声明、**中 / EN 即时双语切换**与移动端适配（单行横向滑动动作条、底部设置抽屉、致谢卡片、横屏紧凑布局）。尚未接入示例：设置面板 AgX/Neutral/物理光圈/白平衡（仍 ACES/Reinhard/None + `dofMaxBlur`）、`wingBlur` 的 `alphaMap`/顶点 alpha、`?nopost` 的 `captureFrame`、`AsyncAssetParser`、`@ure/graphics/advanced`；`fuzzShells` 仍为 hair cards 近似。
+- **发布状态（2026-12-23）**：`apps/examples/feather-bird` 已加入 `tools/deploy-cloudflare.mjs` 与 `pnpm demo:feather-bird:deploy`，发布至 **`https://ure-feather-bird.pages.dev`**；官网 `ure-engine` 已加入「Feather Hummingbird / 羽毛蜂鸟」卡片并更新场景计数为 12。
+- **验证（2026-12-23）**：`tsc -b`、`tsc -p tsconfig.tests.json --noEmit`、示例 tsc、`eslint .`、`pnpm check:arch`（53 warnings）、`pnpm check:graphics`（58 pass / 1 skip / 0 fail）、`vitest run`（**187 files / 538 tests** 全通过）、`@ure/example-feather-bird build` 均通过；补齐 ADR-0125 后旧 WebGL2/WebGPU 契约 mock 与 WebGPU 后处理/灯光尺寸断言（`webgl2-backend.contract.test.ts`、`dof/taa/webgpu-backend.contract.test.ts`），并调高蜂鸟集成测试并发超时。headless Chrome WebGL2/WebGPU 回归无 console error：实时 Reveal 开场、`nointro`/`drawing`/resize、投食/放虫/hop/flee、`H` 剖切、设置（14 行含声音）、暂停、演示正常；完整场景约 `329,190 tris / 26 draws`（开场结束，动态系统随活动变化），线稿模式 HUD `0 tris / 12 draws`（`lines` 单独统计）。
+- **接下来**：先读 [feather-bird-port-gaps.md](feather-bird-port-gaps.md) §10。示例未接入/剩余项：AgX/Neutral/物理光圈与白平衡 UI、`fuzzShells` 14 层壳（扩展接口与模板测试已支持）、`wingBlur` `alphaMap`/顶点 alpha、`?nopost` 用 `captureFrame`、`AsyncAssetParser`、`@ure/graphics/advanced` 采用验证、`MeshSurfaceSampler`、跨后端截图 diff（GAP-Q01）、手机 gyro/tilt、`?wire`/`?bones`；移动端 `URE-0009` 真机仍保留。
+
+## 2026-12-22 增量交接 · Feather 蜂鸟全场景移植（历史记录，缺口状态以上方及 gaps 文档为准）
+
+> **当前分支**：`dev/nuc13-engine-fixes`（工作区含既有 NUC13 / pelican-ride 改动，**全部未提交**，接手勿回退/清理）。
+> **示例**：`apps/examples/feather-bird`（`pnpm demo:feather-bird`，默认 `http://127.0.0.1:5188/`）。入口文档 [feather-bird README](../../apps/examples/feather-bird/README.md)；引擎/图形库缺口与升级验收 [feather-bird-port-gaps.md](feather-bird-port-gaps.md)。
+
+- **完成内容**：参考工程 `codevember-2026/12` 全场景移植至 Seven Engine（不使用 Three.js）：84 骨 rig + 128 骨 GPU 蒙皮（ADR-0108）、`shadingModel:'feather'` 程序化羽毛与 `CUSTOM_0..7`（ADR-0107）、`branch.glb` / `EXT_texture_webp`（ADR-0109）、全部行为层（`Posture/Breath/Gaze/Blink/Ruffle/Tail/Wings/Mouth/Preen/Startle/Forage/Hop/Flee`）、`seeds/insects/ambient/sway/branch-extras/wingBlur/eye-texture`、设置面板、演示、暂停、`B` 转身、`H` 头部线框近似、快捷键与查询参数。
+- **引擎修复**：WebGPU unlit 分支不再误乘 `COLOR_0` 顶点色（与 WebGL2 对齐，修复线稿中带顶点色部件变黑）；`packages/renderer-webgpu/src/wgsl-pbr.ts` + `packages/renderer-webgpu/tests/unlit-parity.contract.test.ts`。
+- **已验证（2026-12-22）**：
+  - `tsc -b`、`tsc -p tsconfig.tests.json --noEmit`、`tsc -p apps/examples/feather-bird/tsconfig.json --noEmit`、`eslint .`、`pnpm check:arch`、`pnpm check:graphics`（58 pass / 1 skip / 0 fail）、`vitest run`（**159 files / 470 tests**）、`pnpm --filter @ure/example-feather-bird build` 全部通过；改动文件 Prettier 通过（仓库历史 CRLF 文件仍会使全仓 `format:check` 失败）。
+  - `tests/integration/feather-bird.test.ts` 6 用例：rig、姿态/骨骼、羽毛顶点契约、调色板、hop/flee/调色过渡、forage 叼取/吞咽。
+  - headless Chrome WebGL2 / WebGPU 冒烟与交互回归无 console error：`nointro`/`drawing`/resize、开场 1.6s 线稿 + 遮罩预热 + smoothstep 淡入、投食被捕食吞咽、放虫、hop 回位、`F` 飞走返回、`wingBlur` 双后端在 `approach` 阶段可见并实际绘制、`B` 转身、`C` 调色、`H` 头部线框、设置面板、暂停、`D` 演示。完整场景约 `337,222 tris / 27 draws`（`branch.glb` + fuzz + 全部系统），线稿模式约 `2 tris / 13 draws`；headless 约 45–60 FPS。
+- **示例侧近似（详见缺口清单）**：`fuzzShells` → hair cards；树枝顶点摇摆 → 提交矩阵线性化剪切/刚体摆动；开场线稿淡入 → 实时线稿抓帧遮罩 + 8 帧预热；`H` → 头部件白色线叠加（无局部裁剪平面）；眼睛 → 1D 虹膜贴图 + PBR；后处理仅 ACES/Reinhard/None 与 `dofMaxBlur` 映射；billboard 粒子不支持 DOF 散景；未移植图标轮盘/手机 gyro/`?wire`/`?bones`。
+- **后续升级入口**：先读 [feather-bird-port-gaps.md](feather-bird-port-gaps.md)，优先级高项为 GAP-R01（线稿+彩色 Reveal pass）、GAP-R02（管线预热/异步编译）、GAP-M01（材质 shader 注入点）、GAP-Q01（跨后端视觉回归）。已有 ADR-0107/0108/0109；本轮 WebGPU unlit 对齐目前记录在缺口清单 GAP-M02 与 ADR-0109。
+
+## 已交付（2026-12-19 历史交接）
+
+2026-12-19，分支 `codex/webgpu-iteration`，前基线 `2d5651d`。已完成 URE-0038（**P0–P11 全阶段闭环**）、[ADR-0097](../adr/0097-particle-shader-specialization-and-half-res-particles.md)、**[ADR-0098](../adr/0098-anisotropy-polygon-offset-and-geometry-ops.md)–[ADR-0105](../adr/0105-solid-csg-boolean-operations.md) 全套几何/材质/MSAA/glTF/WebGPU 顶点属性/CSG 与 `URE-0039` 收口**、独立机箱拆解展品 **`@ure/example-nuc13-explorer`**（`pnpm demo:nuc13`，模型设计来源于 minimax M4 模型实现）以及 **TRISOLARIS · 三体三星观测台**（`@ure/example-three-body`，`https://ure-three-body.pages.dev`）升级接入 24,576 Compute 粒子星尘与 3D 棱面熔岩碎块。任务队列共 **39 项，`Eligible 0`**（`URE-0009` `blocked`，`URE-0015`/`URE-0017`–`URE-0039` `review`）。首先核对 Git 状态及 [任务队列](../development/engine-tasks.json)。最新代码以当前分支和本次交接为准。
 
 - [P0 边界与回退](P0-boundaries.md) 和 [路线](README.md) 约定共享数学语义与行为契约，编译、执行、验证分离，保留 WebGL2 与 WebGPU 实现。[ADR-0081](../adr/0081-graphics-contracts.md) 仍是提案。未选定统一着色器编译器，未发布独立 Graphics 包。
 - [收音机与 P2 Graphics Lab](../../apps/examples/studio-compare/README.md)：保留原 `index.html` WebGL2 双视图收音机，并新增 `lab.html`（[URE-0022](../development/ure-0022-graphics-lab.md)）实现 **CPU Float64 / Three.js r180 / Seven WebGL2 / Seven WebGPU** 四路同步对照、差异热力图、悬停四路像素探针、实时数值表与 `pnpm test:graphics-lab` 自动化采集。
@@ -90,5 +150,6 @@ pnpm test:p11-graphics-sdk --replay docs/graphics/evidence/P11-graphics-sdk-nvid
 1. **独立图形库文档与纯前端 Playground**：完善 `@ure/graphics` 结构化 API 参考与零后端在线 Playground（`srcdoc` iframe 沙盒 + URL Hash 分享 + 预设切换），并按需将主力精制版鹈鹕演示 [pelican-ride](../../apps/examples/pelican-ride/package.json)（`pnpm demo:ride`）独立发布接入官网。
 2. **独立包发布与生态**：评审 `@ure/graphics` 发布流水线（npm / CDN 单文件产物）、示例模板与跨厂商真机矩阵（移动端 `URE-0009`）。
 3. 基于 P8 `SelectionLedger` 持续引入新候选实现（如 GPU 粒子、Compute GTAO、Naga AOT 模块级灰度）。
+4. **蜂鸟示例与渲染缺口收尾**：ADR-0110..0125 已落地（见顶部 12-23 交接与 [feather-bird-port-gaps.md](feather-bird-port-gaps.md) §10）。下一步把已就绪的引擎 API 接入示例（AgX/Neutral/物理 DOF、`alphaMap`/顶点 alpha 的 `wingBlur`、`captureFrame` 回退、`AsyncAssetParser`、`@ure/graphics/advanced`），可选迁移 `fuzzShells` 14 层壳；再推进跨后端自动截图 diff（GAP-Q01）、`MeshSurfaceSampler`、移动端手势/gyro 与图标轮盘；同时保持 `apps/examples/feather-bird` 双后端通过。
 
 不要改写原始归档或放宽阈值。移动端 URE-0009 仍需真机。按用户最新指示接续。

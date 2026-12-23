@@ -20,7 +20,7 @@ it('requires depth and camera for HDR bokeh, supports FXAA and reuses both TAA i
   };
   const settings: number[][] = [];
   device.queue.writeBuffer = (_b, _o, data) => {
-    if (data instanceof Float32Array && data.length === 80)
+    if (data instanceof Float32Array && data.length === 112)
       settings.push(Array.from(data.slice(72, 79)));
   };
   const backend = new WebGPUBackend({ device, context });

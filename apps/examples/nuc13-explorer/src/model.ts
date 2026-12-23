@@ -6,6 +6,7 @@ import {
   type Material,
   type MeshHandle,
   type RenderSubmissionItem,
+  type ScenePickHit,
   packMeshInstance,
 } from '@ure/renderer-core';
 import { PART_BY_ID, PARTS, type PartDef } from './data';
@@ -154,6 +155,8 @@ export class Model {
   private readonly tmpMat = new Matrix4();
   private readonly tmpInv = new Matrix4();
   private readonly tmpBox = new AABB();
+  private readonly tmpBoxMin = new Vector3();
+  private readonly tmpBoxMax = new Vector3();
   private readonly tmpRay = new Ray();
   private readonly tmpOrigin = new Vector3();
   private readonly tmpDir = new Vector3();
@@ -497,9 +500,9 @@ export class Model {
             packMeshInstance(inst.instanceData, i, this.tmpMat);
           }
           inst.version++;
-          (inst.batch as { version: number }).version = inst.version;
+          inst.batch.version = inst.version;
         }
-        (inst.batch as { material: Material }).material = inst.currentMat;
+        inst.batch.material = inst.currentMat;
       }
     }
   }
@@ -507,11 +510,12 @@ export class Model {
   public collectSubmissions(
     outItems: RenderSubmissionItem[],
     outInstanced: InstancedMeshBatch[],
+    minAlpha: number = 0,
   ): void {
     outItems.length = 0;
     outInstanced.length = 0;
     for (const p of this.parts.values()) {
-      if (!p.obj.visible) continue;
+      if (!p.obj.visible || p.alpha < minAlpha) continue;
       for (const m of p.meshes) {
         if (!m.node.visible) continue;
         outItems.push({
@@ -528,6 +532,23 @@ export class Model {
     }
   }
 
+  /** Resolve a session-level pick hit to the owning NUC13 part id. */
+  public partForPick(hit: Pick<ScenePickHit, 'mesh' | 'batchId' | 'instanceIndex'>): string | null {
+    for (const p of this.parts.values()) {
+      if (!p.obj.visible || p.alpha <= 0.3) continue;
+      if (hit.batchId !== null) {
+        for (const inst of p.instanced) {
+          if (inst.batch.id === hit.batchId) return p.id;
+        }
+        continue;
+      }
+      for (const m of p.meshes) {
+        if (m.handle.id === hit.mesh.id) return p.id;
+      }
+    }
+    return null;
+  }
+
   /** Broadphase AABB + exact triangle ray-cast against all visible solid parts. */
   public pick(worldRay: Ray): string | null {
     let bestT = Infinity;
@@ -539,8 +560,8 @@ export class Model {
       if (!wb) continue;
       // Convert model mm AABB `[x0,y0,z0,x1,y1,z1]` into world space `(-x + W/2, y - H/2, z - D/2)`
       this.tmpBox.set(
-        new Vector3(W * 0.5 - wb[3], wb[1] - H * 0.5, wb[2] - D * 0.5),
-        new Vector3(W * 0.5 - wb[0], wb[4] - H * 0.5, wb[5] - D * 0.5),
+        this.tmpBoxMin.set(W * 0.5 - wb[3], wb[1] - H * 0.5, wb[2] - D * 0.5),
+        this.tmpBoxMax.set(W * 0.5 - wb[0], wb[4] - H * 0.5, wb[5] - D * 0.5),
       );
       if (worldRay.intersectAABB(this.tmpBox) === null) continue;
 

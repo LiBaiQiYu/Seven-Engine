@@ -10,6 +10,7 @@ import {
   type GpuBufferLike,
   type GpuDeviceLike,
   type GpuRenderPassEncoderLike,
+  type GpuTextureViewLike,
 } from './gpu-types';
 import type { Pipeline } from './mesh-pipeline';
 
@@ -25,6 +26,10 @@ interface InstanceSlot {
   emissiveData: Float32Array | null;
   emissiveVersion: number | undefined;
   emissiveCount: number;
+  animBuffer: GpuBufferLike | null;
+  animData: Float32Array | null;
+  animVersion: number | undefined;
+  animCount: number;
 }
 interface PaletteSlot {
   buffer: GpuBufferLike;
@@ -41,6 +46,7 @@ export class VertexStreams {
   private readonly zeroTail = new Float32Array(MAX_GPU_SKIN_JOINTS * 16);
   private readonly palettes: PaletteSlot[] = [];
   private readonly byPose = new WeakMap<Float32Array, PaletteSlot>();
+  private readonly vatGroups = new WeakMap<GpuTextureViewLike, Map<Pipeline, object>>();
   private readonly grass = new Map<string, InstanceSlot>();
   private readonly instances = new Map<string, InstanceSlot>();
   private readonly batches: InstanceSlot[] = [];
@@ -76,6 +82,10 @@ export class VertexStreams {
           emissiveData: null,
           emissiveVersion: undefined,
           emissiveCount: 0,
+          animBuffer: null,
+          animData: null,
+          animVersion: undefined,
+          animCount: 0,
         };
         this.batches.push(slot);
         cache.set(id, slot);
@@ -125,6 +135,57 @@ export class VertexStreams {
         pass.setVertexBuffer(2, slot.emissiveBuffer);
       }
     }
+  }
+
+  public bindVatInstances(
+    pass: GpuRenderPassEncoderLike,
+    pipeline: Pipeline,
+    batch: InstancedMeshBatch,
+    skinBuffer: GpuBufferLike,
+    vatView: GpuTextureViewLike,
+  ): void {
+    this.bindInstances(pass, batch, false);
+    const slot = this.instances.get(batch.id);
+    const animData = batch.animData;
+    const animFloats = batch.instanceCount * 4;
+    if (slot && animData && animData.length >= animFloats) {
+      if (!slot.animBuffer || slot.animBuffer.size < animFloats * 4) {
+        slot.animBuffer?.destroy();
+        slot.animBuffer = this.device.createBuffer({
+          label: 'ure.instances.anim',
+          size: animFloats * 4,
+          usage: GPU_BUFFER_USAGE.COPY_DST | GPU_BUFFER_USAGE.VERTEX,
+        });
+        slot.animCount = 0;
+      }
+      if (
+        batch.version === undefined ||
+        slot.animVersion !== batch.version ||
+        slot.animData !== animData ||
+        batch.instanceCount > slot.animCount
+      ) {
+        this.device.queue.writeBuffer(slot.animBuffer, 0, animData, 0, animFloats);
+        slot.animVersion = batch.version;
+        slot.animData = animData;
+        slot.animCount = batch.instanceCount;
+      }
+      pass.setVertexBuffer(2, skinBuffer);
+      pass.setVertexBuffer(3, slot.animBuffer);
+    }
+    let byPipe = this.vatGroups.get(vatView);
+    if (!byPipe) {
+      byPipe = new Map();
+      this.vatGroups.set(vatView, byPipe);
+    }
+    let group = byPipe.get(pipeline);
+    if (!group) {
+      group = this.device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(1),
+        entries: [{ binding: 1, resource: vatView }],
+      });
+      byPipe.set(pipeline, group);
+    }
+    pass.setBindGroup(1, group);
   }
 
   private createInstances(size: number) {
@@ -188,6 +249,7 @@ export class VertexStreams {
       (slot.grass ? this.grass : this.instances).delete(slot.id);
       slot.buffer.destroy();
       slot.emissiveBuffer?.destroy();
+      slot.animBuffer?.destroy();
       const last = this.batches.pop();
       if (last && last !== slot) this.batches[i] = last;
     }
@@ -203,6 +265,7 @@ export class VertexStreams {
     for (const slot of this.batches) {
       slot.buffer.destroy();
       slot.emissiveBuffer?.destroy();
+      slot.animBuffer?.destroy();
     }
     for (const slot of this.palettes) slot.buffer.destroy();
     this.instances.clear();

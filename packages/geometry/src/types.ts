@@ -11,7 +11,15 @@ export type VertexSemantic =
   | 'COLOR_0'
   | 'JOINTS_0'
   | 'WEIGHTS_0'
-  | 'TEXCOORD_1';
+  | 'TEXCOORD_1'
+  | 'CUSTOM_0'
+  | 'CUSTOM_1'
+  | 'CUSTOM_2'
+  | 'CUSTOM_3'
+  | 'CUSTOM_4'
+  | 'CUSTOM_5'
+  | 'CUSTOM_6'
+  | 'CUSTOM_7';
 
 export const VERTEX_ATTRIBUTE_LOCATIONS: Readonly<Record<VertexSemantic, number>> = Object.freeze({
   POSITION: 0,
@@ -23,6 +31,15 @@ export const VERTEX_ATTRIBUTE_LOCATIONS: Readonly<Record<VertexSemantic, number>
   WEIGHTS_0: 6,
   /** Free slot across WebGL2/WebGPU (7..11 reserved for instanced mesh matrices/colors). */
   TEXCOORD_1: 12,
+  /** Generic vec4 attribute slots 7..11 and 13..15, available for extended material models. */
+  CUSTOM_0: 7,
+  CUSTOM_1: 8,
+  CUSTOM_2: 9,
+  CUSTOM_3: 10,
+  CUSTOM_4: 11,
+  CUSTOM_5: 13,
+  CUSTOM_6: 14,
+  CUSTOM_7: 15,
 });
 
 export type VertexComponentType = 'float32' | 'uint16' | 'uint8';

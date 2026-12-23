@@ -61,8 +61,8 @@ Built from scratch in **TypeScript Strict Mode** with a dual-backend architectur
 | **Monorepo Scope**          | `22` `@ure/*` packages · `12` apps + `site/` · `0` external runtime deps             | [`tools/check-architecture.mjs`](./tools/check-architecture.mjs)                                                                            |
 | **Core Graphics Footprint** | `23.2 KB` Core GL2 · `37.3 KB` `@ure/graphics` GL2 · `52.2 KB` dual-backend (gzip-9) | [`P6`](./docs/graphics/P6-lightweight.md) · [`P11`](./docs/graphics/P11-standalone-graphics-sdk.md)                                         |
 | **GPU Parity & Perf**       | `0/255` dual-backend diff · `64.3×` Compute IBL · `4.0×` BC7 · `60 FPS` half-res Sun | [`P8`](./docs/graphics/P8-capability-selection.md) · [`ADR-0097`](./docs/adr/0097-particle-shader-specialization-and-half-res-particles.md) |
-| **Automated Verification**  | `130` Vitest suites (`383` tests) · `59` graphics contracts · `0` arch errors        | `pnpm verify` · `pnpm check:plan`                                                                                                           |
-| **Governance Archive**      | `97` ADRs (`ADR-0001`–`ADR-0097`) · `23` API guides · `38` tracked tasks             | [`docs/adr/`](./docs/adr) · [`docs/api/`](./docs/api)                                                                                       |
+| **Automated Verification**  | `203` Vitest suites (`574` tests) · `59` graphics contracts · `0` arch errors        | `pnpm verify` · `pnpm check:plan`                                                                                                           |
+| **Governance Archive**      | `133` ADRs (`ADR-0001`–`ADR-0133`) · `23` API guides · `38` tracked tasks            | [`docs/adr/`](./docs/adr) · [`docs/api/`](./docs/api)                                                                                       |
 
 ### Recent Iterations (Rolling Latest 4)
 
@@ -335,26 +335,27 @@ All applications default to WebGL2; append `?backend=webgpu` to request WebGPU (
 
 ### Interactive Applications & Online Previews
 
-| Command                 | Application          | Highlights                                                                                   | Live Preview                                                                       |
-| :---------------------- | :------------------- | :------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------- |
-| `pnpm game:seven-world` | **The Seven World**  | MOBA prototype: GLB heroes/minions/buildings, river/waterfall, MOBA input, dual-backend      | [ure-seven-world.pages.dev](https://ure-seven-world.pages.dev)                     |
-| `pnpm demo:arena`       | **Elevation Arena**  | 4-layer splat, POM, GTAO, 32-light night LUT, `@ure/nav`, polar Viewshed, black hole, HUD    | [ure-elevation-arena.pages.dev](https://ure-elevation-arena.pages.dev)             |
-| `pnpm demo:atmosphere`  | **Sunlit Sanctuary** | 3-cascade CSM, contact shadows, volumetric god rays, local fog, box decals                   | [ure-atmosphere-showcase.pages.dev](https://ure-atmosphere-showcase.pages.dev)     |
-| `pnpm demo:gi`          | **Cornell GI & TAA** | 108-probe L2 SH GI (live rebake), 16× Halton TAA + CAS, motion vectors, Bokeh DOF            | [ure-gi-taa-showcase.pages.dev](https://ure-gi-taa-showcase.pages.dev)             |
-| `pnpm demo:vfx`         | **VFX Foundry**      | Arcane portal, HDR lightning ribbons, SSS, 3D dissolve, hologram, volumetric sky clouds      | [ure-vfx-showcase.pages.dev](https://ure-vfx-showcase.pages.dev)                   |
-| `pnpm demo:sun`         | **Heliosphere Sol**  | 3D magnetic prominence arches, surface-aligned particles, half-res haze, mobile touch 60 FPS | [ure-vfx-showcase.pages.dev/sun.html](https://ure-vfx-showcase.pages.dev/sun.html) |
-| `pnpm demo:nature`      | **Wind & Meadow**    | 20k GPU grass (1 DC), zero-GC PBD cloth, 3-tier dynamic wind trees & shadows                 | [ure-nature-showcase.pages.dev](https://ure-nature-showcase.pages.dev)             |
-| `pnpm demo:ssr`         | **SSR Showcase**     | Hi-Z temporal SSR, roughness metal strips, wet puddles, 4-Mip Hi-Z diagnostics               | [ure-ssr-showcase.pages.dev](https://ure-ssr-showcase.pages.dev)                   |
-| `pnpm demo:fluid`       | **Fluid Ocean**      | 4-wave Gerstner ocean, caustics, click ripples, underwater Snell's window                    | [ure-fluid-ocean.pages.dev](https://ure-fluid-ocean.pages.dev)                     |
-| `pnpm playground`       | **URE Playground**   | Full-system sandbox + `/dimensions.html` (2D/2.5D/3D) + `/parity.html`                       | [ure-playground.pages.dev](https://ure-playground.pages.dev)                       |
-| `pnpm demo:lab`         | **P2 Graphics Lab**  | 4-way sync comparison: CPU Float64 · Three.js r180 · Seven WebGL2 · Seven WebGPU             | Local (`studio-compare`)                                                           |
-| `pnpm demo:ride`        | **Pelican Ride**     | Procedural coastal seascape, planar 2-bone IK, paper/pigment synthesis                       | Local (`pelican-ride`)                                                             |
-| `pnpm demo:ibl`         | **IBL Probe**        | Analytic IBL reference probe and capability diagnostic panel                                 | Local (`ibl-probe`)                                                                |
+| Command                  | Application          | Highlights                                                                                      | Live Preview                                                                       |
+| :----------------------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------- |
+| `pnpm game:seven-world`  | **The Seven World**  | MOBA prototype: GLB heroes/minions/buildings, river/waterfall, MOBA input, dual-backend         | [ure-seven-world.pages.dev](https://ure-seven-world.pages.dev)                     |
+| `pnpm demo:arena`        | **Elevation Arena**  | 4-layer splat, POM, GTAO, 32-light night LUT, `@ure/nav`, polar Viewshed, black hole, HUD       | [ure-elevation-arena.pages.dev](https://ure-elevation-arena.pages.dev)             |
+| `pnpm demo:atmosphere`   | **Sunlit Sanctuary** | 3-cascade CSM, contact shadows, volumetric god rays, local fog, box decals                      | [ure-atmosphere-showcase.pages.dev](https://ure-atmosphere-showcase.pages.dev)     |
+| `pnpm demo:gi`           | **Cornell GI & TAA** | 108-probe L2 SH GI (live rebake), 16× Halton TAA + CAS, motion vectors, Bokeh DOF               | [ure-gi-taa-showcase.pages.dev](https://ure-gi-taa-showcase.pages.dev)             |
+| `pnpm demo:vfx`          | **VFX Foundry**      | Arcane portal, HDR lightning ribbons, SSS, 3D dissolve, hologram, volumetric sky clouds         | [ure-vfx-showcase.pages.dev](https://ure-vfx-showcase.pages.dev)                   |
+| `pnpm demo:sun`          | **Heliosphere Sol**  | 3D magnetic prominence arches, surface-aligned particles, half-res haze, mobile touch 60 FPS    | [ure-vfx-showcase.pages.dev/sun.html](https://ure-vfx-showcase.pages.dev/sun.html) |
+| `pnpm demo:nature`       | **Wind & Meadow**    | 20k GPU grass (1 DC), zero-GC PBD cloth, 3-tier dynamic wind trees & shadows                    | [ure-nature-showcase.pages.dev](https://ure-nature-showcase.pages.dev)             |
+| `pnpm demo:ssr`          | **SSR Showcase**     | Hi-Z temporal SSR, roughness metal strips, wet puddles, 4-Mip Hi-Z diagnostics                  | [ure-ssr-showcase.pages.dev](https://ure-ssr-showcase.pages.dev)                   |
+| `pnpm demo:fluid`        | **Fluid Ocean**      | 4-wave Gerstner ocean, caustics, click ripples, underwater Snell's window                       | [ure-fluid-ocean.pages.dev](https://ure-fluid-ocean.pages.dev)                     |
+| `pnpm playground`        | **URE Playground**   | Full-system sandbox + `/dimensions.html` (2D/2.5D/3D) + `/parity.html`                          | [ure-playground.pages.dev](https://ure-playground.pages.dev)                       |
+| `pnpm demo:lab`          | **P2 Graphics Lab**  | 4-way sync comparison: CPU Float64 · Three.js r180 · Seven WebGL2 · Seven WebGPU                | Local (`studio-compare`)                                                           |
+| `pnpm demo:ride`         | **Pelican Ride**     | Procedural coastal seascape, planar 2-bone IK, paper/pigment synthesis                          | Local (`pelican-ride`)                                                             |
+| `pnpm demo:ibl`          | **IBL Probe**        | Analytic IBL reference probe and capability diagnostic panel                                    | Local (`ibl-probe`)                                                                |
+| `pnpm demo:feather-bird` | **Feather Bird**     | Procedural 84-bone hummingbird, feather shading, spatial audio, dual-scene reveal, dual-backend | [ure-feather-bird.pages.dev](https://ure-feather-bird.pages.dev)                   |
 
 ### Verification & Benchmark Suites
 
 ```bash
-pnpm verify             # Full PR gate: arch + 59 graphics contracts + typecheck + lint + format + 130 Vitest suites
+pnpm verify             # Full PR gate: arch + 59 graphics contracts + typecheck + lint + format + 203 Vitest suites (574 tests)
 pnpm check:graphics     # Replay all G001–G010 & P2–P11 numerical/contract tests in Node
 pnpm check:plan         # Verify engine-tasks.json schema, references, and handover sync
 pnpm bench              # Vitest performance benchmarks (math, ECS, 120-body physics, viewshed, particles)
@@ -376,13 +377,16 @@ Instead of duplicating long lists here, README links directly to the canonical i
 | **Performance Baselines**  | [`docs/performance/`](./docs/performance) (micro-benchmarks, 120-body CPU archive, first-frame datasets)                                                                                                      |
 
 <details>
-<summary><strong>ADR Index by Epoch (ADR-0001 ~ ADR-0097 · full list in <code>docs/adr/</code> and <code>AGENTS.md</code>)</strong></summary>
+<summary><strong>ADR Index by Epoch (ADR-0001 ~ ADR-0133 · full list in <code>docs/adr/</code> and <code>AGENTS.md</code>)</strong></summary>
 
 - `ADR-0001`–`ADR-0011`: Math conventions, monorepo DAG, AI-Native architecture, M1–M7 foundation (rendering, physics, PBR, animation, terrain, particles, assets/audio, WebGPU prototype).
 - `ADR-0012`–`ADR-0028`: ECS, heightfield colliders, Viewshed, optical refraction, black hole distortion, water, Hi-Z SSR, RenderGraph, CSM/volumetric fog, TAA/SH GI, `@ure/vfx`, `@ure/dynamics`, stylized terrain/GTAO, 32-light UBO/LUTs, `@ure/nav`, MOBA tactical input.
 - `ADR-0029`–`ADR-0068`: WebGPU dual-backend parity across all rendering passes, apps, device-loss recovery, and optional GPU timestamp queries.
 - `ADR-0069`–`ADR-0080`: Dynamic mesh recovery, terrain edit invalidation, sphere-box sweep, zero-alloc spatial hash, init disposal safety, planar 2-bone IK, procedural seascape, Kerr/Schwarzschild physics, paper pigment synthesis.
 - `ADR-0081`–`ADR-0097`: Graphics contracts (`0081`), WebGPU black hole/packed vertices/retry (`0082`–`0089`), standalone `GraphicsSession` (`0090`), Core Profile (`0091`), HDR multi-scatter IBL (`0092`), capability selection (`0093`), Compute IBL (`0094`), BC7/ASTC/ETC2 compression (`0095`), `@ure/graphics` SDK (`0096`), particle specialization & half-res pass (`0097`).
+- `ADR-0098`–`ADR-0109`: Geometry/spatial ops, alpha-mask/transparent instancing, offscreen MSAA & A2C, Core parity, glTF extension parsing, compute particles, solid CSG, `GraphicsSession` hardening, feather material & custom vertex streams (`0107`), 128-joint GPU skinning (`0108`), glTF `EXT_texture_webp` + `branch.glb` / line-sketch intro (`0109`).
+- `ADR-0110`–`ADR-0125`: Pipeline prewarm/async compilation (`0110`), custom render passes & dual-scene reveal (`0111`), material shader extensions (`0112`), local clipping planes/overrides (`0113`), spatial audio buses/Doppler/PCM generators (`0114`), glTF GPU resource builder (`0115`), wireframe/line stats (`0116`), frame capture (`0117`), alphaMap/vertex alpha (`0118`), worker asset parsing (`0119`), `@ure/graphics/advanced` (`0120`), billboard DOF/depth-write (`0121`), AgX/Neutral/grading/physical DOF (`0122`), multi-directional lights (`0123`), local light shadows (`0124`), 3D textures & voxel IBL occlusion (`0125`).
+- `ADR-0126`–`ADR-0133`: Lazy WebGL2 shader compile & parallel prewarm (`0126`), discrete LOD & full-attribute static batching (`0127`), progressive multi-level HDR Bloom (`0128`), depth-reprojected camera motion blur (`0129`), dual-backend GPU instanced VAT skinning (`0130`), generic animation keyframe events (`0131`), headless world HUD & fog-of-war minimap (`0132`), `MeshSurfaceSampler` & dual-backend GPU instanced surface strands (`0133`).
 
 </details>
 

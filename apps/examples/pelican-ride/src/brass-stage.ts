@@ -14,8 +14,14 @@ import { createCoastWorks } from './coast-works';
 
 import type { OrthographicCamera } from '@ure/camera';
 import { Matrix4 } from '@ure/math';
-import type { ForwardRenderer, PointLightData, RenderSubmissionItem } from '@ure/renderer-core';
+import type {
+  ForwardRenderer,
+  InstancedMeshBatch,
+  PointLightData,
+  RenderSubmissionItem,
+} from '@ure/renderer-core';
 import { Workshop } from './workshop';
+import { BirdFeathers } from './bird-feathers';
 import { createBrassBike } from './brass-bike';
 import { createBrassBird } from './brass-bird';
 import { createBrassWorks } from './brass-works';
@@ -32,8 +38,9 @@ export function createBrassStage(
   light: PointLightData,
 ) {
   const shop = new Workshop(density === 2 ? 12 : 20);
+  const brassFeathers = new BirdFeathers(renderer, 'brass', density);
   const bike = createBrassBike(shop),
-    bird = createBrassBird(shop),
+    bird = createBrassBird(shop, brassFeathers),
     works = createBrassWorks(shop);
   const solids = shop.upload(renderer);
   const clock = new Workshop(12, 'escapement');
@@ -41,8 +48,9 @@ export function createBrassStage(
   const gears = clock.upload(renderer);
   for (const obj of gears) obj.material.castShadow = false;
   const coast = new Workshop(density === 2 ? 12 : 20, 'coast');
+  const coastFeathers = new BirdFeathers(renderer, 'coast', density);
   const roadBike = createCoastBike(coast),
-    roadBird = createCoastBird(coast),
+    roadBird = createCoastBird(coast, coastFeathers),
     bridge = createCoastWorks(coast);
   const road = coast.upload(renderer);
   const shore = createHeadland(renderer, density);
@@ -97,7 +105,11 @@ export function createBrassStage(
   };
 
   const frame: RenderSubmissionItem[] = [];
+  const winged: InstancedMeshBatch[] = [];
   return {
+    get feathers(): readonly InstancedMeshBatch[] {
+      return winged;
+    },
     leaveOrbit() {
       gravity.leave();
     },
@@ -110,6 +122,8 @@ export function createBrassStage(
       shore.refresh();
       asphalt.refresh();
       effects.refresh();
+      brassFeathers.refresh(renderer);
+      coastFeathers.refresh(renderer);
       for (const item of [
         ...solids,
         ...gears,
@@ -171,6 +185,7 @@ export function createBrassStage(
       renderer.environment.sun.intensity = 2.65 - 1.48 * route.shade;
       const coastal = time >= 42;
       const orbit = time >= 57;
+      winged.length = 0;
       if (orbit) {
         ship(ride);
         pilot(ride, time);
@@ -199,12 +214,14 @@ export function createBrassStage(
         roadBike(ride);
         if (time > 56) ride.landFeet(ease(time, 56.17, 56.92));
         roadBird(ride, time);
+        winged.push(coastFeathers.current);
         bridge(ride, w, time);
         const horizon = bay(ride, left, top, width, height, time);
         shore.sample(time, ride.seconds, left, top, width, height, route.yaw, route.pitch, horizon);
       } else {
         bike(ride);
         bird(ride, time);
+        winged.push(brassFeathers.current);
         works(ride, w);
         hall(ride, left, top, width, height);
         wind(left, top, width, height, ride.distance);

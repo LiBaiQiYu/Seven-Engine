@@ -130,6 +130,26 @@ void main() {
 }
 `;
 
+export const BLOOM_DOWNSAMPLE_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+
+uniform sampler2D u_sourceTex;
+uniform vec2 u_texelSize;
+
+out vec4 outColor;
+
+void main() {
+  vec2 d = u_texelSize * 0.5;
+  vec3 acc = texture(u_sourceTex, v_uv + vec2(-d.x, -d.y)).rgb;
+  acc += texture(u_sourceTex, v_uv + vec2(d.x, -d.y)).rgb;
+  acc += texture(u_sourceTex, v_uv + vec2(-d.x, d.y)).rgb;
+  acc += texture(u_sourceTex, v_uv + vec2(d.x, d.y)).rgb;
+  outColor = vec4(acc * 0.25, 1.0);
+}
+`;
+
 export const FXAA_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 

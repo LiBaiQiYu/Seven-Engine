@@ -28,6 +28,20 @@ function nowMs(): number {
   return perf && typeof perf.now === 'function' ? perf.now() : Date.now();
 }
 
+function createProfileEntry(pass: RenderPass): PassProfileEntry {
+  return {
+    name: pass.name,
+    enabled: pass.enabled,
+    executed: false,
+    cpuTimeMs: 0,
+    gpuTimeMs: null,
+    drawCalls: 0,
+    triangles: 0,
+    inputs: pass.inputs ?? [],
+    outputs: pass.outputs ?? [],
+  };
+}
+
 export class RenderGraph {
   private readonly passes: RenderPass[] = [];
   private readonly profileEntries: PassProfileEntry[] = [];
@@ -35,19 +49,46 @@ export class RenderGraph {
 
   public registerPass(pass: RenderPass): this {
     this.passes.push(pass);
-    this.profileEntries.push({
-      name: pass.name,
-      enabled: pass.enabled,
-      executed: false,
-      cpuTimeMs: 0,
-      gpuTimeMs: null,
-      drawCalls: 0,
-      triangles: 0,
-      inputs: pass.inputs ?? [],
-      outputs: pass.outputs ?? [],
-    });
+    this.profileEntries.push(createProfileEntry(pass));
     this.validationCache = null;
     return this;
+  }
+
+  /** Insert `pass` immediately before the pass named `targetName` (or append if absent). */
+  public insertPassBefore(targetName: string, pass: RenderPass): this {
+    const idx = this.findPassIndex(targetName);
+    if (idx < 0) return this.registerPass(pass);
+    this.passes.splice(idx, 0, pass);
+    this.profileEntries.splice(idx, 0, createProfileEntry(pass));
+    this.validationCache = null;
+    return this;
+  }
+
+  /** Insert `pass` immediately after the pass named `targetName` (or append if absent). */
+  public insertPassAfter(targetName: string, pass: RenderPass): this {
+    const idx = this.findPassIndex(targetName);
+    if (idx < 0) return this.registerPass(pass);
+    this.passes.splice(idx + 1, 0, pass);
+    this.profileEntries.splice(idx + 1, 0, createProfileEntry(pass));
+    this.validationCache = null;
+    return this;
+  }
+
+  /** Remove the first pass matching `name`. Returns `true` when removed. */
+  public removePass(name: string): boolean {
+    const idx = this.findPassIndex(name);
+    if (idx < 0) return false;
+    this.passes.splice(idx, 1);
+    this.profileEntries.splice(idx, 1);
+    this.validationCache = null;
+    return true;
+  }
+
+  private findPassIndex(name: string): number {
+    for (let i = 0; i < this.passes.length; i++) {
+      if (this.passes[i]?.name === name) return i;
+    }
+    return -1;
   }
 
   public getPass(name: string): RenderPass | undefined {
@@ -234,5 +275,27 @@ export class RenderGraph {
     entry.cpuTimeMs = Math.max(0, nowMs() - t0);
     entry.drawCalls = ctx.stats.drawCalls - drawsBefore;
     entry.triangles = ctx.stats.triangles - trisBefore;
+  }
+
+  /** Execute shadow pass(es) prior to opening the main render target. */
+  public executeShadowPasses(ctx: RenderPassContext, shadowActive: boolean): void {
+    for (let i = 0; i < this.passes.length; i++) {
+      if (this.passes[i]?.name === 'shadow') this.executePassAt(i, ctx, shadowActive);
+    }
+  }
+
+  /** Execute main, custom pre-post, postprocess, and custom post-post passes in exact order. */
+  public executeMainAndPostPasses(ctx: RenderPassContext, postActive: boolean): void {
+    const postIdx = this.findPassIndex('postprocess');
+    const split = postIdx >= 0 ? postIdx : this.passes.length;
+    for (let i = 0; i < split; i++) {
+      const p = this.passes[i];
+      if (p && p.name !== 'shadow') this.executePassAt(i, ctx, true);
+    }
+    if (postIdx >= 0) this.executePassAt(postIdx, ctx, postActive);
+    for (let i = split + 1; i < this.passes.length; i++) {
+      const p = this.passes[i];
+      if (p && p.name !== 'shadow') this.executePassAt(i, ctx, true);
+    }
   }
 }

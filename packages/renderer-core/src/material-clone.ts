@@ -1,5 +1,7 @@
 import { type ColorLike, clamp } from '@ure/math';
 import type { MaterialOptions } from './material-types';
+import { cloneShaderExtension } from './shader-extension';
+import { cloneClippingPlanes } from './clipping';
 
 function copyColor(c: ColorLike): ColorLike {
   return { r: c.r, g: c.g, b: c.b, a: c.a };
@@ -18,6 +20,13 @@ type DefinedOptions = {
       | 'parallax'
       | 'stylized'
       | 'terrainSplat'
+      | 'feather'
+      | 'shaderExtension'
+      | 'clippingPlanes'
+      | 'clipShadows'
+      | 'wireframe'
+      | 'alphaMap'
+      | 'useVertexAlpha'
     >
   ]-?: Exclude<MaterialOptions[K], undefined>;
 };
@@ -33,6 +42,13 @@ export function buildClonedMaterialOptions(
     readonly parallax: MaterialOptions['parallax'] | null;
     readonly stylized: MaterialOptions['stylized'] | null;
     readonly terrainSplat: MaterialOptions['terrainSplat'] | null;
+    readonly feather: MaterialOptions['feather'] | null;
+    readonly shaderExtension: MaterialOptions['shaderExtension'] | null;
+    readonly clippingPlanes: MaterialOptions['clippingPlanes'] | null;
+    readonly clipShadows: boolean;
+    readonly wireframe: boolean;
+    readonly alphaMap: MaterialOptions['alphaMap'] | null;
+    readonly useVertexAlpha: boolean;
   },
   idOrOverrides?: string | Partial<MaterialOptions>,
 ): MaterialOptions {
@@ -116,6 +132,21 @@ export function buildClonedMaterialOptions(
     iridescenceIor: ov.iridescenceIor ?? src.iridescenceIor,
     anisotropy: ov.anisotropy ?? src.anisotropy,
     anisotropyRotation: ov.anisotropyRotation ?? src.anisotropyRotation,
+    feather: ov.feather ?? src.feather ?? undefined,
+    shaderExtension:
+      ov.shaderExtension !== undefined
+        ? ov.shaderExtension
+        : src.shaderExtension
+          ? cloneShaderExtension(src.shaderExtension)
+          : null,
+    clippingPlanes:
+      ov.clippingPlanes !== undefined
+        ? cloneClippingPlanes(ov.clippingPlanes)
+        : cloneClippingPlanes(src.clippingPlanes),
+    clipShadows: ov.clipShadows ?? src.clipShadows,
+    wireframe: ov.wireframe ?? src.wireframe,
+    alphaMap: ov.alphaMap !== undefined ? ov.alphaMap : src.alphaMap,
+    useVertexAlpha: ov.useVertexAlpha ?? src.useVertexAlpha,
   };
 }
 

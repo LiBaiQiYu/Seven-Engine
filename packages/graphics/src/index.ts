@@ -45,6 +45,12 @@ export {
 } from './helpers';
 export { OrbitController, type OrbitOptions } from './orbit';
 export {
+  type BuildGlbResourcesOptions,
+  buildGlbResources,
+  createBrowserGltfImageDecoder,
+  loadGlbResources,
+} from './gltf';
+export {
   type GraphicsBaseOptions,
   type LightOptions,
   SevenGraphics,

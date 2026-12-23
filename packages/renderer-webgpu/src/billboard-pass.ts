@@ -1,7 +1,13 @@
-import { color, put } from './uniform-helpers';
+import {
+  BILLBOARD_UNIFORM_FLOATS,
+  RIBBON_UNIFORM_FLOATS,
+  packBillboardUniforms,
+  packRibbonUniforms,
+} from './billboard-uniforms';
 import { WGSL_RIBBON } from './wgsl-ribbon';
 import {
   RIBBON_VERTEX_FLOATS,
+  type BackendPrewarmBillboardEntry,
   type DrawRibbonsCommand,
   BILLBOARD_INSTANCE_FLOATS,
   type DrawInstancedBillboardsCommand,
@@ -9,6 +15,7 @@ import {
 import {
   GPU_BUFFER_USAGE,
   GPU_TEXTURE_USAGE,
+  compilePipelineAsync,
   type GpuDeviceLike,
   type GpuBufferLike,
   type GpuRenderPassEncoderLike,
@@ -22,7 +29,6 @@ import type { MainFrame } from './main-frame';
 import { MeshTexture } from './mesh-texture';
 import { WGSL_BILLBOARD } from './wgsl-billboard';
 type Pipeline = ReturnType<GpuDeviceLike['createRenderPipeline']>;
-const modes = { standard: 0, fire: 1, smoke: 2, spark: 3, frost: 4, electric: 5 } as const;
 function isBillboardCmd(
   cmd: DrawInstancedBillboardsCommand | DrawRibbonsCommand,
 ): cmd is DrawInstancedBillboardsCommand {
@@ -41,8 +47,9 @@ interface Slot {
 export class BillboardPass {
   private readonly slots: Slot[] = [];
   private readonly pipelines = new Map<string, Map<number, Pipeline>>();
-  private readonly data = new Float32Array(56);
-  private readonly ribbonData = new Float32Array(32);
+  private readonly inFlight = new Map<string, Promise<Pipeline>>();
+  private readonly data = new Float32Array(BILLBOARD_UNIFORM_FLOATS);
+  private readonly ribbonData = new Float32Array(RIBBON_UNIFORM_FLOATS);
   private ribbonShader?: GpuShaderModuleLike;
   private shader?: GpuShaderModuleLike;
   private white?: MeshTexture;
@@ -69,7 +76,7 @@ export class BillboardPass {
     this.format = format;
     this.depth = depth;
   }
-  private resolve(
+  private prepare(
     mode: DrawInstancedBillboardsCommand['batch']['blendMode'],
     ribbon: boolean,
     stretched: boolean,
@@ -80,8 +87,10 @@ export class BillboardPass {
     mrt: boolean,
     alphaTransmittance: boolean,
     samples: 1 | 4,
+    depthWrite: boolean,
   ) {
     const key =
+      (depthWrite ? 2048 : 0) +
       (samples > 1 ? 1024 : 0) +
       (alphaTransmittance ? 512 : 0) +
       lean * 128 +
@@ -96,85 +105,158 @@ export class BillboardPass {
       cache = new Map();
       this.pipelines.set(format, cache);
     }
-    const found = cache.get(key);
-    if (found) return found;
-    const module = ribbon
-      ? (this.ribbonShader ??= this.device.createShaderModule({
-          label: 'ure.wgsl.ribbon',
-          code: WGSL_RIBBON,
-        }))
-      : (this.shader ??= this.device.createShaderModule({
-          label: 'ure.wgsl.billboard',
-          code: WGSL_BILLBOARD,
-        }));
-    const colorBlend = {
-      srcFactor: mode === 'premultiplied' ? 'one' : 'src-alpha',
-      dstFactor: mode === 'alpha' || mode === 'premultiplied' ? 'one-minus-src-alpha' : 'one',
-    } as const;
-    const alphaBlend = alphaTransmittance
-      ? ({ srcFactor: 'zero', dstFactor: 'one-minus-src-alpha' } as const)
-      : colorBlend;
-    const fragEntry = ribbon
-      ? 'fs_ribbon'
-      : lean === 2
-        ? 'fs_billboard_standard_hdr'
-        : lean === 1
-          ? 'fs_billboard_standard'
-          : 'fs_billboard';
-    const pipeline = this.device.createRenderPipeline({
-      layout: 'auto',
-      vertex: {
-        module,
-        entryPoint: ribbon
-          ? 'vs_ribbon'
-          : aligned
-            ? 'vs_aligned'
-            : stretched
-              ? 'vs_stretched'
-              : 'vs_billboard',
-        buffers: [
-          {
-            arrayStride: (ribbon ? RIBBON_VERTEX_FLOATS : BILLBOARD_INSTANCE_FLOATS) * 4,
-            stepMode: ribbon ? 'vertex' : 'instance',
-            attributes: [0, 1, 2].map((i) => ({
-              format: 'float32x4',
-              offset: i * 16,
-              shaderLocation: i,
-            })),
-          },
-          ...(stretched
-            ? [
-                {
-                  arrayStride: 12,
-                  stepMode: 'instance' as const,
-                  attributes: [{ format: 'float32x3', offset: 0, shaderLocation: 3 }],
-                },
-              ]
-            : []),
-        ],
-      },
-      fragment: {
-        module,
-        entryPoint: fragEntry,
-        targets: [
-          { format, blend: { color: colorBlend, alpha: alphaBlend } },
-          ...(mrt ? [{ format: 'rgba16float', writeMask: 0 }] : []),
-        ],
-      },
-      primitive: { topology: 'triangle-list' },
-      ...(depth
-        ? {
-            depthStencil: {
-              format: 'depth24plus',
-              depthCompare: 'less' as const,
-              depthWriteEnabled: false,
+    const build = () => {
+      const module = ribbon
+        ? (this.ribbonShader ??= this.device.createShaderModule({
+            label: 'ure.wgsl.ribbon',
+            code: WGSL_RIBBON,
+          }))
+        : (this.shader ??= this.device.createShaderModule({
+            label: 'ure.wgsl.billboard',
+            code: WGSL_BILLBOARD,
+          }));
+      const colorBlend = {
+        srcFactor: mode === 'premultiplied' ? 'one' : 'src-alpha',
+        dstFactor: mode === 'alpha' || mode === 'premultiplied' ? 'one-minus-src-alpha' : 'one',
+      } as const;
+      const alphaBlend = alphaTransmittance
+        ? ({ srcFactor: 'zero', dstFactor: 'one-minus-src-alpha' } as const)
+        : colorBlend;
+      const fragEntry = ribbon
+        ? 'fs_ribbon'
+        : lean === 2
+          ? 'fs_billboard_standard_hdr'
+          : lean === 1
+            ? 'fs_billboard_standard'
+            : 'fs_billboard';
+      return {
+        layout: 'auto' as const,
+        vertex: {
+          module,
+          entryPoint: ribbon
+            ? 'vs_ribbon'
+            : aligned
+              ? 'vs_aligned'
+              : stretched
+                ? 'vs_stretched'
+                : 'vs_billboard',
+          buffers: [
+            {
+              arrayStride: (ribbon ? RIBBON_VERTEX_FLOATS : BILLBOARD_INSTANCE_FLOATS) * 4,
+              stepMode: (ribbon ? 'vertex' : 'instance') as 'vertex' | 'instance',
+              attributes: [0, 1, 2].map((i) => ({
+                format: 'float32x4',
+                offset: i * 16,
+                shaderLocation: i,
+              })),
             },
-          }
-        : {}),
-      ...(samples > 1 ? { multisample: { count: samples } } : {}),
-    });
-    cache.set(key, pipeline);
+            ...(stretched
+              ? [
+                  {
+                    arrayStride: 12,
+                    stepMode: 'instance' as const,
+                    attributes: [{ format: 'float32x3', offset: 0, shaderLocation: 3 }],
+                  },
+                ]
+              : []),
+          ],
+        },
+        fragment: {
+          module,
+          entryPoint: fragEntry,
+          targets: [
+            { format, blend: { color: colorBlend, alpha: alphaBlend } },
+            ...(mrt ? [{ format: 'rgba16float', writeMask: 0 }] : []),
+          ],
+        },
+        primitive: { topology: 'triangle-list' as const },
+        ...(depth
+          ? {
+              depthStencil: {
+                format: 'depth24plus' as const,
+                depthCompare: 'less' as const,
+                depthWriteEnabled: depthWrite,
+              },
+            }
+          : {}),
+        ...(samples > 1 ? { multisample: { count: samples } } : {}),
+      };
+    };
+    return { cache, key, fullKey: `${format}|${key}`, existing: cache.get(key), build };
+  }
+  private resolve(
+    mode: DrawInstancedBillboardsCommand['batch']['blendMode'],
+    ribbon: boolean,
+    stretched: boolean,
+    aligned: boolean,
+    lean: 0 | 1 | 2,
+    format: string,
+    depth: boolean,
+    mrt: boolean,
+    alphaTransmittance: boolean,
+    samples: 1 | 4,
+    depthWrite: boolean,
+  ) {
+    const p = this.prepare(
+      mode,
+      ribbon,
+      stretched,
+      aligned,
+      lean,
+      format,
+      depth,
+      mrt,
+      alphaTransmittance,
+      samples,
+      depthWrite,
+    );
+    if (p.existing) return p.existing;
+    const pipeline = this.device.createRenderPipeline(p.build());
+    p.cache.set(p.key, pipeline);
     return pipeline;
+  }
+  public async prewarmEntry(
+    entry: BackendPrewarmBillboardEntry,
+    format: string,
+    depth: boolean,
+    mrt: boolean,
+    samples: 1 | 4,
+    applyOutputEncoding: boolean,
+    isStale: () => boolean,
+  ): Promise<'cached' | 'compiled'> {
+    const isLean =
+      !entry.ribbon &&
+      entry.shadingMode === 'standard' &&
+      entry.blendMode !== 'premultiplied' &&
+      !entry.softParticles;
+    const p = this.prepare(
+      entry.blendMode,
+      entry.ribbon,
+      entry.stretched,
+      entry.aligned,
+      isLean ? (applyOutputEncoding ? 1 : 2) : 0,
+      format,
+      depth,
+      mrt,
+      false,
+      samples,
+      Boolean(!entry.ribbon && entry.depthWrite),
+    );
+    if (p.existing) return 'cached';
+    const pending = this.inFlight.get(p.fullKey);
+    if (pending) {
+      await pending;
+      return 'cached';
+    }
+    const task = compilePipelineAsync(this.device, p.build());
+    this.inFlight.set(p.fullKey, task);
+    try {
+      const pipeline = await task;
+      if (!isStale() && !p.cache.has(p.key)) p.cache.set(p.key, pipeline);
+      return 'compiled';
+    } finally {
+      if (this.inFlight.get(p.fullKey) === task) this.inFlight.delete(p.fullKey);
+    }
   }
   public draw(
     pass: GpuRenderPassEncoderLike,
@@ -195,7 +277,7 @@ export class BillboardPass {
     cmd: DrawInstancedBillboardsCommand | DrawRibbonsCommand,
     targetOverride?: { format: string; depth: boolean; mrt: boolean; alphaTransmittance: boolean },
   ) {
-    const { batch, camera, environment } = cmd;
+    const { batch } = cmd;
     const ribbon = 'vertices' in batch;
     const n = ribbon ? batch.vertexCount : batch.instanceCount;
     const stream = ribbon ? batch.vertices : batch.instanceData;
@@ -231,6 +313,7 @@ export class BillboardPass {
       hasMrt,
       alphaTrans,
       samples,
+      Boolean(!ribbon && batch.depthWrite),
     );
     const texture = ribbon
       ? null
@@ -288,60 +371,10 @@ export class BillboardPass {
     }
     slot.instances = instances;
     this.cursor++;
-    let upload = ribbon ? 32 : 36;
-    const d = ribbon ? this.ribbonData : this.data,
-      v = camera.viewMatrix.elements,
-      post = environment.postProcess;
-    d.set(camera.viewProjectionMatrix.elements);
-    if (ribbon) {
-      d[16] = camera.worldPosition.x;
-      d[17] = camera.worldPosition.y;
-      d[18] = camera.worldPosition.z;
-      d[19] = batch.coreSharpness ?? 5.5;
-      d[20] = batch.coreIntensity ?? 3.2;
-      d[21] = batch.time ?? 0;
-      d[22] = Number(batch.blendMode === 'premultiplied');
-      d[23] = 0;
-    } else {
-      for (let i = 0; i < 3; i++) {
-        d[16 + i] = v[i * 4] ?? 0;
-        d[20 + i] = v[i * 4 + 1] ?? 0;
-      }
-      d[19] = Math.max(batch.tilesX ?? 1, 1);
-      d[23] = Math.max(batch.tilesY ?? 1, 1);
-      const mode = modes[batch.shadingMode ?? 'standard'];
-      put(
-        d,
-        32,
-        mode,
-        batch.time ?? 0,
-        Number(batch.blendMode === 'premultiplied'),
-        batch.stretchFactor ?? 0.18,
-      );
-      if (mode === 1 || mode === 2 || mode === 4) {
-        const { sun, ambient } = environment;
-        const scale = sun.intensity * 0.55;
-        put(d, 36, v[2] ?? 0, v[6] ?? 0, v[10] ?? 0, 0);
-        put(d, 40, sun.direction.x, sun.direction.y, sun.direction.z, 0);
-        put(d, 44, sun.color.r * scale, sun.color.g * scale, sun.color.b * scale, 0);
-        color(d, 48, ambient.skyColor, 0);
-        color(d, 52, ambient.groundColor, 0);
-        upload = 56;
-      }
-    }
-    d[24] = camera.near;
-    d[25] = camera.far;
-    d[26] = Math.abs((camera.projectionMatrix.elements[15] ?? 0) - 1) < 1e-4 ? 1 : 0;
-    d[27] = copy ? (batch.softFadeDistance ?? 0) : 0;
-    d[28] = !cmd.applyOutputEncoding
-      ? -1
-      : post.toneMapping === 'aces'
-        ? 2
-        : post.toneMapping === 'reinhard'
-          ? 1
-          : 0;
-    d[29] = post.exposure;
-    d[30] = post.gamma;
+    const d = ribbon ? this.ribbonData : this.data;
+    const upload = ribbon
+      ? packRibbonUniforms(d, cmd as DrawRibbonsCommand, Boolean(copy))
+      : packBillboardUniforms(d, cmd as DrawInstancedBillboardsCommand, Boolean(copy));
     this.device.queue.writeBuffer(slot.uniform, 0, d, 0, upload);
     this.device.queue.writeBuffer(instances, 0, stream, 0, count);
     pass.setPipeline(pipeline);
@@ -364,10 +397,10 @@ export class BillboardPass {
     return true;
   }
   public dispose() {
-    for (const slot of this.slots) {
-      slot.velocity?.destroy();
-      slot.instances.destroy();
-      slot.uniform.destroy();
+    for (const s of this.slots) {
+      s.velocity?.destroy();
+      s.instances.destroy();
+      s.uniform.destroy();
     }
     this.halfRes?.dispose();
     this.dummy?.destroy();

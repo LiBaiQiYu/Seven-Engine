@@ -19,6 +19,7 @@ import { type SsrConfig, createDefaultSsrConfig } from './ssr-config';
 import { type TaaConfig, createDefaultTaaConfig } from './taa-config';
 import { type VolumetricFogConfig, createDefaultVolumetricFogConfig } from './volumetric-config';
 import { type UnderwaterConfig, createDefaultUnderwaterConfig } from './water-params';
+import { type IblShadowConfig, createDefaultIblShadowConfig } from './voxel-ibl';
 import { type WindConfig, createDefaultWindConfig } from './wind-grass';
 
 /**
@@ -45,6 +46,10 @@ export interface PointLightData {
   intensity: number;
   range: number;
   enabled?: boolean | undefined;
+  /** Cast dynamic point shadow via 6 cube-face tiles in the local shadow atlas (ADR-0124). */
+  castShadow?: boolean | undefined;
+  /** Depth bias for point light shadow sampling (default `0.004`). */
+  shadowBias?: number | undefined;
 }
 
 /** Dynamic conical spotlight sharing the 32-slot Forward `LightsBlock` UBO (ADR-0026). */
@@ -61,6 +66,10 @@ export interface SpotLightData {
   /** Zero-intensity outer cone half-angle in radians (default `0.62`). */
   outerConeAngle: number;
   enabled?: boolean | undefined;
+  /** Cast dynamic spot shadow via 1 tile in the local shadow atlas (ADR-0124). */
+  castShadow?: boolean | undefined;
+  /** Depth bias for spot light shadow sampling (default `0.0025`). */
+  shadowBias?: number | undefined;
 }
 
 export interface AmbientLightData {
@@ -113,6 +122,8 @@ export interface ShadowConfig {
   contactShadowThickness?: number | undefined;
   /** Shadow map square texture resolution (auto-linked to `QualityProfile.shadowMapSize`). */
   resolution: number;
+  /** Square resolution of the 4×4 local spot/point light shadow atlas (default `1024`, ADR-0124). */
+  localShadowResolution?: number | undefined;
   /** Orthographic half-extent in world units around `target`. */
   orthoExtent: number;
   near: number;
@@ -184,6 +195,8 @@ export interface RenderEnvironment {
   readonly clearColor: ColorLike;
   readonly ambient: AmbientLightData;
   readonly sun: DirectionalLightData;
+  /** Additional unshadowed directional lights (max 3; fill/rim/bounce, ADR-0123). */
+  directionalLights?: DirectionalLightData[] | undefined;
   readonly pointLights: PointLightData[];
   readonly spotLights: SpotLightData[];
   readonly rectAreaLights?: RectAreaLightData[] | undefined;
@@ -196,57 +209,14 @@ export interface RenderEnvironment {
   readonly volumetricFog: VolumetricFogConfig;
   readonly taa: TaaConfig;
   readonly gi: LightProbeGiConfig;
+  /** Optional voxelized 3D texture directional IBL occlusion (ADR-0125). */
+  iblShadows?: IblShadowConfig | undefined;
   readonly underwater: UnderwaterConfig;
   readonly worldOverlay: WorldOverlayConfig;
   /** Global wind field & localized radial gust impulses for grass and dynamic trees (ADR-0023). */
   readonly wind: WindConfig;
   /** Optional fragment debug visualization mode (`'none' | 'normals' | 'depth'`). */
   debugViewMode?: DebugViewMode | undefined;
-}
-
-export function createPointLight(
-  position: Vec3Like,
-  color: ColorLike,
-  intensity: number = 6,
-  range: number = 12,
-  id?: string,
-): PointLightData {
-  return {
-    id,
-    position: new Vector3().copy(position),
-    color: { r: color.r, g: color.g, b: color.b, a: color.a },
-    intensity,
-    range: Math.max(0.1, range),
-    enabled: true,
-  };
-}
-
-export function createSpotLight(
-  position: Vec3Like,
-  direction: Vec3Like,
-  color: ColorLike,
-  intensity: number = 10,
-  range: number = 16,
-  innerConeAngle: number = 0.32,
-  outerConeAngle: number = 0.62,
-  id?: string,
-): SpotLightData {
-  const dir = new Vector3().copy(direction);
-  if (dir.lengthSq() > 1e-6) dir.normalize();
-  else dir.set(0, -1, 0);
-  const inner = Math.max(0.02, Math.min(Math.PI * 0.48, innerConeAngle));
-  const outer = Math.max(inner + 0.02, Math.min(Math.PI * 0.49, outerConeAngle));
-  return {
-    id,
-    position: new Vector3().copy(position),
-    direction: dir,
-    color: { r: color.r, g: color.g, b: color.b, a: color.a },
-    intensity,
-    range: Math.max(0.1, range),
-    innerConeAngle: inner,
-    outerConeAngle: outer,
-    enabled: true,
-  };
 }
 
 export function createDefaultPostProcessConfig(): PostProcessConfig {
@@ -325,6 +295,7 @@ export function createDefaultEnvironment(): RenderEnvironment {
       intensity: 2.4,
       castShadow: true,
     },
+    directionalLights: [],
     pointLights: [],
     spotLights: [],
     rectAreaLights: [],
@@ -357,6 +328,7 @@ export function createDefaultEnvironment(): RenderEnvironment {
     volumetricFog: createDefaultVolumetricFogConfig(),
     taa: createDefaultTaaConfig(),
     gi: createDefaultLightProbeGiConfig(),
+    iblShadows: createDefaultIblShadowConfig(),
     underwater: createDefaultUnderwaterConfig(),
     worldOverlay: createDefaultWorldOverlayConfig(),
     wind: createDefaultWindConfig(),

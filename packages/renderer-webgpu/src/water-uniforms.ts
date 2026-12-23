@@ -1,7 +1,8 @@
-import type {
-  DrawPrimitiveCommand,
-  PostProcessUnderwaterInput,
-  WaterMaterialParams,
+import {
+  toneMappingModeToInt,
+  type DrawPrimitiveCommand,
+  type PostProcessUnderwaterInput,
+  type WaterMaterialParams,
 } from '@ure/renderer-core';
 import { InverseVP, put, color } from './uniform-helpers';
 export class WaterUniforms {
@@ -45,7 +46,7 @@ export class WaterUniforms {
       (sky.cloudTime ?? 0) * (sky.cloudSpeed ?? 0.45),
       Number(sky.cloudsEnabled),
     );
-    const mode = post.toneMapping === 'aces' ? 2 : post.toneMapping === 'reinhard' ? 1 : 0;
+    const mode = toneMappingModeToInt(post.toneMapping);
     put(
       d,
       124,

@@ -5,6 +5,7 @@ const SCENE_TARGET_ID = '__ure_scene_target__';
 const SCENE_COPY_TARGET_ID = '__ure_scene_copy__';
 const DISTORTION_TARGET_ID = '__ure_distortion_target__';
 const SHADOW_MAP_ID = '__ure_dir_shadow__';
+const LOCAL_SHADOW_MAP_ID = '__ure_local_shadow_atlas__';
 
 /**
  * Manages lifecycle of internal shadow, scene HDR (optional MSAA), scene copy, and distortion
@@ -12,6 +13,7 @@ const SHADOW_MAP_ID = '__ure_dir_shadow__';
  */
 export class ManagedRenderTargets {
   public shadowMapHandle: ShadowMapHandle | null = null;
+  public localShadowMapHandle: ShadowMapHandle | null = null;
   public sceneTargetHandle: FramebufferHandle | null = null;
   public sceneTargetColorAttachments = 1;
   public sceneTargetSampleCount: 1 | 4 = 1;
@@ -28,6 +30,7 @@ export class ManagedRenderTargets {
   public get activeCount(): number {
     return (
       (this.shadowMapHandle ? 1 : 0) +
+      (this.localShadowMapHandle ? 1 : 0) +
       (this.sceneTargetHandle ? 1 : 0) +
       (this.sceneCopyTargetHandle ? 1 : 0) +
       (this.distortionTargetHandle ? 1 : 0)
@@ -49,6 +52,23 @@ export class ManagedRenderTargets {
       this.onChanged();
     }
     return this.shadowMapHandle;
+  }
+
+  public ensureLocalShadowMap(resolution: number): ShadowMapHandle {
+    const desired = Math.max(128, Math.round(resolution));
+    if (this.localShadowMapHandle && this.localShadowMapHandle.resolution === desired) {
+      return this.localShadowMapHandle;
+    }
+    if (this.localShadowMapHandle) {
+      this.backend.destroyShadowMap(this.localShadowMapHandle);
+      this.localShadowMapHandle = null;
+    }
+    try {
+      this.localShadowMapHandle = this.backend.createShadowMap(LOCAL_SHADOW_MAP_ID, desired);
+    } finally {
+      this.onChanged();
+    }
+    return this.localShadowMapHandle;
   }
 
   public ensureSceneTarget(
@@ -161,6 +181,7 @@ export class ManagedRenderTargets {
 
   public handleContextLost(): void {
     this.shadowMapHandle = null;
+    this.localShadowMapHandle = null;
     this.sceneTargetHandle = null;
     this.sceneTargetColorAttachments = 1;
     this.sceneTargetSampleCount = 1;
@@ -174,6 +195,10 @@ export class ManagedRenderTargets {
     if (this.shadowMapHandle) {
       this.backend.destroyShadowMap(this.shadowMapHandle);
       this.shadowMapHandle = null;
+    }
+    if (this.localShadowMapHandle) {
+      this.backend.destroyShadowMap(this.localShadowMapHandle);
+      this.localShadowMapHandle = null;
     }
     if (this.sceneTargetHandle) {
       this.backend.destroyFramebuffer(this.sceneTargetHandle);

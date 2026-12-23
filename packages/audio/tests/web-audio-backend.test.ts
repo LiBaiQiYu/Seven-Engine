@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AudioSystem,
   WebAudioBackend,
+  type WebAudioBiquadFilterLike,
   type WebAudioBufferLike,
   type WebAudioBufferSourceLike,
   type WebAudioContextLike,
@@ -19,7 +20,9 @@ function createFakeAudioContext(): {
     decodedBuffers: number;
     lastGain: number;
     lastPan: number;
+    lastFilterHz: number;
     lastMasterGain: number;
+    lastBufferChannels: number;
     liveSources: WebAudioBufferSourceLike[];
   };
 } {
@@ -31,7 +34,9 @@ function createFakeAudioContext(): {
     decodedBuffers: 0,
     lastGain: 0,
     lastPan: 0,
+    lastFilterHz: 20000,
     lastMasterGain: 1,
+    lastBufferChannels: 0,
     liveSources: [] as WebAudioBufferSourceLike[],
   };
   let ctxState = 'suspended';
@@ -74,12 +79,29 @@ function createFakeAudioContext(): {
         disconnect: () => {},
       };
     },
-    createBuffer(_ch: number, len: number, sr: number): WebAudioBufferLike {
-      const data = new Float32Array(len);
+    createBiquadFilter(): WebAudioBiquadFilterLike {
+      const freqParam = {
+        value: 20000,
+        setTargetAtTime(v: number) {
+          freqParam.value = v;
+          state.lastFilterHz = v;
+        },
+      };
+      return {
+        type: 'lowpass',
+        frequency: freqParam,
+        Q: { value: 0.707 },
+        connect: () => {},
+        disconnect: () => {},
+      };
+    },
+    createBuffer(ch: number, len: number, sr: number): WebAudioBufferLike {
+      state.lastBufferChannels = ch;
+      const channels = Array.from({ length: ch }, () => new Float32Array(len));
       return {
         duration: len / sr,
         sampleRate: sr,
-        getChannelData: () => data,
+        getChannelData: (index: number) => channels[index] ?? channels[0] ?? new Float32Array(len),
       };
     },
     createBufferSource(): WebAudioBufferSourceLike {
@@ -141,6 +163,7 @@ describe('@ure/audio WebAudioBackend', () => {
       volume: 0.9,
       refDistance: 2,
       maxDistance: 20,
+      airAbsorption: 0.8,
     });
     audio.setListenerTransform({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 });
     src.play();
@@ -151,6 +174,7 @@ describe('@ure/audio WebAudioBackend', () => {
     expect(state.lastPan).toBeGreaterThan(0.9); // Source on listener's right (+X)
     expect(state.lastGain).toBeGreaterThan(0);
     expect(state.lastGain).toBeLessThan(0.9); // Attenuated at 6m distance
+    expect(state.lastFilterHz).toBeLessThan(15000); // Low-pass air absorption active
 
     // Pause -> Resume spawns cleanly at offset; Mute sets master gain to 0
     src.pause();
@@ -171,8 +195,41 @@ describe('@ure/audio WebAudioBackend', () => {
     const latest = state.liveSources[state.liveSources.length - 1];
     latest?.onended?.();
     expect(backend.activeVoiceCount).toBe(0);
+    expect(src.state).toBe('stopped');
 
     audio.dispose();
     expect(state.closed).toBe(1);
+  });
+
+  it('supports stereo procedural generators and raw PCM clip buffers', () => {
+    const { ctx, state } = createFakeAudioContext();
+    const backend = new WebAudioBackend({ createContext: () => ctx });
+    const audio = new AudioSystem(backend);
+
+    audio.registerProceduralGenerator('stereo:wind', (sr) => {
+      const len = Math.round(sr * 0.1);
+      const l = new Float32Array(len).fill(0.2);
+      const r = new Float32Array(len).fill(-0.2);
+      return [l, r];
+    });
+    audio.registerPcmClip('mono:click', new Float32Array(64).fill(0.5), 22050);
+
+    const wind = audio.createSource({
+      id: 'wind',
+      clipId: 'stereo:wind',
+      spatial: false,
+      loop: true,
+    });
+    wind.play();
+    expect(state.lastBufferChannels).toBe(2);
+
+    const shot = audio.playOneShot({ clipId: 'mono:click', spatial: false });
+    expect(state.lastBufferChannels).toBe(1);
+    const latest = state.liveSources[state.liveSources.length - 1];
+    latest?.onended?.();
+    expect(shot.state).toBe('stopped');
+    expect(audio.getSource(shot.id)).toBeUndefined();
+
+    audio.dispose();
   });
 });

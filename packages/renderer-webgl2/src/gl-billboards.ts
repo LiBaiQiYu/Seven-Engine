@@ -2,6 +2,7 @@ import {
   BILLBOARD_INSTANCE_FLOATS,
   type BillboardShadingMode,
   type DrawInstancedBillboardsCommand,
+  resolvePhysicalDofParams,
 } from '@ure/renderer-core';
 import type { GlTextureRecord } from './gl-resources';
 import type { GlStateAndResources } from './gl-state';
@@ -173,7 +174,7 @@ export class GlBillboardInstancedRenderer {
 
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
-    gl.depthMask(false);
+    gl.depthMask(Boolean(batch.depthWrite));
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
     if (!skipDrawBufferToggle) store.setColorOnlyDrawBuffer(gl, true);
@@ -227,6 +228,29 @@ export class GlBillboardInstancedRenderer {
     gl.uniform2f(loc('u_tiles'), Math.max(1, batch.tilesX ?? 1), Math.max(1, batch.tilesY ?? 1));
     gl.uniform1i(loc('u_hasVelocity'), hasVelocity ? (batch.surfaceAligned ? 2 : 1) : 0);
     gl.uniform1f(loc('u_stretchFactor'), batch.stretchFactor ?? 0.18);
+    const post = environment.postProcess;
+    const bokehActive = Boolean(batch.bokeh && post.dofEnabled);
+    const ve = camera.viewMatrix.elements;
+    const focalPx =
+      Math.abs(camera.projectionMatrix.elements[5] ?? 1) *
+      Math.max(command.viewportPhysicalHeight ?? 1, 1) *
+      0.5;
+    const dof = resolvePhysicalDofParams(post);
+    gl.uniform4f(
+      loc('u_dofParams'),
+      dof.focusDistance,
+      dof.focusRange,
+      bokehActive ? dof.maxBlur : 0,
+      Math.max(batch.bokehMinPixels ?? 1.5, 0.5),
+    );
+    gl.uniform4f(loc('u_viewRow2'), ve[2] ?? 0, ve[6] ?? 0, ve[10] ?? -1, ve[14] ?? 0);
+    gl.uniform4f(
+      loc('u_dofScale'),
+      focalPx,
+      Math.max(batch.alphaCutoff ?? 0, 0),
+      bokehActive ? 1 : 0,
+      0,
+    );
     if (!isLean) {
       gl.uniform1i(loc('u_shadingMode'), shadingModeToInt(batch.shadingMode));
       gl.uniform1i(loc('u_premultiplied'), isPremul ? 1 : 0);

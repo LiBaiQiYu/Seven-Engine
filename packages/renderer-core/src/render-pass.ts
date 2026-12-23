@@ -1,11 +1,14 @@
 import type { ViewportMetrics } from '@ure/core';
 import type { Matrix3, Matrix4 } from '@ure/math';
 import { type CsmFrameData, getCascadeAtlasViewport } from './csm';
+import { type LocalShadowFrameData, getLocalShadowTileViewport } from './local-shadows';
 import type { DecalDesc } from './decal';
 import type {
   DebugLinesBatch,
   FramebufferHandle,
   InstancedBillboardBatch,
+  MeshHandle,
+  PostProcessOverlayInput,
   RibbonBatch,
   ShadowMapHandle,
 } from './handles';
@@ -21,16 +24,11 @@ import type {
 import { resolveTransformPipelineState } from './pipeline-state';
 import type { QueuedRenderItem, RenderQueue } from './render-queue';
 import { needsSoftDepth, type ScreenSpaceDataPipeline } from './screen-space-data';
+import type { TransientTargetSpec } from './transient-target-pool';
+import { submitSurfaceStrands, type SurfaceStrandBatch } from './surface-strands';
 import type { GrassBatch } from './wind-grass';
 
-/**
- * Extensible Forward Render Pass pipeline:
- * 1. `ShadowRenderPass`      (outputs `shadow-map`)
- * 2. `OpaqueRenderPass`      (inputs `shadow-map`, outputs `scene-color`, `scene-depth`)
- * 3. `TransparentRenderPass` (inputs `scene-color`, `scene-depth`, outputs `scene-color`)
- * 4. `PostProcessRenderPass` (inputs `scene-color`, outputs `backbuffer`)
- */
-
+/** Forward Render Pass pipeline: shadow -> opaque -> transparent -> postprocess. */
 export interface RenderPassContext {
   readonly backend: IRenderBackend;
   readonly camera: RenderCameraView;
@@ -38,6 +36,9 @@ export interface RenderPassContext {
   readonly jitterNdcX: number;
   readonly jitterNdcY: number;
   readonly taaFrameIndex: number;
+  /** Previous frame unjittered view-projection matrix for camera motion blur (ADR-0129). */
+  readonly previousViewProjectionMatrix?: Matrix4 | undefined;
+  readonly hasPreviousCamera?: boolean | undefined;
   readonly viewport: ViewportMetrics;
   readonly environment: RenderEnvironment;
   readonly queue: RenderQueue;
@@ -46,6 +47,8 @@ export interface RenderPassContext {
   readonly shadowMap: ShadowMapHandle | null;
   readonly lightViewProjection: Matrix4 | null;
   readonly csm: CsmFrameData | null;
+  readonly localShadowMap?: ShadowMapHandle | null | undefined;
+  readonly localShadows?: LocalShadowFrameData | null | undefined;
   readonly sceneTarget: FramebufferHandle | null;
   readonly sceneCopyTarget: FramebufferHandle | null;
   readonly hasSceneDepthCopy: boolean;
@@ -53,6 +56,13 @@ export interface RenderPassContext {
   waterRendered: boolean;
   readonly distortionTarget: FramebufferHandle | null;
   activeDistortion: PostProcessDistortionInput | null;
+  activeOverlay: PostProcessOverlayInput | null;
+  /** Acquire a pooled offscreen transient target for custom render passes (ADR-0111). */
+  readonly acquireTransientTarget: (spec: TransientTargetSpec) => FramebufferHandle;
+  /** Lazily resolve a deduplicated edge-list wireframe handle when `material.wireframe` is set (ADR-0116). */
+  readonly resolveWireframeMesh?: ((handle: MeshHandle) => MeshHandle) | undefined;
+  /** Line-segment count for `meshId` (`0` for triangle-only meshes, ADR-0116). */
+  readonly getMeshLineCount?: ((meshId: string) => number) | undefined;
   /** Unified screen-space data manager (lazy snapshots, color pyramid, depth invalidation, ADR-0019). */
   readonly screenSpace: ScreenSpaceDataPipeline;
   readonly applyOutputEncodingInMainPass: boolean;
@@ -60,6 +70,7 @@ export interface RenderPassContext {
   readonly billboardBatches: readonly InstancedBillboardBatch[];
   readonly ribbonBatches: readonly RibbonBatch[];
   readonly grassBatches: readonly GrassBatch[];
+  readonly surfaceStrandBatches?: readonly SurfaceStrandBatch[] | undefined;
   readonly instancedMeshBatches: readonly InstancedMeshBatch[];
   readonly debugLines: DebugLinesBatch | null;
 }
@@ -80,57 +91,85 @@ export class ShadowRenderPass implements RenderPass {
 
   public execute(ctx: RenderPassContext): void {
     const { backend, environment, queue, shadowMap, lightViewProjection, csm, stats } = ctx;
-    if (!environment.shadows.enabled || !environment.sun.castShadow) return;
-    if (!shadowMap || (!lightViewProjection && !csm)) return;
-
-    const cascadeCount = csm && csm.cascadeCount > 1 ? csm.cascadeCount : 1;
+    if (!environment.shadows.enabled) return;
     const items = queue.opaqueItems;
     const instanced = ctx.instancedMeshBatches;
-    for (let c = 0; c < cascadeCount; c++) {
-      const vpMat = csm && cascadeCount > 1 ? csm.cascadeMatrices[c] : lightViewProjection;
-      if (!vpMat) continue;
-      const rect =
-        cascadeCount > 1
-          ? getCascadeAtlasViewport(c, shadowMap.resolution, cascadeCount)
-          : undefined;
-      backend.beginShadowPass(shadowMap, rect);
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (!item || !item.castShadow) continue;
-        for (let p = 0; p < item.mesh.primitiveCount; p++) {
-          backend.drawShadowCaster({
-            mesh: item.mesh,
-            primitiveIndex: p,
-            modelMatrix: item.worldMatrix,
-            lightViewProjection: vpMat,
-            jointMatrices: item.jointMatrices,
-            material: item.material,
-            environment,
-          });
-          stats.shadowDrawCalls++;
-          stats.drawCalls++;
+    if (environment.sun.castShadow && shadowMap && (lightViewProjection || csm)) {
+      const cascadeCount = csm && csm.cascadeCount > 1 ? csm.cascadeCount : 1;
+      for (let c = 0; c < cascadeCount; c++) {
+        const vpMat = csm && cascadeCount > 1 ? csm.cascadeMatrices[c] : lightViewProjection;
+        if (!vpMat) continue;
+        const rect =
+          cascadeCount > 1
+            ? getCascadeAtlasViewport(c, shadowMap.resolution, cascadeCount)
+            : undefined;
+        backend.beginShadowPass(shadowMap, rect);
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (!item || !item.castShadow) continue;
+          for (let p = 0; p < item.mesh.primitiveCount; p++) {
+            backend.drawShadowCaster({
+              mesh: item.mesh,
+              primitiveIndex: p,
+              modelMatrix: item.worldMatrix,
+              lightViewProjection: vpMat,
+              jointMatrices: item.jointMatrices,
+              material: item.material,
+              environment,
+            });
+            stats.shadowDrawCalls++;
+            stats.drawCalls++;
+          }
         }
-      }
-      if (backend.drawInstancedShadowCasters && instanced.length > 0) {
-        for (let i = 0; i < instanced.length; i++) {
-          const batch = instanced[i];
-          if (!batch || batch.instanceCount <= 0) continue;
-          const casts =
-            batch.castShadow ?? (!batch.material.isTransparent && batch.material.castShadow);
-          if (!casts) continue;
-          backend.drawInstancedShadowCasters({
-            batch,
-            lightViewProjection: vpMat,
-            environment,
-          });
-          stats.shadowDrawCalls++;
-          stats.drawCalls++;
+        if (backend.drawInstancedShadowCasters && instanced.length > 0) {
+          for (let i = 0; i < instanced.length; i++) {
+            const batch = instanced[i];
+            if (!batch || batch.instanceCount <= 0) continue;
+            const casts =
+              batch.castShadow ?? (!batch.material.isTransparent && batch.material.castShadow);
+            if (!casts) continue;
+            backend.drawInstancedShadowCasters({
+              batch,
+              lightViewProjection: vpMat,
+              environment,
+            });
+            stats.shadowDrawCalls++;
+            stats.drawCalls++;
+          }
         }
+        backend.endShadowPass();
       }
-      backend.endShadowPass();
+      stats.shadowResolution = shadowMap.resolution;
+      stats.shadowCascades = cascadeCount;
     }
-    stats.shadowResolution = shadowMap.resolution;
-    stats.shadowCascades = cascadeCount;
+    const localMap = ctx.localShadowMap;
+    const local = ctx.localShadows;
+    if (localMap && local && local.tileCount > 0) {
+      for (let t = 0; t < local.tileCount; t++) {
+        const tile = local.tiles[t];
+        if (!tile) continue;
+        const rect = getLocalShadowTileViewport(t, localMap.resolution);
+        backend.beginShadowPass(localMap, rect);
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (!item || !item.castShadow) continue;
+          for (let p = 0; p < item.mesh.primitiveCount; p++) {
+            backend.drawShadowCaster({
+              mesh: item.mesh,
+              primitiveIndex: p,
+              modelMatrix: item.worldMatrix,
+              lightViewProjection: tile.viewProjection,
+              jointMatrices: item.jointMatrices,
+              material: item.material,
+              environment,
+            });
+            stats.shadowDrawCalls++;
+            stats.drawCalls++;
+          }
+        }
+        backend.endShadowPass();
+      }
+    }
   }
 }
 
@@ -162,9 +201,13 @@ function submitBucket(
       scratchNormalMatrix.identity();
     }
 
-    for (let p = 0; p < item.mesh.primitiveCount; p++) {
+    const drawMesh =
+      item.material.wireframe && ctx.resolveWireframeMesh
+        ? ctx.resolveWireframeMesh(item.mesh)
+        : item.mesh;
+    for (let p = 0; p < drawMesh.primitiveCount; p++) {
       backend.drawMeshPrimitive({
-        mesh: item.mesh,
+        mesh: drawMesh,
         primitiveIndex: p,
         material: item.material,
         modelMatrix: item.worldMatrix,
@@ -174,6 +217,8 @@ function submitBucket(
         shadowMap: item.material.receiveShadow ? shadowMap : null,
         lightViewProjection: item.material.receiveShadow ? lightViewProjection : null,
         csm: item.material.receiveShadow ? csm : null,
+        localShadowMap: item.material.receiveShadow ? ctx.localShadowMap : null,
+        localShadows: item.material.receiveShadow ? ctx.localShadows : null,
         applyOutputEncoding: applyOutputEncodingInMainPass,
         jointMatrices: item.jointMatrices,
       });
@@ -185,8 +230,10 @@ function submitBucket(
       }
     }
 
-    stats.triangles += item.mesh.triangleCount;
-    stats.vertices += item.mesh.vertexCount;
+    const lineCount = ctx.getMeshLineCount?.(drawMesh.id) ?? 0;
+    stats.triangles += drawMesh.triangleCount;
+    stats.lines += lineCount;
+    stats.vertices += drawMesh.vertexCount;
   }
 }
 
@@ -232,6 +279,26 @@ export class OpaqueRenderPass implements RenderPass {
         stats.triangles += batch.mesh.triangleCount * batch.instanceCount;
         stats.vertices += batch.mesh.vertexCount * batch.instanceCount;
       }
+    }
+    if (backend.drawSurfaceStrands) {
+      const drawStrands = backend.drawSurfaceStrands.bind(backend);
+      submitSurfaceStrands(
+        ctx.surfaceStrandBatches,
+        camera.worldPosition,
+        stats,
+        (batch, activeCount, r) =>
+          drawStrands({
+            batch,
+            activeCount,
+            camera,
+            environment,
+            viewportPhysicalHeight: ctx.viewport.physicalHeight,
+            shadowMap: r ? shadowMap : null,
+            lightViewProjection: r ? lightViewProjection : null,
+            csm: r ? csm : null,
+            applyOutputEncoding: applyOutputEncodingInMainPass,
+          }),
+      );
     }
     if (!backend.drawInstancedGrass || grassBatches.length === 0) return;
     for (let i = 0; i < grassBatches.length; i++) {

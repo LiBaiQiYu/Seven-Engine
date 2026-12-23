@@ -206,6 +206,37 @@ importers:
         specifier: ^6.3.5
         version: 6.4.6(@types/node@22.20.7)(tsx@4.23.15)
 
+  apps/examples/feather-bird:
+    dependencies:
+      '@ure/assets':
+        specifier: workspace:*
+        version: link:../../../packages/assets
+      '@ure/camera':
+        specifier: workspace:*
+        version: link:../../../packages/camera
+      '@ure/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ure/geometry':
+        specifier: workspace:*
+        version: link:../../../packages/geometry
+      '@ure/math':
+        specifier: workspace:*
+        version: link:../../../packages/math
+      '@ure/renderer-core':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-core
+      '@ure/renderer-webgl2':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgl2
+      '@ure/renderer-webgpu':
+        specifier: workspace:*
+        version: link:../../../packages/renderer-webgpu
+    devDependencies:
+      vite:
+        specifier: ^6.3.5
+        version: 6.4.6(@types/node@22.20.7)(tsx@4.23.15)
+
   apps/examples/fluid-ocean:
     dependencies:
       '@ure/camera':

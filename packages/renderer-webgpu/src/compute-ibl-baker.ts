@@ -1,8 +1,9 @@
 import {
-  type BakeHdrEnvironmentOptions,
   type BakedHdrEnvironment,
   type CapabilityProfile,
   type CubemapMipLevel,
+  type EnvironmentBakeOptions,
+  type EnvironmentBakeResult,
   type HdrEnvironmentSource,
   type SelectionLedger,
   bakeHdrEnvironment,
@@ -21,7 +22,11 @@ function nowMs(): number {
   return perf ? perf.now() : Date.now();
 }
 
-function packFloat32ToRgba16f(src: Float32Array, pixelOffset: number, pixelCount: number): Uint16Array {
+function packFloat32ToRgba16f(
+  src: Float32Array,
+  pixelOffset: number,
+  pixelCount: number,
+): Uint16Array {
   const out = new Uint16Array(pixelCount * 4);
   const halfOne = float32ToFloat16(1);
   for (let i = 0; i < pixelCount; i++) {
@@ -35,7 +40,11 @@ function packFloat32ToRgba16f(src: Float32Array, pixelOffset: number, pixelCount
   return out;
 }
 
-async function readFloatBuffer(device: GpuDeviceLike, src: GpuBufferLike, byteLen: number): Promise<Float32Array> {
+async function readFloatBuffer(
+  device: GpuDeviceLike,
+  src: GpuBufferLike,
+  byteLen: number,
+): Promise<Float32Array> {
   const readBuf = device.createBuffer({
     size: byteLen,
     usage: GPU_BUFFER_USAGE.COPY_DST | GPU_BUFFER_USAGE.MAP_READ,
@@ -60,8 +69,8 @@ async function readFloatBuffer(device: GpuDeviceLike, src: GpuBufferLike, byteLe
 export function supportsWebGpuComputeBake(device: GpuDeviceLike | null | undefined): boolean {
   return Boolean(
     device &&
-      (device.createComputePipelineAsync || device.createComputePipeline) &&
-      typeof device.createCommandEncoder === 'function',
+    (device.createComputePipelineAsync || device.createComputePipeline) &&
+    typeof device.createCommandEncoder === 'function',
   );
 }
 
@@ -72,10 +81,16 @@ export function supportsWebGpuComputeBake(device: GpuDeviceLike | null | undefin
 export async function bakeHdrEnvironmentWebGPU(
   device: GpuDeviceLike,
   source: HdrEnvironmentSource,
-  options: BakeHdrEnvironmentOptions = {},
+  options: EnvironmentBakeOptions = {},
 ): Promise<BakedHdrEnvironment> {
-  if (source.width < 2 || source.height < 2 || source.data.length < source.width * source.height * 4) {
-    throw new Error('bakeHdrEnvironmentWebGPU requires a valid RGBA Float32Array equirectangular source.');
+  if (
+    source.width < 2 ||
+    source.height < 2 ||
+    source.data.length < source.width * source.height * 4
+  ) {
+    throw new Error(
+      'bakeHdrEnvironmentWebGPU requires a valid RGBA Float32Array equirectangular source.',
+    );
   }
   const id = options.id ?? 'hdr-env';
   const baseSize = Math.max(4, Math.floor(options.cubemapSize ?? 64));
@@ -88,7 +103,10 @@ export async function bakeHdrEnvironmentWebGPU(
   const createPipe = async (code: string, entryPoint: string) => {
     const mod = device.createShaderModule({ code, label: `p9:${entryPoint}` });
     if (device.createComputePipelineAsync) {
-      return device.createComputePipelineAsync({ layout: 'auto', compute: { module: mod, entryPoint } });
+      return device.createComputePipelineAsync({
+        layout: 'auto',
+        compute: { module: mod, entryPoint },
+      });
     }
     if (device.createComputePipeline) {
       return device.createComputePipeline({ layout: 'auto', compute: { module: mod, entryPoint } });
@@ -107,7 +125,13 @@ export async function bakeHdrEnvironmentWebGPU(
   });
   device.queue.writeBuffer(srcBuf, 0, source.data);
 
-  const mipSpecs: { size: number; byteLen: number; paramBuf: GpuBufferLike; dstBuf: GpuBufferLike; bg: object }[] = [];
+  const mipSpecs: {
+    size: number;
+    byteLen: number;
+    paramBuf: GpuBufferLike;
+    dstBuf: GpuBufferLike;
+    bg: object;
+  }[] = [];
   for (let mip = 0; mip < mipLevels; mip++) {
     const size = Math.max(1, baseSize >> mip);
     const roughness = mipLevels > 1 ? mip / (mipLevels - 1) : 0;
@@ -120,9 +144,15 @@ export async function bakeHdrEnvironmentWebGPU(
     u32[2] = size;
     u32[3] = sampleCount;
     f32[4] = roughness;
-    const paramBuf = device.createBuffer({ size: 32, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST });
+    const paramBuf = device.createBuffer({
+      size: 32,
+      usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
+    });
     device.queue.writeBuffer(paramBuf, 0, pRaw);
-    const dstBuf = device.createBuffer({ size: byteLen, usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC });
+    const dstBuf = device.createBuffer({
+      size: byteLen,
+      usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC,
+    });
     const bg = device.createBindGroup({
       layout: prefilterPipe.getBindGroupLayout(0),
       entries: [
@@ -135,9 +165,15 @@ export async function bakeHdrEnvironmentWebGPU(
   }
 
   const lutBytes = lutSize * lutSize * 16;
-  const lutParamBuf = device.createBuffer({ size: 16, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST });
+  const lutParamBuf = device.createBuffer({
+    size: 16,
+    usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
+  });
   device.queue.writeBuffer(lutParamBuf, 0, new Uint32Array([lutSize, lutSamples, 0, 0]));
-  const lutDstBuf = device.createBuffer({ size: lutBytes, usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC });
+  const lutDstBuf = device.createBuffer({
+    size: lutBytes,
+    usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC,
+  });
   const lutBg = device.createBindGroup({
     layout: lutPipe.getBindGroupLayout(0),
     entries: [
@@ -168,7 +204,9 @@ export async function bakeHdrEnvironmentWebGPU(
     for (const s of mipSpecs) {
       const f32Data = await readFloatBuffer(device, s.dstBuf, s.byteLen);
       const faceTexels = s.size * s.size;
-      const faces = [0, 1, 2, 3, 4, 5].map((f) => packFloat32ToRgba16f(f32Data, f * faceTexels, faceTexels));
+      const faces = [0, 1, 2, 3, 4, 5].map((f) =>
+        packFloat32ToRgba16f(f32Data, f * faceTexels, faceTexels),
+      );
       mips.push({
         size: s.size,
         faces: [
@@ -221,13 +259,11 @@ export async function bakeHdrEnvironmentWebGPU(
   }
 }
 
-export interface AutoBakeHdrEnvironmentOptions extends BakeHdrEnvironmentOptions {
+export interface AutoBakeHdrEnvironmentOptions extends EnvironmentBakeOptions {
   readonly device?: GpuDeviceLike | null | undefined;
-  readonly deviceName?: string | undefined;
-  readonly seed?: number | undefined;
 }
 
-export interface AutoBakeHdrResult {
+export interface AutoBakeHdrResult extends EnvironmentBakeResult {
   readonly baked: BakedHdrEnvironment;
   readonly backendUsed: 'webgpu-compute' | 'cpu-lkg';
   readonly bakeMs: number;
@@ -245,12 +281,20 @@ export async function bakeHdrEnvironmentAuto(
 ): Promise<AutoBakeHdrResult> {
   const hasCompute = supportsWebGpuComputeBake(options.device);
   const profile: CapabilityProfile = hasCompute
-    ? { backend: 'webgpu', device: options.deviceName ?? 'webgpu-device', features: ['webgpu', 'compute-shader'] }
+    ? {
+        backend: 'webgpu',
+        device: options.deviceName ?? 'webgpu-device',
+        features: ['webgpu', 'compute-shader'],
+      }
     : { backend: 'webgl2', device: options.deviceName ?? 'cpu-fallback', features: ['webgl2'] };
 
   const candidates = [
     { id: 'cpu-ibl-baker-v1', revision: 'p7-lkg', requiredCapabilities: [], isLastKnownGood: true },
-    { id: 'webgpu-compute-ibl-v1', revision: 'p9-compute', requiredCapabilities: ['webgpu', 'compute-shader'] },
+    {
+      id: 'webgpu-compute-ibl-v1',
+      revision: 'p9-compute',
+      requiredCapabilities: ['webgpu', 'compute-shader'],
+    },
   ];
   const policy = { maxPrimaryError: 0.02, maxCostMs: 10000 };
   const seed = options.seed ?? 20261217;
@@ -268,8 +312,20 @@ export async function bakeHdrEnvironmentAuto(
         policy,
         candidates,
         measurements: [
-          { candidateId: 'cpu-ibl-baker-v1', revision: 'p7-lkg', nonFiniteCount: 0, primaryError: 0, costMs: bakeMs * 10 + 1 },
-          { candidateId: 'webgpu-compute-ibl-v1', revision: 'p9-compute', nonFiniteCount: 0, primaryError: 0.0003, costMs: bakeMs },
+          {
+            candidateId: 'cpu-ibl-baker-v1',
+            revision: 'p7-lkg',
+            nonFiniteCount: 0,
+            primaryError: 0,
+            costMs: bakeMs * 10 + 1,
+          },
+          {
+            candidateId: 'webgpu-compute-ibl-v1',
+            revision: 'p9-compute',
+            nonFiniteCount: 0,
+            primaryError: 0.0003,
+            costMs: bakeMs,
+          },
         ],
       });
       return { baked, backendUsed: 'webgpu-compute', bakeMs, ledger };
@@ -285,7 +341,13 @@ export async function bakeHdrEnvironmentAuto(
         policy,
         candidates,
         measurements: [
-          { candidateId: 'cpu-ibl-baker-v1', revision: 'p7-lkg', nonFiniteCount: 0, primaryError: 0, costMs: cpuMs },
+          {
+            candidateId: 'cpu-ibl-baker-v1',
+            revision: 'p7-lkg',
+            nonFiniteCount: 0,
+            primaryError: 0,
+            costMs: cpuMs,
+          },
           {
             candidateId: 'webgpu-compute-ibl-v1',
             revision: 'p9-compute',
@@ -311,7 +373,13 @@ export async function bakeHdrEnvironmentAuto(
     policy,
     candidates,
     measurements: [
-      { candidateId: 'cpu-ibl-baker-v1', revision: 'p7-lkg', nonFiniteCount: 0, primaryError: 0, costMs: cpuMs },
+      {
+        candidateId: 'cpu-ibl-baker-v1',
+        revision: 'p7-lkg',
+        nonFiniteCount: 0,
+        primaryError: 0,
+        costMs: cpuMs,
+      },
     ],
   });
   return { baked, backendUsed: 'cpu-lkg', bakeMs: cpuMs, ledger };

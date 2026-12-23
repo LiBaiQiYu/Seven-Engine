@@ -85,7 +85,7 @@ export async function createGraphicsSession(
       adapter.resizeSurface?.(viewport.physicalWidth, viewport.physicalHeight);
       adapter.backend.resize(viewport.physicalWidth, viewport.physicalHeight);
       attempts.push({ id: candidate.id, ok: true });
-      return new GraphicsSession({
+      const session = new GraphicsSession({
         adapter,
         capabilities,
         viewportInput,
@@ -97,6 +97,12 @@ export async function createGraphicsSession(
         attempts,
         onStatusChange: options.onStatusChange,
       });
+      if (options.adaptiveResolution) {
+        session.enableAdaptiveResolution(
+          options.adaptiveResolution === true ? undefined : options.adaptiveResolution,
+        );
+      }
+      return session;
     } catch (error) {
       adapter?.dispose();
       adapter = null;

@@ -6,8 +6,9 @@ import {
   MockRenderBackend,
   type RenderCameraView,
   createGraphicsSession,
+  createWhiteFurnaceHdr,
 } from '@ure/renderer-core';
-import { WebGPUBackend, webgpuBackendCandidate } from '../src';
+import { WebGPUBackend, openWebGPUGraphicsBackend, webgpuBackendCandidate } from '../src';
 import { createMockWebGpuDevice } from './mock-device';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -142,6 +143,40 @@ describe('WebGPU standalone graphics adapter contract (ADR-0090)', () => {
     session.dispose();
     expect(second.device.destroy).toHaveBeenCalledOnce();
     expect(session.isDisposed).toBe(true);
+  });
+
+  it('provides backend-agnostic environment baking through the standalone adapter', async () => {
+    const browser = createBrowserDevice();
+    vi.stubGlobal('navigator', {
+      gpu: {
+        requestAdapter: vi.fn().mockResolvedValue({
+          requestDevice: async () => browser.device,
+          info: { description: 'Mock WebGPU Baker' },
+        }),
+        getPreferredCanvasFormat: () => 'bgra8unorm',
+      },
+    });
+    const adapter = await openWebGPUGraphicsBackend({
+      canvas: {
+        width: 16,
+        height: 16,
+        getContext: (kind: string) => (kind === 'webgpu' ? browser.context : null),
+      },
+    });
+    expect(typeof adapter.bakeEnvironment).toBe('function');
+    const result = await adapter.bakeEnvironment?.(createWhiteFurnaceHdr(8, 4, 1), {
+      id: 'adapter-bake',
+      cubemapSize: 8,
+      mipLevels: 2,
+      prefilterSamples: 8,
+      brdfLutSize: 8,
+      brdfLutSamples: 8,
+    });
+    expect(result?.baked.id).toBe('adapter-bake');
+    expect(result?.baked.prefilteredCubemap.mips).toHaveLength(2);
+    // Mock device has no compute pipeline entry points, so the CPU LKG fallback is selected.
+    expect(result?.backendUsed).toBe('cpu-lkg');
+    adapter.dispose();
   });
 
   it('destroys a device arriving after AbortSignal cancellation without touching canvas.getContext', async () => {

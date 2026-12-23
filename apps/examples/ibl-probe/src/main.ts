@@ -10,9 +10,11 @@ import {
   RENDERER_TOKEN,
   RendererModule,
   type RenderSubmissionItem,
+  type Texture3DHandle,
   type TextureHandle,
   createPointLight,
   createStudioHdr,
+  voxelizeMeshesToTexture3D,
 } from '@ure/renderer-core';
 import { WebGPUBackend, bakeHdrEnvironmentAuto } from '@ure/renderer-webgpu';
 import { exampleBackend } from '../../example-backend';
@@ -52,6 +54,7 @@ interface ProbeState {
   fog: boolean;
   csm: boolean;
   hdrEnv: boolean;
+  voxelIbl: boolean;
   autoRotate: boolean;
 }
 
@@ -72,6 +75,7 @@ const DEFAULT_STATE: ProbeState = {
   fog: true,
   csm: false,
   hdrEnv: true,
+  voxelIbl: true,
   autoRotate: false,
 };
 
@@ -259,6 +263,7 @@ async function bootstrap(): Promise<void> {
   let hdrCubeHandle: CubemapHandle | null = null;
   let hdrBrdfHandle: TextureHandle | null = null;
   let hdrIrradianceSh: Float32Array | null = null;
+  let voxelTexHandle: Texture3DHandle | null = null;
 
   const applyToggles = (env: RenderEnvironment, localStudio: StudioSceneHandle | null): void => {
     applyShadows(env);
@@ -268,6 +273,10 @@ async function bootstrap(): Promise<void> {
     env.ambient.brdfLut = state.hdrEnv ? (hdrBrdfHandle ?? undefined) : undefined;
     env.ambient.irradianceSh = state.hdrEnv ? (hdrIrradianceSh ?? undefined) : undefined;
     env.ambient.multiScatterEnabled = true;
+    if (env.iblShadows) {
+      env.iblShadows.enabled = state.voxelIbl && voxelTexHandle !== null;
+      env.iblShadows.voxelTexture = voxelTexHandle;
+    }
 
     env.gtao.enabled = state.gtao;
     env.ssr.enabled = state.ssr;
@@ -393,6 +402,27 @@ async function bootstrap(): Promise<void> {
         env.volumetricFog.ambientIntensity = 0.22;
 
         studio = buildStudioScene(scene, renderer, materials);
+        if (backend.createTexture3D) {
+          const voxelDesc = voxelizeMeshesToTexture3D(studio.voxelMeshes, {
+            id: 'ibl-probe-voxel-occ',
+            width: 48,
+            height: 32,
+            depth: 48,
+            boundsMin: { x: -1.6, y: 0, z: -1.6 },
+            boundsMax: { x: 1.6, y: 1.8, z: 1.6 },
+            blurPasses: 1,
+          });
+          voxelTexHandle = renderer.uploadTexture3D(voxelDesc);
+          if (env.iblShadows) {
+            env.iblShadows.boundsMin.set(-1.6, 0, -1.6);
+            env.iblShadows.boundsMax.set(1.6, 1.8, 1.6);
+            env.iblShadows.strength = 0.72;
+            env.iblShadows.specularStrength = 0.55;
+            env.iblShadows.maxSteps = 10;
+            env.iblShadows.stepScale = 1.35;
+            env.iblShadows.biasVoxels = 1.15;
+          }
+        }
         applyToggles(env, studio);
         // The studio animates a fixed set of nodes, updating matrices and bounds in place.
         scene.updateWorldMatrices();
@@ -518,7 +548,7 @@ async function bootstrap(): Promise<void> {
 
     probeHandle.setOff('env', state.iblIntensity <= 0.001);
     probeHandle.setOff('hdr', !state.hdrEnv);
-    probeHandle.setOff('voxel', !state.shadows && !state.contactShadows && !state.gtao);
+    probeHandle.setOff('voxel', !state.voxelIbl);
     probeHandle.setOff('ssr', !state.ssr);
     probeHandle.setOff('taa', !state.taa);
     // `csm` 是本引擎的原生加分项（参考 demo 没有），开着 CSM 时不该被划掉：
@@ -531,7 +561,6 @@ async function bootstrap(): Promise<void> {
     syncHud();
   };
 
-  let savedShadows: Pick<ProbeState, 'shadows' | 'contactShadows' | 'gtao'> | null = null;
   const applyProbeAction = (row: ProbeRow): void => {
     switch (row.id) {
       case 'env': {
@@ -553,26 +582,13 @@ async function bootstrap(): Promise<void> {
         break;
       }
       case 'voxel': {
-        if (savedShadows) {
-          Object.assign(state, savedShadows);
-          savedShadows = null;
-          statusLine.textContent = '已恢复上次的阴影和 GTAO 设置。';
-        } else if (!state.shadows && !state.contactShadows && !state.gtao) {
-          state.shadows = state.contactShadows = state.gtao = true;
-          statusLine.textContent = '已开启太阳阴影、接触阴影和 GTAO。';
-        } else {
-          savedShadows = {
-            shadows: state.shadows,
-            contactShadows: state.contactShadows,
-            gtao: state.gtao,
-          };
-          state.shadows = state.contactShadows = state.gtao = false;
-          statusLine.textContent = '已关闭太阳阴影、接触阴影和 GTAO。';
-        }
+        state.voxelIbl = !state.voxelIbl;
+        statusLine.textContent = state.voxelIbl
+          ? '已开启原生 3D 体素 IBL 方向遮蔽（48×32×48 r8 锥追踪）。'
+          : '已关闭 3D 体素 IBL 方向遮蔽，便于对照漫反射/镜面遮蔽差异。';
         break;
       }
       case 'csm': {
-        savedShadows = null;
         if (state.shadows) state.csm = !state.csm;
         state.shadows = true;
         statusLine.textContent = state.csm
@@ -657,7 +673,6 @@ async function bootstrap(): Promise<void> {
   });
 
   const toggle = (key: 'shadows' | 'contactShadows' | 'gtao' | 'ssr' | 'taa' | 'fog'): void => {
-    if (key === 'shadows' || key === 'contactShadows' || key === 'gtao') savedShadows = null;
     state[key] = !state[key];
     const labels: Record<typeof key, string> = {
       shadows: '太阳阴影',

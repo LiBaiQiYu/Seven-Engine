@@ -10,13 +10,17 @@ import type {
 } from './surface-fx';
 import type { WaterMaterialParams } from './water-params';
 import type { FoliageWindParams } from './wind-grass';
+import type { FeatherParams } from './feather';
+import type { MaterialShaderExtension } from './shader-extension';
+import type { ClippingPlane } from './clipping';
 
 /**
  * Backend-agnostic material contract supporting `unlit`, `lit-basic`, Metallic-Roughness `pbr`,
- * screen-space `distortion`, Gerstner fluid `water`, and `shadow-only` catcher (ADR-0006, ADR-0099).
+ * screen-space `distortion`, Gerstner fluid `water`, procedural `feather` plumage cards, and
+ * `shadow-only` catcher (ADR-0006, ADR-0099, ADR-0107).
  */
 export type MaterialShadingModel =
-  'unlit' | 'lit-basic' | 'pbr' | 'distortion' | 'water' | 'shadow-only';
+  'unlit' | 'lit-basic' | 'pbr' | 'distortion' | 'water' | 'feather' | 'shadow-only';
 
 /** Optical refraction surface mode (ADR-0014 / ADR-0016 / ADR-0022). */
 export type RefractionStyle = 'lens' | 'water' | 'shield' | 'portal';
@@ -105,4 +109,18 @@ export interface MaterialOptions {
   readonly anisotropy?: number | undefined;
   /** Optional tangent-plane anisotropy rotation in radians (default `0`, ADR-0103). */
   readonly anisotropyRotation?: number | undefined;
+  /** Optional procedural feather card parameters (used with `shadingModel: 'feather'`, ADR-0107). */
+  readonly feather?: Partial<FeatherParams> | undefined;
+  /** Optional custom GLSL/WGSL shader extension hooks with fixed 8×vec4 uniforms (ADR-0112). */
+  readonly shaderExtension?: MaterialShaderExtension | null | undefined;
+  /** Optional world-space clipping planes (max 4, `dot(n, p) + d >= 0` kept, ADR-0113). */
+  readonly clippingPlanes?: readonly ClippingPlane[] | null | undefined;
+  /** Apply `clippingPlanes` inside directional/CSM shadow depth passes (default `true`, ADR-0113). */
+  readonly clipShadows?: boolean | undefined;
+  /** Render triangle primitives as deduplicated depth-tested edge-list wireframes (default `false`, ADR-0116). */
+  readonly wireframe?: boolean | undefined;
+  /** Optional independent alpha mask texture (green channel multiplied into alpha, ADR-0118). */
+  readonly alphaMap?: TextureHandle | null | undefined;
+  /** Multiply `COLOR_0.a` into output alpha on `unlit` / `lit-basic` paths (`pbr` always uses `COLOR_0`, default `false`, ADR-0118). */
+  readonly useVertexAlpha?: boolean | undefined;
 }

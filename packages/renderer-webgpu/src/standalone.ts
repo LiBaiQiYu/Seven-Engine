@@ -1,9 +1,13 @@
 import type {
+  EnvironmentBakeOptions,
+  EnvironmentBakeResult,
   GraphicsAbortSignal,
   GraphicsBackendAdapter,
   GraphicsBackendCandidate,
+  HdrEnvironmentSource,
 } from '@ure/renderer-core';
 import { openWebGpuSession } from './browser-session';
+import { bakeHdrEnvironmentAuto } from './compute-ibl-baker';
 
 export interface WebGPUGraphicsCanvasLike {
   width?: number;
@@ -56,6 +60,21 @@ export async function openWebGPUGraphicsBackend(
     },
     validate(draw: () => void) {
       return session.validate(draw);
+    },
+    async bakeEnvironment(
+      source: HdrEnvironmentSource,
+      options: EnvironmentBakeOptions = {},
+    ): Promise<EnvironmentBakeResult> {
+      const result = await bakeHdrEnvironmentAuto(source, {
+        ...options,
+        device: session.backend.getDevice(),
+        deviceName: options.deviceName ?? session.adapter,
+      });
+      return {
+        baked: result.baked,
+        backendUsed: result.backendUsed,
+        bakeMs: result.bakeMs,
+      };
     },
     dispose() {
       session.dispose();

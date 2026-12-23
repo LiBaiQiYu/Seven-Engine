@@ -14,6 +14,7 @@ export interface GlFramebufferRecord {
   readonly height: number;
   readonly hasColorMipmaps: boolean;
   readonly sampleCount: number;
+  readonly isHdr: boolean;
   readonly msaaFramebuffer: WebGLFramebuffer | null;
   readonly msaaColorBuffers: readonly WebGLRenderbuffer[];
   readonly msaaDepthBuffer: WebGLRenderbuffer | null;
@@ -187,6 +188,7 @@ export function createGlFramebuffer(
     height: desc.height,
     hasColorMipmaps: wantMipmaps,
     sampleCount: msaa.sampleCount,
+    isHdr: finalHdr,
     msaaFramebuffer: msaa.msaaFramebuffer,
     msaaColorBuffers: msaa.msaaColorBuffers,
     msaaDepthBuffer: msaa.msaaDepthBuffer,

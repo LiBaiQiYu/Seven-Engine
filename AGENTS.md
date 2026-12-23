@@ -10,6 +10,10 @@ Seven Graphics 专项从[研发路线与交接](./docs/graphics/README.md)进入
 
 2026-12-14 至 2027-01-12 的通用维护安排见[首期 30 天完善计划](./docs/development/engine-plan-2026-12.md)。期满后按队列和复审结果重新排期。
 
+2026-12-23 补充：蜂鸟示例 [apps/examples/feather-bird](./apps/examples/feather-bird/README.md)（`pnpm demo:feather-bird`，`http://127.0.0.1:5188/`）已在 12-22 全场景移植基础上接入 ADR-0110..0125 的新引擎能力：`prewarm()` 异步管线预热与实时双场景 `SceneOverlayRenderPass` Reveal（ADR-0110/0111）、`MaterialShaderExtension`（树枝逐顶点弯曲 + 阴影、林冠背景球、眼睛高光，ADR-0112）、真实局部裁剪平面与 `SubmissionOverrideBuilder` 的 `H` 头部剖切（ADR-0113）、`@ure/audio` 纯程序化空间声景（ADR-0114）、`buildGltfResources`（ADR-0115）、billboard 散景/深度写（ADR-0121）、多方向光（ADR-0123）。引擎侧另完成 `AgX`/`Khronos PBR Neutral`/白平衡/Lift-Gamma-Gain/物理薄透镜 DOF（ADR-0122）、聚光/点光方形图集阴影（ADR-0124）、原生 3D 纹理与体素 IBL（ADR-0125，`ibl-probe` 接入）、线框/线统计（ADR-0116）、`captureFrame`（ADR-0117）、`alphaMap`/`useVertexAlpha`（ADR-0118）、`AsyncAssetParser`（ADR-0119）与 `@ure/graphics/advanced`（ADR-0120）。移植缺口清单 [feather-bird-port-gaps.md](./docs/graphics/feather-bird-port-gaps.md) 已更新为已解决/剩余边界；`fuzzShells` 已迁 14 层壳；仍为示例侧近似或待接入：`wingBlur` 尚未改用 `alphaMap`/顶点 alpha、设置面板仍为 ACES/Reinhard/None + `dofMaxBlur`（未暴露 AgX/Neutral/物理光圈）、`?nopost` 仍走 2D 抓帧回退、`AsyncAssetParser` / `@ure/graphics/advanced` 未迁入示例，以及图标轮盘、手机 gyro/tilt、`MeshSurfaceSampler`、`?wire`/`?bones`、跨后端截图回归。WebGPU unlit 不再误乘 `COLOR_0`。全部改动位于 `dev/nuc13-engine-fixes` 且未提交（含既有 NUC13 / pelican-ride 在途改动），勿回退或清理；验证基线见 [HANDOFF](./docs/graphics/HANDOFF.md) 顶部（本轮续作 ADR-0126..0129 后 194 files / 558 tests 全通过）。
+
+2026-12-23 续作补充：新增 ADR-0126..0133（WebGL2 内置 shader 懒编译 + `KHR_parallel_shader_compile` 并行预热、`RenderSubmissionItem.lods` 离散 LOD 与 `buildStaticBatches` 静态合批、4-tap tent 渐进多级 HDR Bloom、深度重投影相机运动模糊、双后端 GPU 实例化 VAT 骨骼蒙皮、通用动画关键帧事件、无头世界 HUD 与战争迷雾小地图、`MeshSurfaceSampler` + `samplePixelBuffer` 与双后端零模板 VBO GPU 实例化微卡片/丝状毛发）；`feather-bird` 已迁至 `SurfaceStrandBatch`（云雾林苔藓垫 `10,500` 根 + 裸皮剔除）并完成基于实拍微距照片的蜂鸟脚爪精细修正（`bird.feet.mat` 角质半高光），关闭 `GAP-A02`；全仓门禁通过（`203 files / 574 tests`、`check:graphics` 58 pass / 1 skip / 0 fail、`check:arch` / `typecheck` / `lint` 0 错误），已更新官网、重新部署 Cloudflare Pages 并并入 `codex/webgpu-iteration`。
+
 ---
 
 ## 1. 核心架构目标
@@ -189,3 +193,23 @@ _(随 M1–M7 推进，每新增一个包必须同步更新本表与 `tools/chec
   - [ADR-0103](./docs/adr/0103-gltf-extensions-det-cull-flip-pbr-ext-and-vertex-attribs.md) — glTF PBR 扩展解析、负缩放剔除翻转与双端 `TANGENT` / `COLOR_0` / `TEXCOORD_1` 对齐
   - [ADR-0104](./docs/adr/0104-compute-particles-and-instanced-emissive.md) — WebGPU Compute 万级粒子模拟管线与 `InstancedMesh` 每实例热辐射通道（`URE-0039`）
   - [ADR-0105](./docs/adr/0105-solid-csg-boolean-operations.md) — `@ure/geometry` 双精度迭代 BSP 实体 CSG 布尔运算内核
+  - [ADR-0106](./docs/adr/0106-graphics-session-contract-hardening.md) — NUC13 压力样本驱动的 `GraphicsSession` 契约加固（环境优先级、后端无关 IBL、自动裁剪、自适应分辨率与场景拾取）
+  - [ADR-0107](./docs/adr/0107-feather-material-and-custom-vertex-streams.md) — 程序化羽毛材质模型 `shadingModel: 'feather'` 与通用 `CUSTOM_0..7` 顶点流（主/阴影铰接形变、Alpha-to-Coverage 羽枝、双后端）
+  - [ADR-0108](./docs/adr/0108-gpu-skinning-128-joints.md) — GPU 蒙皮骨骼上限提升至 128（WebGL2 `SkinPalette` std140 UBO + WebGPU 统一缓冲调色板）
+  - [ADR-0109](./docs/adr/0109-gltf-ext-texture-webp-and-branch-glb.md) — glTF `EXT_texture_webp` 纹理解析与蜂鸟示例 `branch.glb` 加载、开场纸面线稿淡入（全场景移植收口见示例 README 与缺口清单）
+  - [ADR-0110](./docs/adr/0110-pipeline-prewarm-and-async-compilation.md) — 公共管线预热 API 与 WebGPU 异步管线编译（`GAP-R02`）
+  - [ADR-0111](./docs/adr/0111-custom-render-pass-and-dual-scene-reveal.md) — 公开自定义 `RenderPass` 编排与双场景实时 Overlay / Reveal 管线（`GAP-R01`）
+  - [ADR-0112](./docs/adr/0112-material-shader-extensions.md) — 用户材质着色器扩展 `MaterialShaderExtension`（`GAP-M01`）
+  - [ADR-0113](./docs/adr/0113-local-clipping-planes-and-material-overrides.md) — 局部世界空间裁剪平面与材质/提交临时覆写（`GAP-R03`）
+  - [ADR-0114](./docs/adr/0114-spatial-audio-buses-doppler-and-procedural-generators.md) — 空间音频总线、多普勒效应、空气吸收/背向遮蔽与自定义程序化 PCM 生成器
+  - [ADR-0115](./docs/adr/0115-gltf-gpu-resource-builder.md) — 通用 glTF → GPU 资源构建器（`GAP-A01`）
+  - [ADR-0116](./docs/adr/0116-material-wireframe-and-line-stats.md) — 材质线框开关（`Material.wireframe`）、线网格工具与线图元统计（`GAP-R04` / `GAP-Q02`）
+  - [ADR-0117](./docs/adr/0117-cross-backend-frame-capture.md) — 跨后端帧抓取与异步像素回读接口（`captureFrame`，`GAP-R05`）
+  - [ADR-0118](./docs/adr/0118-material-alpha-map-and-vertex-alpha.md) — 材质独立透明贴图（`alphaMap`）与可选顶点 Alpha（`useVertexAlpha`，`GAP-M03`）
+  - [ADR-0119](./docs/adr/0119-async-worker-asset-parsing.md) — 后台线程池异步资产解析（`AsyncAssetParser`，`GAP-A03`）
+  - [ADR-0120](./docs/adr/0120-graphics-capability-layering.md) — `@ure/graphics` 能力分层与 `@ure/graphics/advanced` 高级入口（`GAP-G01`）
+  - [ADR-0121](./docs/adr/0121-billboard-dof-bokeh-and-depth-write.md) — 粒子 Billboard DOF 散景、`depthWrite` / `alphaCutoff` 与 Unlit 片元扩展钩子（`GAP-D02`）
+  - [ADR-0122](./docs/adr/0122-postprocess-agx-neutral-grading-and-physical-dof.md) — `AgX` / `Khronos PBR Neutral` 色调映射、线性白平衡 RGB、Lift/Gamma/Gain 分离调色与物理景深（`GAP-R06`）
+  - [ADR-0123](./docs/adr/0123-multi-directional-lighting.md) — 多方向光扩展（主光 + 最多 3 盏补光/轮廓方向光，`GAP-R07`）
+  - [ADR-0124](./docs/adr/0124-local-spot-and-point-light-shadows.md) — 聚光与点光动态阴影（4×4 方形图集，最多 8 瓦片）
+  - [ADR-0125](./docs/adr/0125-texture3d-and-voxel-ibl-occlusion.md) — 原生 3D 纹理与体素化 IBL 方向遮蔽管线（`ibl-probe` 转原生）

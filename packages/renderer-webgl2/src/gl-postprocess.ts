@@ -3,6 +3,7 @@ import type {
   FramebufferHandle,
   PostProcessConfig,
   PostProcessDistortionInput,
+  PostProcessOverlayInput,
   PostProcessSsrInput,
   PostProcessTaaInput,
   PostProcessUnderwaterInput,
@@ -10,16 +11,13 @@ import type {
 } from '@ure/renderer-core';
 import { GlBloomPass } from './gl-bloom-pass';
 import { GlGtaoPipeline } from './gl-gtao-pipeline';
+import { GlMotionBlurPass, executeGlMotionBlur } from './gl-motion-blur-pass';
+import { ensureGlPostTarget } from './gl-post-target';
 import type { GlBuiltInResources } from './gl-programs';
 import { GlSsrPipeline } from './gl-ssr-pipeline';
 import type { GlStateAndResources } from './gl-state';
 import { GlTaaDofPipeline } from './gl-taa-pipeline';
-import {
-  type GlFramebufferRecord,
-  createGlFramebuffer,
-  destroyGlFramebuffer,
-  resolveGlFramebuffer,
-} from './gl-targets';
+import { type GlFramebufferRecord, destroyGlFramebuffer, resolveGlFramebuffer } from './gl-targets';
 import { uploadUnderwaterUniforms } from './gl-underwater-uniforms';
 import { uploadPostProcessUniforms } from './gl-uniforms';
 import { getCachedUniformLocation } from './gl-utils';
@@ -35,6 +33,7 @@ export class GlPostProcessPipeline {
   private readonly volumetricPipeline = new GlVolumetricPipeline();
   private readonly taaDofPipeline = new GlTaaDofPipeline();
   private readonly bloomPass = new GlBloomPass();
+  private readonly motionBlurPass = new GlMotionBlurPass();
   /** Shared full-resolution HDR transient ping-pong pair reused across underwater & distortion resolve. */
   private hdrResolveA: GlFramebufferRecord | null = null;
   private hdrResolveB: GlFramebufferRecord | null = null;
@@ -53,6 +52,7 @@ export class GlPostProcessPipeline {
     ssr?: PostProcessSsrInput | null,
     volumetric?: PostProcessVolumetricInput | null,
     taa?: PostProcessTaaInput | null,
+    overlay?: PostProcessOverlayInput | null,
   ): void {
     if (!builtIn.fullscreenVao) return;
     const src = store.framebuffers.get(sourceTarget.id);
@@ -267,6 +267,25 @@ export class GlPostProcessPipeline {
       store.activeProgramId = null;
     }
 
+    // 0g. Optional Depth-Reprojected Camera Motion Blur (linear HDR, ADR-0129)
+    const motionRes = executeGlMotionBlur(
+      gl,
+      builtIn,
+      this.motionBlurPass,
+      sceneColorTex,
+      src.depthTexture,
+      fullW,
+      fullH,
+      hasFloatColorBuffer,
+      config,
+      taa,
+    );
+    if (motionRes) {
+      sceneColorTex = motionRes.texture;
+      store.renderTargetSwitches += motionRes.targetSwitches;
+      store.activeProgramId = null;
+    }
+
     // 1. Optional Half-Resolution Separable HDR Bloom (Extract -> H-Blur -> V-Blur)
     const bloomRes = this.bloomPass.execute(
       gl,
@@ -287,6 +306,10 @@ export class GlPostProcessPipeline {
     }
     const compositeTarget = runFxaa ? this.fxaaTarget : null;
 
+    const ovRec = overlay ? (store.framebuffers.get(overlay.target.id) ?? null) : null;
+    if (ovRec?.msaaFramebuffer) resolveGlFramebuffer(gl, ovRec);
+    const ovTex = ovRec?.colorTextures[0] ?? null;
+
     gl.bindFramebuffer(gl.FRAMEBUFFER, compositeTarget ? compositeTarget.framebuffer : null);
     store.renderTargetSwitches++;
     gl.viewport(0, 0, fullW, fullH);
@@ -305,6 +328,8 @@ export class GlPostProcessPipeline {
     gl.bindTexture(gl.TEXTURE_2D, lutARec?.texture ?? builtIn.fallbackWhiteTex.texture);
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, lutBRec?.texture ?? builtIn.fallbackWhiteTex.texture);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, ovTex ?? builtIn.fallbackWhiteTex.texture);
     const sharpen =
       taaActive && taa && taa.config.debugView !== 'motion-vectors'
         ? taa.config.sharpenStrength
@@ -319,12 +344,16 @@ export class GlPostProcessPipeline {
       sharpen,
       lutARec !== null,
       lutBRec !== null,
+      overlay ?? null,
+      ovTex !== null,
     );
 
     gl.bindVertexArray(builtIn.fullscreenVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     // Unbind textures before next pass to avoid FBO feedback loop
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE2);
@@ -363,6 +392,7 @@ export class GlPostProcessPipeline {
     this.volumetricPipeline.clearWithoutDelete();
     this.taaDofPipeline.clearWithoutDelete();
     this.bloomPass.clearWithoutDelete();
+    this.motionBlurPass.clearWithoutDelete();
     this.hdrResolveA = null;
     this.hdrResolveB = null;
     this.fxaaTarget = null;
@@ -374,29 +404,13 @@ export class GlPostProcessPipeline {
     this.volumetricPipeline.dispose(gl);
     this.taaDofPipeline.dispose(gl);
     this.bloomPass.dispose(gl);
+    this.motionBlurPass.dispose(gl);
     if (gl) {
       if (this.hdrResolveA) destroyGlFramebuffer(gl, this.hdrResolveA);
       if (this.hdrResolveB) destroyGlFramebuffer(gl, this.hdrResolveB);
       if (this.fxaaTarget) destroyGlFramebuffer(gl, this.fxaaTarget);
     }
     this.clearWithoutDelete();
-  }
-
-  private ensureTarget(
-    gl: WebGL2RenderingContext,
-    curr: GlFramebufferRecord | null,
-    id: string,
-    width: number,
-    height: number,
-    useHdr: boolean,
-  ): GlFramebufferRecord {
-    if (curr && curr.width === width && curr.height === height) return curr;
-    if (curr) destroyGlFramebuffer(gl, curr);
-    return createGlFramebuffer(
-      gl,
-      { id, width, height, colorAttachments: 1, depthAttachment: false },
-      useHdr,
-    );
   }
 
   private acquireHdrResolve(
@@ -407,14 +421,14 @@ export class GlPostProcessPipeline {
     useHdr: boolean,
   ): GlFramebufferRecord {
     if (slot === 0) {
-      this.hdrResolveA = this.ensureTarget(gl, this.hdrResolveA, '__ure_hdr_a__', w, h, useHdr);
+      this.hdrResolveA = ensureGlPostTarget(gl, this.hdrResolveA, '__ure_hdr_a__', w, h, useHdr);
       return this.hdrResolveA;
     }
-    this.hdrResolveB = this.ensureTarget(gl, this.hdrResolveB, '__ure_hdr_b__', w, h, useHdr);
+    this.hdrResolveB = ensureGlPostTarget(gl, this.hdrResolveB, '__ure_hdr_b__', w, h, useHdr);
     return this.hdrResolveB;
   }
 
   private ensureFxaaTarget(gl: WebGL2RenderingContext, w: number, h: number): void {
-    this.fxaaTarget = this.ensureTarget(gl, this.fxaaTarget, '__ure_fxaa_ldr__', w, h, false);
+    this.fxaaTarget = ensureGlPostTarget(gl, this.fxaaTarget, '__ure_fxaa_ldr__', w, h, false);
   }
 }

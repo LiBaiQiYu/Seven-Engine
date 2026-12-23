@@ -18,6 +18,7 @@ export {
   MAX_GPU_SKIN_JOINTS,
   type MeshHandle,
   type PostProcessConfig,
+  type PostProcessOverlayInput,
   RIBBON_VERTEX_FLOATS,
   type RefractionConfig,
   type RefractionQuality,
@@ -32,6 +33,22 @@ export {
   type ToneMappingMode,
   meshToGpuMeshDesc,
 } from './handles';
+export {
+  type ResolvedDofParams,
+  evalToneMapAgx,
+  evalToneMapNeutral,
+  resolvePhysicalDofParams,
+  toneMappingModeToInt,
+} from './post-grade';
+export {
+  type FrameCaptureOptions,
+  type FrameCaptureRegion,
+  type FrameCaptureResult,
+  flipRowsRgba8InPlace,
+  floatToUnorm8,
+  halfFloatToUnorm8,
+  normalizeCaptureRegion,
+} from './capture-types';
 
 export {
   type AlphaMode,
@@ -68,7 +85,46 @@ export {
   createParallaxParams,
   createSubsurfaceParams,
 } from './surface-fx';
+export {
+  FEATHER_LIFT_COUNT,
+  FEATHER_PALETTE_COUNT,
+  FEATHER_SHADOW_FLOATS,
+  FEATHER_UNIFORM_FLOATS,
+  type FeatherParams,
+  cloneFeatherParams,
+  createFeatherParams,
+  packFeatherUniforms,
+} from './feather';
+export {
+  SHADER_EXT_UNIFORM_FLOATS,
+  SHADER_EXT_VEC4_COUNT,
+  type MaterialShaderExtension,
+  type MaterialShaderExtensionOptions,
+  type ShaderLanguageChunks,
+  cloneShaderExtension,
+  createShaderExtension,
+} from './shader-extension';
 
+export {
+  MAX_EXTRA_DIRECTIONAL_LIGHTS,
+  createDirectionalLight,
+  createPointLight,
+  createSpotLight,
+} from './directional-light';
+export {
+  type Texture3DDesc,
+  type Texture3DFormat,
+  type Texture3DHandle,
+  cloneTexture3DDesc,
+  texture3DByteLength,
+} from './texture3d-types';
+export {
+  type IblShadowConfig,
+  type VoxelMeshInput,
+  type VoxelizeOptions,
+  createDefaultIblShadowConfig,
+  voxelizeMeshesToTexture3D,
+} from './voxel-ibl';
 export {
   type AmbientLightData,
   type DirectionalLightData,
@@ -89,8 +145,6 @@ export {
   createDefaultPostProcessConfig,
   createDefaultSkyConfig,
   createDefaultWorldOverlayConfig,
-  createPointLight,
-  createSpotLight,
 } from './lighting';
 export { packDiskDensity, packKerrVolume } from './sky-backdrops';
 export type { SeascapeConfig, SingularitySkyConfig } from './sky-backdrops';
@@ -100,6 +154,7 @@ export {
   type DrawDecalsCommand,
   type DrawInstancedBillboardsCommand,
   type DrawInstancedGrassCommand,
+  type DrawSurfaceStrandsCommand,
   type DrawInstancedMeshCommand,
   type DrawInstancedShadowCommand,
   type DrawPrimitiveCommand,
@@ -121,6 +176,10 @@ export {
 } from './render-backend';
 
 export { type QueuedRenderItem, RenderQueue, type RenderSubmissionItem } from './render-queue';
+export * from './bloom-config';
+export * from './motion-blur';
+export * from './lod';
+export * from './static-batch';
 
 export {
   OpaqueRenderPass,
@@ -132,13 +191,19 @@ export {
   TransparentRenderPass,
 } from './render-pass';
 export { DebugRenderPass, PostProcessRenderPass } from './postprocess-pass';
+export { SceneOverlayRenderPass, type SceneOverlayOptions } from './overlay-pass';
 export {
   type InstancedMeshBatch,
+  MESH_INSTANCE_ANIM_FLOATS,
   MESH_INSTANCE_FLOATS,
+  computeInstancedMeshBounds,
+  createVatTextureDesc,
   packMeshInstance,
+  packMeshInstanceAnim,
   packMeshInstanceEmissive,
   packMeshInstanceTRS,
 } from './instanced-mesh';
+export { ScenePicker, type ScenePickHit, type ScenePickInput } from './picking';
 export {
   COLOR_LUT_SIZE,
   type ColorGradingLutPreset,
@@ -172,6 +237,16 @@ export {
   createCsmFrameData,
   getCascadeAtlasViewport,
 } from './csm';
+export {
+  type LocalShadowFrameData,
+  type LocalShadowTile,
+  LocalShadowAtlasPrep,
+  MAX_LOCAL_SHADOW_TILES,
+  createLocalShadowFrameData,
+  getLocalShadowTileViewport,
+  hasShadowCastingLocalLights,
+  selectPointShadowCubeFace,
+} from './local-shadows';
 export {
   type DecalDesc,
   type DecalPattern,
@@ -270,6 +345,15 @@ export {
   createFoliageWindParams,
 } from './wind-grass';
 export { ForwardRenderer, RENDERER_TOKEN } from './renderer';
+export {
+  type BackendPrewarmBillboardEntry,
+  type BackendPrewarmMeshEntry,
+  type BackendPrewarmPlan,
+  type PrewarmAbortSignal,
+  type PrewarmResult,
+  createEmptyPrewarmResult,
+} from './prewarm-types';
+export { type PrewarmSceneInput, buildBackendPrewarmPlan, runRendererPrewarm } from './prewarm';
 export { CoreRenderer } from './core-renderer';
 export { createCoreGraphicsSession } from './core-factory';
 export { CoreGraphicsSession } from './core-session';
@@ -297,8 +381,10 @@ export {
 export { createGraphicsSession } from './graphics-factory';
 export { GraphicsSession } from './graphics-session';
 export type {
+  AdaptiveResolutionOptions,
   CreateGraphicsSessionOptions,
   GraphicsAbortSignal,
+  GraphicsBakedEnvironment,
   GraphicsBackendAdapter,
   GraphicsBackendAttempt,
   GraphicsBackendCandidate,
@@ -316,6 +402,7 @@ export {
   float32ToFloat16,
   generateBrdfLut,
 } from './ibl-bake';
+export { type EnvironmentBakeOptions, type EnvironmentBakeResult } from './environment-bake';
 export { createCoastalHdr, createStudioHdr, createWhiteFurnaceHdr } from './ibl-presets';
 export {
   SELECTION_LEDGER_SCHEMA_VERSION,
@@ -343,5 +430,20 @@ export {
   isCompressedTextureFormat,
   selectCompressedTextureFormat,
 } from './compressed-texture';
+export {
+  CLIPPING_UNIFORM_FLOATS,
+  MAX_CLIPPING_PLANES,
+  type ClippingPlane,
+  cloneClippingPlanes,
+  createClippingPlane,
+  packClippingPlanes,
+  setClippingPlaneFromNormalAndPoint,
+} from './clipping';
+export {
+  SubmissionOverrideBuilder,
+  type SubmissionOverrideOptions,
+  applyMaterialOverrides,
+} from './submission-override';
 export { MockRenderBackend, type RecordedDrawCall } from './mock-backend';
 export { RendererModule } from './renderer-module';
+export * from './surface-strands';

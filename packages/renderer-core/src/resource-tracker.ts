@@ -1,4 +1,11 @@
-import { type Mesh } from '@ure/geometry';
+import {
+  type Mesh,
+  type MeshBVH,
+  buildMeshBVH,
+  countMeshLineSegments,
+  createWireframeMesh,
+} from '@ure/geometry';
+import type { AABB } from '@ure/math';
 import {
   type CubemapDesc,
   type CubemapHandle,
@@ -14,6 +21,12 @@ import {
   meshToGpuMeshDesc,
 } from './handles';
 import type { FrameRenderStats, IRenderBackend } from './render-backend';
+import {
+  type Texture3DDesc,
+  type Texture3DHandle,
+  cloneTexture3DDesc,
+  texture3DByteLength,
+} from './texture3d-types';
 import { ManagedRenderTargets } from './managed-targets';
 import {
   type TransientPoolStats,
@@ -30,10 +43,17 @@ import {
 export class RendererResourceTracker {
   private readonly meshDescriptors = new Map<string, GpuMeshDesc>();
   private readonly meshHandles = new Map<string, MeshHandle>();
+  private readonly meshSources = new Map<string, Mesh>();
+  private readonly meshLocalBounds = new Map<string, AABB>();
+  private readonly meshBvhCache = new Map<string, (MeshBVH | null | undefined)[]>();
+  private readonly meshLineCounts = new Map<string, number>();
+  private readonly wireframeHandles = new Map<string, MeshHandle>();
   private readonly textureDescriptors = new Map<string, TextureDesc>();
   private readonly textureHandles = new Map<string, TextureHandle>();
   private readonly cubemapDescriptors = new Map<string, CubemapDesc>();
   private readonly cubemapHandles = new Map<string, CubemapHandle>();
+  private readonly texture3dDescriptors = new Map<string, Texture3DDesc>();
+  private readonly texture3dHandles = new Map<string, Texture3DHandle>();
   private readonly framebufferDescriptors = new Map<string, FramebufferDesc>();
   private readonly framebufferHandles = new Map<string, FramebufferHandle>();
 
@@ -77,14 +97,46 @@ export class RendererResourceTracker {
 
   public uploadMesh(mesh: Mesh, dynamic: boolean = false): MeshHandle {
     const existing = this.meshHandles.get(mesh.id);
-    if (existing) return existing;
+    if (existing) {
+      // Re-registering an existing upload refreshes CPU-side bounds/BVH metadata.
+      this.meshSources.set(mesh.id, mesh);
+      this.meshLocalBounds.set(mesh.id, mesh.bounds.clone());
+      this.meshBvhCache.delete(mesh.id);
+      return existing;
+    }
     const desc = meshToGpuMeshDesc(mesh, dynamic);
     const handle = this.backend.createMesh(desc);
     this.meshDescriptors.set(mesh.id, desc);
     this.meshHandles.set(mesh.id, handle);
+    this.meshSources.set(mesh.id, mesh);
+    this.meshLocalBounds.set(mesh.id, mesh.bounds.clone());
+    this.meshLineCounts.set(mesh.id, countMeshLineSegments(mesh));
     this.stats.gpuMeshes = this.meshHandles.size;
     this.recomputeMemoryStats();
     return handle;
+  }
+
+  /** Uploaded local-space mesh bounds used for automatic frustum culling; `undefined` when unknown. */
+  public getMeshLocalBounds(id: string): AABB | undefined {
+    return this.meshLocalBounds.get(id);
+  }
+
+  /** Lazily built CPU BVH for picking; returns `null` when the mesh was not uploaded or updated. */
+  public getMeshPrimitiveBVH(id: string, primitiveIndex: number): MeshBVH | null {
+    const source = this.meshSources.get(id);
+    if (!source || !Number.isInteger(primitiveIndex) || primitiveIndex < 0) return null;
+    let list = this.meshBvhCache.get(id);
+    if (!list) {
+      list = new Array<MeshBVH | null | undefined>(source.primitives.length);
+      this.meshBvhCache.set(id, list);
+    }
+    const cached = list[primitiveIndex];
+    if (cached !== undefined) return cached;
+    const prim = source.primitives[primitiveIndex];
+    const built =
+      prim && !prim.bounds.isEmpty() && prim.triangleCount > 0 ? buildMeshBVH(prim) : null;
+    list[primitiveIndex] = built;
+    return built;
   }
 
   public updateMeshVertices(id: string, primitiveIndex: number, vertexData: Float32Array): boolean {
@@ -114,6 +166,10 @@ export class RendererResourceTracker {
       primitives[primitiveIndex] = { ...prim, dynamic: true, vertexData: owned };
       this.meshDescriptors.set(id, { ...desc, primitives });
     }
+    // CPU bounds/BVH derived from the original `Mesh` can no longer be trusted after vertex updates.
+    this.meshSources.delete(id);
+    this.meshLocalBounds.delete(id);
+    this.meshBvhCache.delete(id);
     return true;
   }
 
@@ -121,12 +177,40 @@ export class RendererResourceTracker {
     return this.meshHandles.get(id);
   }
 
+  /** Number of line segments encoded in `mesh` (`0` for triangle-only meshes, ADR-0116). */
+  public getMeshLineCount(id: string): number {
+    return this.meshLineCounts.get(id) ?? 0;
+  }
+
+  /** Lazily build & cache a deduplicated `lines` wireframe handle for `handle` (ADR-0116). */
+  public getWireframeMesh(handle: MeshHandle): MeshHandle {
+    const cached = this.wireframeHandles.get(handle.id);
+    if (cached) return cached;
+    const source = this.meshSources.get(handle.id);
+    if (!source) return handle;
+    if (source.primitives.every((p) => p.triangleCount === 0)) {
+      this.wireframeHandles.set(handle.id, handle);
+      return handle;
+    }
+    const wireMesh = createWireframeMesh(source, `${source.id}__wireframe`);
+    const wireHandle = this.uploadMesh(wireMesh, false);
+    this.wireframeHandles.set(handle.id, wireHandle);
+    return wireHandle;
+  }
+
   public destroyMesh(id: string): void {
+    const wire = this.wireframeHandles.get(id);
+    this.wireframeHandles.delete(id);
+    if (wire && wire.id !== id) this.destroyMesh(wire.id);
     const handle = this.meshHandles.get(id);
     if (!handle) return;
     this.backend.destroyMesh(handle);
     this.meshHandles.delete(id);
     this.meshDescriptors.delete(id);
+    this.meshSources.delete(id);
+    this.meshLocalBounds.delete(id);
+    this.meshBvhCache.delete(id);
+    this.meshLineCounts.delete(id);
     this.stats.gpuMeshes = this.meshHandles.size;
     this.recomputeMemoryStats();
   }
@@ -200,6 +284,38 @@ export class RendererResourceTracker {
     this.cubemapDescriptors.delete(id);
   }
 
+  public uploadTexture3D(desc: Texture3DDesc): Texture3DHandle {
+    const existing = this.texture3dHandles.get(desc.id);
+    if (existing) return existing;
+    if (!this.backend.createTexture3D)
+      throw new Error(`Backend "${this.backend.backendId}" lacks 3D textures.`);
+    const handle = this.backend.createTexture3D(desc);
+    this.texture3dDescriptors.set(desc.id, cloneTexture3DDesc(desc));
+    this.texture3dHandles.set(desc.id, handle);
+    return handle;
+  }
+  public getTexture3DHandle(id: string): Texture3DHandle | undefined {
+    return this.texture3dHandles.get(id);
+  }
+  public updateTexture3D(id: string, data: Uint8Array): boolean {
+    const handle = this.texture3dHandles.get(id);
+    const desc = this.texture3dDescriptors.get(id);
+    if (!handle || !desc || this.backend.isContextLost || !this.backend.updateTexture3D)
+      return false;
+    if (data.byteLength !== texture3DByteLength(desc)) return false;
+    this.backend.updateTexture3D(handle, data);
+    if (desc.data) desc.data.set(data);
+    else this.texture3dDescriptors.set(id, { ...desc, data: new Uint8Array(data) });
+    return true;
+  }
+  public destroyTexture3D(id: string): void {
+    const handle = this.texture3dHandles.get(id);
+    if (!handle) return;
+    this.backend.destroyTexture3D?.(handle);
+    this.texture3dHandles.delete(id);
+    this.texture3dDescriptors.delete(id);
+  }
+
   public createFramebuffer(desc: FramebufferDesc): FramebufferHandle {
     const existing = this.framebufferHandles.get(desc.id);
     if (existing) return existing;
@@ -223,6 +339,10 @@ export class RendererResourceTracker {
 
   public ensureShadowMap(resolution: number): ShadowMapHandle {
     return this.managed.ensureShadowMap(resolution);
+  }
+
+  public ensureLocalShadowMap(resolution: number): ShadowMapHandle {
+    return this.managed.ensureLocalShadowMap(resolution);
   }
 
   public ensureSceneTarget(
@@ -265,6 +385,11 @@ export class RendererResourceTracker {
         this.cubemapHandles.set(id, this.backend.createCubemap(desc));
       }
     }
+    if (this.backend.createTexture3D) {
+      for (const [id, desc] of this.texture3dDescriptors.entries()) {
+        this.texture3dHandles.set(id, this.backend.createTexture3D(desc));
+      }
+    }
     for (const [id, desc] of this.framebufferDescriptors.entries()) {
       this.framebufferHandles.set(id, this.backend.createFramebuffer(desc));
     }
@@ -276,14 +401,20 @@ export class RendererResourceTracker {
     for (const handle of this.meshHandles.values()) this.backend.destroyMesh(handle);
     for (const handle of this.textureHandles.values()) this.backend.destroyTexture(handle);
     for (const handle of this.cubemapHandles.values()) this.backend.destroyCubemap?.(handle);
+    for (const handle of this.texture3dHandles.values()) this.backend.destroyTexture3D?.(handle);
     for (const handle of this.framebufferHandles.values()) this.backend.destroyFramebuffer(handle);
 
     this.meshHandles.clear();
     this.meshDescriptors.clear();
+    this.meshSources.clear();
+    this.meshLocalBounds.clear();
+    this.meshBvhCache.clear();
     this.textureHandles.clear();
     this.textureDescriptors.clear();
     this.cubemapHandles.clear();
     this.cubemapDescriptors.clear();
+    this.texture3dHandles.clear();
+    this.texture3dDescriptors.clear();
     this.framebufferHandles.clear();
     this.framebufferDescriptors.clear();
     this.stats.gpuMeshes = 0;

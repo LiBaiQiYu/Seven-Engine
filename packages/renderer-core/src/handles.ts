@@ -6,8 +6,12 @@ import {
   packSkinningBuffer,
 } from '@ure/geometry';
 
-/** Maximum joint matrices uploaded per skinned GPU draw (safe under WebGL2 256-vec4 vertex uniform minimum). */
-export const MAX_GPU_SKIN_JOINTS = 48;
+/**
+ * Maximum joint matrices uploaded per skinned GPU draw. 128 joints = 8 KiB palette:
+ * WebGPU uses a uniform buffer; WebGL2 binds a `std140` UBO (ADR-0108) so the limit is not
+ * bounded by the 256-vec4 plain uniform minimum on mobile GLES hardware.
+ */
+export const MAX_GPU_SKIN_JOINTS = 128;
 
 /**
  * Backend-agnostic opaque GPU handles and upload descriptors (URE-TD-001 §9.1, §20.1).
@@ -55,7 +59,29 @@ export interface ShadowMapHandle {
   readonly [SHADOW_MAP_HANDLE_BRAND]?: true;
 }
 
-export type ToneMappingMode = 'none' | 'reinhard' | 'aces';
+import type { ToneMappingMode } from './post-grade';
+
+export type { ToneMappingMode };
+
+/** Optional live secondary-scene overlay / drafting-sheet reveal input (ADR-0111). */
+export interface PostProcessOverlayInput {
+  /** Offscreen RGBA target holding live secondary-scene geometry (transparent background). */
+  readonly target: FramebufferHandle;
+  /** Reveal blend `0..1`: `0` = full overlay/drawing sheet, `1` = full graded color scene. */
+  readonly reveal: number;
+  /** Render a procedural 5/25/50 CSS-px millimetre grid sheet beneath overlay alpha. */
+  readonly paperGrid?: boolean | undefined;
+  /** CSS-pixel DPR scale for crisp 1-CSS-px grid lines (default `1`). */
+  readonly gridDpr?: number | undefined;
+  /** Sheet color `[r, g, b]` in sRGB [0, 1] when `paperGrid` is true. */
+  readonly paperColor?: readonly [number, number, number] | undefined;
+  /** Grid line color `[r, g, b]` in sRGB [0, 1] when `paperGrid` is true. */
+  readonly gridColor?: readonly [number, number, number] | undefined;
+  /** Optional ink color `[r, g, b]` replacing overlay RGB via `overlay.a * inkOpacity`. */
+  readonly inkColor?: readonly [number, number, number] | undefined;
+  /** Ink opacity multiplier `[0, 1]` when tinting with `inkColor` (default `0.85`). */
+  readonly inkOpacity?: number | undefined;
+}
 
 export interface PostProcessConfig {
   enabled: boolean;
@@ -69,6 +95,12 @@ export interface PostProcessConfig {
   bloomThreshold: number;
   bloomIntensity: number;
   bloomRadius: number;
+  /** Number of bloom pyramid resolution levels `1..5` (default `1`; `>1` enables multi-scale bloom, ADR-0128). */
+  bloomLevels?: number | undefined;
+  /** Camera motion blur shutter strength `[0, 1]` (default `0` disabled, ADR-0129). */
+  motionBlur?: number | undefined;
+  /** Number of depth-reprojected motion blur samples `2..16` (default `8`, ADR-0129). */
+  motionBlurSamples?: number | undefined;
   fxaaEnabled: boolean;
   /** Radial lens chromatic aberration intensity `[0, 1]` (default `0`, ADR-0021). */
   chromaticAberration?: number | undefined;
@@ -82,12 +114,24 @@ export interface PostProcessConfig {
   temperature?: number | undefined;
   /** Color grading green/magenta tint shift `[-1, +1]` (default `0`). */
   tint?: number | undefined;
+  /** Linear RGB white-balance multiplier (default `[1, 1, 1]`, ADR-0122). */
+  whiteBalance?: readonly [number, number, number] | undefined;
+  /** Post-tonemap shadow lift offset (default `[0, 0, 0]`, ADR-0122). */
+  lift?: readonly [number, number, number] | undefined;
+  /** Post-tonemap midtone gamma multiplier (default `[1, 1, 1]`, `>1` brightens, ADR-0122). */
+  gradeGamma?: readonly [number, number, number] | undefined;
+  /** Post-tonemap highlight gain multiplier (default `[1, 1, 1]`, ADR-0122). */
+  gain?: readonly [number, number, number] | undefined;
   /** Optical Depth of Field (Bokeh gather in linear HDR space, default `false`, ADR-0021). */
   dofEnabled?: boolean | undefined;
   /** DOF focal plane distance from camera in world meters (default `10`). */
   dofFocusDistance?: number | undefined;
   /** DOF crisp in-focus depth band width in meters (default `4.5`). */
   dofFocusRange?: number | undefined;
+  /** Physical thin-lens aperture f-stop (e.g. `1.4`..`22`; overrides `dofFocusRange`, ADR-0122). */
+  dofAperture?: number | undefined;
+  /** Physical thin-lens focal length in millimetres (default `50` when `dofAperture` set, ADR-0122). */
+  dofFocalLengthMm?: number | undefined;
   /** Maximum bokeh blur radius in pixels `[1, 14]` (default `6`). */
   dofMaxBlur?: number | undefined;
   /** Primary 3D Color Grading LUT (packed `size² × size` 2D strip, ADR-0026). */
@@ -160,6 +204,14 @@ export interface InstancedBillboardBatch {
    * linearly onto the main target (75% less pixel fill-rate for wide glow/corona/fog batches, ADR-0097).
    */
   readonly halfRes?: boolean | undefined;
+  /** Expand sub-pixel particles into energy-conserving lens bokeh discs matching DOF CoC (ADR-0121). */
+  readonly bokeh?: boolean | undefined;
+  /** Minimum sharp diameter in physical pixels when `bokeh` is enabled (default `1.5`). */
+  readonly bokehMinPixels?: number | undefined;
+  /** Write depth values for solid/cutout billboards so post-process DOF blurs them by real distance (ADR-0121). */
+  readonly depthWrite?: boolean | undefined;
+  /** Optional alpha-test cutoff threshold `[0, 1]` discarding transparent texels (useful with `depthWrite`). */
+  readonly alphaCutoff?: number | undefined;
 }
 
 /** Camera-facing continuous HDR ribbon strip batch for lightning arcs, fire trails & slashes (ADR-0024). */

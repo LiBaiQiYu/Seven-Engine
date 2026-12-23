@@ -7,6 +7,8 @@ import type {
   GpuMeshDesc,
   MeshHandle,
   ShadowMapHandle,
+  Texture3DDesc,
+  Texture3DHandle,
   TextureDesc,
   TextureHandle,
 } from '@ure/renderer-core';
@@ -23,6 +25,7 @@ import { Mipmaps } from './mipmaps';
 import { uploadMeshBuffers, type WebGpuMeshRecord } from './mesh-upload';
 import { MeshCubemap } from './mesh-cubemap';
 import { MeshTexture } from './mesh-texture';
+import { MeshTexture3D } from './texture3d';
 export interface WebGpuFramebufferRecord {
   readonly id: string;
   readonly width: number;
@@ -59,6 +62,7 @@ export class WebGpuResourceStore {
   private mipmapsSrgb: Mipmaps | null = null;
   public readonly meshes = new Map<string, WebGpuMeshRecord>();
   public readonly textures = new Map<string, MeshTexture>();
+  public readonly textures3d = new Map<string, MeshTexture3D>();
   public readonly cubemaps = new Map<string, MeshCubemap>();
   public readonly framebuffers = new Map<string, WebGpuFramebufferRecord>();
   public readonly shadowMaps = new Map<
@@ -156,6 +160,25 @@ export class WebGpuResourceStore {
     this.cubemaps.get(handle.id)?.texture.destroy();
     this.cubemaps.delete(handle.id);
   }
+  public createTexture3D(device: GpuDeviceLike, desc: Texture3DDesc): Texture3DHandle {
+    const tex = new MeshTexture3D(device, desc);
+    this.textures3d.get(desc.id)?.texture.destroy();
+    this.textures3d.set(desc.id, tex);
+    return {
+      id: desc.id,
+      width: tex.width,
+      height: tex.height,
+      depth: tex.depth,
+      format: tex.format,
+    };
+  }
+  public updateTexture3D(device: GpuDeviceLike, h: Texture3DHandle, data: Uint8Array): void {
+    this.textures3d.get(h.id)?.upload(device, data);
+  }
+  public destroyTexture3D(h: Texture3DHandle): void {
+    this.textures3d.get(h.id)?.texture.destroy();
+    this.textures3d.delete(h.id);
+  }
 
   public ensureBackbufferDepth(device: GpuDeviceLike, w: number, h: number): GpuTextureLike {
     if (this.depthTarget && this.depthTarget.width === w && this.depthTarget.height === h) {
@@ -190,7 +213,10 @@ export class WebGpuResourceStore {
       label: `${desc.id}:color`,
       size: { width: w, height: h },
       format: 'rgba16float',
-      usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.TEXTURE_BINDING,
+      usage:
+        GPU_TEXTURE_USAGE.RENDER_ATTACHMENT |
+        GPU_TEXTURE_USAGE.TEXTURE_BINDING |
+        GPU_TEXTURE_USAGE.COPY_SRC,
     });
     let depthTexture: GpuTextureLike | null = null;
     let surfaceTexture: GpuTextureLike | null = null;
@@ -344,6 +370,7 @@ export class WebGpuResourceStore {
   public disposeAll(): void {
     for (const id of this.meshes.keys()) this.releaseMesh(id);
     for (const rec of this.textures.values()) rec.texture.destroy();
+    for (const t3 of this.textures3d.values()) t3.texture.destroy();
     for (const cube of this.cubemaps.values()) cube.texture.destroy();
     for (const fb of this.framebuffers.values()) {
       fb.colorTexture.destroy();
@@ -366,6 +393,7 @@ export class WebGpuResourceStore {
     this.mipmapsSrgb = null;
     this.meshes.clear();
     this.textures.clear();
+    this.textures3d.clear();
     this.cubemaps.clear();
     this.framebuffers.clear();
     this.shadowMaps.clear();

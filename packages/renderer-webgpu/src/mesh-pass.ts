@@ -1,6 +1,8 @@
 import { GrassPass } from './grass-pass';
 import { DecalPass } from './decal-pass';
-import { packFoliageWind, WIND_FLOATS } from './foliage-wind';
+import { packFeatherUniforms, packClippingPlanes } from '@ure/renderer-core';
+import { packFoliageWind } from './foliage-wind';
+import { packShaderExtUniforms } from './shader-ext-wgsl';
 import { WaterPass } from './water-pass';
 import type { VertexStreams } from './vertex-streams';
 import type {
@@ -17,43 +19,43 @@ import {
   type GpuTextureViewLike,
   type GpuTextureLike,
   type GpuDeviceLike,
-  type GpuBufferLike,
   type GpuShaderModuleLike,
   type GpuRenderPassEncoderLike,
 } from './gpu-types';
-import { MeshPipelines, type Pipeline } from './mesh-pipeline';
-import { type MeshCubemap, buildMeshBindGroupEntries, createFallbackCubemap } from './mesh-cubemap';
+import { MeshPipelines } from './mesh-pipeline';
+import {
+  type MeshCubemap,
+  type MeshPassSlot,
+  buildMeshBindGroupEntries,
+  createFallbackCubemap,
+  meshSlotMatches,
+} from './mesh-cubemap';
 import { MeshTexture } from './mesh-texture';
+import { type MeshTexture3D, createFallbackTexture3D } from './texture3d';
 import { packMeshPassUniforms } from './mesh-pass-pack';
-import { FULL_MESH_FLOATS } from './mesh-uniforms';
+import {
+  CLIP_FULL_MESH_FLOATS,
+  CLIP_OFFSET_FLOATS,
+  EXT_FULL_MESH_FLOATS,
+  EXT_OFFSET_FLOATS,
+  FEATHER_OFFSET_FLOATS,
+  FULL_MESH_FLOATS,
+  WIND_OFFSET_FLOATS,
+} from './mesh-uniforms';
 import { ForwardLights } from './forward-lights';
 import type { WebGpuResourceStore } from './webgpu-resources';
 
-interface Slot {
-  height: MeshTexture | null;
-  probes: GpuTextureViewLike | null;
-  scene: GpuTextureViewLike | null;
-  shadow: GpuTextureViewLike;
-  buffer: GpuBufferLike;
-  pipeline: Pipeline;
-  group: object;
-  normal: MeshTexture | null;
-  base: MeshTexture;
-  mr: MeshTexture;
-  ao: MeshTexture;
-  emission: MeshTexture;
-  overlay: MeshTexture | null;
-  envCube: MeshCubemap | null;
-  brdf: MeshTexture | null;
-}
-
 export class MeshPass {
-  private readonly pipelines: MeshPipelines;
-  private readonly slots: Slot[] = [];
-  private readonly withWind = new Float32Array(FULL_MESH_FLOATS);
-  private readonly scratch = this.withWind.subarray(0, -WIND_FLOATS);
+  public readonly pipelines: MeshPipelines;
+  private readonly slots: MeshPassSlot[] = [];
+  private readonly withWind = new Float32Array(CLIP_FULL_MESH_FLOATS);
+  private readonly zeroClipMeta = new Float32Array(4);
+  private readonly windScratch = this.withWind.subarray(WIND_OFFSET_FLOATS, FEATHER_OFFSET_FLOATS);
+  private readonly scratch = this.withWind.subarray(0, WIND_OFFSET_FLOATS);
+  private readonly legacyWithWind = this.withWind.subarray(0, FEATHER_OFFSET_FLOATS);
   private fallback: MeshTexture | null = null;
   private fallbackCube: MeshCubemap | null = null;
+  private fallbackTex3d: MeshTexture3D | null = null;
   private readonly lights: ForwardLights;
   private readonly depthSampler: object;
   private readonly sceneSampler: object;
@@ -131,7 +133,8 @@ export class MeshPass {
     cmd: DrawInstancedGrassCommand | DrawPrimitiveCommand | DrawInstancedMeshCommand,
   ) {
     if (!this.lightsReady) {
-      this.lights.upload(cmd);
+      const ls = 'localShadows' in cmd ? cmd.localShadows : null;
+      this.lights.upload(cmd, ls);
       this.lightsReady = true;
     }
   }
@@ -194,14 +197,28 @@ export class MeshPass {
     const hasInstEmissive = Boolean(
       batch && batch.emissiveData && batch.emissiveData.length >= batch.instanceCount * 4,
     );
+    const vatTex =
+      batch?.vatTexture &&
+      batch.animData &&
+      batch.animData.length >= batch.instanceCount * 4 &&
+      primitive.skinBuffer
+        ? (this.store.textures.get(batch.vatTexture.id) ?? null)
+        : null;
     const skin = pose && pose.length >= 16 ? primitive.skinBuffer : null;
-    const layout = batch
-      ? hasInstEmissive
-        ? primitive.layout.instancedEmissive
-        : primitive.layout.instanced
-      : skin
-        ? primitive.layout.skinned
-        : primitive.layout.static;
+    const featherMaterial = !batch && m.shadingModel === 'feather';
+    const layout = featherMaterial
+      ? skin
+        ? primitive.layout.featherSkinned
+        : primitive.layout.feather
+      : vatTex
+        ? primitive.layout.instancedVat
+        : batch
+          ? hasInstEmissive
+            ? primitive.layout.instancedEmissive
+            : primitive.layout.instanced
+          : skin
+            ? primitive.layout.skinned
+            : primitive.layout.static;
     const distortion = !('batch' in command) && m.isDistortion;
     const lens =
       !('batch' in command) && m.isRefractive && !('depthOnly' in command && command.depthOnly);
@@ -225,7 +242,9 @@ export class MeshPass {
       m.normalTexture
         ? (this.store.textures.get(m.normalTexture.id) ?? null)
         : null;
-    const foliage = packFoliageWind(this.withWind, command.environment.wind, m.foliageWind);
+    const foliage =
+      !featherMaterial &&
+      packFoliageWind(this.windScratch, command.environment.wind, m.foliageWind);
     const pipeline = this.pipelines.resolve(
       layout,
       this.format,
@@ -239,11 +258,13 @@ export class MeshPass {
       this.mrt,
       foliage,
       this.samples,
+      m.shaderExtension,
     );
     const optical = lens || distortion;
     const base = this.texture(distortion ? null : m.baseColorTexture),
       mr = optical ? base : this.texture(terrain ? terrain.weightMap : m.metallicRoughnessTexture),
       ao = optical ? base : this.texture(terrain ? terrain.albedoAtlas : m.occlusionTexture),
+      alpha = optical ? base : this.texture(m.alphaMap),
       emission = optical
         ? base
         : this.texture(terrain ? terrain.normalHeightAtlas : m.emissiveTexture);
@@ -257,6 +278,11 @@ export class MeshPass {
         ? this.store.shadowMaps.get(command.shadowMap.id)
         : undefined;
     const shadow = optical ? (sceneDepth ?? this.dummyView) : (map?.view ?? this.dummyView);
+    const lsMap =
+      !optical && !('batch' in command) && command.localShadowMap && m.receiveShadow
+        ? this.store.shadowMaps.get(command.localShadowMap.id)
+        : undefined;
+    const localShadow = lsMap?.view ?? this.dummyView;
     const ov = command.environment.worldOverlay;
     const overlay =
       (!distortion && ov.enabled && ov.texture && this.store.textures.get(ov.texture.id)) || null;
@@ -277,23 +303,32 @@ export class MeshPass {
     const brdf = !optical
       ? ((amb.brdfLut ? this.store.textures.get(amb.brdfLut.id) : null) ?? base)
       : null;
+    const voxHandle = !optical ? (command.environment.iblShadows?.voxelTexture ?? null) : null;
+    const voxelTex = !optical
+      ? ((voxHandle ? this.store.textures3d.get(voxHandle.id) : null) ??
+        (this.fallbackTex3d ??= createFallbackTexture3D(this.device)))
+      : null;
     let slot = this.slots[this.cursor];
-    if (
-      !slot ||
-      slot.pipeline !== pipeline ||
-      slot.probes !== probes ||
-      slot.height !== height ||
-      slot.scene !== scene ||
-      slot.shadow !== shadow ||
-      slot.normal !== normal ||
-      slot.base !== base ||
-      slot.mr !== mr ||
-      slot.ao !== ao ||
-      slot.overlay !== overlay ||
-      slot.emission !== emission ||
-      slot.envCube !== envCube ||
-      slot.brdf !== brdf
-    ) {
+    const key = {
+      pipeline,
+      probes,
+      height,
+      scene,
+      shadow,
+      localShadow,
+      normal,
+      base,
+      mr,
+      ao,
+      overlay,
+      emission,
+      alpha,
+      envCube,
+      brdf,
+      voxelTex,
+    };
+    if (!slot || !meshSlotMatches(slot, key)) {
+      const boundVoxel = voxelTex ?? (this.fallbackTex3d ??= createFallbackTexture3D(this.device));
       const buffer =
         slot?.buffer ??
         this.device.createBuffer({
@@ -308,14 +343,17 @@ export class MeshPass {
           distortion,
           lens,
           terrain: Boolean(terrain),
+          feather: featherMaterial,
           depthSampler: this.depthSampler,
           sceneSampler: this.sceneSampler,
           scene,
           shadow,
+          localShadow,
           base,
           mr,
           ao,
           emission,
+          alpha,
           normal,
           overlay,
           height,
@@ -323,25 +361,10 @@ export class MeshPass {
           lightsBuffer: this.lights.buffer,
           cube: boundCube,
           brdfView: (brdf ?? base).view,
+          voxelTex: boundVoxel,
         }),
       });
-      slot = {
-        probes,
-        height,
-        buffer,
-        pipeline,
-        group,
-        scene,
-        shadow,
-        normal,
-        base,
-        mr,
-        ao,
-        emission,
-        overlay,
-        envCube,
-        brdf,
-      };
+      slot = { ...key, buffer, group, hasClip: false };
       this.slots[this.cursor] = slot;
     }
     this.cursor++;
@@ -363,27 +386,58 @@ export class MeshPass {
       emission,
       fallback: this.fallback,
     });
-    if (foliage)
-      this.device.queue.writeBuffer(slot.buffer, 0, this.withWind, 0, this.withWind.length);
-    else this.device.queue.writeBuffer(slot.buffer, 0, this.scratch, 0, count);
+    const hasClip = Boolean(m.clippingPlanes && m.clippingPlanes.length > 0);
+    if (!hasClip && slot.hasClip) {
+      this.device.queue.writeBuffer(slot.buffer, CLIP_OFFSET_FLOATS * 4, this.zeroClipMeta, 0, 4);
+      slot.hasClip = false;
+    }
+    if (hasClip || m.shaderExtension || (featherMaterial && m.feather)) {
+      if (!foliage) {
+        for (let i = WIND_OFFSET_FLOATS; i < FEATHER_OFFSET_FLOATS; i++) this.withWind[i] = 0;
+      }
+      if (featherMaterial && m.feather) {
+        packFeatherUniforms(this.withWind, FEATHER_OFFSET_FLOATS, m.feather);
+      }
+      if (hasClip || m.shaderExtension) {
+        packShaderExtUniforms(this.withWind, EXT_OFFSET_FLOATS, m.shaderExtension);
+      }
+      if (hasClip) {
+        packClippingPlanes(this.withWind, CLIP_OFFSET_FLOATS, m.clippingPlanes);
+        slot.hasClip = true;
+      }
+      const uploadLen = hasClip
+        ? CLIP_FULL_MESH_FLOATS
+        : m.shaderExtension
+          ? EXT_FULL_MESH_FLOATS
+          : FULL_MESH_FLOATS;
+      this.device.queue.writeBuffer(slot.buffer, 0, this.withWind, 0, uploadLen);
+    } else if (foliage) {
+      this.device.queue.writeBuffer(slot.buffer, 0, this.legacyWithWind, 0, FEATHER_OFFSET_FLOATS);
+    } else {
+      this.device.queue.writeBuffer(slot.buffer, 0, this.scratch, 0, count);
+    }
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, slot.group);
-    if (batch) this.streams.bindInstances(pass, batch, hasInstEmissive);
+    if (vatTex && batch && primitive.skinBuffer) {
+      this.streams.bindVatInstances(pass, pipeline, batch, primitive.skinBuffer, vatTex.view);
+    } else if (batch) this.streams.bindInstances(pass, batch, hasInstEmissive);
     else if (skin && pose) this.streams.bindSkin(pass, pipeline, skin, pose);
     return this.store.drawPrimitive(
       pass,
       mesh.id,
       primitiveIndex,
       batch?.instanceCount ?? 1,
-      hasInstEmissive ? 3 : batch || skin ? 2 : 1,
+      vatTex ? 4 : hasInstEmissive ? 3 : batch || skin ? 2 : 1,
     );
   }
   public dispose() {
     for (const slot of this.slots) slot.buffer.destroy();
     this.slots.length = 0;
+    this.pipelines.clearExtensions();
     for (const sub of [this.lights, this.grass, this.decals, this.water]) sub?.dispose();
     this.dummy.destroy();
     this.fallback?.texture.destroy();
     this.fallbackCube?.texture.destroy();
+    this.fallbackTex3d?.texture.destroy();
   }
 }

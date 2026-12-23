@@ -5,7 +5,7 @@ import {
   createModuleToken,
 } from '@ure/core';
 import type { Mesh } from '@ure/geometry';
-import { Matrix3 } from '@ure/math';
+import { Matrix3, type Ray } from '@ure/math';
 import type {
   CubemapDesc,
   CubemapHandle,
@@ -20,6 +20,9 @@ import type {
 } from './handles';
 import { type RenderEnvironment, createDefaultEnvironment } from './lighting';
 import type { ClearOptions } from './pipeline-state';
+import type { FrameCaptureOptions, FrameCaptureResult } from './capture-types';
+import type { PrewarmResult } from './prewarm-types';
+import { type PrewarmSceneInput, runRendererPrewarm } from './prewarm';
 import { createBevelNormalMapDesc, createCheckerTextureDesc } from './procedural-textures';
 import {
   type FrameRenderStats,
@@ -39,10 +42,13 @@ import {
 import { DebugRenderPass, PostProcessRenderPass } from './postprocess-pass';
 import type { DecalDesc } from './decal';
 import type { InstancedMeshBatch } from './instanced-mesh';
+import type { SurfaceStrandBatch } from './surface-strands';
 import type { GrassBatch } from './wind-grass';
+import { SceneCuller } from './bounds-culling';
+import { ScenePicker, type ScenePickHit, type ScenePickInput } from './picking';
 import { DecalRenderPass } from './decal-pass';
 import { DistortionRenderPass } from './distortion-pass';
-import { FrameCameraShadowPrep } from './frame-camera-prep';
+import { FrameCameraShadowPrep, frameNowMs as nowMs } from './frame-camera-prep';
 import { RefractionRenderPass } from './refraction-pass';
 import { RenderGraph, type RenderGraphValidationResult } from './render-graph';
 import { RenderQueue, type RenderSubmissionItem } from './render-queue';
@@ -53,18 +59,11 @@ import {
   computeColorPyramidMaxMip,
   planFrameScreenSpaceTargets,
 } from './screen-space-data';
+import type { Texture3DDesc, Texture3DHandle } from './texture3d-types';
 import type { TransientPoolStats, TransientTargetSpec } from './transient-target-pool';
 import { WaterRenderPass } from './water-pass';
 
-function nowMs(): number {
-  const perf = (globalThis as { performance?: { now?: () => number } }).performance;
-  return perf && typeof perf.now === 'function' ? perf.now() : Date.now();
-}
-
-/**
- * Forward Renderer supporting M2 PBR materials, directional shadow maps with PCF,
- * dynamic point lights, and extensible Post Process Pass (URE-TD-001 §9, ADR-0006).
- */
+/** Forward Renderer supporting PBR, shadows, lights, and post-processing (ADR-0006). */
 export class ForwardRenderer {
   public readonly backend: IRenderBackend;
   public environment: RenderEnvironment;
@@ -76,6 +75,10 @@ export class ForwardRenderer {
   private readonly framePrep = new FrameCameraShadowPrep();
   private readonly _stats: FrameRenderStats = createEmptyFrameStats();
   private readonly resources: RendererResourceTracker;
+  private readonly culler = new SceneCuller();
+  private readonly picker = new ScenePicker((meshId, primitiveIndex) =>
+    this.resources.getMeshPrimitiveBVH(meshId, primitiveIndex),
+  );
 
   private readonly unsubLost: () => void;
   private readonly unsubRestored: () => void;
@@ -111,42 +114,47 @@ export class ForwardRenderer {
   public get stats(): Readonly<FrameRenderStats> {
     return this._stats;
   }
-
   public get isDisposed(): boolean {
     return this.disposed;
   }
-
-  /** Adapt shadows, post-process, refraction pyramid, SSR, and volumetric steps to `QualityProfile`. */
   public applyQualityProfile(profile: QualityProfile): void {
     applyQualityProfileToEnvironment(this.environment, profile);
   }
-
   public addPass(pass: RenderPass): this {
     this.renderGraph.registerPass(pass);
     this._stats.passTimings = this.renderGraph.getProfileEntries();
     return this;
   }
-
+  public insertPassBefore(targetName: string, pass: RenderPass): this {
+    this.renderGraph.insertPassBefore(targetName, pass);
+    this._stats.passTimings = this.renderGraph.getProfileEntries();
+    return this;
+  }
+  public insertPassAfter(targetName: string, pass: RenderPass): this {
+    this.renderGraph.insertPassAfter(targetName, pass);
+    this._stats.passTimings = this.renderGraph.getProfileEntries();
+    return this;
+  }
+  public removePass(name: string): boolean {
+    const r = this.renderGraph.removePass(name);
+    if (r) this._stats.passTimings = this.renderGraph.getProfileEntries();
+    return r;
+  }
   public getPass(name: string): RenderPass | undefined {
     return this.renderGraph.getPass(name);
   }
-
   public getPasses(): readonly RenderPass[] {
     return this.renderGraph.getPasses();
   }
-
   public getRenderGraphValidation(): RenderGraphValidationResult {
     return this.renderGraph.getValidation();
   }
-
   public acquireTransientTarget(spec: TransientTargetSpec): FramebufferHandle {
     return this.resources.acquireTransientTarget(spec);
   }
-
   public releaseTransientTarget(handle: FramebufferHandle): void {
     this.resources.releaseTransientTarget(handle);
   }
-
   public getTransientPoolStats(): TransientPoolStats {
     return this.resources.getTransientPoolStats();
   }
@@ -156,9 +164,7 @@ export class ForwardRenderer {
     return this.resources.uploadMesh(mesh, dynamic);
   }
 
-  /** Upload a nonempty prefix and retain it for recovery. Input may be reused on return.
-   * Use dynamic upload for mutable geometry. Static source arrays must stay immutable.
-   */
+  /** Upload a nonempty prefix and retain it for recovery (use dynamic upload for mutable geometry). */
   public updateMeshVertices(id: string, primitiveIndex: number, vertexData: Float32Array): boolean {
     return this.resources.updateMeshVertices(id, primitiveIndex, vertexData);
   }
@@ -166,57 +172,61 @@ export class ForwardRenderer {
   public getMeshHandle(id: string): MeshHandle | undefined {
     return this.resources.getMeshHandle(id);
   }
-
+  public pick(input: ScenePickInput, worldRay: Ray, out?: ScenePickHit): ScenePickHit | null {
+    return this.disposed || this.backend.isContextLost
+      ? null
+      : this.picker.pick(input, worldRay, out);
+  }
   public destroyMesh(id: string): void {
     this.resources.destroyMesh(id);
   }
-
   public uploadTexture(desc: TextureDesc): TextureHandle {
     if (this.disposed) throw new LifecycleStateError('Renderer is disposed.');
     return this.resources.uploadTexture(desc);
   }
-
   public getTextureHandle(id: string): TextureHandle | undefined {
     return this.resources.getTextureHandle(id);
   }
-
   public updateTexture(id: string, data: Uint8Array): boolean {
     return this.resources.updateTexture(id, data);
   }
-
   public destroyTexture(id: string): void {
     this.resources.destroyTexture(id);
   }
-
   public uploadCubemap(desc: CubemapDesc): CubemapHandle {
     if (this.disposed) throw new LifecycleStateError('Renderer is disposed.');
     return this.resources.uploadCubemap(desc);
   }
-
   public getCubemapHandle(id: string): CubemapHandle | undefined {
     return this.resources.getCubemapHandle(id);
   }
-
   public destroyCubemap(id: string): void {
     this.resources.destroyCubemap(id);
+  }
+  public uploadTexture3D(desc: Texture3DDesc): Texture3DHandle {
+    if (this.disposed) throw new LifecycleStateError('Renderer is disposed.');
+    return this.resources.uploadTexture3D(desc);
+  }
+  public getTexture3DHandle(id: string): Texture3DHandle | undefined {
+    return this.resources.getTexture3DHandle(id);
+  }
+  public updateTexture3D(id: string, data: Uint8Array): boolean {
+    return this.resources.updateTexture3D(id, data);
+  }
+  public destroyTexture3D(id: string): void {
+    this.resources.destroyTexture3D(id);
   }
 
   public createCheckerTexture(
     id: string,
-    size: number = 64,
-    squares: number = 8,
+    size = 64,
+    squares = 8,
     colorA?: readonly [number, number, number, number],
     colorB?: readonly [number, number, number, number],
   ): TextureHandle {
     return this.uploadTexture(createCheckerTextureDesc(id, size, squares, colorA, colorB));
   }
-
-  public createNormalMapTexture(
-    id: string,
-    size: number = 128,
-    tiles: number = 4,
-    strength: number = 2.0,
-  ): TextureHandle {
+  public createNormalMapTexture(id: string, size = 128, tiles = 4, strength = 2.0): TextureHandle {
     return this.uploadTexture(createBevelNormalMapDesc(id, size, tiles, strength));
   }
 
@@ -227,6 +237,16 @@ export class ForwardRenderer {
 
   public destroyFramebuffer(id: string): void {
     this.resources.destroyFramebuffer(id);
+  }
+
+  /** Precompile pipelines ahead of first draw (async on WebGPU, ADR-0110). */
+  public prewarm(input?: PrewarmSceneInput): Promise<PrewarmResult> {
+    const passes = {
+      shadowEnabled: this.getPass('shadow')?.enabled ?? false,
+      postEnabled: this.getPass('postprocess')?.enabled ?? false,
+      skyEnabled: this.getPass('sky')?.enabled ?? false,
+    };
+    return runRendererPrewarm(this.backend, this.environment, passes, this.disposed, input);
   }
 
   public renderFrame(
@@ -241,6 +261,7 @@ export class ForwardRenderer {
     grassBatches: readonly GrassBatch[] = [],
     ribbonBatches: readonly RibbonBatch[] = [],
     instancedMeshBatches: readonly InstancedMeshBatch[] = [],
+    surfaceStrandBatches: readonly SurfaceStrandBatch[] = [],
   ): Readonly<FrameRenderStats> {
     const startMs = nowMs();
     resetPerFrameStats(this._stats);
@@ -252,44 +273,34 @@ export class ForwardRenderer {
 
     this.resources.beginFramePool();
     this.queue.clear();
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      if (item) this.queue.submit(item, camera, layerMask);
-    }
+    this.culler.submitSubmissions(this.queue, items, camera, layerMask, this.resources);
     this.queue.sort();
     this._stats.submittedObjects = this.queue.submittedCount;
-    this._stats.culledObjects = this.queue.culledCount;
+    this._stats.lodSelections = this.culler.lodSelections;
+    this._stats.culledObjects =
+      this.queue.culledCount + this.culler.cull(camera, instancedMeshBatches, this.resources);
 
-    const shadowPass = this.getPass('shadow');
-    const shadowsEnabled =
-      this.environment.shadows.enabled &&
-      Boolean(this.environment.sun.castShadow) &&
-      (shadowPass?.enabled ?? false);
-    const activeShadowMap = shadowsEnabled
-      ? this.resources.ensureShadowMap(this.environment.shadows.resolution)
-      : null;
-    const { csm: activeCsm, lightViewProjection: activeLightVP } = this.framePrep.resolveShadows(
+    const sh = this.framePrep.resolveAllShadows(
       camera,
       this.environment,
-      activeShadowMap !== null,
+      this.getPass('shadow')?.enabled ?? false,
       this.backend.clipDepth,
+      this.resources,
     );
-
-    const postPass = this.getPass('postprocess');
-    const postEnabled = this.environment.postProcess.enabled && (postPass?.enabled ?? false);
+    const postEnabled =
+      this.environment.postProcess.enabled && (this.getPass('postprocess')?.enabled ?? false);
     const needSurfaceMrt =
       this.environment.ssr.enabled ||
       this.environment.gtao.enabled ||
       Boolean(this.environment.shadows.contactShadowsEnabled) ||
       decals.length > 0;
     const sceneColorAttachments = needSurfaceMrt ? 2 : 1;
-    const sceneSampleCount: 1 | 4 = (this.environment.postProcess.msaaSamples ?? 1) >= 4 ? 4 : 1;
     const activeSceneTarget = postEnabled
       ? this.resources.ensureSceneTarget(
           viewport.physicalWidth,
           viewport.physicalHeight,
           sceneColorAttachments,
-          sceneSampleCount,
+          (this.environment.postProcess.msaaSamples ?? 1) >= 4 ? 4 : 1,
         )
       : null;
 
@@ -346,7 +357,6 @@ export class ForwardRenderer {
       this.environment,
       activeSceneTarget !== null,
     );
-
     const passCtx = {
       backend: this.backend,
       camera: resolvedCam.mainCamera,
@@ -354,14 +364,18 @@ export class ForwardRenderer {
       jitterNdcX: resolvedCam.jitterNdcX,
       jitterNdcY: resolvedCam.jitterNdcY,
       taaFrameIndex: resolvedCam.frameIndex,
+      previousViewProjectionMatrix: resolvedCam.previousViewProjectionMatrix,
+      hasPreviousCamera: resolvedCam.hasPreviousCamera,
       viewport,
       environment: this.environment,
       queue: this.queue,
       stats: this._stats,
       scratchNormalMatrix: this.scratchNormalMatrix,
-      shadowMap: activeShadowMap,
-      lightViewProjection: activeLightVP,
-      csm: activeCsm,
+      shadowMap: sh.shadowMap,
+      lightViewProjection: sh.lightViewProjection,
+      csm: sh.csm,
+      localShadowMap: sh.localShadowMap,
+      localShadows: sh.localShadows,
       sceneTarget: activeSceneTarget,
       sceneCopyTarget: activeSceneCopy,
       hasSceneDepthCopy: Boolean(activeSceneCopy && req.copyFullRes),
@@ -369,51 +383,39 @@ export class ForwardRenderer {
       waterRendered: false,
       distortionTarget: activeDistortionTarget,
       activeDistortion: null,
+      activeOverlay: null,
+      acquireTransientTarget: (spec: TransientTargetSpec) =>
+        this.resources.acquireTransientTarget(spec),
+      resolveWireframeMesh: (handle: MeshHandle) => this.resources.getWireframeMesh(handle),
+      getMeshLineCount: (id: string) => this.resources.getMeshLineCount(id),
       screenSpace: this.screenSpace,
       applyOutputEncodingInMainPass: activeSceneTarget === null,
       decals,
       billboardBatches,
       ribbonBatches,
       grassBatches,
-      instancedMeshBatches,
+      surfaceStrandBatches,
+      instancedMeshBatches: this.culler.visible,
       debugLines,
     };
 
-    const registeredPasses = this.renderGraph.getPasses();
-    for (let i = 0; i < registeredPasses.length; i++) {
-      const p = registeredPasses[i];
-      if (p && p.name === 'shadow') {
-        this.renderGraph.executePassAt(i, passCtx, activeShadowMap !== null);
-      }
-    }
-
+    this.renderGraph.executeShadowPasses(
+      passCtx,
+      sh.shadowMap !== null || sh.localShadows !== null,
+    );
     const clear: ClearOptions = clearOverride ?? {
       clearColor: true,
       clearDepth: true,
       color: this.environment.clearColor,
       depth: 1,
     };
-
     this.backend.bindFramebuffer(activeSceneTarget);
     this.backend.beginFrame(viewport, clear);
-
     const resolvedGpuTimings = this.backend.getGpuPassTimings?.() ?? null;
     this.renderGraph.applyGpuTimings(resolvedGpuTimings);
     this._stats.gpuTimingSupported = resolvedGpuTimings !== null;
     this._stats.gpuFrameTimeMs = this.backend.getLastGpuFrameTimeMs?.() ?? null;
-
-    for (let i = 0; i < registeredPasses.length; i++) {
-      const pass = registeredPasses[i];
-      if (!pass || pass.name === 'shadow' || pass.name === 'postprocess') continue;
-      this.renderGraph.executePassAt(i, passCtx, true);
-    }
-
-    for (let i = 0; i < registeredPasses.length; i++) {
-      const p = registeredPasses[i];
-      if (p && p.name === 'postprocess') {
-        this.renderGraph.executePassAt(i, passCtx, activeSceneTarget !== null);
-      }
-    }
+    this.renderGraph.executeMainAndPostPasses(passCtx, activeSceneTarget !== null);
 
     this._stats.renderTargetSwitches = this.backend.getRenderTargetSwitchCount?.() ?? 0;
     this.backend.endFrame();
@@ -423,11 +425,18 @@ export class ForwardRenderer {
     return this._stats;
   }
 
+  public captureFrame(options?: FrameCaptureOptions): Promise<FrameCaptureResult | null> {
+    if (this.disposed || this.backend.isContextLost || !this.backend.captureFrame) {
+      return Promise.resolve(null);
+    }
+    return this.backend.captureFrame(options);
+  }
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.unsubLost();
     this.unsubRestored();
+    this.culler.clear();
     this.resources.disposeAll();
   }
 }

@@ -8,10 +8,12 @@ import { WGSL_SURFACE, surfaceEntries } from './wgsl-surface';
 import { OVERLAY_FIELDS, wgslOverlay } from './world-overlay';
 import { WGSL_DISTORTION } from './wgsl-distortion';
 import { WGSL_LENS } from './wgsl-lens';
-import { WGSL_ENCODING, WGSL_FRAME } from './wgsl-common';
+import { WGSL_ENCODING, WGSL_FRAME, WGSL_PBR_HELPERS } from './wgsl-common';
 import { WGSL_TERRAIN } from './wgsl-terrain';
 import { WGSL_VERTEX_STREAMS } from './wgsl-vertex';
 import { WGSL_LIGHTING } from './wgsl-lighting';
+import { WGSL_CLIPPING } from './wgsl-clipping';
+import { WGSL_FEATHER } from './wgsl-feather';
 /** Direct GGX and analytic environment lighting matching ADR-0006. */
 export const WGSL_PBR_SHADER = /* wgsl */ `
 ${WGSL_VERTEX_STREAMS}
@@ -42,6 +44,16 @@ struct Uniforms {
   edgeColor:vec4f, dissolve:vec4f,
   hologram:vec4f, scanParams:vec4f,
   wind:FoliageWind,
+  fParams:vec4f,
+  fLiftA:vec4f,
+  fLiftB:vec4f,
+  fWing:vec4f,
+  fWingOut:vec4f,
+  fPivot:vec4f,
+  fSpan:vec4f,
+  fChord:vec4f,
+  fPal:array<mat3x3f,4>,
+  ext:array<vec4f,8>,clipMeta:vec4f,clipPlanes:array<vec4f,4>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var baseMap: texture_2d<f32>;
@@ -52,6 +64,8 @@ struct Uniforms {
 @group(0) @binding(6) var aoSampler: sampler;
 @group(0) @binding(7) var emissionMap: texture_2d<f32>;
 @group(0) @binding(8) var emissionSampler: sampler;
+@group(0) @binding(22) var alphaMap: texture_2d<f32>;
+@group(0) @binding(23) var alphaSampler: sampler;
 
 struct VertexOut {
   @builtin(position) clip: vec4f,
@@ -75,33 +89,38 @@ fn transformTangent(m:mat3x3f,t:vec4f)->vec4f{
   return vec4f(select(vec3f(0),normalize(raw),lenSq>1e-8),t.w*hand);
 }
 
+struct ExtVert{pos:vec3f,normal:vec3f}
+/*__URE_EXT_VS_HEADER__*/
+fn applyExtVertex(localPos:vec3f,localNormal:vec3f,worldPos:vec3f,uv:vec2f,model:mat4x4f)->ExtVert{
+  var extOut=ExtVert(worldPos,localNormal);
+  /*__URE_EXT_VS_HOOK__*/
+  return extOut;
+}
 @vertex fn vs_main(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f)->VertexOut {
-  let world=foliageWorld(u.model,vec4f(position,1),u.wind);
-  return VertexOut(u.vp*world,world.xyz,normalize(u.normal*normal),uv*u.uvTransform.xy+u.uvTransform.zw,vec4f(1),position.y,vec4f(0),vec4f(0),uv);
+  let uvt=uv*u.uvTransform.xy+u.uvTransform.zw;
+  let ev=applyExtVertex(position,normal,foliageWorld(u.model,vec4f(position,1),u.wind).xyz,uvt,u.model);
+  return VertexOut(u.vp*vec4f(ev.pos,1),ev.pos,normalize(u.normal*ev.normal),uvt,vec4f(1),position.y,vec4f(0),vec4f(0),uv);
 }
 @vertex fn vs_main_ext(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,@location(3) tangent:vec4f,@location(4) color:vec4f,@location(12) uv1:vec2f)->VertexOut {
-  let world=foliageWorld(u.model,vec4f(position,1),u.wind);
+  let uvt=uv*u.uvTransform.xy+u.uvTransform.zw;
+  let ev=applyExtVertex(position,normal,foliageWorld(u.model,vec4f(position,1),u.wind).xyz,uvt,u.model);
   let m=mat3x3f(u.model[0].xyz,u.model[1].xyz,u.model[2].xyz);
-  let tint=select(vec4f(1),color,hasVertexColor>0.5);
-  let outUv1=select(uv,uv1,hasVertexUv1>0.5);
-  return VertexOut(u.vp*world,world.xyz,normalize(u.normal*normal),uv*u.uvTransform.xy+u.uvTransform.zw,tint,position.y,vec4f(0),transformTangent(m,tangent),outUv1);
+  return VertexOut(u.vp*vec4f(ev.pos,1),ev.pos,normalize(u.normal*ev.normal),uvt,select(vec4f(1),color,hasVertexColor>0.5),position.y,vec4f(0),transformTangent(m,tangent),select(uv,uv1,hasVertexUv1>0.5));
 }
 @vertex fn vs_skinned(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,s:Skin)->VertexOut{
   let skin=skinMatrix(s);
   let local=skin*vec4f(position,1);
-  let world=foliageWorld(u.model,local,u.wind);
-  let n=u.normal*(skin*vec4f(normal,0)).xyz;
-  return VertexOut(u.vp*world,world.xyz,normalize(n),uv*u.uvTransform.xy+u.uvTransform.zw,vec4f(1),local.y,vec4f(0),vec4f(0),uv);
+  let uvt=uv*u.uvTransform.xy+u.uvTransform.zw;
+  let ev=applyExtVertex(local.xyz,(skin*vec4f(normal,0)).xyz,foliageWorld(u.model,local,u.wind).xyz,uvt,u.model);
+  return VertexOut(u.vp*vec4f(ev.pos,1),ev.pos,normalize(u.normal*ev.normal),uvt,vec4f(1),local.y,vec4f(0),vec4f(0),uv);
 }
 @vertex fn vs_skinned_ext(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,@location(3) tangent:vec4f,@location(4) color:vec4f,@location(12) uv1:vec2f,s:Skin)->VertexOut{
   let skin=skinMatrix(s);
   let local=skin*vec4f(position,1);
-  let world=foliageWorld(u.model,local,u.wind);
-  let n=u.normal*(skin*vec4f(normal,0)).xyz;
+  let uvt=uv*u.uvTransform.xy+u.uvTransform.zw;
+  let ev=applyExtVertex(local.xyz,(skin*vec4f(normal,0)).xyz,foliageWorld(u.model,local,u.wind).xyz,uvt,u.model);
   let m=mat3x3f(u.model[0].xyz,u.model[1].xyz,u.model[2].xyz)*mat3x3f(skin[0].xyz,skin[1].xyz,skin[2].xyz);
-  let tint=select(vec4f(1),color,hasVertexColor>0.5);
-  let outUv1=select(uv,uv1,hasVertexUv1>0.5);
-  return VertexOut(u.vp*world,world.xyz,normalize(n),uv*u.uvTransform.xy+u.uvTransform.zw,tint,local.y,vec4f(0),transformTangent(m,tangent),outUv1);
+  return VertexOut(u.vp*vec4f(ev.pos,1),ev.pos,normalize(u.normal*ev.normal),uvt,select(vec4f(1),color,hasVertexColor>0.5),local.y,vec4f(0),transformTangent(m,tangent),select(uv,uv1,hasVertexUv1>0.5));
 }
 // G007: exact inverse-transpose 3x3 normal matrix with identity fallback for singular matrices.
 fn normalMatrixFromMat3(m:mat3x3f)->mat3x3f{
@@ -113,17 +132,23 @@ fn normalMatrixFromMat3(m:mat3x3f)->mat3x3f{
   let inv=1.0/det;
   return mat3x3f(c0*inv,c1*inv,c2*inv);
 }
-fn buildInstancedOut(position:vec3f,normal:vec3f,uv:vec2f,i:Instance,emissive:vec4f)->VertexOut{
-  let world=foliageWorld(instanceModel(i),vec4f(position,1),u.wind);
-  let m=mat3x3f(i.a.xyz,i.b.xyz,i.c.xyz);
+fn buildInstancedOut(position:vec3f,inNormal:vec3f,uv:vec2f,i:Instance,emissive:vec4f)->VertexOut{
+  let modM=instanceModel(i);
+  let uvt=uv*u.uvTransform.xy+u.uvTransform.zw;
+  let ev=applyExtVertex(position,inNormal,foliageWorld(modM,vec4f(position,1),u.wind).xyz,uvt,modM);
+  let m=mat3x3f(i.a.xyz,i.b.xyz,i.c.xyz); let normal=ev.normal;
   let n=normalize(normalMatrixFromMat3(m)*normal);
-  return VertexOut(u.vp*world,world.xyz,n,uv*u.uvTransform.xy+u.uvTransform.zw,i.tint,position.y,emissive,vec4f(0),uv);
+  return VertexOut(u.vp*vec4f(ev.pos,1),ev.pos,n,uvt,i.tint,position.y,emissive,vec4f(0),uv);
 }
 @vertex fn vs_instanced(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,i:Instance)->VertexOut{
   return buildInstancedOut(position,normal,uv,i,vec4f(0));
 }
 @vertex fn vs_instanced_emissive(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,i:Instance,em:InstanceEmissive)->VertexOut{
   return buildInstancedOut(position,normal,uv,i,em.emissive);
+}
+@vertex fn vs_instanced_vat(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,i:Instance,s:Skin,a:InstanceAnim)->VertexOut{
+  let sk=vatSkinMatrix(s,a.anim);
+  return buildInstancedOut((sk*vec4f(position,1)).xyz,(sk*vec4f(normal,0)).xyz,uv,i,vec4f(0));
 }
 @vertex fn vs_instanced_ext(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,@location(3) tangent:vec4f,@location(4) color:vec4f,@location(12) uv1:vec2f,i:Instance)->VertexOut{
   var o=buildInstancedOut(position,normal,uv,i,vec4f(0));
@@ -154,6 +179,7 @@ fn visibilitySmithGGX(nv:f32,nl:f32,r:f32)->f32{
 ${WGSL_WETNESS}
 ${WGSL_LIGHTING}
 ${WGSL_PROBES}
+${WGSL_PBR_HELPERS}
 // G001: r >= 0.04. Keep the two non-negative terms separate near x=1.
 fn distributionGGX(nh:f32,r:f32)->f32{
   let a=r*r;
@@ -192,34 +218,6 @@ fn brdf(n:vec3f,v:vec3f,l:vec3f,base:vec3f,metal:f32,r:f32,radiance:vec3f,f0:vec
   return direct;
 }
 
-// URE-0020: use geometric derivatives before discard, independent of normal maps.
-fn specularAlphaFloor(normal:vec3f)->f32{
-  let dx=dpdx(normal);
-  let dy=dpdy(normal);
-  return sqrt(min((dot(dx,dx)+dot(dy,dy))/6.0,0.01));
-}
-// Smoothly join the footprint floor to unfiltered alpha at alpha = 2*floor.
-fn filterDirectRoughness(r:f32,alphaFloor:f32)->f32{
-  let a=r*r;
-  let delta=max(2.0*alphaFloor-a,0.0);
-  return sqrt(a+delta*delta/max(4.0*alphaFloor,a));
-}
-fn rotateEnvY(v:vec3f,a:f32)->vec3f{
-  let c=cos(a); let s=sin(a);
-  return vec3f(c*v.x+s*v.z,v.y,-s*v.x+c*v.z);
-}
-fn evalEnvIrradianceSh(n:vec3f)->vec3f{
-  let c=lights.irradianceSh[0].xyz*0.28209479
-    +lights.irradianceSh[1].xyz*(0.48860251*n.y)
-    +lights.irradianceSh[2].xyz*(0.48860251*n.z)
-    +lights.irradianceSh[3].xyz*(0.48860251*n.x)
-    +lights.irradianceSh[4].xyz*(1.09254843*n.x*n.y)
-    +lights.irradianceSh[5].xyz*(1.09254843*n.y*n.z)
-    +lights.irradianceSh[6].xyz*(0.31539157*(3.0*n.z*n.z-1.0))
-    +lights.irradianceSh[7].xyz*(1.09254843*n.x*n.z)
-    +lights.irradianceSh[8].xyz*(0.54627422*(n.x*n.x-n.y*n.y));
-  return max(c,vec3f(0.0));
-}
 fn shade(pos:vec3f,interpolated:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32,r:f32,ao:f32,geom:vec3f,microShadow:f32,wet:f32,alphaFloor:f32)->vec3f{
   let l=normalize(u.sun.xyz);
   let nv=max(dot(n,v),0.001);
@@ -268,7 +266,8 @@ fn shade(pos:vec3f,interpolated:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32,r:f32
     let glint=pow(max(dot(reflected,l),0.0),mix(96.0,4.0,r*r))*(1.0-r*0.85)*0.65;
     specular=fresnel*(env+u.light.rgb*glint)*specScale*mix(1.0,0.32,r*r);
   }
-  var result=direct+(indirect+specular)*ao;
+  let voxVis=evaluateVoxelIblOcclusion(pos,n,reflect(-v,n));
+  var result=direct+(indirect*voxVis.x+specular*voxVis.y)*ao;
   if((u32(u.transition.w)&1u)!=0u){result+=styleLight(n,v,l,sun,ao,alphaFloor);}
   return result;
 }
@@ -288,10 +287,12 @@ ${WGSL_FRAME}
 
 ${WGSL_DISSOLVE}
 ${WGSL_STYLIZED}
-${WGSL_PARALLAX}
+${WGSL_PARALLAX}${WGSL_CLIPPING}
 fn shadeBasic(input:VertexOut,n:vec3f)->SurfaceOut{
-  let base=u.base*linearBase(textureSample(baseMap,baseSampler,input.uv));
-  if(base.a<u.params.w){discard;}
+  var base=u.base*linearBase(textureSample(baseMap,baseSampler,input.uv));
+  if((u32(u.transition.w)&128u)!=0u){base.a*=textureSample(alphaMap,alphaSampler,input.uv).g;}
+  if((u32(u.transition.w)&256u)!=0u){base.a*=input.tint.a;}
+  if(base.a<u.params.w||isClipped(input.world)){discard;}
   let l=normalize(u.sun.xyz);
   let v=normalize(u.camera.xyz-input.world);
   let nl=max(dot(n,l),0.0);
@@ -306,6 +307,7 @@ fn shadeBasic(input:VertexOut,n:vec3f)->SurfaceOut{
 fn shade_main(input:VertexOut,front:bool)->SurfaceOut{
   let n=normalize(select(-input.normal,input.normal,front));
   if(u.emission.w==3.0){
+    if(isClipped(input.world)){discard;}
     let s=visibility(input.world,input.normal,max(dot(n,normalize(u.sun.xyz)),0.0));
     return SurfaceOut(vec4f(u.base.rgb,(1.0-s)*u.base.a),neutralSurface);
   }
@@ -340,6 +342,7 @@ fn shade_normal(input:VertexOut,front:bool)->SurfaceOut{
   }
   return surface(input,geom,n,hit);
 }
+/*__URE_EXT_FS_HEADER__*/
 fn surface(input:VertexOut,geom:vec3f,n:vec3f,hit:MeshHit)->SurfaceOut{
   let alphaFloor=specularAlphaFloor(geom);
   var tex:vec4f;
@@ -358,6 +361,7 @@ fn surface(input:VertexOut,geom:vec3f,n:vec3f,hit:MeshHit)->SurfaceOut{
   }
   let ao=hit.ao*mix(1.0,occ,u.params.z);
   let emSample=textureSample(emissionMap,emissionSampler,hit.uv).rgb;
+  if(isClipped(input.world)){discard;}
   let emLin=select(srgbToLinear(emSample),emSample,(u32(u.transition.w)&64u)!=0u);
   var emissive=u.emission.rgb*emLin+input.emissive.rgb*input.emissive.a;
   if((u32(u.transition.w)&8u)!=0u){
@@ -366,11 +370,22 @@ fn surface(input:VertexOut,geom:vec3f,n:vec3f,hit:MeshHit)->SurfaceOut{
     let edge=1.0-smoothstep(0.0,max(u.dissolve.z,0.005),distanceToEdge);
     emissive+=u.edgeColor.rgb*(u.edgeColor.a*edge*edge);
   }
-  let alpha=u.base.a*tex.a*input.tint.a;
+  let mapAlpha=select(1.0,textureSample(alphaMap,alphaSampler,hit.uv).g,(u32(u.transition.w)&128u)!=0u);
+  let optVertAlpha=select(1.0,input.tint.a,(u32(u.transition.w)&256u)!=0u);
+  if(u.emission.w>0.5){
+    // Unlit parity with the WebGL2 core shader: base colour * base map + emissive only.
+    // Vertex tint (COLOR_0) and gradients belong to the lit PBR path unless useVertexAlpha is set.
+    var unlitAlpha=u.base.a*tex.a*mapAlpha*optVertAlpha;
+    if(unlitAlpha<u.params.w){discard;}
+    var unlitAlbedo=u.base.rgb*tex.rgb;
+    var unlitEmissive=emissive;
+    /*__URE_EXT_UNLIT_FS_HOOK__*/
+    return SurfaceOut(vec4f(encode(unlitAlbedo+unlitEmissive),unlitAlpha),neutralSurface);
+  }
+  var alpha=u.base.a*tex.a*input.tint.a*mapAlpha;
   if(alpha<u.params.w){discard;}
   var albedo=u.base.rgb*input.tint.rgb*tex.rgb;
   if(u.tiles.w>0.001){albedo*=gradientTint(input.localY);}
-  if(u.emission.w>0.5){return SurfaceOut(vec4f(encode(albedo+emissive),alpha),neutralSurface);}
   let view=u.camera.xyz-input.world;
   if(u.encoding.w==1.0){return SurfaceOut(vec4f(n*0.5+0.5,alpha),neutralSurface);}
   if(u.encoding.w==2.0){
@@ -378,7 +393,7 @@ fn surface(input:VertexOut,geom:vec3f,n:vec3f,hit:MeshHit)->SurfaceOut{
     return SurfaceOut(vec4f(vec3f(1.0-log(1.0+z*24.0)/log(25.0)),alpha),neutralSurface);
   }
   let wet=hit.wet;
-  let metal=saturate(mr.b*u.params.x);
+  var metal=saturate(mr.b*u.params.x);
   var rough=mr.g*u.params.y;
   if((u32(u.transition.w)&2u)!=0u){
     rough=mix(min(rough+0.14,1.0),max(rough-0.1,0.08),hit.height);
@@ -392,6 +407,7 @@ fn surface(input:VertexOut,geom:vec3f,n:vec3f,hit:MeshHit)->SurfaceOut{
     rough=mix(rough,0.042,smoothstep(0.18,0.88,wet));
     shadedNormal=normalize(mix(n,vec3f(0,1,0),smoothstep(0.5,0.9,wet)*0.85));
   }
+  /*__URE_EXT_FS_HOOK__*/
   let color=shade(input.world,input.normal,shadedNormal,normalize(view),base,metal,rough,ao,geom,hit.shadow,wet,alphaFloor);
   let reflectivity=max(mix(0.06,0.96,metal),wet*0.42);
   let mask=select(saturate(reflectivity*min(u.transition.z,1.5)),0.0,
@@ -414,4 +430,5 @@ fn surface(input:VertexOut,geom:vec3f,n:vec3f,hit:MeshHit)->SurfaceOut{
 ${WGSL_TERRAIN}
 ${WGSL_LENS}
 ${WGSL_DISTORTION}
+${WGSL_FEATHER}
 `;

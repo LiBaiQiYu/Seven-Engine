@@ -10,6 +10,7 @@ import {
 } from './shader-chunks';
 import { SURFACE_FX_CHUNK } from './surface-fx-chunk';
 import { TERRAIN_POM_CHUNK } from './terrain-pom-chunk';
+import { CLIPPING_PLANES_CHUNK } from './gl-clipping';
 
 /**
  * GLSL ES 3.00 4-Layer Height-Blended Terrain Material Fragment Shader (ADR-0025):
@@ -96,8 +97,10 @@ ${SURFACE_FX_CHUNK}
 ${LIGHTS_UBO_CHUNK}
 ${OUTPUT_ENCODING_CHUNK}
 ${TERRAIN_POM_CHUNK}
+${CLIPPING_PLANES_CHUNK}
 
 void main() {
+  if (isClippedByPlanes(v_worldPos)) discard;
   vec3 geomN = normalize(v_worldNormal);
   if (!gl_FrontFacing) geomN = -geomN;
   float alphaFloor = specularAlphaFloor(geomN);

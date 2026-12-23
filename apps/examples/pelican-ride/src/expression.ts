@@ -90,7 +90,40 @@ function mandible(part: Part, length: number, lower: boolean) {
   } else part.ball('#f4892d', length, 12, 0, 1.5, 1.5, 1.5);
 }
 
-export function createExpression(shop: Workshop, head: Part, coast: boolean) {
+class SpringValue {
+  public value = 0;
+  private velocity = 0;
+
+  public reset(target: number): void {
+    this.value = target;
+    this.velocity = 0;
+  }
+
+  public update(target: number, dt: number, stiffness: number, damping: number): number {
+    if (dt <= 0) return this.value;
+    const steps = Math.min(6, Math.max(1, Math.ceil(dt / (1 / 90))));
+    const step = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      const acceleration = (target - this.value) * stiffness - this.velocity * damping;
+      this.velocity += acceleration * step;
+      this.value += this.velocity * step;
+    }
+    return this.value;
+  }
+}
+
+export type ExpressionFace = ((
+  pose: Expression,
+  x: number,
+  y: number,
+  angle: number,
+  seconds?: number,
+) => void) & {
+  readonly head: Part;
+  readonly pouch: Part;
+};
+
+export function createExpression(shop: Workshop, head: Part, coast: boolean): ExpressionFace {
   const eyes = shop.part(),
     bill = shop.part(),
     pouch = shop.part();
@@ -120,9 +153,31 @@ export function createExpression(shop: Workshop, head: Part, coast: boolean) {
       );
     }
   }
-  return (pose: Expression, x: number, y: number, angle: number) => {
-    const nod = angle + pose.tilt,
-      c = Math.cos(nod),
+  const headSpring = new SpringValue();
+  const pouchSpring = new SpringValue();
+  let lastSeconds = Number.NaN;
+  const basePitch = coast ? 0.126 : 0.105;
+  const face = (
+    pose: Expression,
+    x: number,
+    y: number,
+    angle: number,
+    seconds: number = 0,
+  ): void => {
+    const rawNod = angle + pose.tilt;
+    const rawPouch = rawNod + basePitch + pose.jaw;
+    if (!Number.isFinite(lastSeconds) || seconds < lastSeconds || seconds - lastSeconds > 0.25) {
+      headSpring.reset(rawNod);
+      pouchSpring.reset(rawPouch);
+    } else {
+      const dt = seconds - lastSeconds;
+      headSpring.update(rawNod, dt, 135, 12.5);
+      pouchSpring.update(rawPouch, dt, 62, 6.5);
+    }
+    lastSeconds = seconds;
+    const nod = headSpring.value;
+    const pouchAngle = pouchSpring.value;
+    const c = Math.cos(nod),
       s = Math.sin(nod);
     head.pose(x, y, 0, nod);
     const ex = (coast ? 13 : 15) + pose.dx,
@@ -138,8 +193,9 @@ export function createExpression(shop: Workshop, head: Part, coast: boolean) {
     );
     const bx = x + 17 * c - 13 * s,
       by = y + 17 * s + 13 * c;
-    const pitch = nod + (coast ? 0.126 : 0.105);
+    const pitch = nod + basePitch;
     bill.pose(bx, by, 0, pitch);
-    pouch.pose(bx, by, 0, pitch + pose.jaw, 1, 1 + pose.inhale * 0.045, 1);
+    pouch.pose(bx, by, 0, pouchAngle, 1, 1 + pose.inhale * 0.045, 1);
   };
+  return Object.assign(face, { head, pouch });
 }

@@ -1,5 +1,6 @@
 import './styles.css';
 import { PerspectiveCamera } from '@ure/camera';
+import { resolveQualityProfile } from '@ure/core';
 import { createPlaneGeometry, Mesh } from '@ure/geometry';
 import { DEG_TO_RAD, Matrix4, Ray, Vector3 } from '@ure/math';
 import {
@@ -9,17 +10,15 @@ import {
   type RenderCameraView,
   type RenderSubmissionItem,
   type RibbonBatch,
+  type ScenePickHit,
+  type ScenePickInput,
   type TextureHandle,
   createDefaultEnvironment,
   createGraphicsSession,
   createShadowMaterial,
 } from '@ure/renderer-core';
 import { webgl2BackendCandidate } from '@ure/renderer-webgl2';
-import {
-  WebGPUBackend,
-  bakeHdrEnvironmentAuto,
-  webgpuBackendCandidate,
-} from '@ure/renderer-webgpu';
+import { webgpuBackendCandidate } from '@ure/renderer-webgpu';
 import { AirflowVisual } from './airflow';
 import { OrbitRig } from './camera';
 import { CAMERAS, PART_BY_ID, PARTS, STATES } from './data';
@@ -60,7 +59,7 @@ async function boot(): Promise<void> {
 
   const initW = Math.max(1, host.clientWidth || window.innerWidth);
   const initH = Math.max(1, host.clientHeight || window.innerHeight);
-  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
   const req = readRequestedBackend();
   const gl2 = webgl2BackendCandidate({
@@ -69,9 +68,10 @@ async function boot(): Promise<void> {
   });
   const gpu = webgpuBackendCandidate({
     canvas,
+    gpuTiming: true,
     onError: (msg: string) => console.warn('[WebGPU validation]', msg),
   });
-  const candidates = req === 'webgl2' ? [gl2] : req === 'webgpu' ? [gpu, gl2] : [gpu, gl2];
+  const candidates = req === 'webgl2' ? [gl2] : req === 'webgpu' ? [gpu] : [gpu, gl2];
 
   const baseEnv = createDefaultEnvironment();
   const sunDir = new Vector3(-380, 520, 430).normalize();
@@ -137,8 +137,9 @@ async function boot(): Promise<void> {
   const session = await createGraphicsSession({
     backends: candidates,
     viewport: { logicalWidth: initW, logicalHeight: initH, devicePixelRatio: dpr },
-    quality: 'ultra',
+    quality: resolveQualityProfile('ultra', { minRenderScale: 0.5, maxRenderScale: 1 }),
     environment: env,
+    adaptiveResolution: true,
     autoRecover: true,
   });
 
@@ -157,7 +158,7 @@ async function boot(): Promise<void> {
     cube: CubemapHandle;
     lut: TextureHandle;
     sh: Float32Array;
-    baker: 'webgpu-compute' | 'cpu-lkg';
+    baker: string;
   }
   const bakedCache = new Map<'product' | 'engineer', BakedEntry>();
   const bakingInflight = new Map<'product' | 'engineer', Promise<BakedEntry>>();
@@ -175,22 +176,21 @@ async function boot(): Promise<void> {
     }
     const existing = bakingInflight.get(kind);
     if (existing) return existing;
-    const gpuDevice = session.backend instanceof WebGPUBackend ? session.backend.getDevice() : null;
-    const highRes = gpuDevice !== null;
-    const promise = bakeHdrEnvironmentAuto(createStudioHdrEnvironment(kind), {
-      id: `nuc13_studio_${kind}`,
-      device: gpuDevice,
-      cubemapSize: highRes ? 128 : 64,
-      mipLevels: highRes ? 6 : 5,
-      prefilterSamples: highRes ? 64 : 32,
-      brdfLutSize: highRes ? 128 : 64,
-      brdfLutSamples: highRes ? 64 : 48,
-    })
+    const highRes = session.backendId === 'webgpu';
+    const promise = session
+      .bakeEnvironment(createStudioHdrEnvironment(kind), {
+        id: `nuc13_studio_${kind}`,
+        cubemapSize: highRes ? 128 : 64,
+        mipLevels: highRes ? 6 : 5,
+        prefilterSamples: highRes ? 64 : 32,
+        brdfLutSize: highRes ? 128 : 64,
+        brdfLutSamples: highRes ? 64 : 48,
+      })
       .then((res) => {
         const entry: BakedEntry = {
-          cube: session.uploadCubemap(res.baked.prefilteredCubemap),
-          lut: session.uploadTexture(res.baked.brdfLut),
-          sh: res.baked.irradianceSh,
+          cube: res.envMap,
+          lut: res.brdfLut,
+          sh: res.irradianceSh,
           baker: res.backendUsed,
         };
         bakedCache.set(kind, entry);
@@ -250,7 +250,7 @@ async function boot(): Promise<void> {
     xray: false,
     dof: false,
     backend: session.backendId,
-    iblBackend: session.backend instanceof WebGPUBackend ? 'webgpu-compute' : 'cpu-lkg',
+    iblBackend: 'pending',
   };
 
   let disposed = false;
@@ -271,10 +271,14 @@ async function boot(): Promise<void> {
     clearColor.r = bg.r;
     clearColor.g = bg.g;
     clearColor.b = bg.b;
-    void ensureStudioIbl(mode);
     env.ambient.iblIntensity = prod ? 0.95 : 1.05;
     env.postProcess.exposure = prod ? 1.1 : 1.05;
     env.sun.intensity = prod ? 2.1 : 1.85;
+    void ensureStudioIbl(mode).catch((err: unknown) => {
+      console.warn('[nuc13-explorer] Studio IBL bake failed:', err);
+      state.iblBackend = 'failed';
+      dirty = true;
+    });
     notify();
   };
 
@@ -369,7 +373,20 @@ async function boot(): Promise<void> {
   const invVP = new Matrix4();
   const nearP = new Vector3();
   const farP = new Vector3();
+  const pickDir = new Vector3();
   const pickRay = new Ray();
+  const pickItems: RenderSubmissionItem[] = [];
+  const pickBatches: InstancedMeshBatch[] = [];
+  const pickInput: ScenePickInput = { items: pickItems, instancedMeshBatches: pickBatches };
+  const pickHit: ScenePickHit = {
+    mesh: floorMesh,
+    material: floorMat,
+    primitiveIndex: 0,
+    triangleIndex: 0,
+    distance: 0,
+    instanceIndex: null,
+    batchId: null,
+  };
   const pickAt = (clientX: number, clientY: number): string | null => {
     const r = canvas.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return null;
@@ -382,9 +399,11 @@ async function boot(): Promise<void> {
     farP.set(nx, ny, 1);
     invVP.transformPoint(nearP, nearP);
     invVP.transformPoint(farP, farP);
-    const dir = new Vector3(farP.x - nearP.x, farP.y - nearP.y, farP.z - nearP.z).normalize();
-    pickRay.set(nearP, dir);
-    return model.pick(pickRay);
+    pickDir.set(farP.x - nearP.x, farP.y - nearP.y, farP.z - nearP.z).normalize();
+    pickRay.set(nearP, pickDir);
+    model.collectSubmissions(pickItems, pickBatches, 0.3);
+    const hit = session.pick(pickInput, pickRay, pickHit);
+    return hit ? model.partForPick(hit) : null;
   };
 
   let down: { x: number; y: number; t: number } | null = null;
@@ -531,7 +550,12 @@ async function boot(): Promise<void> {
   const initialMode =
     saved && (saved.mode === 'engineer' || saved.mode === 'product') ? saved.mode : 'product';
   applyMode(initialMode);
-  await ensureStudioIbl(initialMode);
+  try {
+    await ensureStudioIbl(initialMode);
+  } catch (err) {
+    console.warn('[nuc13-explorer] Initial IBL bake failed:', err);
+    state.iblBackend = 'failed';
+  }
   if (saved && Array.isArray(saved.out)) {
     state.stateId = 0;
     applyOut(saved.out as string[]);
@@ -559,11 +583,10 @@ async function boot(): Promise<void> {
   loadingEl?.remove();
 
   let last = performance.now();
-  let frames = 0;
-  let acc = 0;
   const frame = (now: number): void => {
     if (disposed) return;
-    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    const frameMs = Math.min(100, Math.max(0, now - last));
+    const dt = frameMs / 1000;
     last = now;
     rig.update(dt);
     model.updateCables();
@@ -576,24 +599,12 @@ async function boot(): Promise<void> {
         for (const r of model.rotors) r.rotation[2] += w;
       }
       if (state.airflow) airflow.update(dt, state.speed);
+      if (session.sampleFrameTime(frameMs)) {
+        camera.applyViewport(session.viewport);
+        camera.updateMatrices();
+      }
       renderNow();
       dirty = false;
-
-      frames++;
-      acc += dt;
-      if (frames >= 30) {
-        const avg = acc / frames;
-        frames = 0;
-        acc = 0;
-        const maxDpr = Math.min(window.devicePixelRatio || 1, 2);
-        if (avg > 0.028 && dpr > 1) {
-          dpr = Math.max(1, dpr - 0.25);
-          resize();
-        } else if (avg < 0.015 && dpr < maxDpr) {
-          dpr = Math.min(maxDpr, dpr + 0.25);
-          resize();
-        }
-      }
     }
     rafId = requestAnimationFrame(frame);
   };

@@ -1,15 +1,19 @@
-import type {
-  DrawPrimitiveCommand,
-  DrawShadowCasterCommand,
-  ShadowMapHandle,
-  ShadowViewportRect,
-} from '@ure/renderer-core';
+import type { DrawPrimitiveCommand } from '@ure/renderer-core';
+export {
+  executeBeginShadowPass,
+  executeDrawShadowCaster,
+  executeEndShadowPass,
+} from './gl-shadow-pass';
 import { uploadDistortionUniforms } from './distortion-shader';
 import { uploadFoliageWindUniforms } from './foliage-wind-chunk';
-import type { GlLightsUbo } from './gl-lights-ubo';
+import { uploadFeatherUniforms } from './gl-feather-uniforms';
+import { type GlLightsUbo, bindLocalShadowSampler } from './gl-lights-ubo';
+import { bindVoxelTexture3D } from './gl-texture3d';
 import type { GlLightProbeAtlas } from './gl-probe-atlas';
 import type { GlBuiltInResources } from './gl-programs';
 import { uploadRefractionUniforms } from './gl-refraction-uniforms';
+import { type GlShaderExtensionCache, hasGlslExtensionChunks } from './gl-shader-ext';
+import { PBR_FRAGMENT_SHADER, SHARED_VERTEX_SHADER, UNLIT_FRAGMENT_SHADER } from './shaders';
 import type { GlStateAndResources } from './gl-state';
 import {
   type UniformUploadScratch,
@@ -23,121 +27,11 @@ import { uploadTerrainSplatUniforms } from './gl-terrain-uniforms';
 import { uploadParallaxUniforms } from './parallax-chunk';
 import { uploadPbrExtensionUniforms } from './pbr-ext-chunk';
 import { uploadStylizedUniforms } from './stylized-pbr-chunk';
-import {
-  uploadShadowDissolveUniforms,
-  uploadShadowMaskUniforms,
-  uploadSurfaceFxUniforms,
-} from './surface-fx-chunk';
+import { uploadSurfaceFxUniforms } from './surface-fx-chunk';
 
 /**
- * Low-level WebGL2 shadow-map depth pass and mesh draw dispatch helpers (PBR, Refraction, Distortion).
+ * Low-level WebGL2 mesh draw dispatch helpers (PBR, Refraction, Distortion).
  */
-
-export function executeBeginShadowPass(
-  gl: WebGL2RenderingContext,
-  store: GlStateAndResources,
-  builtIn: GlBuiltInResources,
-  shadowMap: ShadowMapHandle,
-  viewportRect?: ShadowViewportRect,
-): void {
-  const rec = store.shadowMaps.get(shadowMap.id);
-  if (!rec) return;
-
-  // Unbind shadow texture unit 5 to prevent WebGL2 FBO feedback loop
-  gl.activeTexture(gl.TEXTURE5);
-  gl.bindTexture(gl.TEXTURE_2D, null);
-
-  gl.bindFramebuffer(gl.FRAMEBUFFER, rec.framebuffer);
-  store.boundFramebufferId = null;
-  gl.colorMask(false, false, false, false);
-  gl.enable(gl.DEPTH_TEST);
-  gl.depthFunc(gl.LESS);
-  gl.depthMask(true);
-  gl.disable(gl.BLEND);
-  gl.enable(gl.CULL_FACE);
-  gl.cullFace(gl.BACK);
-  gl.frontFace(gl.CCW);
-  if (gl.POLYGON_OFFSET_FILL !== undefined && typeof gl.polygonOffset === 'function') {
-    gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(1.5, 2.0);
-  }
-  if (!viewportRect || viewportRect.clear) {
-    if (gl.SCISSOR_TEST !== undefined) gl.disable(gl.SCISSOR_TEST);
-    gl.viewport(0, 0, rec.resolution, rec.resolution);
-    gl.clearDepth(1);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-  }
-  if (viewportRect) {
-    gl.viewport(viewportRect.x, viewportRect.y, viewportRect.width, viewportRect.height);
-    if (gl.SCISSOR_TEST !== undefined && typeof gl.scissor === 'function') {
-      gl.enable(gl.SCISSOR_TEST);
-      gl.scissor(viewportRect.x, viewportRect.y, viewportRect.width, viewportRect.height);
-    }
-  } else {
-    gl.viewport(0, 0, rec.resolution, rec.resolution);
-  }
-
-  gl.useProgram(builtIn.shadowProgram.program);
-  store.activeProgramId = builtIn.shadowProgram.id;
-  store.activePipelineState = null;
-}
-
-export function executeDrawShadowCaster(
-  gl: WebGL2RenderingContext,
-  store: GlStateAndResources,
-  builtIn: GlBuiltInResources,
-  command: DrawShadowCasterCommand,
-): void {
-  if (command.material?.dissolve && command.material.dissolve.progress >= 0.999) {
-    return;
-  }
-  const prim = store.meshes.get(command.mesh.id)?.primitives[command.primitiveIndex];
-  if (!prim) return;
-
-  const prog = builtIn.shadowProgram;
-  if (store.activeProgramId !== prog.id) {
-    gl.useProgram(prog.program);
-    store.activeProgramId = prog.id;
-  }
-  uploadSkinningUniforms(gl, prog, prim.hasSkinning, command.jointMatrices);
-  uploadFoliageWindUniforms(gl, prog, command.environment, command.material);
-  uploadShadowDissolveUniforms(gl, prog, command);
-  uploadShadowMaskUniforms(gl, prog, command.material, store.textures, builtIn.fallbackWhiteTex);
-  gl.uniformMatrix4fv(
-    getCachedUniformLocation(gl, prog, 'u_model'),
-    false,
-    command.modelMatrix.elements,
-  );
-  gl.uniformMatrix4fv(
-    getCachedUniformLocation(gl, prog, 'u_lightViewProjection'),
-    false,
-    command.lightViewProjection.elements,
-  );
-
-  const disableCull = command.material?.cullMode === 'none';
-  if (disableCull) gl.disable(gl.CULL_FACE);
-  gl.bindVertexArray(prim.vao);
-  if (prim.ibo && prim.indexCount > 0) {
-    gl.drawElements(prim.mode, prim.indexCount, prim.indexType, 0);
-  } else {
-    gl.drawArrays(prim.mode, 0, prim.vertexCount);
-  }
-  gl.bindVertexArray(null);
-  if (disableCull) gl.enable(gl.CULL_FACE);
-}
-
-export function executeEndShadowPass(gl: WebGL2RenderingContext, store: GlStateAndResources): void {
-  if (gl.SCISSOR_TEST !== undefined) {
-    gl.disable(gl.SCISSOR_TEST);
-  }
-  if (gl.POLYGON_OFFSET_FILL !== undefined) {
-    gl.disable(gl.POLYGON_OFFSET_FILL);
-  }
-  gl.colorMask(true, true, true, true);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  store.boundFramebufferId = null;
-  store.activePipelineState = null;
-}
 
 export function executeDrawMeshPrimitive(
   gl: WebGL2RenderingContext,
@@ -148,6 +42,7 @@ export function executeDrawMeshPrimitive(
   hasFloatColorBuffer: boolean = true,
   probeAtlas?: GlLightProbeAtlas,
   lightsUbo?: GlLightsUbo,
+  extCache?: GlShaderExtensionCache,
 ): void {
   const prim = store.meshes.get(command.mesh.id)?.primitives[command.primitiveIndex];
   if (!prim) return;
@@ -273,15 +168,82 @@ export function executeDrawMeshPrimitive(
     return;
   }
 
+  if (command.material.isFeather && command.material.feather) {
+    const program = builtIn.featherProgram;
+    if (store.activeProgramId !== program.id) {
+      gl.useProgram(program.program);
+      store.activeProgramId = program.id;
+    }
+    const shadowRec = command.shadowMap
+      ? (store.shadowMaps.get(command.shadowMap.id) ?? null)
+      : null;
+    uploadDrawUniforms(
+      gl,
+      program,
+      command,
+      prim.hasSkinning,
+      store.textures,
+      shadowRec,
+      builtIn.fallbackWhiteTex,
+      scratch,
+    );
+    lightsUbo?.ensureUploaded(
+      gl,
+      command.environment,
+      command.camera.worldPosition,
+      command.localShadows,
+    );
+    const localRec = command.localShadowMap
+      ? (store.shadowMaps.get(command.localShadowMap.id) ?? null)
+      : null;
+    bindLocalShadowSampler(gl, program, localRec, builtIn.fallbackWhiteTex);
+    uploadSurfaceFxUniforms(gl, program, command);
+    uploadFeatherUniforms(gl, program, command.material);
+    uploadEnvIblUniforms(
+      gl,
+      program,
+      command.environment,
+      store.textures,
+      store.cubemaps,
+      builtIn.fallbackWhiteTex,
+      builtIn.fallbackCubemap,
+    );
+    gl.bindVertexArray(prim.vao);
+    if (prim.ibo && prim.indexCount > 0) {
+      gl.drawElements(prim.mode, prim.indexCount, prim.indexType, 0);
+    } else {
+      gl.drawArrays(prim.mode, 0, prim.vertexCount);
+    }
+    gl.bindVertexArray(null);
+    gl.activeTexture(gl.TEXTURE0 + 13);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
+    gl.activeTexture(gl.TEXTURE0 + 14);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return;
+  }
+
   const isTerrainSplat = command.material.shadingModel === 'pbr' && command.material.isTerrainSplat;
+  const isUnlit = command.material.shadingModel === 'unlit';
+  const isLitBasic = command.material.shadingModel === 'lit-basic';
+  const isPbr = !isUnlit && !isLitBasic && !isTerrainSplat;
+  const ext = command.material.shaderExtension;
+  const useExt = Boolean(extCache && hasGlslExtensionChunks(ext) && (isPbr || isUnlit));
   const program =
-    command.material.shadingModel === 'unlit'
-      ? builtIn.unlitProgram
-      : command.material.shadingModel === 'lit-basic'
-        ? builtIn.litProgram
-        : isTerrainSplat
-          ? builtIn.terrainSplatProgram
-          : builtIn.pbrProgram;
+    useExt && extCache && ext
+      ? extCache.getMeshProgram(
+          gl,
+          isUnlit ? 'unlit' : 'pbr',
+          SHARED_VERTEX_SHADER,
+          isUnlit ? UNLIT_FRAGMENT_SHADER : PBR_FRAGMENT_SHADER,
+          ext,
+        )
+      : isUnlit
+        ? builtIn.unlitProgram
+        : isLitBasic
+          ? builtIn.litProgram
+          : isTerrainSplat
+            ? builtIn.terrainSplatProgram
+            : builtIn.pbrProgram;
 
   if (store.activeProgramId !== program.id) {
     gl.useProgram(program.program);
@@ -300,8 +262,27 @@ export function executeDrawMeshPrimitive(
     scratch,
   );
   uploadFoliageWindUniforms(gl, program, command.environment, command.material);
-  if (program.id === builtIn.pbrProgram.id) {
-    lightsUbo?.ensureUploaded(gl, command.environment, command.camera.worldPosition);
+  gl.uniform1i(
+    getCachedUniformLocation(gl, program, 'u_hasVertexColor'),
+    prim.hasVertexColor ? 1 : 0,
+  );
+  if (useExt && extCache && ext) {
+    extCache.uploadUniforms(gl, program, ext);
+  }
+  if (isPbr) {
+    lightsUbo?.ensureUploaded(
+      gl,
+      command.environment,
+      command.camera.worldPosition,
+      command.localShadows,
+    );
+    const localRec = command.localShadowMap
+      ? (store.shadowMaps.get(command.localShadowMap.id) ?? null)
+      : null;
+    bindLocalShadowSampler(gl, program, localRec, builtIn.fallbackWhiteTex);
+    const voxHandle = command.environment.iblShadows?.voxelTexture ?? null;
+    const voxRec = voxHandle ? (store.textures3d.get(voxHandle.id) ?? null) : null;
+    bindVoxelTexture3D(gl, program, voxRec, builtIn.fallbackTexture3D);
     if (probeAtlas) {
       probeAtlas.uploadUniforms(gl, program, command.environment.gi, builtIn.fallbackWhiteTex);
     }
@@ -326,7 +307,16 @@ export function executeDrawMeshPrimitive(
       builtIn.fallbackCubemap,
     );
   } else if (program.id === builtIn.terrainSplatProgram.id) {
-    lightsUbo?.ensureUploaded(gl, command.environment, command.camera.worldPosition);
+    lightsUbo?.ensureUploaded(
+      gl,
+      command.environment,
+      command.camera.worldPosition,
+      command.localShadows,
+    );
+    const localRec = command.localShadowMap
+      ? (store.shadowMaps.get(command.localShadowMap.id) ?? null)
+      : null;
+    bindLocalShadowSampler(gl, program, localRec, builtIn.fallbackWhiteTex);
     if (probeAtlas) {
       probeAtlas.uploadUniforms(gl, program, command.environment.gi, builtIn.fallbackWhiteTex);
     }

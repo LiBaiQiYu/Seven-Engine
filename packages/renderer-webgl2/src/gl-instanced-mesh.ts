@@ -26,9 +26,13 @@ interface InstancedBatchGpu {
   emissiveBuffer: WebGLBuffer | null;
   emissiveCapacityFloats: number;
   lastEmissiveVersion: number;
+  animBuffer: WebGLBuffer | null;
+  animCapacityFloats: number;
+  lastAnimVersion: number;
 }
 
 const INSTANCE_STRIDE_BYTES = MESH_INSTANCE_FLOATS * 4;
+const VAT_TEX_UNIT = 16;
 
 /**
  * Generic WebGL2 GPU Instanced Mesh & Instanced CSM Shadow renderer (ADR-0026).
@@ -105,8 +109,24 @@ export class GlInstancedMeshRenderer {
     );
 
     const emBuf = this.ensureEmissiveBuffer(gl, batch);
+    const vatTex =
+      prim.hasSkinning && batch.vatTexture
+        ? (store.textures.get(batch.vatTexture.id) ?? null)
+        : null;
+    const animBuf = vatTex ? this.ensureAnimBuffer(gl, batch) : null;
+    const vatActive = Boolean(animBuf && vatTex);
     gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasInstEmissive'), emBuf ? 1 : 0);
-    this.drawPrimInstanced(gl, prim, instBuf, batch.instanceCount, true, emBuf);
+    gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasVatSkin'), vatActive ? 1 : 0);
+    if (vatActive && vatTex) {
+      gl.activeTexture(gl.TEXTURE0 + VAT_TEX_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, vatTex.texture);
+      gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_vatTex'), VAT_TEX_UNIT);
+    }
+    this.drawPrimInstanced(gl, prim, instBuf, batch.instanceCount, true, emBuf, animBuf);
+    if (vatActive) {
+      gl.activeTexture(gl.TEXTURE0 + VAT_TEX_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
   }
 
   public drawShadow(
@@ -147,10 +167,27 @@ export class GlInstancedMeshRenderer {
       command.lightViewProjection.elements,
     );
 
+    const vatTex =
+      prim.hasSkinning && batch.vatTexture
+        ? (store.textures.get(batch.vatTexture.id) ?? null)
+        : null;
+    const animBuf = vatTex ? this.ensureAnimBuffer(gl, batch) : null;
+    const vatActive = Boolean(animBuf && vatTex);
+    gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasVatSkin'), vatActive ? 1 : 0);
+    if (vatActive && vatTex) {
+      gl.activeTexture(gl.TEXTURE0 + VAT_TEX_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, vatTex.texture);
+      gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_vatTex'), VAT_TEX_UNIT);
+    }
+
     const disableCull = batch.material.cullMode === 'none';
     if (disableCull) gl.disable(gl.CULL_FACE);
-    this.drawPrimInstanced(gl, prim, instBuf, batch.instanceCount, false, null);
+    this.drawPrimInstanced(gl, prim, instBuf, batch.instanceCount, false, null, animBuf);
     if (disableCull) gl.enable(gl.CULL_FACE);
+    if (vatActive) {
+      gl.activeTexture(gl.TEXTURE0 + VAT_TEX_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
   }
 
   public clearWithoutDelete(): void {
@@ -162,6 +199,7 @@ export class GlInstancedMeshRenderer {
       for (const entry of this.batches.values()) {
         gl.deleteBuffer(entry.buffer);
         if (entry.emissiveBuffer) gl.deleteBuffer(entry.emissiveBuffer);
+        if (entry.animBuffer) gl.deleteBuffer(entry.animBuffer);
       }
     }
     this.batches.clear();
@@ -196,6 +234,9 @@ export class GlInstancedMeshRenderer {
         emissiveBuffer: null,
         emissiveCapacityFloats: 0,
         lastEmissiveVersion: -1,
+        animBuffer: null,
+        animCapacityFloats: 0,
+        lastAnimVersion: -1,
       };
       this.batches.set(batch.id, entry);
       return buf;
@@ -259,6 +300,43 @@ export class GlInstancedMeshRenderer {
     return entry.emissiveBuffer;
   }
 
+  private ensureAnimBuffer(
+    gl: WebGL2RenderingContext,
+    batch: InstancedMeshBatch,
+  ): WebGLBuffer | null {
+    const data = batch.animData;
+    const req = batch.instanceCount * 4;
+    if (!data || req <= 0 || data.length < req) return null;
+    const entry = this.batches.get(batch.id);
+    if (!entry) return null;
+    const view = data.length === req ? data : data.subarray(0, req);
+    if (!entry.animBuffer) {
+      const buf = gl.createBuffer();
+      if (!buf) return null;
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, view, gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      entry.animBuffer = buf;
+      entry.animCapacityFloats = req;
+      entry.lastAnimVersion = batch.version ?? -1;
+      return buf;
+    }
+    const needRealloc = entry.animCapacityFloats < req;
+    const verChanged = batch.version === undefined || batch.version !== entry.lastAnimVersion;
+    if (needRealloc || verChanged) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, entry.animBuffer);
+      if (needRealloc) {
+        entry.animCapacityFloats = req;
+        gl.bufferData(gl.ARRAY_BUFFER, view, gl.DYNAMIC_DRAW);
+      } else {
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, view);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      if (batch.version !== undefined) entry.lastAnimVersion = batch.version;
+    }
+    return entry.animBuffer;
+  }
+
   private drawPrimInstanced(
     gl: WebGL2RenderingContext,
     prim: {
@@ -273,6 +351,7 @@ export class GlInstancedMeshRenderer {
     instanceCount: number,
     bindColorAttr: boolean,
     emissiveBuf: WebGLBuffer | null,
+    animBuf: WebGLBuffer | null,
   ): void {
     gl.bindVertexArray(prim.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
@@ -289,6 +368,12 @@ export class GlInstancedMeshRenderer {
       gl.vertexAttribPointer(13, 4, gl.FLOAT, false, 16, 0);
       gl.vertexAttribDivisor(13, 1);
     }
+    if (animBuf) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, animBuf);
+      gl.enableVertexAttribArray(14);
+      gl.vertexAttribPointer(14, 4, gl.FLOAT, false, 16, 0);
+      gl.vertexAttribDivisor(14, 1);
+    }
 
     if (prim.ibo && prim.indexCount > 0) {
       gl.drawElementsInstanced(prim.mode, prim.indexCount, prim.indexType, 0, instanceCount);
@@ -304,6 +389,10 @@ export class GlInstancedMeshRenderer {
     if (emissiveBuf && bindColorAttr) {
       gl.vertexAttribDivisor(13, 0);
       gl.disableVertexAttribArray(13);
+    }
+    if (animBuf) {
+      gl.vertexAttribDivisor(14, 0);
+      gl.disableVertexAttribArray(14);
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindVertexArray(null);

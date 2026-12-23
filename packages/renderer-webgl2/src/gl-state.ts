@@ -9,10 +9,18 @@ import {
   type MeshHandle,
   type RenderPipelineState,
   type ShadowMapHandle,
+  type Texture3DDesc,
+  type Texture3DHandle,
   type TextureDesc,
   type TextureHandle,
   pipelineStatesEqual,
 } from '@ure/renderer-core';
+import {
+  type GlTexture3DRecord,
+  createGlTexture3D,
+  destroyGlTexture3D,
+  updateGlTexture3D,
+} from './gl-texture3d';
 import {
   type GlCubemapRecord,
   type GlMeshRecord,
@@ -47,6 +55,7 @@ const ZERO_CLEAR_VALUE = new Float32Array([0.0, 0.0, 0.0, 0.0]);
 export class GlStateAndResources {
   public readonly meshes = new Map<string, GlMeshRecord>();
   public readonly textures = new Map<string, GlTextureRecord>();
+  public readonly textures3d = new Map<string, GlTexture3DRecord>();
   public readonly cubemaps = new Map<string, GlCubemapRecord>();
   public readonly framebuffers = new Map<string, GlFramebufferRecord>();
   public readonly shadowMaps = new Map<string, GlShadowMapRecord>();
@@ -68,6 +77,7 @@ export class GlStateAndResources {
   public clearTables(): void {
     this.meshes.clear();
     this.textures.clear();
+    this.textures3d.clear();
     this.cubemaps.clear();
     this.framebuffers.clear();
     this.shadowMaps.clear();
@@ -166,6 +176,39 @@ export class GlStateAndResources {
     if (!record) return;
     if (gl && !contextLost) destroyGlCubemap(gl, record);
     this.cubemaps.delete(handle.id);
+  }
+
+  public createTexture3D(gl: WebGL2RenderingContext, desc: Texture3DDesc): Texture3DHandle {
+    const prev = this.textures3d.get(desc.id);
+    if (prev) destroyGlTexture3D(gl, prev);
+    const rec = createGlTexture3D(gl, desc);
+    this.textures3d.set(desc.id, rec);
+    return {
+      id: desc.id,
+      width: rec.width,
+      height: rec.height,
+      depth: rec.depth,
+      format: rec.format,
+    };
+  }
+  public updateTexture3D(
+    gl: WebGL2RenderingContext | null,
+    lost: boolean,
+    h: Texture3DHandle,
+    data: Uint8Array,
+  ): void {
+    const rec = this.textures3d.get(h.id);
+    if (gl && !lost && rec) updateGlTexture3D(gl, rec, data);
+  }
+  public destroyTexture3D(
+    gl: WebGL2RenderingContext | null,
+    lost: boolean,
+    h: Texture3DHandle,
+  ): void {
+    const rec = this.textures3d.get(h.id);
+    if (!rec) return;
+    if (gl && !lost) destroyGlTexture3D(gl, rec);
+    this.textures3d.delete(h.id);
   }
 
   public createFramebuffer(
@@ -369,6 +412,7 @@ export class GlStateAndResources {
   public disposeAll(gl: WebGL2RenderingContext): void {
     for (const m of this.meshes.values()) destroyGlMesh(gl, m);
     for (const t of this.textures.values()) destroyGlTexture(gl, t);
+    for (const t3 of this.textures3d.values()) destroyGlTexture3D(gl, t3);
     for (const c of this.cubemaps.values()) destroyGlCubemap(gl, c);
     for (const f of this.framebuffers.values()) destroyGlFramebuffer(gl, f);
     for (const s of this.shadowMaps.values()) destroyGlShadowMap(gl, s);

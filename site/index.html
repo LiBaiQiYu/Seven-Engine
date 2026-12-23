@@ -13,7 +13,7 @@
     <meta property="og:title" content="URE / Seven Engine — 浏览器实时 3D 引擎与独立图形库" />
     <meta
       property="og:description"
-      content="使用 TypeScript 开发的浏览器实时 3D 引擎：WebGL2 / WebGPU 双后端、@ure/graphics 独立图形库、零运行时依赖、97 篇 ADR 与可重放图形契约测试。"
+      content="使用 TypeScript 开发的浏览器实时 3D 引擎：WebGL2 / WebGPU 双后端、@ure/graphics 独立图形库、零运行时依赖、133 篇 ADR 与可重放图形契约测试。"
     />
     <meta property="og:image" content="img/scene-seven.webp" />
     <link rel="icon" type="image/png" sizes="64x64" href="img/favicon-64.png" />
@@ -150,7 +150,7 @@
             </div>
             <div>
               <dt><span lang="en">ADRs</span><span lang="zh-CN">架构决策</span></dt>
-              <dd>97</dd>
+              <dd>133</dd>
             </div>
             <div>
               <dt><span lang="en">Runtime deps</span><span lang="zh-CN">第三方依赖</span></dt>
@@ -177,22 +177,22 @@
             <div class="sec-head-row">
               <h2>
                 <span lang="en"
-                  >Eleven realtime scenes.<br /><span class="hollow"
+                  >Twelve realtime scenes.<br /><span class="hollow"
                     >No prerendered video.</span
                   ></span
                 >
                 <span lang="zh-CN"
-                  >十一个实时运行场景<br /><span class="hollow">无视频与预渲染画面</span></span
+                  >十二个实时运行场景<br /><span class="hollow">无视频与预渲染画面</span></span
                 >
               </h2>
               <p class="sec-sub">
                 <span lang="en"
-                  >All eleven demos are deployed on Cloudflare Pages and can switch backends with
+                  >All twelve demos are deployed on Cloudflare Pages and can switch backends with
                   <code>?backend=webgpu</code>. The repository also includes the four-way Graphics
                   Lab and the five-chapter interactive Pelican Ride example.</span
                 >
                 <span lang="zh-CN"
-                  >十一个示例均部署于 Cloudflare Pages，可通过 <code>?backend=webgpu</code>
+                  >十二个示例均部署于 Cloudflare Pages，可通过 <code>?backend=webgpu</code>
                   切换后端。仓库另含四路对照 Graphics Lab 与五章交互示例「鹈鹕骑行」。</span
                 >
               </p>
@@ -311,7 +311,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">03</span>
+              <span class="tile-n">04</span>
               <span class="tile-cap">
                 <b lang="en">The Seven World</b>
                 <b lang="zh-CN">第七世界</b>
@@ -333,7 +333,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">04</span>
+              <span class="tile-n">05</span>
               <span class="tile-cap">
                 <b lang="en">Sunlit Sanctuary</b>
                 <b lang="zh-CN">日光圣所</b>
@@ -355,7 +355,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">05</span>
+              <span class="tile-n">06</span>
               <span class="tile-cap">
                 <b lang="en">Mirror Room</b>
                 <b lang="zh-CN">镜面房间</b>
@@ -377,7 +377,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">06</span>
+              <span class="tile-n">07</span>
               <span class="tile-cap">
                 <b lang="en">Bounce Light</b>
                 <b lang="zh-CN">间接光</b>
@@ -399,7 +399,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">07</span>
+              <span class="tile-n">08</span>
               <span class="tile-cap">
                 <b lang="en">Open Water</b>
                 <b lang="zh-CN">开阔水面</b>
@@ -421,7 +421,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">08</span>
+              <span class="tile-n">09</span>
               <span class="tile-cap">
                 <b lang="en">Wind &amp; Grass</b>
                 <b lang="zh-CN">风与草地</b>
@@ -443,7 +443,7 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">09</span>
+              <span class="tile-n">10</span>
               <span class="tile-cap">
                 <b lang="en">Special Effects</b>
                 <b lang="zh-CN">特效工坊</b>
@@ -465,10 +465,33 @@
                 loading="lazy"
                 decoding="async"
               />
-              <span class="tile-n">10</span>
+              <span class="tile-n">11</span>
               <span class="tile-cap">
                 <b lang="en">Playground</b>
                 <b lang="zh-CN">实验台</b>
+              </span>
+              <span class="tile-go" aria-hidden="true">
+                <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
+              </span>
+            </a>
+
+            <a
+              class="tile"
+              href="https://ure-feather-bird.pages.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Feather · 程序化全羽毛蜂鸟（Seven Engine 移植致敬 Theo Tillberg · Codevember 2026 Day 12）"
+            >
+              <img
+                src="img/feather-bird.webp"
+                alt="程序化全羽毛蜂鸟 Feather：紫喉山宝石蜂鸟立于苔藓栖枝，原作 Theo Tillberg（Codevember 2026 Day 12）的 Seven Engine 实时移植"
+                loading="lazy"
+                decoding="async"
+              />
+              <span class="tile-n">12</span>
+              <span class="tile-cap">
+                <b lang="en">Feather Hummingbird</b>
+                <b lang="zh-CN">羽毛蜂鸟</b>
               </span>
               <span class="tile-go" aria-hidden="true">
                 <svg viewBox="0 0 12 12"><path d="M3 9 9 3M4 3h5v5" /></svg>
@@ -880,12 +903,14 @@
                 <b lang="zh-CN">应用、图形库与实验台</b>
               </span>
               <p lang="en">
-                Ten deployed realtime scenes (including Heliosphere Sol), the standalone
-                <code>@ure/graphics</code> JS/TS facade, the interactive Pelican Ride example, and
-                the four-way Graphics Lab.
+                Twelve deployed realtime scenes (including Heliosphere Sol and Feather
+                Hummingbird), the standalone <code>@ure/graphics</code> JS/TS facade, the
+                interactive Pelican Ride example, and the four-way Graphics Lab.
               </p>
               <p lang="zh-CN">
-                10 个线上实时场景（含粒子太阳）、独立 JS/TS 门面库 <code>@ure/graphics</code>、五章交互示例「鹈鹕骑行」，以及四路同步对照 Graphics Lab。
+                12 个线上实时场景（含粒子太阳与羽毛蜂鸟）、独立 JS/TS 门面库
+                <code>@ure/graphics</code>、五章交互示例「鹈鹕骑行」，以及四路同步对照 Graphics
+                Lab。
               </p>
             </div>
             <div class="band">
@@ -1115,6 +1140,42 @@
             </div>
 
             <div class="milestone">
+              <span class="ms-code">ADR-0098–0133</span>
+              <span class="stage-tag is-done">
+                <span lang="en">Done</span><span lang="zh-CN">已完成</span>
+              </span>
+              <div class="ms-body">
+                <h3>
+                  <span lang="en"
+                    >Production rendering upgrades, instanced strands/VAT, Feather Hummingbird &amp;
+                    NUC 13 Explorer</span
+                  >
+                  <span lang="zh-CN"
+                    >渲染管线全面升级、实例化 VAT/微卡片、羽毛蜂鸟与 NUC 13 拆解展品</span
+                  >
+                </h3>
+                <p lang="en">
+                  Added shader extensions, local clipping, multi-directional &amp; local spot/point
+                  shadows, native 3D texture voxel IBL, AgX/PBR Neutral tone mapping, thin-lens DOF,
+                  progressive multi-level HDR Bloom, depth-reprojected motion blur, lazy WebGL2
+                  parallel prewarm, LOD/static batching, GPU instanced VAT skinning, animation
+                  keyframe events, headless world HUD/minimap, <code>MeshSurfaceSampler</code>,
+                  instanced surface strands, and <code>@ure/graphics/advanced</code>. Shipped
+                  Feather Hummingbird (spatial audio, live reveal, cloud-forest moss &amp; refined
+                  feet) and NUC 13 Explorer.
+                </p>
+                <p lang="zh-CN">
+                  落地材质着色器扩展、局部裁剪平面、多方向光与点/聚光图集局部阴影、原生 3D
+                  纹理体素 IBL、AgX/PBR Neutral 与物理薄透镜 DOF、渐进多级 HDR
+                  Bloom、深度重投影运动模糊、WebGL2 懒编译并行预热、离散 LOD 与静态合批、GPU 实例化
+                  VAT 蒙皮、动画关键帧事件、无头世界 HUD/小地图、<code>MeshSurfaceSampler</code>
+                  与实例化微卡片/丝状毛发，以及 <code>@ure/graphics/advanced</code> 分层入口；同步上线「羽毛蜂鸟」（空间音频、实时双场景线稿揭示、云雾林苔藓与精细脚爪）与「NUC
+                  13 拆解展品」。
+                </p>
+              </div>
+            </div>
+
+            <div class="milestone">
               <span class="ms-code">Next</span>
               <span class="stage-tag is-next">
                 <span lang="en">Next</span><span lang="zh-CN">下一步</span>
@@ -1208,26 +1269,27 @@
               </p>
             </div>
             <div class="fact">
-              <b>97<span>ADR</span></b>
+              <b>133<span>ADR</span></b>
               <p lang="en">
                 Architecture decision records covering math conventions, module boundaries, render
-                pipelines, <code>@ure/graphics</code>, device recovery, and particle optimization.
+                pipelines, <code>@ure/graphics</code>, device recovery, instanced VAT/strands, and
+                particle optimization.
               </p>
               <p lang="zh-CN">
                 涵盖数学约定、模块边界、双后端管线、<code>@ure/graphics</code>
-                独立库、设备恢复与粒子管线的 97 篇架构决策记录。
+                独立库、设备恢复、实例化 VAT/微卡片与粒子管线的 133 篇架构决策记录。
               </p>
             </div>
             <div class="fact">
               <b>59<span lang="en">contracts</span><span lang="zh-CN">项契约</span></b>
               <p lang="en">
                 Graphics math and pipeline contracts replayed offline by
-                <code>pnpm check:graphics</code>, alongside 130 Vitest suites (383 tests) and
+                <code>pnpm check:graphics</code>, alongside 203 Vitest suites (574 tests) and
                 full-repo app build checks.
               </p>
               <p lang="zh-CN">
-                <code>pnpm check:graphics</code> 离线重放的 59 项图形契约与历史反例，另含 130 个
-                Vitest 测试套件（383 条用例）与全仓应用构建校验。
+                <code>pnpm check:graphics</code> 离线重放的 59 项图形契约与历史反例，另含 203 个
+                Vitest 测试套件（574 条用例）与全仓应用构建校验。
               </p>
             </div>
             <div class="fact">

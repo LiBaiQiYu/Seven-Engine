@@ -27,6 +27,10 @@
     "./textures": {
       "types": "./dist/textures.d.ts",
       "import": "./dist/textures.js"
+    },
+    "./advanced": {
+      "types": "./dist/advanced.d.ts",
+      "import": "./dist/advanced.js"
     }
   },
   "files": [

@@ -43,6 +43,7 @@ fn shade_terrain(input:VertexOut,front:bool)->SurfaceOut{
     }
   }
   let w=heightWeights(raw,heights);
+  if(isClipped(input.world)){discard;}
   var albedo=vec3f(0);
   var rough=0.0;
   var tn=vec2f(0);

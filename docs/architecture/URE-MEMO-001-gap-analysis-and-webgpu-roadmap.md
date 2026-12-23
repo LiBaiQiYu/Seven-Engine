@@ -2,6 +2,22 @@
 
 > **用途**：长期记忆文档。新会话接手渲染、WebGPU 或工程质量任务时，先读本文 + [AGENTS.md](../../AGENTS.md) + [URE-TD-001](./URE-TD-001.md) + [URE-PLAN-001](./URE-PLAN-001.md)，避免重复调研。
 >
+> **2026-12-23 · 缺口升级与四阶段渲染交付（ADR-0110..0125，分支 `dev/nuc13-engine-fixes`，未提交）**
+>
+> - **总体**：12-22 蜂鸟全场景移植暴露的视觉/材质/资产/音频/门面缺口已按 [feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md) 批量落地引擎能力，示例 `apps/examples/feather-bird` 接入预热门面/实时双场景 Reveal、裁剪平面、`MaterialShaderExtension`、`buildGltfResources`、`@ure/audio` 空间声景、billboard 散景/深度写与多方向光；缺口清单 §10 记录详细验证与仍未接入项。
+> - **渲染与后处理**：[ADR-0110](../adr/0110-pipeline-prewarm-and-async-compilation.md) 公共 `prewarm()` + WebGPU 异步管线编译；[ADR-0111](../adr/0111-custom-render-pass-and-dual-scene-reveal.md) 自定义 `RenderPass` + `SceneOverlayRenderPass` 实时双场景 Reveal；[ADR-0112](../adr/0112-material-shader-extensions.md) `MaterialShaderExtension`（GLSL/WGSL 注入、阴影同步）；[ADR-0113](../adr/0113-local-clipping-planes-and-material-overrides.md) 裁剪平面与提交覆写；[ADR-0116](../adr/0116-material-wireframe-and-line-stats.md) `Material.wireframe` / 线统计；[ADR-0117](../adr/0117-cross-backend-frame-capture.md) `captureFrame`；[ADR-0118](../adr/0118-material-alpha-map-and-vertex-alpha.md) `alphaMap` / `useVertexAlpha`；[ADR-0121](../adr/0121-billboard-dof-bokeh-and-depth-write.md) billboard DOF 散景 / `depthWrite` / `alphaCutoff` / unlit 片元钩子；[ADR-0122](../adr/0122-postprocess-agx-neutral-grading-and-physical-dof.md) `AgX` / `Khronos PBR Neutral`、线性白平衡、Lift/Gamma/Gain 与物理 DOF；[ADR-0123](../adr/0123-multi-directional-lighting.md) 主光 + 最多 3 盏额外方向光；[ADR-0124](../adr/0124-local-spot-and-point-light-shadows.md) 聚光/点光 4×4 图集局部阴影；[ADR-0125](../adr/0125-texture3d-and-voxel-ibl-occlusion.md) 原生 3D 纹理与体素 IBL（`ibl-probe` 转原生）。
+> - **资产 / 音频 / 图形门面**：[ADR-0115](../adr/0115-gltf-gpu-resource-builder.md) 通用 glTF→GPU 资源构建器；[ADR-0119](../adr/0119-async-worker-asset-parsing.md) `AsyncAssetParser` 后台解析与 `loadGlbAsync`/`loadKtx2Async`；[ADR-0120](../adr/0120-graphics-capability-layering.md) `@ure/graphics/advanced` 高级入口；[ADR-0114](../adr/0114-spatial-audio-buses-doppler-and-procedural-generators.md) 空间音频总线、多普勒、空气吸收/背向遮蔽与程序化 PCM 生成器。
+> - **示例暴露的剩余边界**（详见 [feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md) §10）：`fuzzShells` 仍为 hair cards（扩展接口已支持 14 层壳）；`wingBlur` 未改用 `alphaMap`/顶点 alpha；设置面板仍为 ACES/Reinhard/None + `dofMaxBlur`（未接入 AgX/Neutral/物理光圈）；`?nopost` 仍走 2D 抓帧（未接 `captureFrame`）；`AsyncAssetParser` 与 `@ure/graphics/advanced` 尚未在示例采用；`MeshSurfaceSampler`、跨后端截图/语义回归（GAP-Q01）、手机 gyro/tilt、`?wire`/`?bones` 与移动端 `URE-0009` 真机仍保留。
+> - **验证（2026-12-23）**：`tsc -b` / `tsc -p tsconfig.tests.json` / 示例 tsc / `eslint .` / `pnpm check:arch` / `pnpm check:graphics`（58 pass, 1 skip）/ `vitest run`（**187 files / 538 tests** 全通过）/ 示例生产构建全部通过；修复旧契约测试对新 uniform 尺寸与 WebGL2 mock 方法的假设并调高并发集成测试超时。headless Chrome WebGL2/WebGPU：开场实时 Reveal、`nointro`/`drawing`/resize、投食/放虫/hop/flee、`H` 真实剖切、设置（14 行含声音）、暂停、演示均无 console error；完整场景约 `329,190 tris / 26 draws`，线稿模式 HUD `0 tris / 12 draws`（`lines` 独立统计）。
+>
+> **2026-12-22 · Feather 蜂鸟全场景移植与图形缺口记忆（分支 `dev/nuc13-engine-fixes`，未提交）**
+>
+> - **示例**：`apps/examples/feather-bird`（`pnpm demo:feather-bird`，`http://127.0.0.1:5188/`）完成参考工程 `codevember-2026/12`（Theo Tillberg）的整只程序化蜂鸟 + 完整场景交互移植，**不使用 Three.js**，WebGL2 / WebGPU 双后端同一提交路径。详见[示例 README](../../apps/examples/feather-bird/README.md) 与 [HANDOFF 2026-12-22 增量交接](../graphics/HANDOFF.md)。
+> - **已接入的引擎能力**：[ADR-0107](../adr/0107-feather-material-and-custom-vertex-streams.md) `shadingModel: 'feather'` + `CUSTOM_0..7` 顶点流；[ADR-0108](../adr/0108-gpu-skinning-128-joints.md) `MAX_GPU_SKIN_JOINTS = 128`（WebGL2 `SkinPalette` std140 UBO / WebGPU 统一缓冲）；[ADR-0109](../adr/0109-gltf-ext-texture-webp-and-branch-glb.md) `@ure/assets` 支持 `EXT_texture_webp`，示例加载 `branch.glb` 并用引擎线图元（`topology: 'lines'`，4× MSAA）实时渲染开场线稿。本轮另修复 WebGPU unlit 误乘 `COLOR_0` 顶点色，与 WebGL2 对齐（`packages/renderer-webgpu/src/wgsl-pbr.ts` + `unlit-parity.contract.test.ts`）。
+> - **已移植示例内容**：84 骨 rig + 全套放样羽毛/硬质部件；13 个行为层（`Posture/Breath/Gaze/Blink/Ruffle/Tail/Wings/Mouth/Preen/Startle/Forage/Hop/Flee`）；`seeds/insects/ambient/sway/branch-extras/wingBlur/eye-texture`；设置面板（localStorage 记忆）、半分钟演示、暂停、`B` 转身、`H` 头部线框近似、全部快捷键与 `?drawing/?nopost/?procbranch/?nofuzz/?skin/?still/?clean/?demo/?do` 参数。示例侧近似：fuzz hair cards、sway 提交矩阵剪切、开场线稿抓帧遮罩 + 8 帧预热、`H` 头部件白线叠加、眼睛 1D 虹膜贴图。
+> - **缺口长期清单（升级前必读）**：[feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md)，含现象、证据、当前降级与验收标准。高优先级：GAP-R01（线稿 + 彩色双场景 Reveal pass / 自定义后处理 pass 注册）、GAP-R02（Renderer 管线预热 / 异步管线编译）、GAP-M01（材质 shader 注入点：fuzzShells / sway / eye / wingBlur 等）、GAP-Q01（跨后端截图 diff 与行为级回归）。（2026-12-23 注：R01/R02/R03/R04/R05/R06/R07/M01/M03/A01/A03/D02/G01 等已由 ADR-0110..0125 落地，见上方 12-23 块与 gaps 文档 §10；剩余以文档为准。）其余：裁剪平面与材质 override、线图元/线框开关/线统计、跨后端抓帧与异步回读、Neutral/AgX/白平衡/lift-gamma/物理光圈、`alphaMap`/顶点 alpha、环境顶点动画、billboard DOF 散景、通用 glTF GPU 资源构建器、MeshSurfaceSampler、`@ure/graphics` 能力分层、stats 线图元口径、SkeletonHelper。
+> - **验证基线（2026-12-22）**：`tsc -b` / `tsc -p tsconfig.tests.json` / 示例 tsc / `eslint .` / `pnpm check:arch` / `pnpm check:graphics`（58 pass, 1 skip）/ `vitest run`（159 files / 470 tests）/ 示例生产构建全部通过；改动文件 Prettier 通过。headless Chrome 双后端回归无 console error（开场淡入、`?drawing`、`nointro`/resize、投食/放虫/追食、hop、flee、wingBlur 可见、转身、调色、设置、暂停、演示）；完整场景约 `337,222 tris / 27 draws`，线稿约 `2 tris / 13 draws`（stats 不统计线图元，见 GAP-Q02）。所有改动未提交。
+>
 > **2026-12-16 · Seven Graphics 专项交接**
 >
 > - [研发路线与接手命令](../graphics/README.md)覆盖 P0–P8 和 G001–G010。优先稳定数学语义、行为契约和独立验证，允许编译工具及硬件实现分别演进。保留双后端。[ADR-0081](../adr/0081-graphics-contracts.md) 仍为提案，尚未选择编译器或发布独立图形包。
@@ -32,7 +48,7 @@
 > - **工程可靠性与性能专项（URE-0001–URE-0014，已完成 13/14 项）**：
 >   - 已闭环：`URE-0001` 动态网格恢复（ADR-0069）、`URE-0002/0003` 地形编辑 CPU/GPU 一致性（ADR-0070/0071）、`URE-0004` 可选球盒扫掠（ADR-0072）、`URE-0005` CPU 交错基线与历史锁重放、`URE-0006` 空间哈希零稳态分配（ADR-0073）、`URE-0007` 双实例隔离与初始化取消安全释放（ADR-0074）、`URE-0008` 干净环境与旧消费者兼容校验、`URE-0010` 2D/2.5D/3D 维度实验室、`URE-0011` 第七世界安全区同步与右键跟随修正、`URE-0012` 120 刚体持续活动（`0.4337 ms` / P99 `1.2175 ms`）与自然休眠（`0.0159 ms` / P99 `0.0249 ms`，第 156 步全休眠）独立负载分组、`URE-0013` 第七世界 40 轮首帧分段复测（确认冷缓存 WebGL2 `9.71 s` 为 ANGLE D3D11 着色器编译，热缓存降至 `1.29–1.40 s` 反超 WebGPU `1.74–1.75 s`）、`URE-0014` 独立无历史新会话隔离副本五态重放。
 >   - 唯一待验阻塞项：`URE-0009`（需物理中端/高端移动真机与第二款浏览器实际选用的桌面 GPU，按 [device-field-guide.md](../development/device-field-guide.md) 补齐）。
-> - **仍存在的渲染底层缺口**：HDR 环境立方体（`.hdr` / cubemap / GGX 预过滤 / BRDF LUT）、3D 纹理体素化与 IBL 阴影、可插拔材质 Shader 注入点，以及 WebGL2 冷启动着色器编译优化（可独立评估 `KHR_parallel_shader_compile` 或延迟编译）。下文保留初始缺口调研基线，当前实现与验收结果以 [engine-tasks.json](../development/engine-tasks.json) 及各专项记录为准。
+> - **仍存在的渲染底层缺口**：HDR 环境立方体（`.hdr` / cubemap / GGX 预过滤 / BRDF LUT）、3D 纹理体素化与 IBL 阴影、可插拔材质 Shader 注入点，以及 WebGL2 冷启动着色器编译优化（可独立评估 `KHR_parallel_shader_compile` 或延迟编译）。下文保留初始缺口调研基线，当前实现与验收结果以 [engine-tasks.json](../development/engine-tasks.json) 及各专项记录为准。（2026-12-23 注：环境立方体/多次散射 IBL 已由 P7 / [ADR-0092](../adr/0092-hdr-cubemap-ibl-and-multiscatter.md) 补齐；材质着色器注入已由 [ADR-0112](../adr/0112-material-shader-extensions.md) 落地；3D 纹理/体素 IBL 已由 [ADR-0125](../adr/0125-texture3d-and-voxel-ibl-occlusion.md) 落地；仍待接入示例或无跨后端视觉回归的项见 [feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md) §10。）
 >
 > **初始基线（2026-12 调研起点）**：22 个包 / 289 个源文件 / 约 49k LOC / 66 个测试文件（203 个测试）/ 28 篇 ADR / 无 CI。
 >
@@ -99,12 +115,12 @@ Babylon 的两个 demo 是同一管线，真正卡住的是一条从资产到 GI
 | 无 cubemap / 3D 纹理 / 纹理数组 | 单一 2D 纹理契约                                            | 环境贴图、体素、LUT 阵列全部不可做 | M    |
 | 无材质 shader 注入              | 33 个固定 program，无插件点                                 | 每个新光照特性都要改核心           | L    |
 | 点光/聚光无阴影                 | `ShadowTechnique` 只有单图/CSM                              | 室内/夜景失真                      | L    |
-| 无 LOD / 遮挡剔除               | 只有 CPU AABB 视锥；`Scene` 每帧全树遍历                    | 大场景过绘制                       | L    |
+| LOD / 遮挡剔除                  | 离散 LOD 已落地（ADR-0127）；遮挡剔除仍仅 CPU AABB 视锥      | 大场景过绘制                       | M    |
 | HDR 仅 RGBA16F                  | 无 32F 回退                                                 | 长链精度不足                       | S    |
 
 ### 3.2 渲染（P1，能力类）
 
-morph target、静态合批 / indirect draw、PBR 缺 sheen/anisotropy/iridescence/transmission、着色器变体与预编译、蒙皮 48 骨 uniform 上限（无 joint texture）、无 OIT、粒子整批在透明之后、bloom 单级、无 motion blur、WebGPU 后端空实现。
+morph target、静态 GPU 合批 / indirect draw、PBR 缺 sheen/anisotropy/iridescence/transmission、着色器变体与预编译、蒙皮 48 骨 uniform 上限（无 joint texture）、无 OIT、粒子整批在透明之后、bloom 多级已完成（ADR-0128）、motion blur 已完成（ADR-0129）、WebGPU 后端空实现。（2026-12-23 注：静态 CPU 合批 `buildStaticBatches` 与离散 LOD 已落地 ADR-0127；WebGPU 仍缺 compute 候选化的 GTAO/剔除/Bloom 与 drawIndirect。）
 
 ### 3.3 模拟与玩法
 

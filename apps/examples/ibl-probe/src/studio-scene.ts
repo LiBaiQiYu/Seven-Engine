@@ -5,7 +5,7 @@ import {
   createSphereGeometry,
 } from '@ure/geometry';
 import { Vector3 } from '@ure/math';
-import { Material, type ForwardRenderer } from '@ure/renderer-core';
+import { Material, type ForwardRenderer, type VoxelMeshInput } from '@ure/renderer-core';
 import type { Scene, SceneNode } from '@ure/scene';
 
 /**
@@ -22,6 +22,7 @@ export interface StudioSceneHandle {
   readonly ringMaterial: Material;
   readonly pedestalMaterial: Material;
   readonly shardMaterial: Material;
+  readonly voxelMeshes: readonly VoxelMeshInput[];
   /** Drives the slow gyroscope / shard motion that keeps TAA + SSR history alive. */
   update(elapsed: number): void;
 }
@@ -172,21 +173,17 @@ export function buildStudioScene(
     false,
   ).transform.setPosition(0, 0, 0);
 
-  addNode(
+  const pedestalNode = addNode(
     'node:probe-pedestal',
     pedestalMesh.id,
     pedestalMaterial.id,
     pedestalMesh.bounds,
     true,
-  ).transform.setPosition(0, 0.07, 0);
+  );
+  pedestalNode.transform.setPosition(0, 0.07, 0);
 
-  addNode(
-    'node:probe-core',
-    coreMesh.id,
-    coreMaterial.id,
-    coreMesh.bounds,
-    true,
-  ).transform.setPosition(0, CORE_Y, 0);
+  const coreNode = addNode('node:probe-core', coreMesh.id, coreMaterial.id, coreMesh.bounds, true);
+  coreNode.transform.setPosition(0, CORE_Y, 0);
 
   const ringA = addNode('node:probe-ring-a', ringMesh.id, ringMaterial.id, ringMesh.bounds, true);
   ringA.transform.setPosition(0, CORE_Y, 0);
@@ -228,12 +225,21 @@ export function buildStudioScene(
     }
   };
 
+  scene.updateWorldMatrices();
+  const voxelMeshes: readonly VoxelMeshInput[] = [
+    { mesh: pedestalMesh, worldMatrix: pedestalNode.worldMatrix.clone() },
+    { mesh: coreMesh, worldMatrix: coreNode.worldMatrix.clone() },
+    { mesh: ringMesh, worldMatrix: ringA.worldMatrix.clone() },
+    { mesh: ringMesh, worldMatrix: ringB.worldMatrix.clone() },
+  ];
+
   return {
     groundMaterial,
     coreMaterial,
     ringMaterial,
     pedestalMaterial,
     shardMaterial,
+    voxelMeshes,
     update,
   };
 }

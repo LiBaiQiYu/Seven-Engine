@@ -25,6 +25,9 @@ import {
 } from './surface-fx';
 import { type WaterMaterialParams, createDefaultWaterMaterialParams } from './water-params';
 import { type FoliageWindParams, createFoliageWindParams } from './wind-grass';
+import { type FeatherParams, createFeatherParams } from './feather';
+import type { MaterialShaderExtension } from './shader-extension';
+import { type ClippingPlane, cloneClippingPlanes } from './clipping';
 import { buildClonedMaterialOptions, buildShadowMaterialOptions } from './material-clone';
 import type {
   DistortionMode,
@@ -110,17 +113,28 @@ export class Material {
   public iridescenceIor: number;
   public anisotropy: number;
   public anisotropyRotation: number;
+  public feather: FeatherParams | null;
+  public shaderExtension: MaterialShaderExtension | null;
+  public clippingPlanes: ClippingPlane[] | null;
+  public clipShadows: boolean;
+  public wireframe: boolean;
+  public alphaMap: TextureHandle | null;
+  public useVertexAlpha: boolean;
 
   public constructor(options: MaterialOptions) {
     this.id = options.id;
     this.name = options.name ?? options.id;
     this.shadingModel = options.shadingModel ?? 'pbr';
     const shadowOnly = this.shadingModel === 'shadow-only';
+    const feather = this.shadingModel === 'feather' || options.feather !== undefined;
     this.alphaMode = options.alphaMode ?? (shadowOnly ? 'blend' : 'opaque');
     this.blendMode = options.blendMode ?? 'alpha';
     this.alphaCutoff = options.alphaCutoff ?? 0.5;
-    this.alphaToCoverage = options.alphaToCoverage ?? false;
-    this.cullMode = options.doubleSided ? 'none' : (options.cullMode ?? 'back');
+    this.alphaToCoverage = options.alphaToCoverage ?? feather;
+    this.cullMode =
+      options.doubleSided === true
+        ? 'none'
+        : (options.cullMode ?? (feather && options.doubleSided !== false ? 'none' : 'back'));
     this.depthTest = options.depthTest ?? true;
     this.depthWrite = options.depthWrite ?? (shadowOnly ? false : this.alphaMode !== 'blend');
     this.depthCompare = options.depthCompare ?? 'less';
@@ -201,6 +215,17 @@ export class Material {
     this.iridescenceIor = clamp(options.iridescenceIor ?? 1.3, 1.0, 2.5);
     this.anisotropy = clamp(options.anisotropy ?? 0, 0, 1);
     this.anisotropyRotation = options.anisotropyRotation ?? 0;
+    this.feather = feather ? createFeatherParams(options.feather) : null;
+    this.shaderExtension = options.shaderExtension ?? null;
+    this.clippingPlanes = cloneClippingPlanes(options.clippingPlanes);
+    this.clipShadows = options.clipShadows ?? true;
+    this.wireframe = options.wireframe ?? false;
+    this.alphaMap = options.alphaMap ?? null;
+    this.useVertexAlpha = options.useVertexAlpha ?? false;
+  }
+
+  public get isFeather(): boolean {
+    return this.shadingModel === 'feather';
   }
 
   public get isTerrainSplat(): boolean {

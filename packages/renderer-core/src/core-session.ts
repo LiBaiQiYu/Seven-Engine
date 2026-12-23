@@ -83,7 +83,8 @@ export class CoreGraphicsSession implements Disposable {
     if (config.onStatusChange) this.statusListeners.add(config.onStatusChange);
 
     this.renderer = new CoreRenderer(this.backend, config.environment);
-    this.renderer.applyQualityProfile(this._qualityProfile);
+    // Explicit environments stay authoritative; quality only fills default environment when omitted.
+    if (!config.environment) this.renderer.applyQualityProfile(this._qualityProfile);
     void this.deviceInfo;
 
     this.unsubLost = this.backend.onContextLost(() => {

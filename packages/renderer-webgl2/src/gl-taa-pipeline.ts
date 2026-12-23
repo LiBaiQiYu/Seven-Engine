@@ -1,4 +1,9 @@
-import type { PostProcessConfig, PostProcessTaaInput, RenderCameraView } from '@ure/renderer-core';
+import {
+  type PostProcessConfig,
+  type PostProcessTaaInput,
+  type RenderCameraView,
+  resolvePhysicalDofParams,
+} from '@ure/renderer-core';
 import type { GlBuiltInResources } from './gl-programs';
 import { type GlFramebufferRecord, createGlFramebuffer, destroyGlFramebuffer } from './gl-targets';
 import { invertColumnMajorMat4 } from './gl-underwater-uniforms';
@@ -155,12 +160,10 @@ export class GlTaaDofPipeline {
     gl.uniform2f(getCachedUniformLocation(gl, prog, 'u_texelSize'), 1 / fullW, 1 / fullH);
     gl.uniform2f(getCachedUniformLocation(gl, prog, 'u_cameraNearFar'), camera.near, camera.far);
     gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_isOrtho'), isOrtho);
-    gl.uniform1f(
-      getCachedUniformLocation(gl, prog, 'u_focusDistance'),
-      config.dofFocusDistance ?? 10,
-    );
-    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_focusRange'), config.dofFocusRange ?? 4.5);
-    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_maxBlur'), config.dofMaxBlur ?? 6);
+    const dof = resolvePhysicalDofParams(config);
+    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_focusDistance'), dof.focusDistance);
+    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_focusRange'), dof.focusRange);
+    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_maxBlur'), dof.maxBlur);
 
     gl.bindVertexArray(builtIn.fullscreenVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

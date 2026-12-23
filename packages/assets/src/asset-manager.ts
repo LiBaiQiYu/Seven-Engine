@@ -8,6 +8,7 @@ import {
   DefaultAssetFetcher,
   type GltfAsset,
 } from './types';
+import { AsyncAssetParser, type AssetWorkerParseOptions } from './worker-parser';
 
 interface CacheEntry<T = unknown> {
   readonly resource: ManagedResource;
@@ -65,11 +66,20 @@ function estimateAssetBytes(data: unknown): number {
  */
 export class AssetManager {
   private readonly fetcher: AssetFetcher;
+  private readonly parser: AsyncAssetParser | null;
+  private ownedParser: AsyncAssetParser | null = null;
   private readonly cache = new Map<string, CacheEntry>();
   private readonly inFlight = new Map<string, Promise<unknown>>();
 
-  public constructor(fetcher: AssetFetcher = new DefaultAssetFetcher()) {
+  public constructor(fetcher: AssetFetcher = new DefaultAssetFetcher(), parser?: AsyncAssetParser) {
     this.fetcher = fetcher;
+    this.parser = parser ?? null;
+  }
+
+  private getParser(): AsyncAssetParser {
+    if (this.parser) return this.parser;
+    this.ownedParser ??= new AsyncAssetParser();
+    return this.ownedParser;
   }
 
   public has(id: string): boolean {
@@ -190,6 +200,76 @@ export class AssetManager {
     });
   }
 
+  /** Fetch and parse a GLB asset via `AsyncAssetParser` (background pool or inline fallback, ADR-0119). */
+  public loadGlbAsync(url: string, options?: AssetWorkerParseOptions): Promise<GltfAsset> {
+    return this.load(url, 'gltf', async () => {
+      if (options?.signal?.aborted) {
+        const err = new Error(`Asset load aborted for "${url}".`);
+        err.name = 'AbortError';
+        throw err;
+      }
+      options?.onProgress?.({ id: url, loadedBytes: 0, totalBytes: 0, ratio: 0 });
+      const buffer = await this.fetcher.fetchArrayBuffer(url);
+      if (options?.signal?.aborted) {
+        const err = new Error(`Asset load aborted for "${url}".`);
+        err.name = 'AbortError';
+        throw err;
+      }
+      options?.onProgress?.({
+        id: url,
+        loadedBytes: buffer.byteLength,
+        totalBytes: buffer.byteLength,
+        ratio: 0.5,
+      });
+      return this.getParser().parseGlbAsync(buffer, url, {
+        signal: options?.signal,
+        transferInput: options?.transferInput ?? true,
+        onProgress: (p) =>
+          options?.onProgress?.({
+            id: url,
+            loadedBytes: p.loadedBytes,
+            totalBytes: p.totalBytes,
+            ratio: 0.5 + p.ratio * 0.5,
+          }),
+      });
+    });
+  }
+
+  /** Fetch and parse a KTX2 container via `AsyncAssetParser` (ADR-0119). */
+  public loadKtx2Async(url: string, options?: AssetWorkerParseOptions): Promise<Ktx2Container> {
+    return this.load(url, 'ktx2', async () => {
+      if (options?.signal?.aborted) {
+        const err = new Error(`Asset load aborted for "${url}".`);
+        err.name = 'AbortError';
+        throw err;
+      }
+      options?.onProgress?.({ id: url, loadedBytes: 0, totalBytes: 0, ratio: 0 });
+      const buffer = await this.fetcher.fetchArrayBuffer(url);
+      if (options?.signal?.aborted) {
+        const err = new Error(`Asset load aborted for "${url}".`);
+        err.name = 'AbortError';
+        throw err;
+      }
+      options?.onProgress?.({
+        id: url,
+        loadedBytes: buffer.byteLength,
+        totalBytes: buffer.byteLength,
+        ratio: 0.5,
+      });
+      return this.getParser().parseKtx2Async(buffer, url, {
+        signal: options?.signal,
+        transferInput: options?.transferInput ?? true,
+        onProgress: (p) =>
+          options?.onProgress?.({
+            id: url,
+            loadedBytes: p.loadedBytes,
+            totalBytes: p.totalBytes,
+            ratio: 0.5 + p.ratio * 0.5,
+          }),
+      });
+    });
+  }
+
   public loadGlbFromBuffer(id: string, buffer: ArrayBuffer): GltfAsset {
     const existing = this.cache.get(id);
     if (existing) {
@@ -275,6 +355,8 @@ export class AssetManager {
     }
     this.cache.clear();
     this.inFlight.clear();
+    this.ownedParser?.dispose();
+    this.ownedParser = null;
   }
 
   public getStats(): AssetManagerStats {

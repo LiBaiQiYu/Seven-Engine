@@ -7,11 +7,30 @@ export interface CompiledGlProgram {
   readonly uniforms: Map<string, WebGLUniformLocation | null>;
 }
 
-function compileShader(
+/** Pending WebGL2 program object whose status is finalized with `completeGlProgram`. */
+export interface PendingGlProgram {
+  readonly id: string;
+  readonly program: WebGLProgram;
+  readonly vertexShader: WebGLShader;
+  readonly fragmentShader: WebGLShader;
+  readonly parallel: boolean;
+}
+
+export interface GlParallelShaderCompileSupport {
+  readonly extension: WebGLShaderParallelCompileExtension;
+  readonly completionStatus: number;
+}
+
+interface WebGLShaderParallelCompileExtension {
+  readonly COMPLETION_STATUS_KHR?: number | undefined;
+}
+
+function createShaderObject(
   gl: WebGL2RenderingContext,
   type: number,
   source: string,
   label: string,
+  deferStatusCheck: boolean,
 ): WebGLShader {
   const shader = gl.createShader(type);
   if (!shader) {
@@ -22,6 +41,15 @@ function compileShader(
   }
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
+  if (!deferStatusCheck) assertShaderCompiled(gl, shader, label);
+  return shader;
+}
+
+function assertShaderCompiled(
+  gl: WebGL2RenderingContext,
+  shader: WebGLShader,
+  label: string,
+): void {
   const ok = gl.getShaderParameter(shader, gl.COMPILE_STATUS) as boolean;
   if (!ok) {
     const info = gl.getShaderInfoLog(shader) ?? 'unknown compile error';
@@ -31,18 +59,47 @@ function compileShader(
       moduleName: 'renderer-webgl2',
     });
   }
-  return shader;
 }
 
-export function compileGlProgram(
+function assertProgramLinked(gl: WebGL2RenderingContext, program: WebGLProgram, id: string): void {
+  const ok = gl.getProgramParameter(program, gl.LINK_STATUS) as boolean;
+  if (!ok) {
+    const info = gl.getProgramInfoLog(program) ?? 'unknown link error';
+    throw new EngineError(`Program link error in "${id}": ${info}`, {
+      code: 'MODULE_INITIALIZATION_FAILED',
+      moduleName: 'renderer-webgl2',
+    });
+  }
+}
+
+/** Probe `KHR_parallel_shader_compile` and return its completion query enum when usable. */
+export function probeParallelShaderCompile(
+  gl: WebGL2RenderingContext,
+): GlParallelShaderCompileSupport | null {
+  if (typeof gl.getExtension !== 'function') return null;
+  const extension = gl.getExtension('KHR_parallel_shader_compile') as
+    WebGLShaderParallelCompileExtension | null | undefined;
+  const completionStatus = extension?.COMPLETION_STATUS_KHR;
+  if (!extension || typeof completionStatus !== 'number') return null;
+  return { extension, completionStatus };
+}
+
+/** Create shaders, attach them, and link a program. Parallel mode defers all status queries. */
+export function beginGlProgramCompile(
   gl: WebGL2RenderingContext,
   id: string,
   vertexSource: string,
   fragmentSource: string,
-): CompiledGlProgram {
-  const vs = compileShader(gl, gl.VERTEX_SHADER, vertexSource, `${id}:vs`);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource, `${id}:fs`);
-
+  parallel = false,
+): PendingGlProgram {
+  const vs = createShaderObject(gl, gl.VERTEX_SHADER, vertexSource, `${id}:vs`, parallel);
+  let fs: WebGLShader;
+  try {
+    fs = createShaderObject(gl, gl.FRAGMENT_SHADER, fragmentSource, `${id}:fs`, parallel);
+  } catch (error) {
+    gl.deleteShader(vs);
+    throw error;
+  }
   const program = gl.createProgram();
   if (!program) {
     gl.deleteShader(vs);
@@ -52,24 +109,60 @@ export function compileGlProgram(
       moduleName: 'renderer-webgl2',
     });
   }
-
   gl.attachShader(program, vs);
   gl.attachShader(program, fs);
   gl.linkProgram(program);
-  gl.deleteShader(vs);
-  gl.deleteShader(fs);
+  return { id, program, vertexShader: vs, fragmentShader: fs, parallel };
+}
 
-  const ok = gl.getProgramParameter(program, gl.LINK_STATUS) as boolean;
-  if (!ok) {
-    const info = gl.getProgramInfoLog(program) ?? 'unknown link error';
-    gl.deleteProgram(program);
-    throw new EngineError(`Program link error in "${id}": ${info}`, {
-      code: 'MODULE_INITIALIZATION_FAILED',
-      moduleName: 'renderer-webgl2',
-    });
+/** Check whether a pending parallel program has finished compiling and linking. */
+export function isGlProgramComplete(
+  gl: WebGL2RenderingContext,
+  pending: PendingGlProgram,
+  support: GlParallelShaderCompileSupport,
+): boolean {
+  if (!pending.parallel) return true;
+  return Boolean(gl.getProgramParameter(pending.program, support.completionStatus));
+}
+
+/** Validate pending shader/link statuses, release shader objects, and return the program record. */
+export function completeGlProgram(
+  gl: WebGL2RenderingContext,
+  pending: PendingGlProgram,
+): CompiledGlProgram {
+  try {
+    if (pending.parallel) {
+      assertShaderCompiled(gl, pending.vertexShader, `${pending.id}:vs`);
+      assertShaderCompiled(gl, pending.fragmentShader, `${pending.id}:fs`);
+    }
+    assertProgramLinked(gl, pending.program, pending.id);
+    return { id: pending.id, program: pending.program, uniforms: new Map() };
+  } catch (error) {
+    gl.deleteProgram(pending.program);
+    throw error;
+  } finally {
+    gl.deleteShader(pending.vertexShader);
+    gl.deleteShader(pending.fragmentShader);
   }
+}
 
-  return { id, program, uniforms: new Map() };
+/** Abandon a pending program without status checks (context loss, abort, or disposal). */
+export function abandonPendingGlProgram(
+  gl: WebGL2RenderingContext,
+  pending: PendingGlProgram,
+): void {
+  gl.deleteProgram(pending.program);
+  gl.deleteShader(pending.vertexShader);
+  gl.deleteShader(pending.fragmentShader);
+}
+
+export function compileGlProgram(
+  gl: WebGL2RenderingContext,
+  id: string,
+  vertexSource: string,
+  fragmentSource: string,
+): CompiledGlProgram {
+  return completeGlProgram(gl, beginGlProgramCompile(gl, id, vertexSource, fragmentSource, false));
 }
 
 export function getCachedUniformLocation(
@@ -95,6 +188,9 @@ export function probeWebGL2Capabilities(
   const hasFloatColorBuffer = gl.getExtension('EXT_color_buffer_float') !== null;
   const hasAnisotropy = gl.getExtension('EXT_texture_filter_anisotropic') !== null;
   const hasGpuTimerQuery = gl.getExtension('EXT_disjoint_timer_query_webgl2') !== null;
+  const parallelExtension = gl.getExtension('KHR_parallel_shader_compile') as
+    { readonly COMPLETION_STATUS_KHR?: unknown } | null | undefined;
+  const hasParallelShaderCompile = typeof parallelExtension?.COMPLETION_STATUS_KHR === 'number';
 
   return {
     shadingLanguage: 'GLSL ES 3.00',
@@ -103,6 +199,8 @@ export function probeWebGL2Capabilities(
     floatColorBuffer: hasFloatColorBuffer,
     anisotropicFiltering: hasAnisotropy,
     gpuTimerQuery: hasGpuTimerQuery,
+    parallelShaderCompile: hasParallelShaderCompile,
+    lazyShaderCompilation: true,
     maxTextureSize,
     maxVertexAttribs,
     maxColorAttachments,

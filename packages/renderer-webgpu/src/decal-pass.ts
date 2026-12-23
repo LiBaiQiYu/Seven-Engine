@@ -1,4 +1,8 @@
-import type { DrawDecalsCommand, DecalPattern } from '@ure/renderer-core';
+import {
+  toneMappingModeToInt,
+  type DrawDecalsCommand,
+  type DecalPattern,
+} from '@ure/renderer-core';
 import {
   GPU_BUFFER_USAGE,
   type GpuBufferLike,
@@ -120,7 +124,7 @@ export class DecalPass {
     color(d, 80, sun.color, 0);
     color(d, 84, ambient.skyColor, ambient.intensity);
     color(d, 88, ambient.groundColor, 0);
-    const mode = post.toneMapping === 'aces' ? 2 : post.toneMapping === 'reinhard' ? 1 : 0;
+    const mode = toneMappingModeToInt(post.toneMapping);
     put(d, 92, cmd.applyOutputEncoding ? mode : -1, post.exposure, post.gamma, 0);
     put(d, 96, cmd.viewportPhysicalWidth, cmd.viewportPhysicalHeight, 0, 0);
     const start = this.cursor;

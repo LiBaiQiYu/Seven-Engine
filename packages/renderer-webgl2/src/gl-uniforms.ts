@@ -1,12 +1,15 @@
 import {
   type DebugViewMode,
   type DrawPrimitiveCommand,
-  MAX_GPU_SKIN_JOINTS,
   type PostProcessConfig,
+  type PostProcessOverlayInput,
   type ToneMappingMode,
+  toneMappingModeToInt,
 } from '@ure/renderer-core';
 import type { GlCubemapRecord, GlTextureRecord } from './gl-resources';
 import type { GlShadowMapRecord } from './gl-targets';
+import { ensureSkinningUboBound, uploadSkinningPalette } from './gl-skinning-ubo';
+import { uploadClippingUniforms } from './gl-clipping';
 import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
 
 /**
@@ -16,6 +19,7 @@ export class UniformUploadScratch {
   public readonly identityMat4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   public readonly disk = new Float32Array(800);
   public readonly invViewProjection = new Float32Array(16);
+  public readonly clipPlanes = new Float32Array(16);
 }
 
 export function debugViewModeToInt(mode: DebugViewMode | undefined): number {
@@ -25,15 +29,7 @@ export function debugViewModeToInt(mode: DebugViewMode | undefined): number {
 }
 
 export function toneMappingToInt(mode: ToneMappingMode): number {
-  switch (mode) {
-    case 'none':
-      return 0;
-    case 'reinhard':
-      return 1;
-    case 'aces':
-    default:
-      return 2;
-  }
+  return toneMappingModeToInt(mode);
 }
 
 function bindTextureSlot(
@@ -60,13 +56,8 @@ export function uploadSkinningUniforms(
 ): void {
   const active = Boolean(hasSkinning && jointMatrices && jointMatrices.length >= 16);
   gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_skinningEnabled'), active ? 1 : 0);
-  if (active && jointMatrices) {
-    const maxFloats = MAX_GPU_SKIN_JOINTS * 16;
-    const clampedLen = Math.min(jointMatrices.length - (jointMatrices.length % 16), maxFloats);
-    const slice =
-      clampedLen === jointMatrices.length ? jointMatrices : jointMatrices.subarray(0, clampedLen);
-    gl.uniformMatrix4fv(getCachedUniformLocation(gl, prog, 'u_jointMatrices'), false, slice);
-  }
+  ensureSkinningUboBound(gl, prog);
+  if (active) uploadSkinningPalette(gl, prog, jointMatrices);
 }
 
 /**
@@ -148,6 +139,10 @@ export function uploadDrawUniforms(
   bindTextureSlot(gl, prog, 0, 'u_baseColorMap', 'u_hasBaseColorMap', baseTex, fallbackWhite);
   gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_baseColorIsSrgb'), baseTex?.isSrgb ? 1 : 0);
 
+  const alphaTex = mat.alphaMap ? (textures.get(mat.alphaMap.id) ?? null) : null;
+  bindTextureSlot(gl, prog, 12, 'u_alphaMap', 'u_hasAlphaMap', alphaTex, fallbackWhite);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_useVertexAlpha'), mat.useVertexAlpha ? 1 : 0);
+
   const emissiveTex = mat.emissiveTexture ? (textures.get(mat.emissiveTexture.id) ?? null) : null;
   bindTextureSlot(gl, prog, 4, 'u_emissiveMap', 'u_hasEmissiveMap', emissiveTex, fallbackWhite);
   gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_emissiveIsSrgb'), emissiveTex?.isSrgb ? 1 : 0);
@@ -166,11 +161,11 @@ export function uploadDrawUniforms(
   );
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_exposure'), env.postProcess.exposure);
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_gamma'), env.postProcess.gamma);
-
-  if (mat.shadingModel === 'unlit') return;
-
+  uploadClippingUniforms(gl, prog, mat, scratch.clipPlanes, false);
   const camPos = cmd.camera.worldPosition;
   gl.uniform3f(getCachedUniformLocation(gl, prog, 'u_cameraPos'), camPos.x, camPos.y, camPos.z);
+
+  if (mat.shadingModel === 'unlit') return;
   gl.uniform3f(
     getCachedUniformLocation(gl, prog, 'u_ambientSky'),
     env.ambient.skyColor.r,
@@ -354,12 +349,28 @@ export function uploadPostProcessUniforms(
   sharpenStrength: number = 0,
   hasLutA: boolean = false,
   hasLutB: boolean = false,
+  overlay: PostProcessOverlayInput | null = null,
+  hasOverlay: boolean = false,
 ): void {
   const loc = (n: string) => getCachedUniformLocation(gl, prog, n);
   gl.uniform1i(loc('u_sceneColor'), 0);
   gl.uniform1i(loc('u_bloomMap'), 1);
   gl.uniform1i(loc('u_lutA'), 2);
   gl.uniform1i(loc('u_lutB'), 3);
+  gl.uniform1i(loc('u_overlayMap'), 4);
+  gl.uniform1i(loc('u_overlayActive'), overlay && hasOverlay ? 1 : 0);
+  gl.uniform1f(loc('u_overlayReveal'), overlay ? overlay.reveal : 1);
+  gl.uniform1i(loc('u_overlayPaperGrid'), overlay?.paperGrid ? 1 : 0);
+  gl.uniform1f(loc('u_overlayGridDpr'), Math.max(1, overlay?.gridDpr ?? 1));
+  const pc = overlay?.paperColor ?? [0.945, 0.941, 0.91];
+  const gc = overlay?.gridColor ?? [0.435, 0.561, 0.416];
+  const ic = overlay?.inkColor;
+  gl.uniform3f(loc('u_overlayPaperColor'), pc[0], pc[1], pc[2]);
+  gl.uniform3f(loc('u_overlayGridColor'), gc[0], gc[1], gc[2]);
+  gl.uniform3f(loc('u_overlayInkColor'), ic ? ic[0] : 0, ic ? ic[1] : 0, ic ? ic[2] : 0);
+  gl.uniform1f(loc('u_overlayInkOpacity'), overlay?.inkOpacity ?? 0.85);
+  gl.uniform1i(loc('u_overlayUseInkColor'), ic ? 1 : 0);
+  gl.uniform1f(loc('u_viewportHeight'), Math.max(1, fullH));
   gl.uniform1i(loc('u_hasLutA'), hasLutA ? 1 : 0);
   gl.uniform1i(loc('u_hasLutB'), hasLutB ? 1 : 0);
   gl.uniform1f(loc('u_lutBlend'), config.lutBlend ?? 0);
@@ -381,4 +392,12 @@ export function uploadPostProcessUniforms(
   gl.uniform1f(loc('u_grainTime'), config.grainTime ?? 0);
   gl.uniform1f(loc('u_temperature'), config.temperature ?? 0);
   gl.uniform1f(loc('u_tint'), config.tint ?? 0);
+  const wb = config.whiteBalance ?? [1, 1, 1];
+  const lf = config.lift ?? [0, 0, 0];
+  const gg = config.gradeGamma ?? [1, 1, 1];
+  const gn = config.gain ?? [1, 1, 1];
+  gl.uniform3f(loc('u_whiteBalance'), wb[0], wb[1], wb[2]);
+  gl.uniform3f(loc('u_lift'), lf[0], lf[1], lf[2]);
+  gl.uniform3f(loc('u_gradeGamma'), gg[0], gg[1], gg[2]);
+  gl.uniform3f(loc('u_gain'), gn[0], gn[1], gn[2]);
 }

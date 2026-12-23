@@ -2,6 +2,7 @@ export {
   type ProceduralSoundPreset,
   WebAudioBackend,
   type WebAudioBackendOptions,
+  type WebAudioBiquadFilterLike,
   type WebAudioBufferLike,
   type WebAudioBufferSourceLike,
   type WebAudioContextLike,
@@ -19,6 +20,9 @@ export {
 } from './audio-system';
 export {
   AUDIO_TOKEN,
+  type AudioBusId,
+  type AudioClipGenerator,
+  type AudioOneShotOptions,
   type AudioPlaybackState,
   type AudioSourceOptions,
   type AudioVoiceParams,
@@ -26,3 +30,8 @@ export {
   type IAudioSource,
   type IAudioSystem,
 } from './contracts';
+export {
+  type SpatialAcousticInput,
+  type SpatialAcousticOutput,
+  computeSpatialAcoustic,
+} from './spatial';

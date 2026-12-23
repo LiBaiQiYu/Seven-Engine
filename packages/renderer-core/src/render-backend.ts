@@ -2,6 +2,13 @@ import { type CapabilityRegistry, type ViewportMetrics, createModuleToken } from
 import type { ClipSpaceDepth, ColorLike, Frustum, Matrix3, Matrix4, Vec3Like } from '@ure/math';
 import type { CsmFrameData, ShadowViewportRect } from './csm';
 import type { PreparedDecalInstance } from './decal';
+import type { LocalShadowFrameData } from './local-shadows';
+export {
+  type FrameRenderStats,
+  type PassProfileEntry,
+  createEmptyFrameStats,
+  resetPerFrameStats,
+} from './frame-stats';
 import type {
   CubemapDesc,
   CubemapHandle,
@@ -12,6 +19,7 @@ import type {
   InstancedBillboardBatch,
   MeshHandle,
   PostProcessConfig,
+  PostProcessOverlayInput,
   RibbonBatch,
   ShadowMapHandle,
   TextureDesc,
@@ -21,10 +29,14 @@ import type { InstancedMeshBatch } from './instanced-mesh';
 import type { DirectionalLightData, RenderEnvironment, SkyConfig } from './lighting';
 import type { Material } from './material';
 import type { ClearOptions, RenderPipelineState } from './pipeline-state';
+import type { FrameCaptureOptions, FrameCaptureResult } from './capture-types';
+import type { BackendPrewarmPlan, PrewarmResult } from './prewarm-types';
 import type { SsrConfig } from './ssr-config';
 import type { TaaConfig } from './taa-config';
 import type { VolumetricFogConfig } from './volumetric-config';
 import type { UnderwaterConfig } from './water-params';
+import type { Texture3DDesc, Texture3DHandle } from './texture3d-types';
+import type { SurfaceStrandBatch } from './surface-strands';
 import type { GrassBatch } from './wind-grass';
 
 /**
@@ -106,6 +118,10 @@ export interface PostProcessTaaInput {
   readonly jitterNdcX: number;
   readonly jitterNdcY: number;
   readonly frameIndex: number;
+  /** Previous frame unjittered view-projection matrix for camera motion blur (ADR-0129). */
+  readonly previousViewProjectionMatrix?: Matrix4 | undefined;
+  /** Whether a prior frame camera exists (false suppresses first-frame motion blur). */
+  readonly hasPreviousCamera?: boolean | undefined;
 }
 
 export interface DrawDecalsCommand {
@@ -137,6 +153,9 @@ export interface DrawPrimitiveCommand {
   readonly lightViewProjection: Matrix4 | null;
   /** Optional multi-cascade CSM atlas data when `environment.shadows.technique === 'csm'` (ADR-0020). */
   readonly csm?: CsmFrameData | null | undefined;
+  /** Optional shared 4×4 square depth atlas for shadowed spot/point lights (ADR-0124). */
+  readonly localShadowMap?: ShadowMapHandle | null | undefined;
+  readonly localShadows?: LocalShadowFrameData | null | undefined;
   /** `true` when rendering directly to screen (no post-process pass); `false` for linear FBO target. */
   readonly applyOutputEncoding: boolean;
   /** Optional contiguous column-major skinning matrices (`jointCount * 16` floats). */
@@ -199,6 +218,18 @@ export interface DrawInstancedGrassCommand {
   readonly applyOutputEncoding: boolean;
 }
 
+export interface DrawSurfaceStrandsCommand {
+  readonly batch: SurfaceStrandBatch;
+  readonly activeCount: number;
+  readonly camera: RenderCameraView;
+  readonly environment: RenderEnvironment;
+  readonly viewportPhysicalHeight: number;
+  readonly shadowMap: ShadowMapHandle | null;
+  readonly lightViewProjection: Matrix4 | null;
+  readonly csm?: CsmFrameData | null | undefined;
+  readonly applyOutputEncoding: boolean;
+}
+
 export interface DrawInstancedMeshCommand {
   readonly batch: InstancedMeshBatch;
   readonly camera: RenderCameraView;
@@ -213,136 +244,6 @@ export interface DrawInstancedShadowCommand {
   readonly batch: InstancedMeshBatch;
   readonly lightViewProjection: Matrix4;
   readonly environment: RenderEnvironment;
-}
-
-/** Per-pass CPU/GPU execution profile captured by `RenderGraph` with zero per-frame allocations (ADR-0019). */
-export interface PassProfileEntry {
-  readonly name: string;
-  enabled: boolean;
-  executed: boolean;
-  cpuTimeMs: number;
-  gpuTimeMs: number | null;
-  drawCalls: number;
-  triangles: number;
-  readonly inputs: readonly string[];
-  readonly outputs: readonly string[];
-}
-
-export interface FrameRenderStats {
-  drawCalls: number;
-  shadowDrawCalls: number;
-  triangles: number;
-  vertices: number;
-  submittedObjects: number;
-  culledObjects: number;
-  opaqueCalls: number;
-  waterCalls: number;
-  refractionCalls: number;
-  distortionCalls: number;
-  decalCalls: number;
-  transparentCalls: number;
-  instancedBillboardCalls: number;
-  instancedBillboards: number;
-  grassCalls: number;
-  grassBlades: number;
-  instancedMeshCalls: number;
-  instancedMeshInstances: number;
-  shadowResolution: number;
-  shadowCascades: number;
-  skyRendered: boolean;
-  postProcessActive: boolean;
-  taaActive: boolean;
-  giActive: boolean;
-  gpuMeshes: number;
-  gpuTextures: number;
-  gpuFramebuffers: number;
-  geometryMemoryBytes: number;
-  textureMemoryBytes: number;
-  renderSubmitTimeMs: number;
-  /** Async hardware GPU frame duration in ms (`null` when timing is disabled or unavailable). */
-  gpuFrameTimeMs: number | null;
-  gpuTimingSupported: boolean;
-  renderTargetSwitches: number;
-  framebufferCopies: number;
-  activeRenderTargets: number;
-  transientPoolHits: number;
-  transientPoolMisses: number;
-  sceneColorPyramidMips: number;
-  passTimings: readonly PassProfileEntry[];
-}
-
-export function createEmptyFrameStats(): FrameRenderStats {
-  return {
-    drawCalls: 0,
-    shadowDrawCalls: 0,
-    triangles: 0,
-    vertices: 0,
-    submittedObjects: 0,
-    culledObjects: 0,
-    opaqueCalls: 0,
-    waterCalls: 0,
-    refractionCalls: 0,
-    distortionCalls: 0,
-    decalCalls: 0,
-    transparentCalls: 0,
-    instancedBillboardCalls: 0,
-    instancedBillboards: 0,
-    grassCalls: 0,
-    grassBlades: 0,
-    instancedMeshCalls: 0,
-    instancedMeshInstances: 0,
-    shadowResolution: 0,
-    shadowCascades: 0,
-    skyRendered: false,
-    postProcessActive: false,
-    taaActive: false,
-    giActive: false,
-    gpuMeshes: 0,
-    gpuTextures: 0,
-    gpuFramebuffers: 0,
-    geometryMemoryBytes: 0,
-    textureMemoryBytes: 0,
-    renderSubmitTimeMs: 0,
-    gpuFrameTimeMs: null,
-    gpuTimingSupported: false,
-    renderTargetSwitches: 0,
-    framebufferCopies: 0,
-    activeRenderTargets: 0,
-    transientPoolHits: 0,
-    transientPoolMisses: 0,
-    sceneColorPyramidMips: 0,
-    passTimings: [],
-  };
-}
-
-export function resetPerFrameStats(stats: FrameRenderStats): void {
-  stats.drawCalls = 0;
-  stats.shadowDrawCalls = 0;
-  stats.triangles = 0;
-  stats.vertices = 0;
-  stats.opaqueCalls = 0;
-  stats.waterCalls = 0;
-  stats.refractionCalls = 0;
-  stats.distortionCalls = 0;
-  stats.decalCalls = 0;
-  stats.transparentCalls = 0;
-  stats.instancedBillboardCalls = 0;
-  stats.instancedBillboards = 0;
-  stats.grassCalls = 0;
-  stats.grassBlades = 0;
-  stats.instancedMeshCalls = 0;
-  stats.instancedMeshInstances = 0;
-  stats.submittedObjects = 0;
-  stats.culledObjects = 0;
-  stats.shadowResolution = 0;
-  stats.shadowCascades = 0;
-  stats.skyRendered = false;
-  stats.postProcessActive = false;
-  stats.taaActive = false;
-  stats.giActive = false;
-  stats.renderTargetSwitches = 0;
-  stats.framebufferCopies = 0;
-  stats.sceneColorPyramidMips = 0;
 }
 
 type VertexWriter<Result> = (
@@ -373,6 +274,9 @@ export interface IRenderBackend {
   destroyTexture(handle: TextureHandle): void;
   createCubemap?(desc: CubemapDesc): CubemapHandle;
   destroyCubemap?(handle: CubemapHandle): void;
+  createTexture3D?(desc: Texture3DDesc): Texture3DHandle;
+  updateTexture3D?(handle: Texture3DHandle, data: Uint8Array): void;
+  destroyTexture3D?(handle: Texture3DHandle): void;
 
   createFramebuffer(desc: FramebufferDesc): FramebufferHandle;
   copyFramebuffer(
@@ -404,6 +308,8 @@ export interface IRenderBackend {
   drawDecals?(command: DrawDecalsCommand): void;
   /** Optional GPU-instanced interactive grass meadow renderer (ADR-0023). */
   drawInstancedGrass?(command: DrawInstancedGrassCommand): void;
+  /** Optional GPU-instanced view-aligned surface strands / micro-cards renderer (ADR-0133). */
+  drawSurfaceStrands?(command: DrawSurfaceStrandsCommand): void;
   /** Optional generic GPU-instanced 3D mesh batch renderer (ADR-0026). */
   drawInstancedMesh?(command: DrawInstancedMeshCommand): void;
   renderSky(command: DrawSkyCommand): void;
@@ -416,17 +322,17 @@ export interface IRenderBackend {
     ssr?: PostProcessSsrInput | null,
     volumetric?: PostProcessVolumetricInput | null,
     taa?: PostProcessTaaInput | null,
+    overlay?: PostProcessOverlayInput | null,
   ): void;
   endFrame(): void;
-
-  /** Optional non-blocking hardware GPU pass timer scope (ADR-0019). */
+  /** Optional async pipeline prewarm hook eliminating first-draw stalls (ADR-0110). */
+  prewarmPipelines?(plan: BackendPrewarmPlan): Promise<PrewarmResult>;
+  /** Optional cross-backend top-down RGBA8 frame or offscreen target readback (ADR-0117). */
+  captureFrame?(options?: FrameCaptureOptions): Promise<FrameCaptureResult | null>;
   beginPassTimer?(passName: string): void;
   endPassTimer?(passName: string): void;
-  /** Returns latest completed async per-pass GPU timings in ms, or `null` when unsupported. */
   getGpuPassTimings?(): ReadonlyMap<string, number> | null;
-  /** Returns latest completed async total GPU frame duration in ms, or `null` when unsupported. */
   getLastGpuFrameTimeMs?(): number | null;
-  /** Returns framebuffer bind/switch count accumulated during the current frame. */
   getRenderTargetSwitchCount?(): number;
 
   onContextLost(listener: () => void): () => void;

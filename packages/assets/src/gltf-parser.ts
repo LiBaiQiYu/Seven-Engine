@@ -61,8 +61,10 @@ interface GltfMaterialJson {
     readonly roughnessFactor?: number | undefined;
     readonly metallicRoughnessTexture?: GltfTextureInfoJson | undefined;
   };
-  readonly normalTexture?: GltfTextureInfoJson | undefined;
-  readonly occlusionTexture?: GltfTextureInfoJson | undefined;
+  readonly normalTexture?:
+    (GltfTextureInfoJson & { readonly scale?: number | undefined }) | undefined;
+  readonly occlusionTexture?:
+    (GltfTextureInfoJson & { readonly strength?: number | undefined }) | undefined;
   readonly emissiveTexture?: GltfTextureInfoJson | undefined;
   readonly emissiveFactor?: readonly number[] | undefined;
   readonly alphaMode?: string | undefined;
@@ -71,6 +73,10 @@ interface GltfMaterialJson {
   readonly extensions?: {
     readonly KHR_materials_unlit?: Record<string, unknown> | undefined;
     readonly KHR_materials_emissive_strength?: { readonly emissiveStrength?: number | undefined };
+    readonly KHR_materials_clearcoat?: {
+      readonly clearcoatFactor?: number | undefined;
+      readonly clearcoatRoughnessFactor?: number | undefined;
+    };
     readonly KHR_materials_ior?: { readonly ior?: number | undefined };
     readonly KHR_materials_transmission?: { readonly transmissionFactor?: number | undefined };
     readonly KHR_materials_sheen?: {
@@ -190,7 +196,11 @@ export function parseGltfJson(
     const bc = pbr?.baseColorFactor;
     const em = mat.emissiveFactor;
     const ext = mat.extensions;
-    const tt = pbr?.baseColorTexture?.extensions?.KHR_texture_transform;
+    const tt =
+      pbr?.baseColorTexture?.extensions?.KHR_texture_transform ??
+      mat.normalTexture?.extensions?.KHR_texture_transform ??
+      pbr?.metallicRoughnessTexture?.extensions?.KHR_texture_transform ??
+      mat.emissiveTexture?.extensions?.KHR_texture_transform;
     const sc = ext?.KHR_materials_sheen?.sheenColorFactor;
     return {
       name: mat.name ?? `material-${idx}`,
@@ -204,6 +214,16 @@ export function parseGltfJson(
       ...(ext?.KHR_materials_unlit ? { unlit: true } : {}),
       ...(ext?.KHR_materials_emissive_strength?.emissiveStrength !== undefined
         ? { emissiveStrength: ext.KHR_materials_emissive_strength.emissiveStrength }
+        : {}),
+      ...(mat.normalTexture?.scale !== undefined ? { normalScale: mat.normalTexture.scale } : {}),
+      ...(mat.occlusionTexture?.strength !== undefined
+        ? { occlusionStrength: mat.occlusionTexture.strength }
+        : {}),
+      ...(ext?.KHR_materials_clearcoat?.clearcoatFactor !== undefined
+        ? { clearcoatFactor: ext.KHR_materials_clearcoat.clearcoatFactor }
+        : {}),
+      ...(ext?.KHR_materials_clearcoat?.clearcoatRoughnessFactor !== undefined
+        ? { clearcoatRoughnessFactor: ext.KHR_materials_clearcoat.clearcoatRoughnessFactor }
         : {}),
       ...(ext?.KHR_materials_ior?.ior !== undefined ? { ior: ext.KHR_materials_ior.ior } : {}),
       ...(ext?.KHR_materials_transmission?.transmissionFactor !== undefined

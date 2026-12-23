@@ -8,6 +8,7 @@ import {
   type CoreDrawShadowCommand,
   type ICoreRenderBackend,
   type RenderCameraView,
+  createCoreEnvironment,
   createCoreGraphicsSession,
 } from '../src';
 
@@ -171,5 +172,34 @@ describe('CoreGraphicsSession & CoreRenderer contract (ADR-0091)', () => {
     session.dispose();
     expect(session.isDisposed).toBe(true);
     expect(() => session.uploadMesh(createBoxGeometry())).toThrow(LifecycleStateError);
+  });
+
+  it('keeps an explicit CoreEnvironment authoritative while quality fills default environments', async () => {
+    const explicitBackend = createMockCoreBackend();
+    const env = createCoreEnvironment();
+    env.shadows.resolution = 777;
+    const explicit = await createCoreGraphicsSession({
+      backend: {
+        backend: explicitBackend.backend,
+        dispose: () => explicitBackend.backend.dispose(),
+      },
+      quality: 'ultra',
+      environment: env,
+    });
+    expect(explicit.environment).toBe(env);
+    expect(explicit.environment.shadows.resolution).toBe(777);
+    expect(explicit.qualityProfile.tier).toBe('ultra');
+    explicit.dispose();
+
+    const defaultedBackend = createMockCoreBackend();
+    const defaulted = await createCoreGraphicsSession({
+      backend: {
+        backend: defaultedBackend.backend,
+        dispose: () => defaultedBackend.backend.dispose(),
+      },
+      quality: 'ultra',
+    });
+    expect(defaulted.environment.shadows.resolution).toBe(4096);
+    defaulted.dispose();
   });
 });

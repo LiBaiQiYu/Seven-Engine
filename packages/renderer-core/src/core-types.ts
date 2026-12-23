@@ -269,7 +269,12 @@ export interface CreateCoreGraphicsSessionOptions {
   readonly backend?: ICoreRenderBackend | CoreBackendAdapter | undefined;
   readonly backends?: readonly CoreBackendCandidate[] | undefined;
   readonly viewport?: ViewportInput | undefined;
+  /**
+   * Quality tier/profile controlling viewport DPR/render-scale bounds and, when `environment` is
+   * omitted, the default environment's shadow resolution. An explicit `environment` is authoritative.
+   */
   readonly quality?: QualityTier | QualityProfile | undefined;
+  /** Optional initial Core environment used as-is (default created by `CoreRenderer`). */
   readonly environment?: CoreEnvironment | undefined;
   readonly autoRecover?: boolean | undefined;
   readonly signal?: GraphicsAbortSignal | undefined;

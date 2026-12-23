@@ -15,6 +15,43 @@ fn toneMapAces(x:vec3f)->vec3f{
   let v=min(max(x,vec3f(0.0)),vec3f(65504.0));
   return saturate(v*(2.51*v+0.03)/(v*(2.43*v+0.59)+0.14));
 }
+fn agxDefaultContrastApprox(x:vec3f)->vec3f{
+  let x2=x*x;
+  let x4=x2*x2;
+  return 15.5*x4*x2-40.14*x4*x+31.96*x4-6.868*x2*x+0.4298*x2+0.1191*x-0.00232;
+}
+fn toneMapAgx(color:vec3f)->vec3f{
+  let agxInset=mat3x3f(
+    vec3f(0.842479062253094,0.0423282422610123,0.0423756549057051),
+    vec3f(0.0784335999999992,0.878468636469772,0.0784336),
+    vec3f(0.0792237451477643,0.0791661274605434,0.879142973793104)
+  );
+  let agxOutset=mat3x3f(
+    vec3f(1.19687900512017,-0.0528968517574562,-0.0529716355144438),
+    vec3f(-0.0980208811401368,1.15190312990417,-0.0980434501171241),
+    vec3f(-0.0990297440797205,-0.0989611768448433,1.15107367264116)
+  );
+  var val=agxInset*min(max(color,vec3f(0.0)),vec3f(65504.0));
+  val=saturate((log2(max(val,vec3f(1e-10)))+12.47393)/16.499999);
+  val=agxDefaultContrastApprox(val);
+  val=agxOutset*val;
+  return pow(saturate(val),vec3f(2.2));
+}
+fn toneMapNeutral(color:vec3f)->vec3f{
+  let startCompression=0.8-0.04;
+  let desaturation=0.15;
+  var c=max(color,vec3f(0.0));
+  let x=min(c.r,min(c.g,c.b));
+  let offset=select(0.04,x-6.25*x*x,x<0.08);
+  c-=vec3f(offset);
+  let peak=max(c.r,max(c.g,c.b));
+  if(peak<startCompression){return c;}
+  let d=1.0-startCompression;
+  let newPeak=1.0-d*d/(peak+d-startCompression);
+  c*=newPeak/peak;
+  let g=1.0-1.0/(desaturation*(peak-newPeak)+1.0);
+  return mix(c,vec3f(newPeak),g);
+}
 `;
 export const WGSL_ENCODING = /* wgsl */ `
 ${WGSL_TONEMAP}
@@ -35,6 +72,8 @@ fn encode(color:vec3f)->vec3f{
   var x=max(color*u.encoding.y,vec3f(0));
   if(u.encoding.x==1.0){x=toneMapReinhard(x);}
   if(u.encoding.x==2.0){x=toneMapAces(x);}
+  if(u.encoding.x==3.0){x=toneMapAgx(x);}
+  if(u.encoding.x==4.0){x=toneMapNeutral(x);}
   if(abs(u.encoding.z-2.2)<0.01){return linearToSrgb(x);}
   return pow(saturate(x),vec3f(1.0/max(u.encoding.z,0.1)));
 }
@@ -70,5 +109,35 @@ fn cotangentFrame(n:vec3f,x:vec3f,y:vec3f,dx:vec2f,dy:vec2f)->mat3x3f{
     }
   }
   return mat3x3f(vec3f(0),vec3f(0),n);
+}
+`;
+export const WGSL_PBR_HELPERS = /* wgsl */ `
+// URE-0020: use geometric derivatives before discard, independent of normal maps.
+fn specularAlphaFloor(normal:vec3f)->f32{
+  let dx=dpdx(normal);
+  let dy=dpdy(normal);
+  return sqrt(min((dot(dx,dx)+dot(dy,dy))/6.0,0.01));
+}
+// Smoothly join the footprint floor to unfiltered alpha at alpha = 2*floor.
+fn filterDirectRoughness(r:f32,alphaFloor:f32)->f32{
+  let a=r*r;
+  let delta=max(2.0*alphaFloor-a,0.0);
+  return sqrt(a+delta*delta/max(4.0*alphaFloor,a));
+}
+fn rotateEnvY(v:vec3f,a:f32)->vec3f{
+  let c=cos(a); let s=sin(a);
+  return vec3f(c*v.x+s*v.z,v.y,-s*v.x+c*v.z);
+}
+fn evalEnvIrradianceSh(n:vec3f)->vec3f{
+  let c=lights.irradianceSh[0].xyz*0.28209479
+    +lights.irradianceSh[1].xyz*(0.48860251*n.y)
+    +lights.irradianceSh[2].xyz*(0.48860251*n.z)
+    +lights.irradianceSh[3].xyz*(0.48860251*n.x)
+    +lights.irradianceSh[4].xyz*(1.09254843*n.x*n.y)
+    +lights.irradianceSh[5].xyz*(1.09254843*n.y*n.z)
+    +lights.irradianceSh[6].xyz*(0.31539157*(3.0*n.z*n.z-1.0))
+    +lights.irradianceSh[7].xyz*(1.09254843*n.x*n.z)
+    +lights.irradianceSh[8].xyz*(0.54627422*(n.x*n.x-n.y*n.y));
+  return max(c,vec3f(0.0));
 }
 `;

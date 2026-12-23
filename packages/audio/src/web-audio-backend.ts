@@ -1,5 +1,5 @@
 import { clamp } from '@ure/math';
-import type { AudioVoiceParams, IAudioBackend } from './contracts';
+import type { AudioClipGenerator, AudioVoiceParams, IAudioBackend } from './contracts';
 import {
   type ProceduralSoundPreset,
   inferPresetFromClipId,
@@ -26,6 +26,12 @@ export interface WebAudioStereoPannerLike extends WebAudioNodeLike {
   readonly pan: WebAudioParamLike;
 }
 
+export interface WebAudioBiquadFilterLike extends WebAudioNodeLike {
+  type: string;
+  readonly frequency: WebAudioParamLike;
+  readonly Q: WebAudioParamLike;
+}
+
 export interface WebAudioBufferLike {
   readonly duration: number;
   readonly sampleRate: number;
@@ -48,6 +54,7 @@ export interface WebAudioContextLike {
   readonly destination: WebAudioNodeLike;
   createGain(): WebAudioGainNodeLike;
   createStereoPanner?(): WebAudioStereoPannerLike;
+  createBiquadFilter?(): WebAudioBiquadFilterLike;
   createBuffer(numberOfChannels: number, length: number, sampleRate: number): WebAudioBufferLike;
   createBufferSource(): WebAudioBufferSourceLike;
   decodeAudioData?(audioData: ArrayBuffer): Promise<WebAudioBufferLike>;
@@ -65,12 +72,18 @@ export interface WebAudioBackendOptions {
 interface ActiveWebVoice {
   readonly clipId: string;
   source: WebAudioBufferSourceLike | null;
+  readonly filterNode: WebAudioBiquadFilterLike | null;
   readonly gainNode: WebAudioGainNodeLike;
   readonly panNode: WebAudioStereoPannerLike | null;
   params: AudioVoiceParams;
   paused: boolean;
   startedAt: number;
   pausedOffset: number;
+}
+
+interface PcmClipEntry {
+  readonly channels: readonly Float32Array[];
+  readonly sampleRate: number;
 }
 
 function defaultCreateAudioContext(): WebAudioContextLike | null {
@@ -95,11 +108,17 @@ function setAudioParamSmooth(param: WebAudioParamLike, value: number, now: numbe
   }
 }
 
+function normalizeChannels(
+  channels: Float32Array | readonly Float32Array[],
+): readonly Float32Array[] {
+  return channels instanceof Float32Array ? [channels] : channels;
+}
+
 /**
- * Real browser Web Audio API spatial backend implementing `IAudioBackend` (ADR-0027):
- * - Stereo panning + smooth distance attenuation via `StereoPannerNode` & `GainNode`
- * - Zero-external-asset procedural sound synthesis presets + `decodeAudioData` buffer loading
- * - Autoplay-policy-safe lazy unlock & 100% deterministic headless testing via injectable `createContext`
+ * Real browser Web Audio API spatial backend implementing `IAudioBackend` (ADR-0027, ADR-0114):
+ * - Low-pass air-absorption/head-shadow filtering + stereo panning + distance attenuation
+ * - Mono/stereo custom procedural generators, raw PCM clips, presets, and `decodeAudioData`
+ * - Autoplay-policy-safe lazy unlock & 100% deterministic headless testing via `createContext`
  */
 export class WebAudioBackend implements IAudioBackend {
   public readonly backendId = 'web-audio';
@@ -110,7 +129,10 @@ export class WebAudioBackend implements IAudioBackend {
   private masterVolumeValue: number;
   private readonly buffers = new Map<string, WebAudioBufferLike>();
   private readonly presetBindings = new Map<string, ProceduralSoundPreset>();
+  private readonly generators = new Map<string, AudioClipGenerator>();
+  private readonly pcmClips = new Map<string, PcmClipEntry>();
   private readonly activeVoices = new Map<string, ActiveWebVoice>();
+  private voiceEndedListener: ((sourceId: string) => void) | null = null;
   private disposed = false;
 
   public constructor(options: WebAudioBackendOptions = {}) {
@@ -130,6 +152,10 @@ export class WebAudioBackend implements IAudioBackend {
     this.disposed = false;
   }
 
+  public setVoiceEndedListener(listener: ((sourceId: string) => void) | null): void {
+    this.voiceEndedListener = listener;
+  }
+
   /** Must be called inside a user pointer/keyboard gesture to satisfy browser autoplay policy. */
   public unlock(): boolean {
     if (this.disposed) return false;
@@ -143,6 +169,29 @@ export class WebAudioBackend implements IAudioBackend {
 
   public registerProceduralClip(clipId: string, preset: ProceduralSoundPreset): this {
     this.presetBindings.set(clipId, preset);
+    this.generators.delete(clipId);
+    this.pcmClips.delete(clipId);
+    this.buffers.delete(clipId);
+    return this;
+  }
+
+  public registerProceduralGenerator(clipId: string, generator: AudioClipGenerator): this {
+    this.generators.set(clipId, generator);
+    this.pcmClips.delete(clipId);
+    this.buffers.delete(clipId);
+    return this;
+  }
+
+  public registerPcmClip(
+    clipId: string,
+    channels: Float32Array | readonly Float32Array[],
+    sampleRate: number,
+  ): this {
+    this.pcmClips.set(clipId, {
+      channels: normalizeChannels(channels),
+      sampleRate: Math.max(8000, sampleRate),
+    });
+    this.generators.delete(clipId);
     this.buffers.delete(clipId);
     return this;
   }
@@ -173,8 +222,17 @@ export class WebAudioBackend implements IAudioBackend {
     const buffer = this.resolveBuffer(ctx, clipId);
     if (!buffer) return;
 
+    const filterNode =
+      typeof ctx.createBiquadFilter === 'function' ? ctx.createBiquadFilter() : null;
     const gainNode = ctx.createGain();
     const panNode = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+
+    if (filterNode) {
+      filterNode.type = 'lowpass';
+      filterNode.Q.value = 0.707;
+      filterNode.frequency.value = clamp(params.lowpassHz ?? 20000, 200, 20000);
+      filterNode.connect(gainNode);
+    }
     if (panNode) {
       panNode.pan.value = clamp(params.pan, -1, 1);
       gainNode.connect(panNode);
@@ -187,6 +245,7 @@ export class WebAudioBackend implements IAudioBackend {
     const voice: ActiveWebVoice = {
       clipId,
       source: null,
+      filterNode,
       gainNode,
       panNode,
       params: { ...params },
@@ -204,6 +263,13 @@ export class WebAudioBackend implements IAudioBackend {
     if (!voice || !ctx) return;
     voice.params = { ...params };
     const now = ctx.currentTime;
+    if (voice.filterNode) {
+      setAudioParamSmooth(
+        voice.filterNode.frequency,
+        clamp(params.lowpassHz ?? 20000, 200, 20000),
+        now,
+      );
+    }
     setAudioParamSmooth(voice.gainNode.gain, clamp(params.gain, 0, 2), now);
     if (voice.panNode) {
       setAudioParamSmooth(voice.panNode.pan, clamp(params.pan, -1, 1), now);
@@ -261,6 +327,7 @@ export class WebAudioBackend implements IAudioBackend {
       voice.source.disconnect?.();
       voice.source = null;
     }
+    voice.filterNode?.disconnect?.();
     voice.gainNode.disconnect?.();
     voice.panNode?.disconnect?.();
   }
@@ -278,6 +345,7 @@ export class WebAudioBackend implements IAudioBackend {
       this.stopVoice(id);
     }
     this.buffers.clear();
+    this.voiceEndedListener = null;
     if (this.ctx && typeof this.ctx.close === 'function') {
       void this.ctx.close().catch(() => {});
     }
@@ -297,14 +365,48 @@ export class WebAudioBackend implements IAudioBackend {
     return created;
   }
 
+  private buildBufferFromChannels(
+    ctx: WebAudioContextLike,
+    channels: readonly Float32Array[],
+    sampleRate: number,
+  ): WebAudioBufferLike | null {
+    const first = channels[0];
+    if (!first || first.length === 0) return null;
+    const count = Math.min(2, channels.length);
+    const buf = ctx.createBuffer(count, first.length, sampleRate);
+    for (let ch = 0; ch < count; ch++) {
+      const src = channels[ch] ?? first;
+      const dst = buf.getChannelData(ch);
+      if (src.length === dst.length) dst.set(src);
+      else dst.set(src.subarray(0, Math.min(src.length, dst.length)));
+    }
+    return buf;
+  }
+
   private resolveBuffer(ctx: WebAudioContextLike, clipId: string): WebAudioBufferLike | null {
     const cached = this.buffers.get(clipId);
     if (cached) return cached;
+    const sampleRate = ctx.sampleRate || 44100;
+    const pcmEntry = this.pcmClips.get(clipId);
+    if (pcmEntry) {
+      const buf = this.buildBufferFromChannels(ctx, pcmEntry.channels, pcmEntry.sampleRate);
+      if (buf) this.buffers.set(clipId, buf);
+      return buf;
+    }
+    const generator = this.generators.get(clipId);
+    if (generator) {
+      const buf = this.buildBufferFromChannels(
+        ctx,
+        normalizeChannels(generator(sampleRate)),
+        sampleRate,
+      );
+      if (buf) this.buffers.set(clipId, buf);
+      return buf;
+    }
     const preset = this.presetBindings.get(clipId) ?? inferPresetFromClipId(clipId);
-    const pcm = synthesizePresetPcm(preset, ctx.sampleRate || 44100);
-    const buf = ctx.createBuffer(1, pcm.length, ctx.sampleRate || 44100);
-    buf.getChannelData(0).set(pcm);
-    this.buffers.set(clipId, buf);
+    const pcm = synthesizePresetPcm(preset, sampleRate);
+    const buf = this.buildBufferFromChannels(ctx, [pcm], sampleRate);
+    if (buf) this.buffers.set(clipId, buf);
     return buf;
   }
 
@@ -319,12 +421,14 @@ export class WebAudioBackend implements IAudioBackend {
     src.buffer = buffer;
     src.loop = voice.params.loop;
     src.playbackRate.value = clamp(voice.params.pitch, 0.25, 4);
-    src.connect(voice.gainNode);
+    src.connect(voice.filterNode ?? voice.gainNode);
     src.onended = () => {
       if (!voice.paused && voice.source === src) {
         this.activeVoices.delete(sourceId);
+        voice.filterNode?.disconnect?.();
         voice.gainNode.disconnect?.();
         voice.panNode?.disconnect?.();
+        this.voiceEndedListener?.(sourceId);
       }
     };
     voice.source = src;

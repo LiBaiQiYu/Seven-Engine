@@ -28,7 +28,7 @@ it('alternates HDR history, excludes motion diagnostics and restores FXAA when T
       valid.push(d[34] ?? -1);
       previous.push(d[28] ?? -1);
     }
-    if (d.length === 80) sharp.push(d[11] ?? -1);
+    if (d.length === 112) sharp.push(d[11] ?? -1);
   };
   const backend = new WebGPUBackend({ device, context });
   backend.initialize(new CapabilityRegistry());

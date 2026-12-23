@@ -1,4 +1,5 @@
 import { EngineError } from '@ure/core';
+import { type AnimationEvent, sortAnimationEvents } from './events';
 import { type AnimationPose, slerpQuatInPlace } from './pose';
 
 /**
@@ -211,12 +212,14 @@ export class AnimationClip {
   public readonly name: string;
   public readonly tracks: readonly KeyframeTrack[];
   public readonly duration: number;
+  public readonly events: readonly AnimationEvent[];
 
   public constructor(
     id: string,
     name: string,
     tracks: readonly KeyframeTrack[],
     duration?: number,
+    events?: readonly AnimationEvent[],
   ) {
     this.id = id;
     this.name = name;
@@ -230,6 +233,7 @@ export class AnimationClip {
       }
       this.duration = maxT;
     }
+    this.events = sortAnimationEvents(events);
   }
 
   /** Sample all tracks at `time` into `outPose` (sets corresponding channel masks). */

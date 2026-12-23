@@ -17,6 +17,7 @@ export class DebugRenderPass implements RenderPass {
       applyOutputEncoding: applyOutputEncodingInMainPass,
     });
     stats.drawCalls++;
+    stats.lines += Math.floor(debugLines.vertexCount / 2);
     stats.vertices += debugLines.vertexCount;
   }
 }
@@ -35,6 +36,8 @@ export class PostProcessRenderPass implements RenderPass {
       jitterNdcX,
       jitterNdcY,
       taaFrameIndex,
+      previousViewProjectionMatrix,
+      hasPreviousCamera,
       sceneTarget,
       viewport,
       environment,
@@ -78,7 +81,11 @@ export class PostProcessRenderPass implements RenderPass {
             contactShadowThickness: environment.shadows.contactShadowThickness ?? 0.14,
           }
         : null;
-    const needTaaInput = environment.taa.enabled || Boolean(environment.postProcess.dofEnabled);
+    const motionBlurActive =
+      typeof environment.postProcess.motionBlur === 'number' &&
+      environment.postProcess.motionBlur > 0.001;
+    const needTaaInput =
+      environment.taa.enabled || Boolean(environment.postProcess.dofEnabled) || motionBlurActive;
     const taa = needTaaInput
       ? {
           config: environment.taa,
@@ -86,18 +93,34 @@ export class PostProcessRenderPass implements RenderPass {
           jitterNdcX,
           jitterNdcY,
           frameIndex: taaFrameIndex,
+          previousViewProjectionMatrix,
+          hasPreviousCamera,
         }
       : null;
-    backend.renderPostProcess(
-      sceneTarget,
-      viewport,
-      environment.postProcess,
-      activeDistortion,
-      underwater,
-      ssr,
-      volumetric,
-      taa,
-    );
+    if (ctx.activeOverlay) {
+      backend.renderPostProcess(
+        sceneTarget,
+        viewport,
+        environment.postProcess,
+        activeDistortion,
+        underwater,
+        ssr,
+        volumetric,
+        taa,
+        ctx.activeOverlay,
+      );
+    } else {
+      backend.renderPostProcess(
+        sceneTarget,
+        viewport,
+        environment.postProcess,
+        activeDistortion,
+        underwater,
+        ssr,
+        volumetric,
+        taa,
+      );
+    }
     stats.drawCalls++;
     stats.postProcessActive = true;
     stats.taaActive = environment.taa.enabled;

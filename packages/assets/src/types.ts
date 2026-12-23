@@ -101,6 +101,10 @@ export interface GltfMaterialAsset {
   readonly doubleSided: boolean;
   readonly unlit?: boolean | undefined;
   readonly emissiveStrength?: number | undefined;
+  readonly normalScale?: number | undefined;
+  readonly occlusionStrength?: number | undefined;
+  readonly clearcoatFactor?: number | undefined;
+  readonly clearcoatRoughnessFactor?: number | undefined;
   readonly ior?: number | undefined;
   readonly transmissionFactor?: number | undefined;
   readonly sheenColorFactor?: readonly [number, number, number] | undefined;

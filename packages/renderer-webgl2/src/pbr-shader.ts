@@ -1,5 +1,6 @@
 import { LIGHT_PROBE_GI_CHUNK } from './gi-shader-chunk';
 import { LIGHTS_UBO_CHUNK } from './gl-lights-ubo';
+import { VOXEL_IBL_CHUNK } from './gl-texture3d';
 import { PARALLAX_OCCLUSION_CHUNK } from './parallax-chunk';
 import { STYLIZED_PBR_CHUNK } from './stylized-pbr-chunk';
 import {
@@ -13,6 +14,7 @@ import {
 } from './shader-chunks';
 import { SURFACE_FX_CHUNK } from './surface-fx-chunk';
 import { PBR_EXT_CHUNK } from './pbr-ext-chunk';
+import { CLIPPING_PLANES_CHUNK } from './gl-clipping';
 
 /**
  * GLSL ES 3.00 Cook-Torrance Metallic-Roughness PBR Fragment Shader with:
@@ -47,6 +49,8 @@ uniform float u_ssrIntensity;
 uniform int u_hasBaseColorMap;
 uniform int u_baseColorIsSrgb;
 uniform sampler2D u_baseColorMap;
+uniform int u_hasAlphaMap;
+uniform sampler2D u_alphaMap;
 uniform int u_hasNormalMap;
 uniform sampler2D u_normalMap;
 uniform int u_hasMetallicRoughnessMap;
@@ -93,6 +97,7 @@ uniform float u_envRotation;
 uniform int u_envMultiScatter;
 uniform int u_hasIrradianceSh;
 uniform vec3 u_irradianceSh[9];
+uniform vec4 u_ext[8];
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outSurface;
@@ -106,9 +111,12 @@ ${LIGHT_PROBE_GI_CHUNK}
 ${SURFACE_FX_CHUNK}
 ${PBR_EXT_CHUNK}
 ${LIGHTS_UBO_CHUNK}
+${VOXEL_IBL_CHUNK}
 ${PARALLAX_OCCLUSION_CHUNK}
 ${OUTPUT_ENCODING_CHUNK}
 ${STYLIZED_PBR_CHUNK}
+${CLIPPING_PLANES_CHUNK}
+/*__URE_EXT_FS_HEADER__*/
 vec3 rotateEnvY(vec3 v, float a) {
   float c = cos(a), s = sin(a);
   return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
@@ -126,6 +134,7 @@ vec3 evalEnvIrradianceSh(vec3 n) {
   return max(c, vec3(0.0));
 }
 void main() {
+  if (isClippedByPlanes(v_worldPos)) discard;
   vec3 geomN = normalize(v_worldNormal);
   if (!gl_FrontFacing) geomN = -geomN;
   float alphaFloor = specularAlphaFloor(geomN);
@@ -161,6 +170,12 @@ void main() {
     albedo = u_baseColor;
   }
   albedo *= v_instanceColor;
+  if (u_hasAlphaMap == 1) {
+    float aTex = useTriplanar
+      ? sampleTriplanarLinear(u_alphaMap, v_worldPos, geomN, u_stylizedTriplanarScale).g
+      : texture(u_alphaMap, uv).g;
+    albedo.a *= aTex;
+  }
   albedo.rgb = applyStylizedVerticalGradient(albedo.rgb, v_localY);
   if (u_alphaCutoff > 0.0 && albedo.a < u_alphaCutoff) {
     discard;
@@ -258,6 +273,8 @@ void main() {
     return;
   }
 
+  vec3 extEmissive = vec3(0.0);
+  /*__URE_EXT_FS_HOOK__*/
   vec3 sunRadiance = u_sunColor * (u_sunIntensity * shadow);
   float directRough = filterDirectRoughness(roughness, alphaFloor);
   vec3 Lo = evaluateDirectPbr(
@@ -275,6 +292,7 @@ void main() {
   Lo += evaluateDynamicLights(v_worldPos, N, V, albedo.rgb, metallic, directRough, F0, true);
   Lo += evaluatePbrExtensions(v_worldPos, N, V, sunL, sunRadiance, u_hasTangent == 1 ? v_worldTangent.xyz : vec3(0.0), albedo.rgb, directRough, metallic);
 
+  vec2 voxelVis = evaluateVoxelIblOcclusion(v_worldPos, N, reflect(-V, N));
   vec3 ambient = vec3(0.0);
   if (u_hasEnvMap == 1) {
     float NdotV = max(dot(N, V), 0.001);
@@ -288,17 +306,17 @@ void main() {
     vec3 Fms = (Ess * Favg) / max(vec3(1.0) - Favg * Ems, vec3(1e-4));
     vec3 specWeight = u_envMultiScatter == 1 ? (Fss + Fms * Ems) : Fss;
     vec3 prefiltered = textureLod(u_envMap, Rrot, roughness * u_envMaxMip).rgb;
-    vec3 specIbl = prefiltered * specWeight * u_iblIntensity;
+    vec3 specIbl = prefiltered * specWeight * (u_iblIntensity * voxelVis.y);
     vec3 irr = u_hasIrradianceSh == 1
       ? evalEnvIrradianceSh(Nrot) * u_ambientIntensity
       : mix(u_ambientGround, u_ambientSky, N.y * 0.5 + 0.5) * u_ambientIntensity;
     vec3 kS = clamp(specWeight, vec3(0.0), vec3(1.0));
-    vec3 diffIbl = (vec3(1.0) - kS) * (1.0 - metallic) * albedo.rgb * irr;
+    vec3 diffIbl = (vec3(1.0) - kS) * (1.0 - metallic) * albedo.rgb * (irr * voxelVis.x);
     ambient = (diffIbl + specIbl) * ao;
   } else if (u_giEnabled == 1) {
     float giSkyVis = 1.0;
     vec3 giIrr = sampleLightProbeGi(v_worldPos, N, giSkyVis);
-    float specOccl = mix(1.0, giSkyVis, u_giSpecOcclusion);
+    float specOccl = mix(1.0, giSkyVis, u_giSpecOcclusion) * voxelVis.y;
     vec3 specOnly = evaluateAnalyticIbl(
       N,
       V,
@@ -317,7 +335,7 @@ void main() {
     float NdotV = max(dot(N, V), 0.001);
     float fDielGi = fresnelSchlickRoughness(NdotV, vec3(0.04), roughness).r;
     float kDgi = (1.0 - fDielGi) * (1.0 - metallic);
-    ambient = kDgi * albedo.rgb * giIrr * ao + specOnly;
+    ambient = kDgi * albedo.rgb * (giIrr * voxelVis.x) * ao + specOnly;
   } else {
     ambient = evaluateAnalyticIbl(
       N,
@@ -326,8 +344,8 @@ void main() {
       u_sunColor,
       u_ambientSky,
       u_ambientGround,
-      u_ambientIntensity,
-      u_iblIntensity,
+      u_ambientIntensity * voxelVis.x,
+      u_iblIntensity * voxelVis.y,
       albedo.rgb,
       metallic,
       roughness,
@@ -341,7 +359,7 @@ void main() {
 
   vec3 emissiveRaw = u_hasEmissiveMap == 1 ? texture(u_emissiveMap, uv).rgb : vec3(1.0);
   vec3 emissiveTex = u_hasEmissiveMap == 1 && u_emissiveIsSrgb == 0 ? srgbToLinear(emissiveRaw) : emissiveRaw;
-  vec3 emissiveTerm = u_emissive * emissiveTex + v_instanceEmissive.rgb * v_instanceEmissive.a + u_dissolveEdgeColor * (u_dissolveEdgeIntensity * dissolveEdge * dissolveEdge);
+  vec3 emissiveTerm = u_emissive * emissiveTex + v_instanceEmissive.rgb * v_instanceEmissive.a + extEmissive + u_dissolveEdgeColor * (u_dissolveEdgeIntensity * dissolveEdge * dissolveEdge);
   vec3 color = applyWorldOverlay(ambient + Lo + emissiveTerm, v_worldPos);
 
   float outAlpha = albedo.a;

@@ -13,8 +13,10 @@ import {
 import { MainFrame } from './main-frame';
 import { MeshPass } from './mesh-pass';
 import { PassTimer } from './pass-timer';
+import type { PostPass } from './post-pass';
 import { ShadowPass } from './shadow-pass';
 import { SkyPass } from './sky-pass';
+import { SurfaceStrandPass } from './surface-strand-pass';
 import { VertexStreams } from './vertex-streams';
 import type { WebGpuFramebufferRecord, WebGpuResourceStore } from './webgpu-resources';
 import { WGSL_DEBUG_LINE_SHADER, WGSL_PBR_SHADER, WGSL_SHADOW_DEPTH_SHADER } from './wgsl-shaders';
@@ -44,7 +46,10 @@ export function initWebGpuBackendSubsystems(
   context?.configure({
     device,
     format,
-    usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.TEXTURE_BINDING,
+    usage:
+      GPU_TEXTURE_USAGE.RENDER_ATTACHMENT |
+      GPU_TEXTURE_USAGE.TEXTURE_BINDING |
+      GPU_TEXTURE_USAGE.COPY_SRC,
     alphaMode: 'opaque',
   });
   const timer = PassTimer.create(device);
@@ -99,5 +104,56 @@ export function invokePostSceneHook(
     Boolean(source.depthView),
     source.sampleCount,
     Boolean(source.surfaceTexture),
+  );
+}
+
+/** Lazily initialize a WebGPU `SurfaceStrandPass` aligned to the active target. */
+export function ensureWebGpuSurfaceStrands(
+  existing: SurfaceStrandPass | null,
+  device: GpuDeviceLike,
+  store: WebGpuResourceStore,
+  boundFboId: string | null,
+  swapchainFormat: string,
+): SurfaceStrandPass {
+  if (existing) return existing;
+  const pass = new SurfaceStrandPass(device, store);
+  const fbo = boundFboId ? store.framebuffers.get(boundFboId) : null;
+  pass.begin(
+    fbo ? 'rgba16float' : swapchainFormat,
+    fbo ? Boolean(fbo.depthView) : Boolean(store.getBackbufferDepth()),
+    Boolean(fbo?.surfaceView),
+    true,
+    fbo?.sampleCount ?? 1,
+  );
+  return pass;
+}
+
+/** Dispose all active backend subsystem instances safely. */
+export function disposeSubsystems(parts: readonly ({ dispose(): void } | null)[]): void {
+  for (const part of parts) part?.dispose();
+}
+
+/** Run the post-process chain onto the active swapchain texture view. */
+export function runWebGpuPostProcess(
+  post: PostPass,
+  source: WebGpuFramebufferRecord,
+  context: GpuCanvasContextLike,
+  args: Parameters<IRenderBackend['renderPostProcess']>,
+): number {
+  const [, viewport, config, distortion, underwater, ssr, volumetric, taa, overlay] = args;
+  return post.draw(
+    source.colorTexture,
+    context.getCurrentTexture().createView(),
+    viewport.physicalWidth,
+    viewport.physicalHeight,
+    config,
+    distortion,
+    underwater,
+    source.depthView,
+    source.surfaceTexture,
+    ssr,
+    volumetric,
+    taa,
+    overlay,
   );
 }

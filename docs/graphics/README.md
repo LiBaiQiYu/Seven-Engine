@@ -2,7 +2,7 @@
 
 本页面向维护者和能读取仓库的开发工具。2026-12-16 首次整理，基于 `codex/webgpu-iteration` 的 `cff6d56` 和本地收音机对照示例。**P0 已通过独立副本交接。** 分层、版本和回退规则已有可复验的记录。**P1 / G001 已在同一台 Intel 设备重放双端偏差。** [实测报告](evidence/G001-intel-report.json)保留了完整误差。[URE-0019](../development/ure-0019-ggx.md) 已修正生产 GGX 分布，保留旧反例。后续格点噪声与 TAA 历史修复分别记录。
 
-**最新进度**　先读 [AI 开发交接](HANDOFF.md) 和 [P8 · 持续优化与能力选择](P8-capability-selection.md)（**P0–P8 全部闭环**）。
+**最新进度**　先读 [AI 开发交接](HANDOFF.md) 和 [P8 · 持续优化与能力选择](P8-capability-selection.md)（**P0–P8 全部闭环**）。2026-12-22：[蜂鸟示例 feather-bird](../../apps/examples/feather-bird/README.md) 完成参考工程 `codevember-2026/12` 的全场景 No-Three.js 双后端移植；2026-12-23：[缺口清单](feather-bird-port-gaps.md) 中的 ADR-0110..0125 批量落地（预热门面、实时 Reveal、着色器扩展、裁剪/覆写、glTF 构建器、音频、billboard DOF、多方向光、AgX/Neutral/物理 DOF、局部阴影、3D 纹理/体素 IBL 与 `@ure/graphics/advanced`），示例接入见 [HANDOFF.md](HANDOFF.md) 顶部；改动位于 `dev/nuc13-engine-fixes` 分支且未提交（187 files / 538 tests 全通过）。2026-12-23 续作：ADR-0126..0129（WebGL2 懒编译/并行预热、LOD/静态合批、多级 Bloom、运动模糊）+ feather-bird 14 层 `fuzzShells`，全量门禁 194 files / 558 tests 全通过。
 
 ## 接手时先做什么
 
@@ -49,7 +49,7 @@ Seven Engine 继续负责实时世界、模拟和应用集成。Seven Graphics �
 | [P5 独立图形入口](P5-standalone-entry.md) | 提炼创建、绘制、恢复与释放接口             | **已闭环（URE-0032 / ADR-0090）**：69,872 三角形调频收音机与 P2 Lab 已脱离 Engine 双端运行（Intel `0/255` 一致、丢失恢复与同画布回退全通过），13/13 既有应用零破坏                                           |
 | [P6 轻量化](P6-lightweight.md)            | 分离必需资源和可选渲染通道                 | **已闭环（URE-0033 / ADR-0091）**：Core WebGL2 `23.2 KB` / WebGPU `26.1 KB` gzip（小 Three.js 4.5–5.1×，18 类专项模块零渗漏），冷启动快 9–111×，立方体与收音机双端 `0/255`                                   |
 | [P7 HDR 与环境光](P7-hdr-ibl.md)          | 环境立方体、GGX 预过滤、BRDF LUT、多次散射 | **已闭环（URE-0034 / ADR-0092）**：`.hdr` RGBE 编解码、`rgba16f` 6 面 Mipmap 立方体与 Fdez-Agüera 多次散射 IBL（白炉 `r=1` `83→255/255`，材质球/69,872 三角形收音机/海岸场景 Core 双端 `0/255`，零校验错误） |
-| [P8 持续优化](P8-capability-selection.md) | 批量测试候选实现并按能力选择 | **已闭环（URE-0035 / ADR-0093）**：`SelectionLedger` 能力门控与自动回滚契约 + RTX 4080 实测 WebGPU Compute IBL 预过滤提速 `64.3×`（`2.40 ms` vs `154.4 ms`，RMSE `2.68e-4`），离线重放与篡改拒绝全通过 |
+| [P8 持续优化](P8-capability-selection.md) | 批量测试候选实现并按能力选择               | **已闭环（URE-0035 / ADR-0093）**：`SelectionLedger` 能力门控与自动回滚契约 + RTX 4080 实测 WebGPU Compute IBL 预过滤提速 `64.3×`（`2.40 ms` vs `154.4 ms`，RMSE `2.68e-4`），离线重放与篡改拒绝全通过       |
 
 ## 首批实验目录
 
@@ -70,6 +70,7 @@ Seven Engine 继续负责实时世界、模拟和应用集成。Seven Graphics �
 
 - [收音机对照](../../apps/examples/studio-compare/README.md) 使用 Three.js r180 和 Seven WebGL2。同一份世界空间网格、机位和材质参数，默认关闭环境反射。环境对照模式两侧光照模型不同。该页未接入 Seven WebGPU。初始记录时示例与锁文件改动仍在本地工作区，单独检出 `cff6d56` 不含该页。
 - [鹈鹕骑行](../../apps/examples/pelican-ride/README.md) 验证综合画面与交互。[后端对照](../../tools/test-parity.mjs) 验证两侧差异。双后端相近仍需要独立数学参照。
+- [蜂鸟移植（feather-bird）](../../apps/examples/feather-bird/README.md) 与[移植缺失项清单](feather-bird-port-gaps.md)：完整程序化蜂鸟场景对照 `codevember-2026/12` 的双后端移植，记录材质/后处理/资产管线/工具链缺口与升级验收。
 - 初次体积抽样使用 Vite 6.4.6、ES2022、esbuild 压缩、gzip 9。最小 WebGL2 PBR 立方体约为 Three.js 117,491 B，Seven 133,857 B。样本的初始化路径不同，入口当时为临时脚本。进入 P6 前先固定入口、依赖和配置再定预算，不能据此判断运行性能。
 - [设备覆盖 URE-0009](../development/ure-0009-device-coverage.md) 仍需真机证据。首次工作区全仓 `verify` 在格式检查报告 959 个文件，检出换行与 LF 规范存在差异。区分这一历史记录和本轮结果，勿随任务批量改动无关文件。
 

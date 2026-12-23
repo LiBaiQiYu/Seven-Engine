@@ -64,10 +64,10 @@ export const PROBE_ROWS: readonly ProbeRow[] = [
   {
     id: 'voxel',
     title: '体素 IBL 阴影',
-    status: 'missing',
+    status: 'native',
     inReference: true,
-    note: '尚无体素化 IBL 阴影管线。本页使用 太阳阴影 + 接触阴影 + GTAO，只覆盖直射光与近场 AO。',
-    action: '开关替代方案（太阳阴影 + 接触阴影 + GTAO）',
+    note: '原生 3D 纹理（WebGL2 TEXTURE_3D / WebGPU 3D r8unorm）+ CPU 保守体素化（48×32×48）+ 3 漫反射半球锥与 1 反射锥追踪，实时遮蔽漫反射与镜面 IBL。',
+    action: '开关 3D 体素 IBL 方向遮蔽',
   },
   {
     id: 'ssibl',

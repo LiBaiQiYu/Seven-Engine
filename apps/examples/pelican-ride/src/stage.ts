@@ -181,7 +181,19 @@ export async function createStage(ctx: EngineContext, signal: AbortSignal) {
           const topLimit = header + 0.04;
           sea.sunHeight = Math.min(sea.sunHeight, Math.max(0.075, sea.horizon - topLimit));
         }
-        renderer.renderFrame(camera.getViewSnapshot(), vp, frame);
+        renderer.renderFrame(
+          camera.getViewSnapshot(),
+          vp,
+          frame,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          steam.feathers,
+        );
         dirty = false;
         return;
       }
@@ -233,7 +245,19 @@ export async function createStage(ctx: EngineContext, signal: AbortSignal) {
             )
           : sprites;
       if (finale) steam.reveal(sprites, clock, target.x, target.y, viewWidth, viewHeight);
-      renderer.renderFrame(camera.getViewSnapshot(), vp, frame);
+      renderer.renderFrame(
+        camera.getViewSnapshot(),
+        vp,
+        frame,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        time > 26 ? steam.feathers : [],
+      );
       dirty = false;
     },
   };

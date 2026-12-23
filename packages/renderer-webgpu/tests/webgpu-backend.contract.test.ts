@@ -166,6 +166,8 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
     );
     const pixels: number[][] = [];
     device.queue.writeTexture = (_dest, data, layout) => {
+      // The lazily created 1x1x1 fallback 3D voxel texture also goes through writeTexture.
+      if (layout.bytesPerRow === 1 && layout.rowsPerImage === 1) return;
       expect(layout.bytesPerRow).toBe(4);
       if (data instanceof Uint8Array) pixels.push(Array.from(data));
     };
@@ -250,7 +252,7 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
       return enc;
     };
     device.queue.writeBuffer = (_b, _offset, data) => {
-      if (data instanceof Float32Array && data.length === 568) frames.push(data.slice());
+      if (data instanceof Float32Array && data.length === 740) frames.push(data.slice());
     };
     const backend = new WebGPUBackend({ device, context });
     backend.initialize(new CapabilityRegistry());

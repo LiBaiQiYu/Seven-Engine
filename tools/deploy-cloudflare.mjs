@@ -58,6 +58,11 @@ const TARGETS = [
     filter: '@ure/example-nature-showcase',
     dir: 'apps/examples/nature-showcase/dist',
   },
+  {
+    slug: 'feather-bird',
+    filter: '@ure/example-feather-bird',
+    dir: 'apps/examples/feather-bird/dist',
+  },
   { slug: 'seven-world', filter: '@seven-world/game', dir: 'apps/the-seven-world/dist' },
   { slug: 'site', filter: null, dir: 'site', project: 'ure-engine' },
 ];

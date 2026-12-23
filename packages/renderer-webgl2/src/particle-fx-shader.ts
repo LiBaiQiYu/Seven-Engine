@@ -22,6 +22,9 @@ uniform mat4 u_viewProjection;
 uniform vec2 u_tiles;
 uniform int u_hasVelocity;
 uniform float u_stretchFactor;
+uniform vec4 u_dofParams;
+uniform vec4 u_viewRow2;
+uniform vec4 u_dofScale;
 
 out vec2 v_uv;
 out vec2 v_localUv;
@@ -31,6 +34,21 @@ out vec2 v_lifeSeed;
 void main() {
   vec3 camRight = vec3(u_viewMatrix[0][0], u_viewMatrix[1][0], u_viewMatrix[2][0]);
   vec3 camUp = vec3(u_viewMatrix[0][1], u_viewMatrix[1][1], u_viewMatrix[2][1]);
+  float instSize = a_instPosSize.w;
+  vec4 instCol = a_instColor;
+  if (u_dofScale.z > 0.5 && instSize > 0.0) {
+    float vz = max(-dot(vec4(a_instPosSize.xyz, 1.0), u_viewRow2), 0.05);
+    float focalPx = max(u_dofScale.x, 1.0);
+    float px = instSize * focalPx / vz;
+    float minPx = max(u_dofParams.w, 0.5);
+    float sharp = max(px, minPx);
+    float delta = abs(vz - u_dofParams.x) - 0.5 * u_dofParams.y;
+    float coc = clamp(delta / max(1.15 * u_dofParams.y, 0.4), 0.0, 1.0) * u_dofParams.z;
+    float dPx = max(sharp, coc * 1.6);
+    instSize = (dPx * vz) / focalPx;
+    float cov = clamp(px / minPx, 0.0, 1.0) * clamp(pow(sharp / max(dPx, 0.001), 2.0) * 1.2, 0.07, 1.0);
+    instCol.a *= cov;
+  }
 
   vec3 worldPos;
   if (u_hasVelocity == 2) {
@@ -42,7 +60,7 @@ void main() {
     float rot = a_instParams.x;
     float c = cos(rot);
     float s = sin(rot);
-    vec2 scaled = a_corner * a_instParams.zw * a_instPosSize.w;
+    vec2 scaled = a_corner * a_instParams.zw * instSize;
     vec2 rotated = vec2(scaled.x * c - scaled.y * s, scaled.x * s + scaled.y * c);
     worldPos = a_instPosSize.xyz + T * rotated.x + B * rotated.y;
   } else if (u_hasVelocity == 1) {
@@ -55,14 +73,14 @@ void main() {
     vec2 local = vec2(
       a_corner.x * a_instParams.z,
       a_corner.y * max(a_instParams.w, stretch)
-    ) * a_instPosSize.w;
+    ) * instSize;
     vec2 planePos = axisX * local.x + axisY * local.y;
     worldPos = a_instPosSize.xyz + camRight * planePos.x + camUp * planePos.y;
   } else {
     float rot = a_instParams.x;
     float c = cos(rot);
     float s = sin(rot);
-    vec2 scaled = a_corner * a_instParams.zw * a_instPosSize.w;
+    vec2 scaled = a_corner * a_instParams.zw * instSize;
     vec2 rotated = vec2(scaled.x * c - scaled.y * s, scaled.x * s + scaled.y * c);
     worldPos = a_instPosSize.xyz + camRight * rotated.x + camUp * rotated.y;
   }
@@ -83,7 +101,7 @@ void main() {
     v_uv = localUv;
     v_lifeSeed = vec2(clamp(a_instParams.y, 0.0, 1.0), a_instParams.x);
   }
-  v_color = a_instColor;
+  v_color = instCol;
 }
 `;
 
@@ -112,6 +130,7 @@ uniform vec2 u_viewportSize;
 uniform vec2 u_cameraNearFar;
 uniform int u_isOrtho;
 uniform float u_softFadeDistance;
+uniform vec4 u_dofScale;
 uniform int u_applyOutputEncoding;
 uniform int u_toneMappingMode;
 uniform float u_exposure;
@@ -243,7 +262,7 @@ void main() {
     alpha *= softT * softT * (3.0 - 2.0 * softT);
   }
 
-  if (alpha < 0.004) discard;
+  if (alpha < max(0.004, u_dofScale.y)) discard;
 
   if (u_applyOutputEncoding == 1) {
     rgb = applyToneMappingAndGamma(rgb, u_toneMappingMode, u_exposure, u_gamma);
@@ -270,6 +289,7 @@ in vec4 v_color;
 
 uniform int u_hasTexture;
 uniform sampler2D u_particleMap;
+uniform vec4 u_dofScale;
 uniform int u_applyOutputEncoding;
 uniform int u_toneMappingMode;
 uniform float u_exposure;
@@ -282,6 +302,7 @@ void main() {
   vec4 tex = u_hasTexture == 1 ? texture(u_particleMap, v_uv) : vec4(1.0);
   vec3 rgb = v_color.rgb * tex.rgb;
   float alpha = v_color.a * tex.a;
+  if (u_dofScale.y > 0.0 && alpha < u_dofScale.y) discard;
   if (u_applyOutputEncoding == 1) {
     rgb = applyToneMappingAndGamma(rgb, u_toneMappingMode, u_exposure, u_gamma);
   }

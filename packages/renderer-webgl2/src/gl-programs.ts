@@ -1,74 +1,41 @@
-import {
-  BLOOM_BLUR_FRAGMENT_SHADER,
-  BLOOM_EXTRACT_FRAGMENT_SHADER,
-  DEBUG_LINE_FRAGMENT_SHADER,
-  DEBUG_LINE_VERTEX_SHADER,
-  FXAA_FRAGMENT_SHADER,
-} from './advanced-shaders';
-import { DECAL_FRAGMENT_SHADER, DECAL_VERTEX_SHADER } from './decal-shader';
-import {
-  DISTORTION_FRAGMENT_SHADER,
-  DISTORTION_RESOLVE_FRAGMENT_SHADER,
-} from './distortion-shader';
-import { HIZ_COPY_FRAGMENT_SHADER, HIZ_DOWNSAMPLE_FRAGMENT_SHADER } from './gl-hiz-pyramid';
-import { GRASS_FRAGMENT_SHADER, GRASS_VERTEX_SHADER } from './grass-shader';
-import {
-  GTAO_BLUR_FRAGMENT_SHADER,
-  GTAO_COMPOSITE_FRAGMENT_SHADER,
-  GTAO_FRAGMENT_SHADER,
-} from './gtao-shaders';
+import { EngineError } from '@ure/core';
+import type { PrewarmAbortSignal } from '@ure/renderer-core';
 import { bindLightsUboBlock } from './gl-lights-ubo';
+import {
+  GL_BUILT_IN_PROGRAM_SPECS,
+  type GlBuiltInProgramKey,
+  type GlBuiltInProgramSpec,
+} from './gl-program-specs';
 import {
   type GlCubemapRecord,
   type GlTextureRecord,
   createFallbackGlCubemap,
   createGlTexture,
-  destroyGlCubemap,
-  destroyGlTexture,
 } from './gl-resources';
-import { type CompiledGlProgram, compileGlProgram } from './gl-utils';
+import { type GlTexture3DRecord, createFallbackGlTexture3D } from './gl-texture3d';
 import {
-  INSTANCED_MESH_VERTEX_SHADER,
-  INSTANCED_SHADOW_VERTEX_SHADER,
-} from './instanced-mesh-shader';
-import { BILLBOARD_FX_FRAGMENT_SHADER, BILLBOARD_FX_VERTEX_SHADER } from './particle-fx-shader';
-import { RIBBON_FRAGMENT_SHADER, RIBBON_VERTEX_SHADER } from './ribbon-shader';
-import {
-  POSTPROCESS_FRAGMENT_SHADER,
-  POSTPROCESS_VERTEX_SHADER,
-  SHADOW_DEPTH_FRAGMENT_SHADER,
-  SHADOW_DEPTH_VERTEX_SHADER,
-  SKY_FRAGMENT_SHADER,
-  SKY_VERTEX_SHADER,
-} from './postprocess-shaders';
-import { DEPTH_PREPASS_FRAGMENT_SHADER, REFRACTION_FRAGMENT_SHADER } from './refraction-shader';
-import {
-  LIT_BASIC_FRAGMENT_SHADER,
-  PBR_FRAGMENT_SHADER,
-  SHARED_VERTEX_SHADER,
-  UNLIT_FRAGMENT_SHADER,
-} from './shaders';
-import {
-  SSR_BLUR_FRAGMENT_SHADER,
-  SSR_COMPOSITE_FRAGMENT_SHADER,
-  SSR_TEMPORAL_FRAGMENT_SHADER,
-} from './ssr-resolve-shaders';
-import { SSR_TRACE_FRAGMENT_SHADER } from './ssr-trace-shader';
-import { DOF_BOKEH_FRAGMENT_SHADER, TAA_RESOLVE_FRAGMENT_SHADER } from './taa-dof-shaders';
-import { TERRAIN_SPLAT_FRAGMENT_SHADER } from './terrain-splat-shader';
-import { UNDERWATER_POST_FRAGMENT_SHADER } from './underwater-shader';
-import {
-  VOLUMETRIC_BLUR_FRAGMENT_SHADER,
-  VOLUMETRIC_COMPOSITE_FRAGMENT_SHADER,
-  VOLUMETRIC_DEPTH_HALF_FRAGMENT_SHADER,
-  VOLUMETRIC_RAYMARCH_FRAGMENT_SHADER,
-} from './volumetric-shaders';
-import { WATER_FRAGMENT_SHADER } from './water-shader';
-import { WATER_VERTEX_SHADER } from './water-vertex-shader';
+  type CompiledGlProgram,
+  type PendingGlProgram,
+  abandonPendingGlProgram,
+  beginGlProgramCompile,
+  completeGlProgram,
+  compileGlProgram,
+  isGlProgramComplete,
+  probeParallelShaderCompile,
+} from './gl-utils';
+
+export interface GlBuiltInPrewarmResult {
+  readonly compiled: number;
+  readonly cached: number;
+  readonly failed: number;
+  readonly cancelled: boolean;
+  readonly asyncSupported: boolean;
+}
 
 /**
- * Owns compiled built-in WebGL2 shader programs, empty fullscreen triangle VAO,
- * and 1x1 fallback white texture for clean creation, context-restore, and disposal.
+ * Owns WebGL2 built-in shader programs (lazily compiled per access, ADR-0126), the empty
+ * fullscreen triangle VAO, and 1x1 fallback textures for clean creation, context-restore,
+ * parallel prewarming, and disposal.
  */
 export interface GlBuiltInResources {
   readonly unlitProgram: CompiledGlProgram;
@@ -77,6 +44,8 @@ export interface GlBuiltInResources {
   readonly instancedPbrProgram: CompiledGlProgram;
   readonly instancedShadowProgram: CompiledGlProgram;
   readonly terrainSplatProgram: CompiledGlProgram;
+  readonly featherProgram: CompiledGlProgram;
+  readonly featherShadowProgram: CompiledGlProgram;
   readonly depthPrePassProgram: CompiledGlProgram;
   readonly refractionProgram: CompiledGlProgram;
   readonly waterProgram: CompiledGlProgram;
@@ -89,9 +58,11 @@ export interface GlBuiltInResources {
   readonly ribbonProgram: CompiledGlProgram;
   readonly debugLineProgram: CompiledGlProgram;
   readonly bloomExtractProgram: CompiledGlProgram;
+  readonly bloomDownsampleProgram: CompiledGlProgram;
   readonly bloomBlurProgram: CompiledGlProgram;
   readonly postProcessProgram: CompiledGlProgram;
   readonly fxaaProgram: CompiledGlProgram;
+  readonly motionBlurProgram: CompiledGlProgram;
   readonly hiZCopyProgram: CompiledGlProgram;
   readonly hiZDownsampleProgram: CompiledGlProgram;
   readonly ssrTraceProgram: CompiledGlProgram;
@@ -112,329 +83,343 @@ export interface GlBuiltInResources {
   readonly fullscreenVao: WebGLVertexArrayObject | null;
   readonly fallbackWhiteTex: GlTextureRecord;
   readonly fallbackCubemap: GlCubemapRecord;
+  readonly fallbackTexture3D: GlTexture3DRecord;
+  readonly prewarmBuiltIns?: (
+    gl: WebGL2RenderingContext,
+    signal?: PrewarmAbortSignal,
+    isStale?: () => boolean,
+    keys?: readonly GlBuiltInProgramKey[],
+  ) => Promise<GlBuiltInPrewarmResult>;
+  readonly disposeBuiltIns?: (gl: WebGL2RenderingContext) => void;
+  readonly liveProgramCount?: () => number;
+}
+
+const PROGRAM_KEYS = Object.keys(GL_BUILT_IN_PROGRAM_SPECS) as GlBuiltInProgramKey[];
+
+function nextTick(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+class LazyGlBuiltInResources implements GlBuiltInResources {
+  public readonly fullscreenVao: WebGLVertexArrayObject | null;
+  public readonly fallbackWhiteTex: GlTextureRecord;
+  public readonly fallbackCubemap: GlCubemapRecord;
+  public readonly fallbackTexture3D: GlTexture3DRecord;
+  private readonly programs = new Map<GlBuiltInProgramKey, CompiledGlProgram>();
+  private readonly pending = new Map<GlBuiltInProgramKey, PendingGlProgram>();
+  private disposed = false;
+
+  public constructor(private readonly gl: WebGL2RenderingContext) {
+    this.fullscreenVao = gl.createVertexArray();
+    this.fallbackWhiteTex = createGlTexture(gl, {
+      id: '__ure_fallback_white__',
+      width: 1,
+      height: 1,
+      format: 'rgba8',
+      minFilter: 'nearest',
+      magFilter: 'nearest',
+      wrapS: 'clamp-to-edge',
+      wrapT: 'clamp-to-edge',
+      generateMipmaps: false,
+      data: new Uint8Array([255, 255, 255, 255]),
+    });
+    this.fallbackCubemap = createFallbackGlCubemap(gl);
+    this.fallbackTexture3D = createFallbackGlTexture3D(gl);
+  }
+
+  public get unlitProgram(): CompiledGlProgram {
+    return this.program('unlitProgram');
+  }
+  public get litProgram(): CompiledGlProgram {
+    return this.program('litProgram');
+  }
+  public get pbrProgram(): CompiledGlProgram {
+    return this.program('pbrProgram');
+  }
+  public get instancedPbrProgram(): CompiledGlProgram {
+    return this.program('instancedPbrProgram');
+  }
+  public get instancedShadowProgram(): CompiledGlProgram {
+    return this.program('instancedShadowProgram');
+  }
+  public get terrainSplatProgram(): CompiledGlProgram {
+    return this.program('terrainSplatProgram');
+  }
+  public get featherProgram(): CompiledGlProgram {
+    return this.program('featherProgram');
+  }
+  public get featherShadowProgram(): CompiledGlProgram {
+    return this.program('featherShadowProgram');
+  }
+  public get depthPrePassProgram(): CompiledGlProgram {
+    return this.program('depthPrePassProgram');
+  }
+  public get refractionProgram(): CompiledGlProgram {
+    return this.program('refractionProgram');
+  }
+  public get waterProgram(): CompiledGlProgram {
+    return this.program('waterProgram');
+  }
+  public get underwaterProgram(): CompiledGlProgram {
+    return this.program('underwaterProgram');
+  }
+  public get distortionProgram(): CompiledGlProgram {
+    return this.program('distortionProgram');
+  }
+  public get distortionResolveProgram(): CompiledGlProgram {
+    return this.program('distortionResolveProgram');
+  }
+  public get shadowProgram(): CompiledGlProgram {
+    return this.program('shadowProgram');
+  }
+  public get skyProgram(): CompiledGlProgram {
+    return this.program('skyProgram');
+  }
+  public get billboardProgram(): CompiledGlProgram {
+    return this.program('billboardProgram');
+  }
+  public get ribbonProgram(): CompiledGlProgram {
+    return this.program('ribbonProgram');
+  }
+  public get debugLineProgram(): CompiledGlProgram {
+    return this.program('debugLineProgram');
+  }
+  public get bloomExtractProgram(): CompiledGlProgram {
+    return this.program('bloomExtractProgram');
+  }
+  public get bloomDownsampleProgram(): CompiledGlProgram {
+    return this.program('bloomDownsampleProgram');
+  }
+  public get bloomBlurProgram(): CompiledGlProgram {
+    return this.program('bloomBlurProgram');
+  }
+  public get postProcessProgram(): CompiledGlProgram {
+    return this.program('postProcessProgram');
+  }
+  public get fxaaProgram(): CompiledGlProgram {
+    return this.program('fxaaProgram');
+  }
+  public get motionBlurProgram(): CompiledGlProgram {
+    return this.program('motionBlurProgram');
+  }
+  public get hiZCopyProgram(): CompiledGlProgram {
+    return this.program('hiZCopyProgram');
+  }
+  public get hiZDownsampleProgram(): CompiledGlProgram {
+    return this.program('hiZDownsampleProgram');
+  }
+  public get ssrTraceProgram(): CompiledGlProgram {
+    return this.program('ssrTraceProgram');
+  }
+  public get ssrBlurProgram(): CompiledGlProgram {
+    return this.program('ssrBlurProgram');
+  }
+  public get ssrTemporalProgram(): CompiledGlProgram {
+    return this.program('ssrTemporalProgram');
+  }
+  public get ssrCompositeProgram(): CompiledGlProgram {
+    return this.program('ssrCompositeProgram');
+  }
+  public get volDepthHalfProgram(): CompiledGlProgram {
+    return this.program('volDepthHalfProgram');
+  }
+  public get volRaymarchProgram(): CompiledGlProgram {
+    return this.program('volRaymarchProgram');
+  }
+  public get volBlurProgram(): CompiledGlProgram {
+    return this.program('volBlurProgram');
+  }
+  public get volCompositeProgram(): CompiledGlProgram {
+    return this.program('volCompositeProgram');
+  }
+  public get decalProgram(): CompiledGlProgram {
+    return this.program('decalProgram');
+  }
+  public get taaResolveProgram(): CompiledGlProgram {
+    return this.program('taaResolveProgram');
+  }
+  public get dofBokehProgram(): CompiledGlProgram {
+    return this.program('dofBokehProgram');
+  }
+  public get grassProgram(): CompiledGlProgram {
+    return this.program('grassProgram');
+  }
+  public get gtaoProgram(): CompiledGlProgram {
+    return this.program('gtaoProgram');
+  }
+  public get gtaoBlurProgram(): CompiledGlProgram {
+    return this.program('gtaoBlurProgram');
+  }
+  public get gtaoCompositeProgram(): CompiledGlProgram {
+    return this.program('gtaoCompositeProgram');
+  }
+
+  public async prewarmBuiltIns(
+    gl: WebGL2RenderingContext,
+    signal?: PrewarmAbortSignal,
+    isStale?: () => boolean,
+    keys?: readonly GlBuiltInProgramKey[],
+  ): Promise<GlBuiltInPrewarmResult> {
+    const stale = (): boolean => this.disposed || Boolean(signal?.aborted) || Boolean(isStale?.());
+    const targetKeys = keys ?? PROGRAM_KEYS;
+    let initialCached = 0;
+    for (const key of targetKeys) {
+      if (this.programs.has(key)) initialCached++;
+    }
+    if (this.disposed) {
+      return {
+        compiled: 0,
+        cached: initialCached,
+        failed: 0,
+        cancelled: true,
+        asyncSupported: false,
+      };
+    }
+    const parallel = probeParallelShaderCompile(gl);
+    if (!parallel) {
+      let compiled = 0;
+      let failed = 0;
+      for (const key of targetKeys) {
+        if (stale()) break;
+        if (this.programs.has(key)) continue;
+        try {
+          const pending = this.pending.get(key);
+          if (pending) {
+            this.pending.delete(key);
+            this.storeProgram(gl, key, completeGlProgram(gl, pending));
+          } else {
+            this.compileKey(gl, key);
+          }
+          compiled++;
+        } catch {
+          failed++;
+        }
+      }
+      return {
+        compiled,
+        cached: initialCached,
+        failed,
+        cancelled: stale(),
+        asyncSupported: false,
+      };
+    }
+
+    let compiled = 0;
+    let failed = 0;
+    const pending = this.pending;
+    const watched = new Set<GlBuiltInProgramKey>();
+    for (const key of targetKeys) {
+      if (stale()) break;
+      if (this.programs.has(key)) continue;
+      if (pending.has(key)) {
+        watched.add(key);
+        continue;
+      }
+      const s = GL_BUILT_IN_PROGRAM_SPECS[key];
+      try {
+        pending.set(key, beginGlProgramCompile(gl, s.id, s.vertexSource, s.fragmentSource, true));
+        watched.add(key);
+      } catch {
+        failed++;
+      }
+    }
+    while (watched.size > 0) {
+      if (stale()) {
+        for (const key of watched) {
+          const p = pending.get(key);
+          if (p) {
+            pending.delete(key);
+            abandonPendingGlProgram(gl, p);
+          }
+        }
+        return { compiled, cached: initialCached, failed, cancelled: true, asyncSupported: true };
+      }
+      for (const key of watched) {
+        if (this.programs.has(key)) {
+          watched.delete(key);
+          continue;
+        }
+        const p = pending.get(key);
+        if (!p) {
+          watched.delete(key);
+          continue;
+        }
+        if (!isGlProgramComplete(gl, p, parallel)) continue;
+        pending.delete(key);
+        watched.delete(key);
+        try {
+          const prog = completeGlProgram(gl, p);
+          this.storeProgram(gl, key, prog);
+          compiled++;
+        } catch {
+          failed++;
+        }
+      }
+      if (watched.size > 0) await nextTick();
+    }
+    return {
+      compiled,
+      cached: initialCached,
+      failed,
+      cancelled: stale(),
+      asyncSupported: true,
+    };
+  }
+
+  public disposeBuiltIns(gl: WebGL2RenderingContext): void {
+    if (this.disposed) return;
+    this.abandonPending(gl);
+    for (const prog of this.programs.values()) gl.deleteProgram(prog.program);
+    this.programs.clear();
+    this.disposed = true;
+  }
+
+  public liveProgramCount(): number {
+    return this.programs.size;
+  }
+
+  private program(key: GlBuiltInProgramKey): CompiledGlProgram {
+    if (this.disposed) {
+      throw new EngineError('WebGL2 built-in resources have been disposed.', {
+        code: 'RESOURCE_DISPOSED',
+        moduleName: 'renderer-webgl2',
+      });
+    }
+    const existing = this.programs.get(key);
+    if (existing) return existing;
+    const pending = this.pending.get(key);
+    if (pending) {
+      this.pending.delete(key);
+      const finalized = completeGlProgram(this.gl, pending);
+      this.storeProgram(this.gl, key, finalized);
+      return finalized;
+    }
+    return this.compileKey(this.gl, key);
+  }
+
+  private compileKey(gl: WebGL2RenderingContext, key: GlBuiltInProgramKey): CompiledGlProgram {
+    const s: GlBuiltInProgramSpec = GL_BUILT_IN_PROGRAM_SPECS[key];
+    const program = compileGlProgram(gl, s.id, s.vertexSource, s.fragmentSource);
+    this.storeProgram(gl, key, program);
+    return program;
+  }
+
+  private storeProgram(
+    gl: WebGL2RenderingContext,
+    key: GlBuiltInProgramKey,
+    program: CompiledGlProgram,
+  ): void {
+    const s = GL_BUILT_IN_PROGRAM_SPECS[key];
+    if (s.lightsUbo) bindLightsUboBlock(gl, program.program);
+    this.programs.set(key, program);
+  }
+
+  private abandonPending(gl: WebGL2RenderingContext): void {
+    for (const p of this.pending.values()) abandonPendingGlProgram(gl, p);
+    this.pending.clear();
+  }
 }
 
 export function createBuiltInResources(gl: WebGL2RenderingContext): GlBuiltInResources {
-  const unlitProgram = compileGlProgram(
-    gl,
-    'ure.unlit',
-    SHARED_VERTEX_SHADER,
-    UNLIT_FRAGMENT_SHADER,
-  );
-  const litProgram = compileGlProgram(
-    gl,
-    'ure.lit-basic',
-    SHARED_VERTEX_SHADER,
-    LIT_BASIC_FRAGMENT_SHADER,
-  );
-  const pbrProgram = compileGlProgram(gl, 'ure.pbr', SHARED_VERTEX_SHADER, PBR_FRAGMENT_SHADER);
-  const instancedPbrProgram = compileGlProgram(
-    gl,
-    'ure.pbr-instanced',
-    INSTANCED_MESH_VERTEX_SHADER,
-    PBR_FRAGMENT_SHADER,
-  );
-  const instancedShadowProgram = compileGlProgram(
-    gl,
-    'ure.shadow-instanced',
-    INSTANCED_SHADOW_VERTEX_SHADER,
-    SHADOW_DEPTH_FRAGMENT_SHADER,
-  );
-  const terrainSplatProgram = compileGlProgram(
-    gl,
-    'ure.terrain-splat',
-    SHARED_VERTEX_SHADER,
-    TERRAIN_SPLAT_FRAGMENT_SHADER,
-  );
-  bindLightsUboBlock(gl, pbrProgram.program);
-  bindLightsUboBlock(gl, instancedPbrProgram.program);
-  bindLightsUboBlock(gl, terrainSplatProgram.program);
-  const depthPrePassProgram = compileGlProgram(
-    gl,
-    'ure.depth-prepass',
-    SHARED_VERTEX_SHADER,
-    DEPTH_PREPASS_FRAGMENT_SHADER,
-  );
-  const refractionProgram = compileGlProgram(
-    gl,
-    'ure.refraction',
-    SHARED_VERTEX_SHADER,
-    REFRACTION_FRAGMENT_SHADER,
-  );
-  const waterProgram = compileGlProgram(
-    gl,
-    'ure.water',
-    WATER_VERTEX_SHADER,
-    WATER_FRAGMENT_SHADER,
-  );
-  const underwaterProgram = compileGlProgram(
-    gl,
-    'ure.underwater-post',
-    POSTPROCESS_VERTEX_SHADER,
-    UNDERWATER_POST_FRAGMENT_SHADER,
-  );
-  const distortionProgram = compileGlProgram(
-    gl,
-    'ure.distortion',
-    SHARED_VERTEX_SHADER,
-    DISTORTION_FRAGMENT_SHADER,
-  );
-  const distortionResolveProgram = compileGlProgram(
-    gl,
-    'ure.distortion-resolve',
-    POSTPROCESS_VERTEX_SHADER,
-    DISTORTION_RESOLVE_FRAGMENT_SHADER,
-  );
-  const shadowProgram = compileGlProgram(
-    gl,
-    'ure.shadow-depth',
-    SHADOW_DEPTH_VERTEX_SHADER,
-    SHADOW_DEPTH_FRAGMENT_SHADER,
-  );
-  const skyProgram = compileGlProgram(gl, 'ure.sky', SKY_VERTEX_SHADER, SKY_FRAGMENT_SHADER);
-  const billboardProgram = compileGlProgram(
-    gl,
-    'ure.billboard-instanced',
-    BILLBOARD_FX_VERTEX_SHADER,
-    BILLBOARD_FX_FRAGMENT_SHADER,
-  );
-  const ribbonProgram = compileGlProgram(
-    gl,
-    'ure.ribbon-hdr',
-    RIBBON_VERTEX_SHADER,
-    RIBBON_FRAGMENT_SHADER,
-  );
-  const debugLineProgram = compileGlProgram(
-    gl,
-    'ure.debug-lines',
-    DEBUG_LINE_VERTEX_SHADER,
-    DEBUG_LINE_FRAGMENT_SHADER,
-  );
-  const bloomExtractProgram = compileGlProgram(
-    gl,
-    'ure.bloom-extract',
-    POSTPROCESS_VERTEX_SHADER,
-    BLOOM_EXTRACT_FRAGMENT_SHADER,
-  );
-  const bloomBlurProgram = compileGlProgram(
-    gl,
-    'ure.bloom-blur',
-    POSTPROCESS_VERTEX_SHADER,
-    BLOOM_BLUR_FRAGMENT_SHADER,
-  );
-  const postProcessProgram = compileGlProgram(
-    gl,
-    'ure.postprocess',
-    POSTPROCESS_VERTEX_SHADER,
-    POSTPROCESS_FRAGMENT_SHADER,
-  );
-  const fxaaProgram = compileGlProgram(
-    gl,
-    'ure.fxaa',
-    POSTPROCESS_VERTEX_SHADER,
-    FXAA_FRAGMENT_SHADER,
-  );
-  const hiZCopyProgram = compileGlProgram(
-    gl,
-    'ure.hiz-copy',
-    POSTPROCESS_VERTEX_SHADER,
-    HIZ_COPY_FRAGMENT_SHADER,
-  );
-  const hiZDownsampleProgram = compileGlProgram(
-    gl,
-    'ure.hiz-downsample',
-    POSTPROCESS_VERTEX_SHADER,
-    HIZ_DOWNSAMPLE_FRAGMENT_SHADER,
-  );
-  const ssrTraceProgram = compileGlProgram(
-    gl,
-    'ure.ssr-trace',
-    POSTPROCESS_VERTEX_SHADER,
-    SSR_TRACE_FRAGMENT_SHADER,
-  );
-  const ssrBlurProgram = compileGlProgram(
-    gl,
-    'ure.ssr-blur',
-    POSTPROCESS_VERTEX_SHADER,
-    SSR_BLUR_FRAGMENT_SHADER,
-  );
-  const ssrTemporalProgram = compileGlProgram(
-    gl,
-    'ure.ssr-temporal',
-    POSTPROCESS_VERTEX_SHADER,
-    SSR_TEMPORAL_FRAGMENT_SHADER,
-  );
-  const ssrCompositeProgram = compileGlProgram(
-    gl,
-    'ure.ssr-composite',
-    POSTPROCESS_VERTEX_SHADER,
-    SSR_COMPOSITE_FRAGMENT_SHADER,
-  );
-  const volDepthHalfProgram = compileGlProgram(
-    gl,
-    'ure.vol-depth-half',
-    POSTPROCESS_VERTEX_SHADER,
-    VOLUMETRIC_DEPTH_HALF_FRAGMENT_SHADER,
-  );
-  const volRaymarchProgram = compileGlProgram(
-    gl,
-    'ure.vol-raymarch',
-    POSTPROCESS_VERTEX_SHADER,
-    VOLUMETRIC_RAYMARCH_FRAGMENT_SHADER,
-  );
-  const volBlurProgram = compileGlProgram(
-    gl,
-    'ure.vol-blur',
-    POSTPROCESS_VERTEX_SHADER,
-    VOLUMETRIC_BLUR_FRAGMENT_SHADER,
-  );
-  const volCompositeProgram = compileGlProgram(
-    gl,
-    'ure.vol-composite',
-    POSTPROCESS_VERTEX_SHADER,
-    VOLUMETRIC_COMPOSITE_FRAGMENT_SHADER,
-  );
-  const decalProgram = compileGlProgram(
-    gl,
-    'ure.decal',
-    DECAL_VERTEX_SHADER,
-    DECAL_FRAGMENT_SHADER,
-  );
-  const taaResolveProgram = compileGlProgram(
-    gl,
-    'ure.taa-resolve',
-    POSTPROCESS_VERTEX_SHADER,
-    TAA_RESOLVE_FRAGMENT_SHADER,
-  );
-  const dofBokehProgram = compileGlProgram(
-    gl,
-    'ure.dof-bokeh',
-    POSTPROCESS_VERTEX_SHADER,
-    DOF_BOKEH_FRAGMENT_SHADER,
-  );
-  const grassProgram = compileGlProgram(
-    gl,
-    'ure.grass-instanced',
-    GRASS_VERTEX_SHADER,
-    GRASS_FRAGMENT_SHADER,
-  );
-  const gtaoProgram = compileGlProgram(
-    gl,
-    'ure.gtao',
-    POSTPROCESS_VERTEX_SHADER,
-    GTAO_FRAGMENT_SHADER,
-  );
-  const gtaoBlurProgram = compileGlProgram(
-    gl,
-    'ure.gtao-blur',
-    POSTPROCESS_VERTEX_SHADER,
-    GTAO_BLUR_FRAGMENT_SHADER,
-  );
-  const gtaoCompositeProgram = compileGlProgram(
-    gl,
-    'ure.gtao-composite',
-    POSTPROCESS_VERTEX_SHADER,
-    GTAO_COMPOSITE_FRAGMENT_SHADER,
-  );
-  const fullscreenVao = gl.createVertexArray();
-  const fallbackWhiteTex = createGlTexture(gl, {
-    id: '__ure_fallback_white__',
-    width: 1,
-    height: 1,
-    format: 'rgba8',
-    minFilter: 'nearest',
-    magFilter: 'nearest',
-    wrapS: 'clamp-to-edge',
-    wrapT: 'clamp-to-edge',
-    generateMipmaps: false,
-    data: new Uint8Array([255, 255, 255, 255]),
-  });
-
-  return {
-    unlitProgram,
-    litProgram,
-    pbrProgram,
-    instancedPbrProgram,
-    instancedShadowProgram,
-    terrainSplatProgram,
-    depthPrePassProgram,
-    refractionProgram,
-    waterProgram,
-    underwaterProgram,
-    distortionProgram,
-    distortionResolveProgram,
-    shadowProgram,
-    skyProgram,
-    billboardProgram,
-    debugLineProgram,
-    bloomExtractProgram,
-    bloomBlurProgram,
-    postProcessProgram,
-    fxaaProgram,
-    hiZCopyProgram,
-    hiZDownsampleProgram,
-    ssrTraceProgram,
-    ssrBlurProgram,
-    ssrTemporalProgram,
-    ssrCompositeProgram,
-    volDepthHalfProgram,
-    volRaymarchProgram,
-    volBlurProgram,
-    volCompositeProgram,
-    decalProgram,
-    taaResolveProgram,
-    dofBokehProgram,
-    grassProgram,
-    ribbonProgram,
-    gtaoProgram,
-    gtaoBlurProgram,
-    gtaoCompositeProgram,
-    fullscreenVao,
-    fallbackWhiteTex,
-    fallbackCubemap: createFallbackGlCubemap(gl),
-  };
-}
-
-export function disposeBuiltInResources(gl: WebGL2RenderingContext, res: GlBuiltInResources): void {
-  destroyGlTexture(gl, res.fallbackWhiteTex);
-  destroyGlCubemap(gl, res.fallbackCubemap);
-  if (res.fullscreenVao) gl.deleteVertexArray(res.fullscreenVao);
-  gl.deleteProgram(res.unlitProgram.program);
-  gl.deleteProgram(res.litProgram.program);
-  gl.deleteProgram(res.pbrProgram.program);
-  gl.deleteProgram(res.instancedPbrProgram.program);
-  gl.deleteProgram(res.instancedShadowProgram.program);
-  gl.deleteProgram(res.terrainSplatProgram.program);
-  gl.deleteProgram(res.depthPrePassProgram.program);
-  gl.deleteProgram(res.refractionProgram.program);
-  gl.deleteProgram(res.waterProgram.program);
-  gl.deleteProgram(res.underwaterProgram.program);
-  gl.deleteProgram(res.distortionProgram.program);
-  gl.deleteProgram(res.distortionResolveProgram.program);
-  gl.deleteProgram(res.shadowProgram.program);
-  gl.deleteProgram(res.skyProgram.program);
-  gl.deleteProgram(res.billboardProgram.program);
-  gl.deleteProgram(res.ribbonProgram.program);
-  gl.deleteProgram(res.debugLineProgram.program);
-  gl.deleteProgram(res.bloomExtractProgram.program);
-  gl.deleteProgram(res.bloomBlurProgram.program);
-  gl.deleteProgram(res.postProcessProgram.program);
-  gl.deleteProgram(res.fxaaProgram.program);
-  gl.deleteProgram(res.hiZCopyProgram.program);
-  gl.deleteProgram(res.hiZDownsampleProgram.program);
-  gl.deleteProgram(res.ssrTraceProgram.program);
-  gl.deleteProgram(res.ssrBlurProgram.program);
-  gl.deleteProgram(res.ssrTemporalProgram.program);
-  gl.deleteProgram(res.ssrCompositeProgram.program);
-  gl.deleteProgram(res.volDepthHalfProgram.program);
-  gl.deleteProgram(res.volRaymarchProgram.program);
-  gl.deleteProgram(res.volBlurProgram.program);
-  gl.deleteProgram(res.volCompositeProgram.program);
-  gl.deleteProgram(res.decalProgram.program);
-  gl.deleteProgram(res.taaResolveProgram.program);
-  gl.deleteProgram(res.dofBokehProgram.program);
-  gl.deleteProgram(res.grassProgram.program);
-  gl.deleteProgram(res.gtaoProgram.program);
-  gl.deleteProgram(res.gtaoBlurProgram.program);
-  gl.deleteProgram(res.gtaoCompositeProgram.program);
+  return new LazyGlBuiltInResources(gl);
 }

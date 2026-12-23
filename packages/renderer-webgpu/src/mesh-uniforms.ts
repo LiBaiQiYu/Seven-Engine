@@ -1,9 +1,13 @@
 import { WIND_FLOATS } from './foliage-wind';
-import type {
-  DrawInstancedGrassCommand,
-  TerrainSplatParams,
-  DrawPrimitiveCommand,
-  DrawInstancedMeshCommand,
+import {
+  CLIPPING_UNIFORM_FLOATS,
+  FEATHER_UNIFORM_FLOATS,
+  SHADER_EXT_UNIFORM_FLOATS,
+  toneMappingModeToInt,
+  type DrawInstancedGrassCommand,
+  type DrawInstancedMeshCommand,
+  type DrawPrimitiveCommand,
+  type TerrainSplatParams,
 } from '@ure/renderer-core';
 
 export const MESH_FLOATS = 168;
@@ -12,7 +16,20 @@ export const OVERLAY_FLOATS = TERRAIN_FLOATS + 16;
 export const PARALLAX_FLOATS = OVERLAY_FLOATS + 8;
 export const SCATTER_FLOATS = PARALLAX_FLOATS + 8;
 export const DISSOLVE_FLOATS = SCATTER_FLOATS + 8;
-export const FULL_MESH_FLOATS = DISSOLVE_FLOATS + 8 + WIND_FLOATS;
+/** Start of the wind block inside the packed mesh uniform buffer. */
+export const WIND_OFFSET_FLOATS = DISSOLVE_FLOATS + 8;
+/** Start of the feather uniform block (after the 24-float wind block). */
+export const FEATHER_OFFSET_FLOATS = WIND_OFFSET_FLOATS + WIND_FLOATS;
+/** Total mesh uniform block size including the 80-float feather block. */
+export const FULL_MESH_FLOATS = FEATHER_OFFSET_FLOATS + FEATHER_UNIFORM_FLOATS;
+/** Start of the 32-float user shader extension uniform block (ADR-0112). */
+export const EXT_OFFSET_FLOATS = FULL_MESH_FLOATS;
+/** Total mesh uniform block size including the 32-float extension block. */
+export const EXT_FULL_MESH_FLOATS = EXT_OFFSET_FLOATS + SHADER_EXT_UNIFORM_FLOATS;
+/** Start of the 20-float local clipping planes block (ADR-0113). */
+export const CLIP_OFFSET_FLOATS = EXT_FULL_MESH_FLOATS;
+/** Total mesh uniform block size including the 20-float clipping block. */
+export const CLIP_FULL_MESH_FLOATS = CLIP_OFFSET_FLOATS + CLIPPING_UNIFORM_FLOATS;
 function vector(dst: Float32Array, offset: number, x: number, y: number, z: number, w: number) {
   dst[offset] = x;
   dst[offset + 1] = y;
@@ -131,7 +148,7 @@ export function packSceneUniforms(
     ground = ambient.groundColor;
   vector(dst, 56, sky.r, sky.g, sky.b, ambient.intensity);
   vector(dst, 60, ground.r, ground.g, ground.b, ambient.iblIntensity);
-  const mode = post.toneMapping === 'aces' ? 2 : post.toneMapping === 'reinhard' ? 1 : 0;
+  const mode = toneMappingModeToInt(post.toneMapping);
   vector(
     dst,
     76,

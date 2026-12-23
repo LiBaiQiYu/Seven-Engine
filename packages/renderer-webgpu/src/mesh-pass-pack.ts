@@ -115,13 +115,19 @@ export function packMeshPassUniforms(input: MeshPassPackInput): number {
     d[159] = (d[159] ?? 0) | 16;
     color(d, DISSOLVE_FLOATS, holo.color, holo.strength);
     put(d, DISSOLVE_FLOATS + 4, holo.scanlineDensity, holo.phase, 0, 0);
-    count = d.length;
+    count = DISSOLVE_FLOATS + 8;
   }
   if (!optical && base !== fallback && base.isSrgb) {
     d[159] = (d[159] ?? 0) | 32;
   }
   if (!optical && emission !== fallback && emission.isSrgb) {
     d[159] = (d[159] ?? 0) | 64;
+  }
+  if (!optical && m.alphaMap) {
+    d[159] = (d[159] ?? 0) | 128;
+  }
+  if (!optical && m.useVertexAlpha) {
+    d[159] = (d[159] ?? 0) | 256;
   }
   return count;
 }

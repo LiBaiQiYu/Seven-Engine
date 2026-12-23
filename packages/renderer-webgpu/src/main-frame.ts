@@ -118,6 +118,9 @@ export class MainFrame {
     this.encoder = this.timer?.wrap('main-frame', raw) ?? raw;
     this.open(clear);
   }
+  public prewarmDepthResolve(isStale: () => boolean): Promise<'cached' | 'compiled'> {
+    return (this.depthResolver ??= new DepthResolvePass(this.device)).prewarm(isStale);
+  }
   public resolveCurrentDepth(): void {
     if (!this.encoder || !this.depthDirty || !this.msaaDepth || !this.resolvedDepth) return;
     this.current?.end();

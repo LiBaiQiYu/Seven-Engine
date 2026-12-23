@@ -5,9 +5,11 @@ import { GLSL_SINGULARITY } from './glsl-singularity';
 import { GLSL_SEASCAPE } from './glsl-seascape';
 import { GLSL_SKYSCAPE } from './glsl-skyscape';
 import { FOLIAGE_WIND_VERTEX_CHUNK } from './foliage-wind-chunk';
+import { SKINNING_UBO_CHUNK } from './gl-skinning-ubo';
 import { OUTPUT_ENCODING_CHUNK } from './shader-chunks';
 import { SKY_VOLUMETRIC_CLOUDS_CHUNK } from './sky-clouds-chunk';
 import { DISSOLVE_NOISE_CHUNK } from './surface-fx-chunk';
+import { CLIPPING_PLANES_CHUNK } from './gl-clipping';
 
 /**
  * Depth-only directional shadow shaders and fullscreen post-processing shaders (GLSL ES 3.00).
@@ -16,7 +18,7 @@ import { DISSOLVE_NOISE_CHUNK } from './surface-fx-chunk';
 export const SHADOW_DEPTH_VERTEX_SHADER = `#version 300 es
 precision highp float;
 
-#define MAX_SKIN_JOINTS 48
+${SKINNING_UBO_CHUNK}
 
 layout(location = 0) in vec3 a_position;
 layout(location = 2) in vec2 a_texcoord;
@@ -28,10 +30,11 @@ uniform mat4 u_lightViewProjection;
 uniform vec2 u_uvScale;
 uniform vec2 u_uvOffset;
 uniform int u_skinningEnabled;
-uniform mat4 u_jointMatrices[MAX_SKIN_JOINTS];
+uniform vec4 u_ext[8];
 out vec3 v_worldPos;
 out vec2 v_uv;
 ${FOLIAGE_WIND_VERTEX_CHUNK}
+/*__URE_EXT_VS_HEADER__*/
 void main() {
   vec4 localPos = vec4(a_position, 1.0);
   if (u_skinningEnabled == 1) {
@@ -47,6 +50,7 @@ void main() {
   if (u_foliageWindEnabled == 1) {
     worldPos.xyz += computeFoliageWindOffset(localPos.xyz, worldPos.xyz, u_model[3].xyz);
   }
+  /*__URE_EXT_VS_HOOK__*/
   v_worldPos = worldPos.xyz;
   v_uv = a_texcoord * u_uvScale + u_uvOffset;
   gl_PointSize = 1.0;
@@ -67,7 +71,9 @@ uniform sampler2D u_baseColorMap;
 uniform float u_dissolveProgress;
 uniform float u_dissolveNoiseScale;
 ${DISSOLVE_NOISE_CHUNK}
+${CLIPPING_PLANES_CHUNK}
 void main() {
+  if (isClippedByPlanes(v_worldPos)) discard;
   if (u_alphaCutoff > 0.0) {
     float a = u_baseAlpha * (u_hasBaseColorMap == 1 ? texture(u_baseColorMap, v_uv).a : 1.0);
     if (a < u_alphaCutoff) discard;
@@ -114,8 +120,23 @@ uniform float u_grainTime;
 precision highp int;
 uniform float u_paperSketch;
 ${GLSL_PAPER}
+uniform sampler2D u_overlayMap;
+uniform int u_overlayActive;
+uniform float u_overlayReveal;
+uniform int u_overlayPaperGrid;
+uniform float u_overlayGridDpr;
+uniform vec3 u_overlayPaperColor;
+uniform vec3 u_overlayGridColor;
+uniform vec3 u_overlayInkColor;
+uniform float u_overlayInkOpacity;
+uniform int u_overlayUseInkColor;
+uniform float u_viewportHeight;
 uniform float u_temperature;
 uniform float u_tint;
+uniform vec3 u_whiteBalance;
+uniform vec3 u_lift;
+uniform vec3 u_gradeGamma;
+uniform vec3 u_gain;
 uniform sampler2D u_lutA;
 uniform sampler2D u_lutB;
 uniform int u_hasLutA;
@@ -175,7 +196,7 @@ void main() {
     hdr += texture(u_bloomMap, v_uv).rgb * u_bloomIntensity;
   }
 
-  // White-balance temperature & tint shift in linear HDR space
+  // White-balance temperature & tint shift + linear RGB multiplier in linear HDR space
   if (abs(u_temperature) > 0.001 || abs(u_tint) > 0.001) {
     vec3 wb = vec3(
       1.0 + u_temperature * 0.16 + u_tint * 0.06,
@@ -184,6 +205,7 @@ void main() {
     );
     hdr *= max(wb, vec3(0.4));
   }
+  hdr *= max(u_whiteBalance, vec3(0.05));
 
   vec3 exposed = max(hdr * u_exposure, vec3(0.0));
 
@@ -192,7 +214,15 @@ void main() {
     mapped = toneMapReinhard(exposed);
   } else if (u_toneMappingMode == 2) {
     mapped = toneMapAces(exposed);
+  } else if (u_toneMappingMode == 3) {
+    mapped = toneMapAgx(exposed);
+  } else if (u_toneMappingMode == 4) {
+    mapped = toneMapNeutral(exposed);
   }
+
+  // Lift / Gamma / Gain grading in post-tonemap linear space (identity at defaults)
+  mapped = max(mapped * u_gain + u_lift * (1.0 - mapped), vec3(0.0));
+  mapped = pow(mapped, vec3(1.0) / max(u_gradeGamma, vec3(0.05)));
 
   // Color grading: contrast & saturation in post-tonemap linear space
   mapped = max((mapped - 0.5) * u_contrast + 0.5, vec3(0.0));
@@ -225,6 +255,23 @@ void main() {
   }
 
   if(u_paperSketch>0.0)finalSrgb=mix(finalSrgb,drawing(v_uv,vec2(textureSize(u_sceneColor,0))),min(1.0,u_paperSketch));
+  if (u_overlayActive == 1) {
+    vec4 ov = texture(u_overlayMap, v_uv);
+    vec3 sheet;
+    if (u_overlayPaperGrid == 1) {
+      vec2 cssPx = vec2(gl_FragCoord.x, u_viewportHeight - gl_FragCoord.y) / max(u_overlayGridDpr, 1.0);
+      float g5 = (fract(cssPx.x / 5.0) <= 0.2 || fract(cssPx.y / 5.0) <= 0.2) ? 0.12 : 0.0;
+      float g25 = (fract(cssPx.x / 25.0) <= 0.04 || fract(cssPx.y / 25.0) <= 0.04) ? 0.22 : 0.0;
+      float g50 = (fract(cssPx.x / 50.0) <= 0.02 || fract(cssPx.y / 50.0) <= 0.02) ? 0.35 : 0.0;
+      float line = max(g5, max(g25, g50));
+      vec3 paper = mix(u_overlayPaperColor, u_overlayGridColor, line);
+      vec3 fg = u_overlayUseInkColor == 1 ? u_overlayInkColor : ov.rgb;
+      sheet = mix(paper, fg, clamp(ov.a * u_overlayInkOpacity, 0.0, 1.0));
+    } else {
+      sheet = mix(finalSrgb, ov.rgb, clamp(ov.a, 0.0, 1.0));
+    }
+    finalSrgb = mix(sheet, finalSrgb, clamp(u_overlayReveal, 0.0, 1.0));
+  }
   outColor = vec4(finalSrgb, 1.0);
 }
 `;

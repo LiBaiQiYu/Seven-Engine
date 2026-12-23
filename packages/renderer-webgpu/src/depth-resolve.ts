@@ -1,4 +1,10 @@
-import type { GpuCommandEncoderLike, GpuDeviceLike, GpuTextureViewLike } from './gpu-types';
+import {
+  compilePipelineAsync,
+  type GpuCommandEncoderLike,
+  type GpuDeviceLike,
+  type GpuShaderModuleLike,
+  type GpuTextureViewLike,
+} from './gpu-types';
 import type { Pipeline } from './mesh-pipeline';
 
 const WGSL_DEPTH_RESOLVE = /* wgsl */ `
@@ -17,11 +23,48 @@ const WGSL_DEPTH_RESOLVE = /* wgsl */ `
  * into a single-sampled `depth24plus` texture readable by DOF, SSR, GTAO, decals, water, and fog (ADR-0100).
  */
 export class DepthResolvePass {
+  private module: GpuShaderModuleLike | null = null;
   private pipeline: Pipeline | null = null;
+  private inFlight: Promise<Pipeline> | null = null;
   private cachedView: GpuTextureViewLike | null = null;
   private cachedGroup: object | null = null;
 
   public constructor(private readonly device: GpuDeviceLike) {}
+
+  private buildDescriptor() {
+    const module = (this.module ??= this.device.createShaderModule({
+      label: 'ure.wgsl.depth-resolve',
+      code: WGSL_DEPTH_RESOLVE,
+    }));
+    return {
+      layout: 'auto' as const,
+      vertex: { module, entryPoint: 'vs_resolve', buffers: [] },
+      fragment: { module, entryPoint: 'fs_resolve', targets: [] },
+      primitive: { topology: 'triangle-list' as const },
+      depthStencil: {
+        format: 'depth24plus' as const,
+        depthWriteEnabled: true,
+        depthCompare: 'always' as const,
+      },
+    };
+  }
+
+  public async prewarm(isStale: () => boolean): Promise<'cached' | 'compiled'> {
+    if (this.pipeline) return 'cached';
+    if (this.inFlight) {
+      await this.inFlight;
+      return 'cached';
+    }
+    const task = compilePipelineAsync(this.device, this.buildDescriptor());
+    this.inFlight = task;
+    try {
+      const pipeline = await task;
+      if (!isStale() && !this.pipeline) this.pipeline = pipeline;
+      return 'compiled';
+    } finally {
+      if (this.inFlight === task) this.inFlight = null;
+    }
+  }
 
   public encode(
     enc: GpuCommandEncoderLike,
@@ -30,21 +73,7 @@ export class DepthResolvePass {
     width: number,
     height: number,
   ): void {
-    const module = this.device.createShaderModule({
-      label: 'ure.wgsl.depth-resolve',
-      code: WGSL_DEPTH_RESOLVE,
-    });
-    const pipeline = (this.pipeline ??= this.device.createRenderPipeline({
-      layout: 'auto',
-      vertex: { module, entryPoint: 'vs_resolve', buffers: [] },
-      fragment: { module, entryPoint: 'fs_resolve', targets: [] },
-      primitive: { topology: 'triangle-list' },
-      depthStencil: {
-        format: 'depth24plus',
-        depthWriteEnabled: true,
-        depthCompare: 'always',
-      },
-    }));
+    const pipeline = (this.pipeline ??= this.device.createRenderPipeline(this.buildDescriptor()));
     if (!this.cachedGroup || this.cachedView !== msaaDepthView) {
       this.cachedView = msaaDepthView;
       this.cachedGroup = this.device.createBindGroup({
@@ -69,7 +98,9 @@ export class DepthResolvePass {
   }
 
   public dispose(): void {
+    this.module = null;
     this.pipeline = null;
+    this.inFlight = null;
     this.cachedView = null;
     this.cachedGroup = null;
   }

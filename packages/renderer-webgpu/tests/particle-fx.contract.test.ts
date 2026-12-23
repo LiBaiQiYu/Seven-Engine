@@ -28,10 +28,10 @@ it('binds velocity only for complete streams, updates particle parameters and re
   };
   device.queue.writeBuffer = (_b, _o, data, _start, size) => {
     if (data === velocities) uploads.push(size ?? 0);
-    if (data instanceof Float32Array && data.length === 56) {
+    if (data instanceof Float32Array && data.length === 68) {
       sizes.push(size ?? 0);
       params.push([...data.slice(32, 36)]);
-      if (size === 56)
+      if (data[32] === 1 || data[32] === 2 || data[32] === 4)
         expect(data[44]).toBeCloseTo(
           renderer.environment.sun.intensity * renderer.environment.sun.color.r * 0.55,
         );
@@ -75,7 +75,7 @@ it('binds velocity only for complete streams, updates particle parameters and re
   const draw = () => renderer.renderFrame(camera, viewport, [], undefined, undefined, batches);
   draw();
   expect(params).toEqual([3, 1, 2, 4, 5, 0].map((mode) => [mode, 1.5, 1, 0.25]));
-  expect(sizes).toEqual([36, 56, 56, 56, 36, 36]);
+  expect(sizes).toEqual([68, 68, 68, 68, 68, 68]);
   expect(uploads).toEqual([6]);
   const buffers = [...spy.liveBuffers];
   renderer.environment.sun.intensity = 0;

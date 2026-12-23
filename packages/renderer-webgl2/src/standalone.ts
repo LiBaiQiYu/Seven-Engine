@@ -1,5 +1,17 @@
-import type { GraphicsBackendAdapter, GraphicsBackendCandidate } from '@ure/renderer-core';
+import {
+  bakeHdrEnvironment,
+  type EnvironmentBakeOptions,
+  type EnvironmentBakeResult,
+  type GraphicsBackendAdapter,
+  type GraphicsBackendCandidate,
+  type HdrEnvironmentSource,
+} from '@ure/renderer-core';
 import { WebGL2Backend, type WebGL2BackendOptions } from './webgl2-backend';
+
+function nowMs(): number {
+  const perf = (globalThis as { performance?: { now?: () => number } }).performance;
+  return perf && typeof perf.now === 'function' ? perf.now() : Date.now();
+}
 
 function queryWebGL2DeviceInfo(options: WebGL2BackendOptions): string | null {
   const gl = options.gl ?? options.canvas?.getContext('webgl2') ?? null;
@@ -34,6 +46,14 @@ export function createWebGL2GraphicsBackend(options: WebGL2BackendOptions): Grap
       const h = Math.max(1, Math.round(physicalHeight));
       if (options.canvas.width !== w) options.canvas.width = w;
       if (options.canvas.height !== h) options.canvas.height = h;
+    },
+    async bakeEnvironment(
+      source: HdrEnvironmentSource,
+      options: EnvironmentBakeOptions = {},
+    ): Promise<EnvironmentBakeResult> {
+      const started = nowMs();
+      const baked = bakeHdrEnvironment(source, options);
+      return { baked, backendUsed: 'cpu-lkg', bakeMs: nowMs() - started };
     },
     dispose() {
       backend.dispose();

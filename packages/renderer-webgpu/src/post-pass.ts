@@ -1,4 +1,7 @@
 import type { PassTimer } from './pass-timer';
+import { WebGpuBloomPass } from './bloom-pass';
+import { WebGpuMotionBlurPass } from './motion-blur-pass';
+import { prewarmPostPass } from './post-prewarm';
 import { TaaPass } from './taa-pass';
 import { FogPass } from './fog-pass';
 import { GtaoPass } from './gtao-pass';
@@ -6,13 +9,16 @@ import { SsrPass } from './ssr-pass';
 import { HiZPyramid } from './hiz';
 import { InverseVP } from './uniform-helpers';
 import { packUnderwater } from './water-uniforms';
-import type {
-  PostProcessSsrInput,
-  PostProcessVolumetricInput,
-  PostProcessTaaInput,
-  PostProcessUnderwaterInput,
-  PostProcessDistortionInput,
-  PostProcessConfig,
+import {
+  resolvePhysicalDofParams,
+  toneMappingModeToInt,
+  type PostProcessSsrInput,
+  type PostProcessOverlayInput,
+  type PostProcessVolumetricInput,
+  type PostProcessTaaInput,
+  type PostProcessUnderwaterInput,
+  type PostProcessDistortionInput,
+  type PostProcessConfig,
 } from '@ure/renderer-core';
 import {
   GPU_BUFFER_USAGE,
@@ -23,7 +29,7 @@ import {
   type GpuCommandEncoderLike,
 } from './gpu-types';
 import type { WebGpuResourceStore } from './webgpu-resources';
-import { WGSL_POST } from './wgsl-post';
+import { WGSL_POST, packPostGradeUniforms, packPostOverlayUniforms } from './wgsl-post';
 
 interface Target {
   texture: GpuTextureLike;
@@ -37,12 +43,14 @@ interface Stage {
   glow?: GpuTextureViewLike | undefined;
   a?: GpuTextureViewLike | undefined;
   b?: GpuTextureViewLike | undefined;
+  c?: GpuTextureViewLike | undefined;
 }
 export class PostPass {
   private readonly stages = new Map<string, Stage>();
+  private readonly inFlight = new Map<string, Promise<Stage['pipeline']>>();
   private readonly shader;
   private readonly sampler;
-  private readonly data = new Float32Array(80);
+  private readonly data = new Float32Array(112);
   private hiz?: HiZPyramid;
   private temporal?: TaaPass;
   private fog?: FogPass;
@@ -55,9 +63,9 @@ export class PostPass {
   private submerged: Target | null = null;
   private readonly buffer;
   private warped: Target | null = null;
-  private ping: Target | null = null;
-  private pong: Target | null = null;
   private ldr: Target | null = null;
+  private bloom?: WebGpuBloomPass;
+  private motion?: WebGpuMotionBlurPass;
 
   public constructor(
     private readonly device: GpuDeviceLike,
@@ -94,6 +102,44 @@ export class PostPass {
     });
     return { texture, view: texture.createView() };
   }
+  private stageDescriptor(entry: string, format: string) {
+    const module = this.shader;
+    return {
+      layout: 'auto' as const,
+      vertex: { module, entryPoint: 'vs_post', buffers: [] },
+      fragment: { module, entryPoint: entry, targets: [{ format }] },
+      primitive: { topology: 'triangle-list' as const },
+    };
+  }
+  public prewarm(
+    config: PostProcessConfig,
+    taaEnabled: boolean,
+    isStale: () => boolean,
+  ): Promise<{ compiled: number; cached: number; failed: number }> {
+    return prewarmPostPass({
+      device: this.device,
+      format: this.format,
+      config,
+      taaEnabled,
+      isStale,
+      stageDescriptor: (entry, format) => this.stageDescriptor(entry, format),
+      getStage: (key) => this.stages.get(key)?.pipeline,
+      setStage: (key, pipeline) => {
+        this.stages.set(key, { pipeline });
+      },
+      getInFlight: (key) => this.inFlight.get(key),
+      setInFlight: (key, task) => {
+        this.inFlight.set(key, task);
+      },
+      clearInFlight: (key, task) => {
+        if (this.inFlight.get(key) === task) this.inFlight.delete(key);
+      },
+      ensureBloom: () =>
+        (this.bloom ??= new WebGpuBloomPass(this.device, this.sampler, this.shader)),
+      ensureMotion: () =>
+        (this.motion ??= new WebGpuMotionBlurPass(this.device, this.sampler, this.shader)),
+    });
+  }
   private run(
     enc: GpuCommandEncoderLike,
     key: string,
@@ -104,18 +150,11 @@ export class PostPass {
     glow?: GpuTextureViewLike,
     a?: GpuTextureViewLike,
     b?: GpuTextureViewLike,
+    c?: GpuTextureViewLike,
   ) {
     let stage = this.stages.get(key);
     if (!stage) {
-      const module = this.shader;
-      stage = {
-        pipeline: this.device.createRenderPipeline({
-          layout: 'auto',
-          vertex: { module, entryPoint: 'vs_post', buffers: [] },
-          fragment: { module, entryPoint: entry, targets: [{ format }] },
-          primitive: { topology: 'triangle-list' },
-        }),
-      };
+      stage = { pipeline: this.device.createRenderPipeline(this.stageDescriptor(entry, format)) };
       this.stages.set(key, stage);
     }
     if (this.temporal?.isSecond(src)) stage = stage.alternate ??= { pipeline: stage.pipeline };
@@ -124,7 +163,8 @@ export class PostPass {
       stage.source !== src ||
       stage.glow !== glow ||
       stage.a !== a ||
-      stage.b !== b
+      stage.b !== b ||
+      stage.c !== c
     ) {
       const view = src.createView();
       const entries: { binding: number; resource: object }[] = [{ binding: 0, resource: view }];
@@ -140,6 +180,7 @@ export class PostPass {
           { binding: 3, resource: glow ?? view },
           { binding: 4, resource: a ?? view },
           { binding: 5, resource: b ?? view },
+          { binding: 7, resource: c ?? view },
         );
       stage.group = this.device.createBindGroup({
         layout: stage.pipeline.getBindGroupLayout(0),
@@ -149,6 +190,7 @@ export class PostPass {
       stage.glow = glow;
       stage.a = a;
       stage.b = b;
+      stage.c = c;
     }
     const pass = enc.beginRenderPass({
       colorAttachments: [{ view: out, loadOp: 'clear', storeOp: 'store' }],
@@ -171,20 +213,19 @@ export class PostPass {
     ssr?: PostProcessSsrInput | null,
     volumetric?: PostProcessVolumetricInput | null,
     taa?: PostProcessTaaInput | null,
+    overlay?: PostProcessOverlayInput | null,
   ) {
     const bloom = c.bloomEnabled && c.bloomIntensity > 1e-4;
-    const halfW = Math.max(2, Math.floor(w / 2)),
-      halfH = Math.max(2, Math.floor(h / 2));
+    if (bloom) this.bloom ??= new WebGpuBloomPass(this.device, this.sampler, this.shader);
+    else this.bloom?.release();
     const hdr = 'rgba16float',
       ldr = 'rgba8unorm';
-    this.ping = this.target(this.ping, halfW, halfH, hdr, bloom);
-    this.pong = this.target(this.pong, halfW, halfH, hdr, bloom);
     const activeTaa = !!depth && !!taa?.config.enabled;
     this.ldr = this.target(this.ldr, w, h, ldr, c.fxaaEnabled && !activeTaa);
     const a = c.lutTextureA ? this.store.textures.get(c.lutTextureA.id)?.view : undefined;
     const b = c.lutTextureB ? this.store.textures.get(c.lutTextureB.id)?.view : undefined;
     const d = this.data;
-    d[0] = c.toneMapping === 'aces' ? 2 : c.toneMapping === 'reinhard' ? 1 : 0;
+    d[0] = toneMappingModeToInt(c.toneMapping);
     d[1] = c.exposure;
     d[2] = c.gamma;
     d[3] = c.contrast;
@@ -232,13 +273,17 @@ export class PostPass {
       c.dofEnabled && depth ? (taa?.unjitteredCamera ?? volumetric?.camera ?? ssr?.camera) : null;
     this.focused = this.target(this.focused, w, h, hdr, !!lens);
     if (lens) {
-      d[72] = c.dofFocusDistance ?? 10;
-      d[73] = c.dofFocusRange ?? 4.5;
-      d[74] = c.dofMaxBlur ?? 6;
+      const dof = resolvePhysicalDofParams(c);
+      d[72] = dof.focusDistance;
+      d[73] = dof.focusRange;
+      d[74] = dof.maxBlur;
       d[76] = lens.near;
       d[77] = lens.far;
       d[78] = Number(Math.abs((lens.projectionMatrix.elements[15] ?? 0) - 1) < 1e-4);
     }
+    const ovView = overlay ? this.store.framebuffers.get(overlay.target.id)?.colorView : undefined;
+    packPostOverlayUniforms(d, 80, overlay, Boolean(ovView));
+    packPostGradeUniforms(d, 96, c);
     this.device.queue.writeBuffer(this.buffer, 0, d);
     const raw = this.device.createCommandEncoder({ label: 'ure.postprocess' });
     const enc = this.timer?.wrap('post-pass', raw) ?? raw;
@@ -323,10 +368,27 @@ export class PostPass {
       this.run(enc, 'dof', 'fs_dof', hdr, src, this.focused.view, depth);
       src = this.focused.texture;
     }
-    if (this.ping && this.pong) {
-      this.run(enc, 'extract', 'fs_extract', hdr, src, this.ping.view);
-      this.run(enc, 'horizontal', 'fs_horizontal', hdr, this.ping.texture, this.pong.view);
-      this.run(enc, 'vertical', 'fs_vertical', hdr, this.pong.texture, this.ping.view);
+    let motionPass = 0;
+    const motionPrev =
+      (c.motionBlur ?? 0) > 0.001 && depth && taa?.hasPreviousCamera
+        ? taa.previousViewProjectionMatrix
+        : undefined;
+    if (motionPrev && depth && taa) {
+      this.motion ??= new WebGpuMotionBlurPass(this.device, this.sampler, this.shader);
+      const moved = this.motion.draw(enc, src, depth, w, h, taa.unjitteredCamera, motionPrev, c);
+      if (moved) {
+        src = moved;
+        motionPass = 1;
+      }
+    } else this.motion?.release();
+    let bloomView: GpuTextureViewLike | undefined;
+    let bloomPasses = 0;
+    if (bloom && this.bloom) {
+      const out = this.bloom.draw(enc, src, w, h, c);
+      if (out) {
+        bloomView = out.view;
+        bloomPasses = out.passes;
+      }
     }
     this.run(
       enc,
@@ -335,9 +397,10 @@ export class PostPass {
       this.ldr ? ldr : this.format,
       src,
       this.ldr?.view ?? output,
-      this.ping?.view,
+      bloomView,
       a,
       b,
+      ovView,
     );
     if (this.ldr) this.run(enc, 'fxaa', 'fs_fxaa', this.format, this.ldr.texture, output);
     this.device.queue.submit([enc.finish()]);
@@ -352,7 +415,8 @@ export class PostPass {
       Number(!!this.diagnostic) +
       Number(!!this.submerged) +
       Number(!!field) +
-      (bloom ? 3 : 0) +
+      motionPass +
+      bloomPasses +
       (this.ldr ? 1 : 0)
     );
   }
@@ -362,12 +426,12 @@ export class PostPass {
     this.gtao?.dispose();
     this.reflections?.dispose();
     this.hiz?.release();
+    this.bloom?.dispose();
+    this.motion?.dispose();
     this.diagnostic?.texture.destroy();
     this.focused?.texture.destroy();
     this.submerged?.texture.destroy();
     this.warped?.texture.destroy();
-    this.ping?.texture.destroy();
-    this.pong?.texture.destroy();
     this.ldr?.texture.destroy();
     this.buffer.destroy();
     this.stages.clear();

@@ -1,5 +1,8 @@
 import { type CapabilityRegistry, EngineError, type ViewportMetrics } from '@ure/core';
+import { createEmptyPrewarmResult } from '@ure/renderer-core';
 import type {
+  BackendPrewarmPlan,
+  PrewarmResult,
   ClearOptions,
   CubemapDesc,
   CubemapHandle,
@@ -10,38 +13,32 @@ import type {
   DrawInstancedMeshCommand,
   DrawInstancedShadowCommand,
   DrawPrimitiveCommand,
+  DrawSurfaceStrandsCommand,
   DrawRibbonsCommand,
   DrawShadowCasterCommand,
   DrawSkyCommand,
   FramebufferCopyOptions,
   FramebufferDesc,
   FramebufferHandle,
+  FrameCaptureOptions,
+  FrameCaptureResult,
   GpuMeshDesc,
   IRenderBackend,
   MeshHandle,
-  PostProcessConfig,
-  PostProcessDistortionInput,
-  PostProcessSsrInput,
-  PostProcessTaaInput,
-  PostProcessUnderwaterInput,
-  PostProcessVolumetricInput,
   RenderPipelineState,
   ShadowMapHandle,
   ShadowViewportRect,
+  Texture3DDesc,
+  Texture3DHandle,
   TextureDesc,
   TextureHandle,
 } from '@ure/renderer-core';
-import {
-  executeBeginShadowPass,
-  executeDrawMeshPrimitive,
-  executeDrawShadowCaster,
-  executeEndShadowPass,
-} from './gl-passes';
-import {
-  type GlBuiltInResources,
-  createBuiltInResources,
-  disposeBuiltInResources,
-} from './gl-programs';
+import { executeBeginShadowPass, executeEndShadowPass } from './gl-passes';
+import { captureGlFrame } from './gl-capture';
+import { runWebGl2Prewarm } from './gl-prewarm';
+import { type GlBuiltInResources, createBuiltInResources } from './gl-programs';
+import { disposeBuiltInResources } from './gl-programs-dispose';
+import { disposeSkinningUbo, invalidateSkinningUbo } from './gl-skinning-ubo';
 import { executeSkyPass } from './gl-sky-pass';
 import { GlStateAndResources } from './gl-state';
 import { GlSubRenderers } from './gl-sub-renderers';
@@ -54,10 +51,7 @@ export interface WebGL2BackendOptions {
   readonly contextAttributes?: WebGLContextAttributes | undefined;
 }
 
-/**
- * WebGL2 graphics backend implementing `IRenderBackend` (URE-TD-001 §9.2, ADR-0004, ADR-0006).
- * Supports PBR shading, directional shadow maps with PCF, dynamic point lights, and HDR post-processing.
- */
+/** WebGL2 graphics backend implementing `IRenderBackend` (ADR-0004, ADR-0006). */
 export class WebGL2Backend implements IRenderBackend {
   public readonly backendId = 'webgl2';
   public readonly clipDepth = 'minus-one-to-one' as const;
@@ -83,6 +77,7 @@ export class WebGL2Backend implements IRenderBackend {
     this._contextLost = true;
     this.store.clearTables();
     this.subs.clearOnContextLost();
+    invalidateSkinningUbo(this.gl);
     this.builtIn = null;
     for (const listener of this.lostListeners) listener();
   };
@@ -91,8 +86,7 @@ export class WebGL2Backend implements IRenderBackend {
     if (!this._contextLost || this.disposed) return;
     this._contextLost = false;
     const gl = this.requireGl();
-    // Extension activation belongs to the lost context. Re-enable float
-    // attachments before listeners rebuild HDR targets and bloom buffers.
+    // Re-enable float attachments before listeners rebuild HDR targets and bloom buffers.
     this.hasFloatColorBuffer = probeWebGL2Capabilities(gl)['floatColorBuffer'] === true;
     this.builtIn = createBuiltInResources(gl);
     this.subs.initialize(gl);
@@ -194,6 +188,15 @@ export class WebGL2Backend implements IRenderBackend {
   public destroyCubemap(handle: CubemapHandle): void {
     this.store.destroyCubemap(this.gl, this._contextLost, handle);
   }
+  public createTexture3D(desc: Texture3DDesc): Texture3DHandle {
+    return this.store.createTexture3D(this.requireGl(), desc);
+  }
+  public updateTexture3D(h: Texture3DHandle, data: Uint8Array): void {
+    this.store.updateTexture3D(this.gl, this._contextLost, h, data);
+  }
+  public destroyTexture3D(h: Texture3DHandle): void {
+    this.store.destroyTexture3D(this.gl, this._contextLost, h);
+  }
   public createFramebuffer(desc: FramebufferDesc): FramebufferHandle {
     return this.store.createFramebuffer(this.requireGl(), desc, this.hasFloatColorBuffer);
   }
@@ -220,8 +223,9 @@ export class WebGL2Backend implements IRenderBackend {
     executeBeginShadowPass(this.gl, this.store, this.builtIn, shadowMap, viewportRect);
   }
   public drawShadowCaster(command: DrawShadowCasterCommand): void {
-    if (this.gl && !this._contextLost && this.builtIn)
-      executeDrawShadowCaster(this.gl, this.store, this.builtIn, command);
+    if (this.gl && !this._contextLost && this.builtIn) {
+      this.subs.drawShadowCaster(this.gl, this.store, this.builtIn, command, this.scratch);
+    }
   }
   public drawInstancedShadowCasters(command: DrawInstancedShadowCommand): void {
     if (this.gl && !this._contextLost && this.builtIn) {
@@ -265,15 +269,13 @@ export class WebGL2Backend implements IRenderBackend {
 
   public drawMeshPrimitive(command: DrawPrimitiveCommand): void {
     if (!this.gl || this._contextLost || !this.builtIn) return;
-    executeDrawMeshPrimitive(
+    this.subs.drawMeshPrimitive(
       this.gl,
       this.store,
       this.builtIn,
       command,
       this.scratch,
       this.hasFloatColorBuffer,
-      this.subs.probeAtlas,
-      this.subs.lightsUbo,
     );
   }
 
@@ -339,36 +341,28 @@ export class WebGL2Backend implements IRenderBackend {
       this.subs.probeAtlas,
     );
   }
+  public drawSurfaceStrands(command: DrawSurfaceStrandsCommand): void {
+    if (!this.gl || this._contextLost || !this.builtIn) return;
+    this.subs.surfaceStrands.draw(this.gl, this.store, command, this.builtIn.fallbackWhiteTex);
+  }
 
   public renderSky(command: DrawSkyCommand): void {
     if (!this.gl || this._contextLost || !this.builtIn) return;
     executeSkyPass(this.gl, this.store, this.builtIn, command, this.scratch);
   }
 
-  public renderPostProcess(
-    sourceTarget: FramebufferHandle,
-    viewport: ViewportMetrics,
-    config: PostProcessConfig,
-    distortion?: PostProcessDistortionInput | null,
-    underwater?: PostProcessUnderwaterInput | null,
-    ssr?: PostProcessSsrInput | null,
-    volumetric?: PostProcessVolumetricInput | null,
-    taa?: PostProcessTaaInput | null,
-  ): void {
+  public renderPostProcess(...args: Parameters<IRenderBackend['renderPostProcess']>): void {
+    const [src, viewport, config, distortion, underwater, ssr, volumetric, taa, overlay] = args;
     if (!this.gl || this._contextLost || !this.builtIn) return;
-    this.subs.postProcess.execute(
+    this.subs.executePostProcess(
       this.gl,
       this.store,
       this.builtIn,
-      sourceTarget,
+      src,
       viewport,
       config,
       this.hasFloatColorBuffer,
-      distortion,
-      underwater,
-      ssr,
-      volumetric,
-      taa,
+      [distortion, underwater, ssr, volumetric, taa, overlay],
     );
   }
 
@@ -377,6 +371,24 @@ export class WebGL2Backend implements IRenderBackend {
   }
   public beginPassTimer(passName: string): void {
     if (this.gl && !this._contextLost) this.subs.gpuTimer.beginPass(this.gl, passName);
+  }
+  public prewarmPipelines(plan: BackendPrewarmPlan): Promise<PrewarmResult> {
+    if (this.disposed || this._contextLost || !this.gl || !this.builtIn || plan.signal?.aborted) {
+      return Promise.resolve(createEmptyPrewarmResult({ cancelled: true }));
+    }
+    const gl = this.gl;
+    const builtIn = this.builtIn;
+    return runWebGl2Prewarm(
+      gl,
+      builtIn,
+      this.subs.extCache,
+      plan,
+      () => this.disposed || this._contextLost || this.builtIn !== builtIn,
+    );
+  }
+  public captureFrame(options?: FrameCaptureOptions): Promise<FrameCaptureResult | null> {
+    if (this.disposed || this._contextLost || !this.gl) return Promise.resolve(null);
+    return captureGlFrame(this.gl, this.store, options);
   }
   public endPassTimer(_passName: string): void {
     if (this.gl && !this._contextLost) this.subs.gpuTimer.endPass(this.gl);
@@ -416,6 +428,7 @@ export class WebGL2Backend implements IRenderBackend {
     } else {
       this.subs.dispose(null);
     }
+    if (this.gl) disposeSkinningUbo(this.gl);
 
     this.store.clearTables();
     this.builtIn = null;

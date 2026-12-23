@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { Expression } from '../../apps/examples/pelican-ride/src/expression';
+import { Expression, createExpression } from '../../apps/examples/pelican-ride/src/expression';
+import { Workshop } from '../../apps/examples/pelican-ride/src/workshop';
+
+function angleOf(matrix: { elements: Float32Array }): number {
+  return Math.atan2(-(matrix.elements[1] ?? 0), matrix.elements[0] ?? 0);
+}
 
 describe('Rider acting', () => {
   it.each([false, true])(
@@ -42,5 +47,38 @@ describe('Rider acting', () => {
     expect(minOpen).toBeLessThan(0.08);
     expect(maxOpen).toBeGreaterThan(0.95);
     expect(maxJaw - minJaw).toBeGreaterThan(0.008);
+  });
+
+  it('settles the head and throat pouch with damped springs and snaps on seek', () => {
+    const shop = new Workshop(12);
+    const head = shop.part();
+    const face = createExpression(shop, head, false);
+    const pose = new Expression();
+    face(pose, 0, 0, 0.25, 0);
+    expect(angleOf(face.head.worldMatrix)).toBeCloseTo(0.25, 5);
+    const pouchStart = angleOf(face.pouch.worldMatrix);
+    expect(pouchStart).toBeCloseTo(0.25 + 0.105, 5);
+
+    // A sudden target change leaves the heavy head and pouch lagging behind.
+    face(pose, 0, 0, -0.25, 1 / 60);
+    const headLag = angleOf(face.head.worldMatrix);
+    expect(headLag).toBeGreaterThan(0.15);
+    expect(headLag).toBeLessThan(0.25);
+    const pouchLag = angleOf(face.pouch.worldMatrix);
+    expect(pouchLag).toBeGreaterThan(headLag + 0.08);
+    expect(pouchLag).toBeLessThan(pouchStart);
+
+    let seconds = 1 / 60;
+    for (let i = 0; i < 90; i++) {
+      seconds += 1 / 60;
+      face(pose, 0, 0, -0.25, seconds);
+    }
+    expect(angleOf(face.head.worldMatrix)).toBeCloseTo(-0.25, 2);
+    expect(angleOf(face.pouch.worldMatrix)).toBeCloseTo(-0.25 + 0.105, 2);
+
+    // Seeking backwards resets stored velocity instead of oscillating.
+    face(pose, 0, 0, 0.18, 0.01);
+    expect(angleOf(face.head.worldMatrix)).toBeCloseTo(0.18, 5);
+    expect(angleOf(face.pouch.worldMatrix)).toBeCloseTo(0.18 + 0.105, 5);
   });
 });

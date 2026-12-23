@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="zh-CN" data-lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#0a0a0c" />
+    <meta
+      name="description"
+      content="12 · Feather — Seven Engine 程序化全羽毛蜂鸟双后端演示 / Procedural hummingbird demo for Seven Engine."
+    />
+    <title>12 · Feather · 程序化全羽毛蜂鸟 · Seven Engine</title>
+    <link rel="icon" type="image/png" href="./favicon-64.png" />
+    <script>
+      (() => {
+        try {
+          const q = new URLSearchParams(location.search).get('lang');
+          const saved = localStorage.getItem('ure-feather-bird-lang');
+          const lang =
+            q === 'en' || q === 'EN'
+              ? 'en'
+              : q === 'zh' || q === 'zh-CN'
+                ? 'zh-CN'
+                : saved === 'en'
+                  ? 'en'
+                  : 'zh-CN';
+          document.documentElement.lang = lang;
+          document.documentElement.dataset.lang = lang;
+          if (lang === 'en')
+            document.title = '12 · Feather · Procedural Hummingbird · Seven Engine';
+        } catch {}
+      })();
+    </script>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body data-state="loading">
+    <div class="hud-grain" aria-hidden="true"></div>
+    <canvas
+      id="surface"
+      aria-label="程序化羽毛蜂鸟"
+      data-zh-aria="程序化羽毛蜂鸟"
+      data-en-aria="Procedural hummingbird"
+    ></canvas>
+    <canvas id="intro" aria-hidden="true"></canvas>
+    <div class="hud-frame" aria-hidden="true">
+      <span class="hud-tick tl"></span>
+      <span class="hud-tick tr"></span>
+      <span class="hud-tick bl"></span>
+      <span class="hud-tick br"></span>
+    </div>
+
+    <header class="hud-bar">
+      <div class="hud-brand" aria-label="URE / Seven Engine">
+        <img src="./favicon-64.png" alt="" width="22" height="22" decoding="async" />
+        <span class="brand-t"><b>URE</b><i>Seven Engine</i></span>
+        <span class="hud-rule"></span>
+        <span class="brand-live">
+          <i></i>
+          <span lang="zh-CN">实时演示</span>
+          <span lang="en">LIVE DEMO</span>
+        </span>
+        <span class="brand-no">N°012</span>
+      </div>
+      <div class="hud-top" id="hud-top">
+        <div class="lang-switch" role="group" aria-label="Language / 语言">
+          <button type="button" data-set-lang="zh-CN" aria-pressed="true">中文</button>
+          <button type="button" data-set-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <button
+          class="fs"
+          id="btn-fs"
+          type="button"
+          aria-label="隐藏界面 / 全屏"
+          title="隐藏界面 / 全屏 (U)"
+          data-zh-aria="隐藏界面 / 全屏 (U)"
+          data-en-aria="Hide UI / Fullscreen (U)"
+          data-zh-title="隐藏界面 / 全屏 (U)"
+          data-en-title="Hide UI / Fullscreen (U)"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path class="in" d="M1.5 5.5v-4h4M10.5 1.5h4v4M14.5 10.5v4h-4M5.5 14.5h-4v-4" />
+            <path class="out" d="M5.5 1.5v4h-4M14.5 5.5h-4v-4M10.5 14.5v-4h4M1.5 10.5h4v4" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <header class="plate">
+      <b><span class="plate-num">12</span><span class="plate-dot">·</span>FEATHER</b>
+      <i>
+        <span lang="zh-CN">Lampornis calolaemus · 程序化全羽毛蜂鸟 · Seven Engine</span>
+        <span lang="en"
+          >Lampornis calolaemus · Procedural Fully-Feathered Hummingbird · Seven Engine</span
+        >
+      </i>
+      <div class="credit">
+        <span>
+          <span lang="zh-CN">原版 GitHub：</span><span lang="en">Original GitHub: </span>
+          <a
+            href="https://github.com/ttillberg/codevember-2026/tree/main/12"
+            target="_blank"
+            rel="noopener noreferrer"
+            >github.com/ttillberg/codevember-2026/tree/main/12</a
+          >
+        </span>
+        <span class="credit-note">
+          <span lang="zh-CN"
+            >作者 Theo Tillberg · 感谢原版开源 · 仅用于演示、测试本图形库引擎与学习</span
+          >
+          <span lang="en"
+            >By Theo Tillberg · Thanks to the original open source · Demo, engine test &amp;
+            learning only</span
+          >
+          <button
+            class="about-btn"
+            id="about-open"
+            type="button"
+            aria-haspopup="dialog"
+            data-zh-aria="致谢与说明"
+            data-en-aria="Credits & Notice"
+          >
+            <span lang="zh-CN">致谢与说明</span><span lang="en">Credits</span>
+          </button>
+        </span>
+      </div>
+    </header>
+
+    <div id="status" role="status">
+      <span lang="zh-CN">载入中…</span><span lang="en">Loading…</span>
+    </div>
+
+    <div class="hud-telemetry" id="stats" aria-live="off">
+      <div class="tm tm-live"><span class="tm-k">LIVE</span><i></i></div>
+      <div class="tm-sep"></div>
+      <div class="tm"><span class="tm-k">FPS</span><b class="tm-v" id="stat-fps">--</b></div>
+      <div class="tm-sep"></div>
+      <div class="tm"><span class="tm-k">TRIS</span><b class="tm-v" id="stat-tris">--</b></div>
+      <div class="tm-sep"></div>
+      <div class="tm"><span class="tm-k">DRAW</span><b class="tm-v" id="stat-draws">--</b></div>
+      <div class="tm-sep"></div>
+      <div class="tm">
+        <span class="tm-k">BACKEND</span><b class="tm-v tm-backend" id="backend">WebGL2</b>
+      </div>
+    </div>
+
+    <aside class="hint" aria-label="Controls / 操作">
+      <div class="hint-head">
+        <span class="hud-live"><i></i>INPUT</span>
+        <span class="hud-rule"></span>
+        <span lang="zh-CN">操作</span><span lang="en">CONTROLS</span>
+      </div>
+      <p class="hint-body">
+        <span lang="zh-CN"
+          >拖动旋转 · 滚轮缩放 · 空格惊跳 · F 飞走 · G 放虫 · M 声音 · P 暂停 · H 头部线框 · W
+          线稿</span
+        >
+        <span lang="en"
+          >Drag orbit · Wheel zoom · Space startle · F flee · G gnat · M sound · P pause · H head
+          cutaway · W sketch</span
+        >
+      </p>
+    </aside>
+
+    <div class="action-dock">
+      <div class="dock-head">
+        <span class="hud-live"><i></i>ACTIONS</span>
+        <span class="hud-rule"></span>
+        <span lang="zh-CN">行为指令</span><span lang="en">BEHAVIOUR</span>
+      </div>
+      <div class="actions" id="actions">
+        <button
+          id="btn-preen"
+          type="button"
+          title="理羽 (E)"
+          data-zh-title="理羽 (E)"
+          data-en-title="Preen (E)"
+        >
+          <span lang="zh-CN">理羽</span><span lang="en">Preen</span>
+        </button>
+        <button
+          id="btn-ruffle"
+          type="button"
+          title="蓬松理毛 (R)"
+          data-zh-title="蓬松理毛 (R)"
+          data-en-title="Ruffle (R)"
+        >
+          <span lang="zh-CN">蓬松</span><span lang="en">Ruffle</span>
+        </button>
+        <button
+          id="btn-sing"
+          type="button"
+          title="鸣叫 (S)"
+          data-zh-title="鸣叫 (S)"
+          data-en-title="Sing (S)"
+        >
+          <span lang="zh-CN">鸣叫</span><span lang="en">Sing</span>
+        </button>
+        <button
+          id="btn-lick"
+          type="button"
+          title="弹舌 (L)"
+          data-zh-title="弹舌 (L)"
+          data-en-title="Lick (L)"
+        >
+          <span lang="zh-CN">弹舌</span><span lang="en">Lick</span>
+        </button>
+        <button
+          id="btn-startle"
+          type="button"
+          title="惊跳 (Space)"
+          data-zh-title="惊跳 (Space)"
+          data-en-title="Startle (Space)"
+        >
+          <span lang="zh-CN">惊跳</span><span lang="en">Startle</span>
+        </button>
+        <button
+          id="btn-seed"
+          type="button"
+          title="投下一颗种子"
+          data-zh-title="投下一颗种子"
+          data-en-title="Drop a seed"
+        >
+          <span lang="zh-CN">投食</span><span lang="en">Feed</span>
+        </button>
+        <button
+          id="btn-gnat"
+          type="button"
+          title="放一只小虫/苍蝇 (G)"
+          data-zh-title="放一只小虫/苍蝇 (G)"
+          data-en-title="Release a gnat / fly (G)"
+        >
+          <span lang="zh-CN">放虫</span><span lang="en">Gnat</span>
+        </button>
+        <button
+          id="btn-flee"
+          type="button"
+          title="飞走再飞回 (F)"
+          data-zh-title="飞走再飞回 (F)"
+          data-en-title="Fly off &amp; return (F)"
+        >
+          <span lang="zh-CN">飞走</span><span lang="en">Flee</span>
+        </button>
+        <button
+          id="btn-turn"
+          type="button"
+          title="绕到背面/回到正面 (B)"
+          data-zh-title="绕到背面/回到正面 (B)"
+          data-en-title="Turn to back / front (B)"
+        >
+          <span lang="zh-CN">转身</span><span lang="en">Turn</span>
+        </button>
+        <button
+          id="btn-demo"
+          type="button"
+          title="半分钟行为演示 (D)"
+          data-zh-title="半分钟行为演示 (D)"
+          data-en-title="35s behavior demo (D)"
+        >
+          <span lang="zh-CN">演示</span><span lang="en">Demo</span>
+        </button>
+        <button
+          id="btn-pause"
+          type="button"
+          title="暂停时间 (P)"
+          data-zh-title="暂停时间 (P)"
+          data-en-title="Pause time (P)"
+        >
+          <span lang="zh-CN">暂停</span><span lang="en">Pause</span>
+        </button>
+        <label class="palette">
+          <span><span lang="zh-CN">羽色</span><span lang="en">Palette</span></span>
+          <select
+            id="palette"
+            aria-label="羽色变种"
+            data-zh-aria="羽色变种"
+            data-en-aria="Color palette"
+          ></select>
+        </label>
+        <button
+          id="btn-reset"
+          type="button"
+          title="重置镜头 (双击画面)"
+          data-zh-title="重置镜头 (双击画面)"
+          data-en-title="Reset camera (double-click canvas)"
+        >
+          <span lang="zh-CN">复位</span><span lang="en">Reset</span>
+        </button>
+        <button
+          id="btn-wire"
+          type="button"
+          title="显示加载时的网状线稿 (W)"
+          data-zh-title="显示加载时的网状线稿 (W)"
+          data-en-title="Toggle wireframe sketch (W)"
+        >
+          <span lang="zh-CN">线稿</span><span lang="en">Sketch</span>
+        </button>
+        <button
+          id="btn-sound"
+          type="button"
+          class="active"
+          title="声音开关 (M)"
+          aria-label="声音开关"
+        >
+          <span class="sound-on"><span lang="zh-CN">声音</span><span lang="en">Sound</span></span>
+          <span class="sound-off"><span lang="zh-CN">静音</span><span lang="en">Muted</span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="about-layer" id="about-layer" hidden>
+      <div class="about-card" role="dialog" aria-modal="true" aria-labelledby="about-title">
+        <div class="about-head">
+          <b id="about-title"
+            ><span lang="zh-CN">致谢与说明</span><span lang="en">Credits &amp; Notice</span></b
+          >
+          <button
+            class="about-close"
+            id="about-close"
+            type="button"
+            aria-label="关闭致谢与说明"
+            data-zh-aria="关闭致谢与说明"
+            data-en-aria="Close credits &amp; notice"
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 14 14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M3 3l8 8M11 3l-8 8" />
+            </svg>
+          </button>
+        </div>
+        <div class="about-body">
+          <p class="about-kicker">CODEVEMBER 2026 · DAY 12 · FEATHER</p>
+          <p>
+            <span lang="zh-CN"
+              >程序化全羽毛蜂鸟 · 原作者
+              <a href="https://github.com/ttillberg" target="_blank" rel="noopener noreferrer"
+                >Theo Tillberg (@ttillberg)</a
+              ></span
+            >
+            <span lang="en"
+              >Procedural fully-feathered hummingbird · Original by
+              <a href="https://github.com/ttillberg" target="_blank" rel="noopener noreferrer"
+                >Theo Tillberg (@ttillberg)</a
+              ></span
+            >
+          </p>
+          <ul>
+            <li>
+              <span lang="zh-CN">
+                原版 GitHub 源码：
+                <a
+                  href="https://github.com/ttillberg/codevember-2026/tree/main/12"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >https://github.com/ttillberg/codevember-2026/tree/main/12</a
+                >
+              </span>
+              <span lang="en">
+                Original GitHub source:
+                <a
+                  href="https://github.com/ttillberg/codevember-2026/tree/main/12"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >https://github.com/ttillberg/codevember-2026/tree/main/12</a
+                >
+              </span>
+            </li>
+            <li>
+              <span lang="zh-CN">
+                原版在线演示：
+                <a
+                  href="https://ttillberg.github.io/codevember-2026/12/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >https://ttillberg.github.io/codevember-2026/12/</a
+                >
+              </span>
+              <span lang="en">
+                Original live demo:
+                <a
+                  href="https://ttillberg.github.io/codevember-2026/12/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >https://ttillberg.github.io/codevember-2026/12/</a
+                >
+              </span>
+            </li>
+            <li>
+              <span lang="zh-CN">
+                Codevember 2026 企划：
+                <a
+                  href="https://github.com/ttillberg/codevember-2026"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >github.com/ttillberg/codevember-2026</a
+                >
+                （prompt list by @thespite；原仓库 MIT License）
+              </span>
+              <span lang="en">
+                Codevember 2026 project:
+                <a
+                  href="https://github.com/ttillberg/codevember-2026"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >github.com/ttillberg/codevember-2026</a
+                >
+                (prompt list by @thespite; original repository MIT License)
+              </span>
+            </li>
+          </ul>
+          <p>
+            <span lang="zh-CN"
+              >感谢 Theo Tillberg 创作并开源原版作品，以及原版 README 中致谢的 Fable 5.2（鸟体与
+              Blender 栖枝）和 Opus 5.5（场景、后处理与整合）。本移植复用其
+              <code>branch.glb</code> 资产与创意设定，改写至 Seven Engine 自研 WebGL2 / WebGPU
+              管线，不使用 Three.js。</span
+            >
+            <span lang="en"
+              >Thanks to Theo Tillberg for creating and open-sourcing the original work, and to
+              Fable 5.2 (bird &amp; Blender perch) and Opus 5.5 (scene, post &amp; glue) credited in
+              the original README. This port reuses the <code>branch.glb</code> asset and creative
+              setup, rewritten onto Seven Engine's in-house WebGL2 / WebGPU pipeline without
+              Three.js.</span
+            >
+          </p>
+          <div class="about-note">
+            <b><span lang="zh-CN">用途声明</span><span lang="en">NOTICE</span></b>
+            <p>
+              <span lang="zh-CN"
+                >本项目仅用于演示和测试本图形库引擎（Seven Engine /
+                @ure/graphics）以及学习交流，非商业发行，不代表原版作者或 Codevember
+                官方；原版作品及相关美术、创意的版权与署名归原作者 Theo Tillberg 所有。</span
+              >
+              <span lang="en"
+                >This project is for demonstrating and testing the Seven Engine / @ure/graphics
+                graphics engine and for learning only. It is non-commercial and does not represent
+                the original author or Codevember. Copyright and attribution for the original work,
+                art and creative ideas remain with Theo Tillberg.</span
+              >
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

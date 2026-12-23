@@ -7,12 +7,21 @@ import type {
   FramebufferHandle,
   GpuMeshDesc,
   MeshHandle,
-  PostProcessConfig,
+  PostProcessOverlayInput,
   ShadowMapHandle,
   TextureDesc,
   TextureHandle,
 } from './handles';
 import type { ClearOptions, RenderPipelineState } from './pipeline-state';
+import type { FrameCaptureOptions, FrameCaptureResult } from './capture-types';
+import { type RecordedDrawCall, captureMockFrame } from './mock-capture';
+export type { RecordedDrawCall };
+import type { Texture3DDesc, Texture3DHandle } from './texture3d-types';
+import {
+  type BackendPrewarmPlan,
+  type PrewarmResult,
+  createEmptyPrewarmResult,
+} from './prewarm-types';
 import type {
   DrawDebugLinesCommand,
   DrawDecalsCommand,
@@ -24,27 +33,10 @@ import type {
   DrawRibbonsCommand,
   DrawShadowCasterCommand,
   DrawSkyCommand,
-  FramebufferCopyOptions,
   IRenderBackend,
   PostProcessDistortionInput,
-  PostProcessSsrInput,
   PostProcessTaaInput,
-  PostProcessUnderwaterInput,
-  PostProcessVolumetricInput,
 } from './render-backend';
-
-export interface RecordedDrawCall {
-  readonly meshId: string;
-  readonly primitiveIndex: number;
-  readonly materialId: string;
-  readonly shadingModel: string;
-  readonly blend: boolean;
-  readonly blendMode: string;
-  readonly hadShadowMap: boolean;
-  readonly applyOutputEncoding: boolean;
-  readonly hadSkinning: boolean;
-  readonly sceneColorPyramidMaxMip: number;
-}
 
 /**
  * Deterministic headless in-memory `IRenderBackend` for unit/contract/integration testing
@@ -65,6 +57,7 @@ export class MockRenderBackend implements IRenderBackend {
 
   public readonly liveMeshes = new Set<string>();
   public readonly liveTextures = new Set<string>();
+  public readonly liveTextures3D = new Map<string, Texture3DDesc>();
   public readonly liveCubemaps = new Set<string>();
   public readonly liveFramebuffers = new Set<string>();
   public readonly liveShadowMaps = new Set<string>();
@@ -102,6 +95,8 @@ export class MockRenderBackend implements IRenderBackend {
   public postProcessHadDof = false;
   public lastSceneTargetColorAttachments = 1;
   public lastPostProcessDistortion: PostProcessDistortionInput | null = null;
+  public lastPostProcessOverlay: PostProcessOverlayInput | null = null;
+  public lastPostProcessTaa: PostProcessTaaInput | null = null;
   public readonly simulatedGpuTimings = new Map<string, number>();
   public simulateGpuTimingEnabled = false;
   public readonly timedPassHistory: string[] = [];
@@ -112,7 +107,6 @@ export class MockRenderBackend implements IRenderBackend {
   public constructor(clipDepth: ClipSpaceDepth = 'minus-one-to-one') {
     this.clipDepth = clipDepth;
   }
-
   public get isContextLost(): boolean {
     return this._contextLost;
   }
@@ -134,7 +128,6 @@ export class MockRenderBackend implements IRenderBackend {
   public get isDisposed(): boolean {
     return this._disposed;
   }
-
   public initialize(capabilities: CapabilityRegistry): void {
     capabilities.registerBackend(this.backendId, {
       instancing: true,
@@ -173,21 +166,17 @@ export class MockRenderBackend implements IRenderBackend {
     this.meshVertexUpdates++;
     return true;
   }
-
   public destroyMesh(handle: MeshHandle): void {
     this.liveMeshes.delete(handle.id);
   }
-
   public createTexture(desc: TextureDesc): TextureHandle {
     this.liveTextures.add(desc.id);
     return { id: desc.id, width: desc.width, height: desc.height };
   }
-
   public updateTexture(handle: TextureHandle, _data: Uint8Array): void {
     if (this._contextLost || !this.liveTextures.has(handle.id)) return;
     this.textureUpdates++;
   }
-
   public destroyTexture(handle: TextureHandle): void {
     this.liveTextures.delete(handle.id);
   }
@@ -198,7 +187,6 @@ export class MockRenderBackend implements IRenderBackend {
   public destroyCubemap(handle: CubemapHandle): void {
     this.liveCubemaps.delete(handle.id);
   }
-
   public createFramebuffer(desc: FramebufferDesc): FramebufferHandle {
     this.liveFramebuffers.add(desc.id);
     if (desc.id === '__ure_scene_target__') {
@@ -206,37 +194,24 @@ export class MockRenderBackend implements IRenderBackend {
     }
     return { id: desc.id, width: desc.width, height: desc.height };
   }
-
-  public copyFramebuffer(
-    _source: FramebufferHandle | null,
-    destination: FramebufferHandle,
-    options?: FramebufferCopyOptions,
-  ): void {
-    if (this._contextLost || !this.liveFramebuffers.has(destination.id)) return;
+  public copyFramebuffer(...args: Parameters<IRenderBackend['copyFramebuffer']>): void {
+    const [, dst, opts] = args;
+    if (this._contextLost || !this.liveFramebuffers.has(dst.id)) return;
     this.framebufferCopies++;
-    if (options?.generateMipmaps) {
-      this.pyramidCopies++;
-    }
+    if (opts?.generateMipmaps) this.pyramidCopies++;
   }
-
   public destroyFramebuffer(handle: FramebufferHandle): void {
     this.liveFramebuffers.delete(handle.id);
   }
-
   public createShadowMap(id: string, resolution: number): ShadowMapHandle {
     this.liveShadowMaps.add(id);
     return { id, resolution };
   }
-
   public destroyShadowMap(handle: ShadowMapHandle): void {
     this.liveShadowMaps.delete(handle.id);
   }
-
-  public beginShadowPass(
-    _shadowMap: ShadowMapHandle,
-    viewportRect?: { readonly clear: boolean },
-  ): void {
-    if (!viewportRect || viewportRect.clear) {
+  public beginShadowPass(_m: ShadowMapHandle, rect?: { readonly clear: boolean }): void {
+    if (!rect || rect.clear) {
       this.recordedShadowDraws = 0;
       this.recordedShadowCascades = 0;
       this.recordedSkinnedShadowDraws = 0;
@@ -261,22 +236,15 @@ export class MockRenderBackend implements IRenderBackend {
     this.recordedBillboardInstances = 0;
     this.recordedDebugLineVertices = 0;
     this.recordedDecalCount = 0;
-    this.recordedRefractionDraws = 0;
-    this.recordedWaterDraws = 0;
-    this.recordedDistortionDraws = 0;
-    this.recordedDepthPrePassDraws = 0;
-    this.recordedSoftBillboardBatches = 0;
-    this.postProcessHadDistortion = false;
-    this.postProcessHadUnderwater = false;
-    this.postProcessHadSsr = false;
-    this.postProcessHadVolumetric = false;
-    this.postProcessHadContactShadows = false;
+    this.recordedRefractionDraws = this.recordedWaterDraws = this.recordedDistortionDraws = 0;
+    this.recordedDepthPrePassDraws = this.recordedSoftBillboardBatches = 0;
+    this.postProcessHadDistortion = this.postProcessHadUnderwater = this.postProcessHadSsr = false;
+    this.postProcessHadVolumetric = this.postProcessHadContactShadows = false;
     this.lastPostProcessDistortion = null;
-    this.framebufferCopies = 0;
-    this.pyramidCopies = 0;
+    this.lastPostProcessOverlay = null;
+    this.framebufferCopies = this.pyramidCopies = 0;
     this.timedPassHistory.length = 0;
-    this.skyPassesExecuted = 0;
-    this.postProcessPassesExecuted = 0;
+    this.skyPassesExecuted = this.postProcessPassesExecuted = 0;
   }
 
   public bindFramebuffer(target: FramebufferHandle | null): void {
@@ -358,30 +326,38 @@ export class MockRenderBackend implements IRenderBackend {
     this.skyPassesExecuted++;
   }
 
-  public renderPostProcess(
-    _sourceTarget: FramebufferHandle,
-    _viewport: ViewportMetrics,
-    config: PostProcessConfig,
-    distortion?: PostProcessDistortionInput | null,
-    underwater?: PostProcessUnderwaterInput | null,
-    ssr?: PostProcessSsrInput | null,
-    volumetric?: PostProcessVolumetricInput | null,
-    taa?: PostProcessTaaInput | null,
-  ): void {
+  public renderPostProcess(...args: Parameters<IRenderBackend['renderPostProcess']>): void {
+    const [, , config, distortion, underwater, ssr, volumetric, taa, overlay] = args;
     if (this._contextLost) return;
     this.postProcessPassesExecuted++;
     this.postProcessHadDistortion = Boolean(distortion);
     this.postProcessHadUnderwater = Boolean(underwater);
     this.postProcessHadSsr = Boolean(ssr);
-    this.postProcessHadVolumetric = Boolean(volumetric && volumetric.config.enabled);
-    this.postProcessHadContactShadows = Boolean(volumetric && volumetric.contactShadowsEnabled);
-    this.postProcessHadGtao = Boolean(volumetric && volumetric.environment.gtao.enabled);
+    this.postProcessHadVolumetric = Boolean(volumetric?.config.enabled);
+    this.postProcessHadContactShadows = Boolean(volumetric?.contactShadowsEnabled);
+    this.postProcessHadGtao = Boolean(volumetric?.environment.gtao.enabled);
     this.postProcessHadLut = Boolean(config.lutTextureA && (config.lutIntensity ?? 1) > 0.001);
-    this.postProcessHadTaa = Boolean(taa && taa.config.enabled);
+    this.postProcessHadTaa = Boolean(taa?.config.enabled);
     this.postProcessHadDof = Boolean(config.dofEnabled);
     this.lastPostProcessDistortion = distortion ?? null;
+    this.lastPostProcessOverlay = overlay ?? null;
+    this.lastPostProcessTaa = taa ?? null;
   }
-
+  public prewarmCallCount = 0;
+  public lastPrewarmPlan: BackendPrewarmPlan | null = null;
+  public prewarmPipelines(plan: BackendPrewarmPlan): Promise<PrewarmResult> {
+    if (this._disposed || this._contextLost || plan.signal?.aborted) {
+      return Promise.resolve(createEmptyPrewarmResult({ cancelled: true }));
+    }
+    this.prewarmCallCount++;
+    this.lastPrewarmPlan = plan;
+    const c =
+      plan.meshes.length +
+      plan.billboards.length +
+      Number(plan.includeSky) +
+      Number(plan.includePostProcess);
+    return Promise.resolve(createEmptyPrewarmResult({ compiledPipelines: c }));
+  }
   public endFrame(): void {
     this._frameCount++;
     this.renderTargetSwitches = 0;
@@ -415,28 +391,58 @@ export class MockRenderBackend implements IRenderBackend {
   public simulateContextLost(): void {
     if (this._contextLost) return;
     this._contextLost = true;
-    this.liveMeshes.clear();
-    this.liveTextures.clear();
-    this.liveCubemaps.clear();
-    this.liveFramebuffers.clear();
-    this.liveShadowMaps.clear();
+    this.clearLiveResources();
     for (const fn of this.lostListeners) fn();
   }
-
   public simulateContextRestored(): void {
     if (!this._contextLost) return;
     this._contextLost = false;
     for (const fn of this.restoredListeners) fn();
   }
-
   public dispose(): void {
     this._disposed = true;
-    this.liveMeshes.clear();
-    this.liveTextures.clear();
-    this.liveCubemaps.clear();
-    this.liveFramebuffers.clear();
-    this.liveShadowMaps.clear();
+    this.clearLiveResources();
     this.lostListeners.clear();
     this.restoredListeners.clear();
+  }
+  public captureFrame(options?: FrameCaptureOptions): Promise<FrameCaptureResult | null> {
+    if (this._disposed || this._contextLost) return Promise.resolve(null);
+    return Promise.resolve(
+      captureMockFrame(
+        this.liveFramebuffers,
+        this._lastViewport,
+        this._lastResize,
+        this._lastClear,
+        options,
+      ),
+    );
+  }
+  public createTexture3D(desc: Texture3DDesc): Texture3DHandle {
+    this.liveTextures3D.set(desc.id, desc);
+    return {
+      id: desc.id,
+      width: desc.width,
+      height: desc.height,
+      depth: desc.depth,
+      format: desc.format ?? 'r8',
+    };
+  }
+  public updateTexture3D(h: Texture3DHandle, data: Uint8Array): void {
+    const p = this.liveTextures3D.get(h.id);
+    if (p) this.liveTextures3D.set(h.id, { ...p, data: new Uint8Array(data) });
+  }
+  public destroyTexture3D(h: Texture3DHandle): void {
+    this.liveTextures3D.delete(h.id);
+  }
+  private clearLiveResources(): void {
+    for (const s of [
+      this.liveMeshes,
+      this.liveTextures,
+      this.liveTextures3D,
+      this.liveCubemaps,
+      this.liveFramebuffers,
+      this.liveShadowMaps,
+    ])
+      s.clear();
   }
 }

@@ -1,4 +1,8 @@
-import type { DecalPattern, DrawDecalsCommand } from '@ure/renderer-core';
+import {
+  type DecalPattern,
+  type DrawDecalsCommand,
+  toneMappingModeToInt,
+} from '@ure/renderer-core';
 import type { GlTextureRecord } from './gl-resources';
 import type { GlStateAndResources } from './gl-state';
 import { invertColumnMajorMat4 } from './gl-underwater-uniforms';
@@ -142,8 +146,7 @@ export class GlDecalRenderer {
       getCachedUniformLocation(gl, prog, 'u_applyOutputEncoding'),
       command.applyOutputEncoding ? 1 : 0,
     );
-    const tmMode =
-      postProcess.toneMapping === 'aces' ? 2 : postProcess.toneMapping === 'reinhard' ? 1 : 0;
+    const tmMode = toneMappingModeToInt(postProcess.toneMapping);
     gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_toneMappingMode'), tmMode);
     gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_exposure'), postProcess.exposure);
     gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_gamma'), postProcess.gamma);

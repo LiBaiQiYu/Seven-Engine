@@ -126,7 +126,7 @@ describe('ADR-0102 Core material parity, MSAA & @ure/graphics upgrade', () => {
     const root = new SceneGroup({ position: [10, 0, 0] });
     const child = gfx.createMesh(createBox(), mat, { position: [2, 0, 0] });
     root.add(child);
-    const cam = createCamera();
+    const cam = createCamera({ position: [12, 1.4, 3.6], target: [12, 0, 0] });
 
     gfx.setMsaa(4);
     const stats = gfx.render(cam, [root]);

@@ -1,5 +1,5 @@
 // Part registry, disassembly states, camera presets and airflow paths.
-// 模型设计来源于 minimax M4 模型实现。
+// 模型设计来源于 MiniMax M4 模型实现。
 // All geometry coordinates are model millimetres: x 0 (side A) .. 129 (side B), y 0 (bottom) .. 318 (top),
 // z 0 (rear) .. 337 (front). World transform mirrors X so the rear view matches the real unit:
 // world x = -(model x - 64.5), world y = model y - 159, world z = model z - 168.5.

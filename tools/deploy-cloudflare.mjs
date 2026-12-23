@@ -59,14 +59,14 @@ const TARGETS = [
     dir: 'apps/examples/nature-showcase/dist',
   },
   {
-    slug: 'nuc13-explorer',
-    filter: '@ure/example-nuc13-explorer',
-    dir: 'apps/examples/nuc13-explorer/dist',
-  },
-  {
     slug: 'feather-bird',
     filter: '@ure/example-feather-bird',
     dir: 'apps/examples/feather-bird/dist',
+  },
+  {
+    slug: 'nuc13-explorer',
+    filter: '@ure/example-nuc13-explorer',
+    dir: 'apps/examples/nuc13-explorer/dist',
   },
   { slug: 'seven-world', filter: '@seven-world/game', dir: 'apps/the-seven-world/dist' },
   { slug: 'site', filter: null, dir: 'site', project: 'ure-engine' },

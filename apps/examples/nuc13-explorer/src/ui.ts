@@ -104,7 +104,7 @@ export function createUI(host: HTMLElement, app: UIActions): { refresh(s: AppSta
         { class: 'brand-sub' },
         h('span', { text: 'Seven Engine 双后端 3D 拆解' }),
         h('span', { class: 'sep', text: '·' }),
-        h('span', { class: 'credit-inline', text: '模型设计来源于 minimax M4 模型实现' }),
+        h('span', { class: 'credit-inline', text: '模型设计来源于 MiniMax M4 模型实现' }),
       ),
     ),
     h(
@@ -251,7 +251,7 @@ export function createUI(host: HTMLElement, app: UIActions): { refresh(s: AppSta
             'div',
             { class: 'credit-box' },
             h('span', { class: 'credit-label', text: 'MODEL DESIGN SOURCE' }),
-            h('span', { text: '模型设计来源于 minimax M4 模型实现' }),
+            h('span', { text: '模型设计来源于 MiniMax M4 模型实现' }),
           ),
         ),
       );

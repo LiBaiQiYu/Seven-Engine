@@ -43,7 +43,9 @@ export class CombatHud {
   private readonly overlayRoot: HTMLElement;
   private readonly floatRoot: HTMLElement;
   private readonly barRoot: HTMLElement;
+  private readonly resetBtn: HTMLButtonElement;
   private readonly unitBars = new Map<number, UnitBarEls>();
+  private readonly structBars = new Map<string, UnitBarEls>();
   private readonly slotEls = new Map<AbilitySlot, AbilitySlotEls>();
   private readonly floats: FloatingText[] = [];
   private lastEventTick = -1;
@@ -87,18 +89,19 @@ export class CombatHud {
       this.slotEls.set(slot, { btn, cdMask, cdText });
     }
 
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'sw-ability-reset';
-    resetBtn.textContent = '重置靶桩';
-    resetBtn.addEventListener('click', () => this.callbacks.onResetDummies());
-    this.barRoot.append(resetBtn);
+    this.resetBtn = document.createElement('button');
+    this.resetBtn.type = 'button';
+    this.resetBtn.className = 'sw-ability-reset';
+    this.resetBtn.textContent = '重置靶桩';
+    this.resetBtn.addEventListener('click', () => this.callbacks.onResetDummies());
+    this.barRoot.append(this.resetBtn);
 
     root.append(this.overlayRoot, this.floatRoot, this.barRoot);
   }
 
   public update(snapshot: SimWorldSnapshot, renderer: ArenaRenderer, dt: number): void {
     // 1. Sync Q/W/E/R/D ability slots.
+    this.resetBtn.style.display = snapshot.matchLoop ? 'none' : 'inline-flex';
     for (const ab of snapshot.abilities) {
       const els = this.slotEls.get(ab.slot);
       if (!els) continue;
@@ -162,6 +165,45 @@ export class CombatHud {
       if (!seen.has(id)) {
         bar.root.remove();
         this.unitBars.delete(id);
+      }
+    }
+
+    // 2b. Sync damaged/vulnerable structure HP bars.
+    const seenStruct = new Set<string>();
+    for (const st of snapshot.structures) {
+      if (!st.alive || (!st.vulnerable && st.hp >= st.maxHp)) continue;
+      seenStruct.add(st.def.id);
+      let bar = this.structBars.get(st.def.id);
+      if (!bar) {
+        bar = this.createUnitBar(false);
+        bar.root.classList.add('sw-unit-bar--struct');
+        this.structBars.set(st.def.id, bar);
+        this.overlayRoot.append(bar.root);
+      }
+      const sy = (Math.abs(st.def.x) >= 92 ? 2.4 : 0) + st.def.height + 1.1;
+      const proj = renderer.projectToScreen(st.def.x, sy, st.def.z);
+      if (!proj.visible) {
+        bar.root.style.display = 'none';
+        continue;
+      }
+      bar.root.style.display = 'flex';
+      bar.root.style.transform = `translate(${proj.x.toFixed(1)}px, ${proj.y.toFixed(1)}px) translate(-50%, -100%)`;
+      bar.root.classList.toggle('sw-unit-bar--blue', st.def.team === 'blue');
+      bar.root.classList.toggle('sw-unit-bar--red', st.def.team === 'red');
+      bar.hpFill.style.width = `${Math.round((st.hp / Math.max(1, st.maxHp)) * 100)}%`;
+      bar.shieldFill.style.width = '0%';
+      bar.label.textContent = `${st.def.label} ${Math.round(st.hp)}`;
+      if (st.backdoorActive && st.vulnerable) {
+        bar.ccBadge.style.display = 'inline-block';
+        bar.ccBadge.textContent = '偷塔减伤';
+      } else {
+        bar.ccBadge.style.display = 'none';
+      }
+    }
+    for (const [id, bar] of this.structBars) {
+      if (!seenStruct.has(id)) {
+        bar.root.remove();
+        this.structBars.delete(id);
       }
     }
 

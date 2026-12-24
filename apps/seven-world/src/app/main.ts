@@ -7,6 +7,7 @@ import { compileMap } from '../sim/map-compiler';
 import { SIM_DT, SimWorld } from '../sim/sim-world';
 import { CombatHud } from '../ui/combat-hud';
 import { M0Hud } from '../ui/m0-hud';
+import { ShopHud } from '../ui/shop-hud';
 
 const ABILITY_KEY_MAP: Readonly<Record<string, AbilitySlot>> = {
   KeyQ: 'q',
@@ -27,7 +28,7 @@ async function bootstrap(): Promise<void> {
   const forceWebGL2 = params.get('backend') === 'webgl2';
 
   const compiledMap = compileMap(ARENA_V1_BLUEPRINT);
-  const world = new SimWorld(compiledMap, 'blue');
+  const world = new SimWorld(compiledMap, 'blue', 0x77012026, { matchLoop: true });
   const renderer = await ArenaRenderer.create(canvas, compiledMap, forceWebGL2);
 
   let showTowerRanges = true;
@@ -81,6 +82,19 @@ async function bootstrap(): Promise<void> {
     });
   };
 
+  const useActiveItemAtCursor = (activeIndex: number): void => {
+    const hit = renderer.pickGround(cursorClientX, cursorClientY);
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'useItem',
+      payload: {
+        activeIndex,
+        ...(hit ? { targetX: hit.x, targetZ: hit.z } : {}),
+      },
+    });
+  };
+
   const issueRightClickAt = (clientX: number, clientY: number, allowTargetUnit: boolean): void => {
     const snap = world.getSnapshot();
     if (allowTargetUnit) {
@@ -97,6 +111,26 @@ async function bootstrap(): Promise<void> {
     }
     const hit = renderer.pickGround(clientX, clientY);
     if (!hit) return;
+
+    if (allowTargetUnit) {
+      const enemyStruct = snap.structures.find(
+        (s) =>
+          s.alive &&
+          s.vulnerable &&
+          s.def.team !== snap.activeTeam &&
+          Math.hypot(hit.x - s.def.x, hit.z - s.def.z) <= s.def.radius + 1.1,
+      );
+      if (enemyStruct) {
+        world.enqueueCommand({
+          tick: world.tick,
+          actorId: 0,
+          kind: 'attackStructure',
+          payload: { structureId: enemyStruct.def.id },
+        });
+        return;
+      }
+    }
+
     const activeGate = snap.gates.find((g) => g.def.team === snap.activeTeam && g.available);
     if (
       activeGate &&
@@ -125,57 +159,27 @@ async function bootstrap(): Promise<void> {
     onToggleTowerRanges: setTowerRanges,
     onToggleFollow: setFollow,
     onSwitchTeam(team) {
-      world.enqueueCommand({
-        tick: world.tick,
-        actorId: 0,
-        kind: 'switchTeam',
-        payload: { team },
-      });
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'switchTeam', payload: { team } });
     },
     onTeleport(x, z) {
-      world.enqueueCommand({
-        tick: world.tick,
-        actorId: 0,
-        kind: 'teleport',
-        payload: { x, z },
-      });
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'teleport', payload: { x, z } });
       renderer.cameraController.focusOn({ x, y: compiledMap.getHeightAt(x, z), z });
     },
     onToggleStructure(id) {
-      world.enqueueCommand({
-        tick: world.tick,
-        actorId: 0,
-        kind: 'toggleStructure',
-        payload: { id },
-      });
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id } });
     },
     onUseGate() {
-      world.enqueueCommand({
-        tick: world.tick,
-        actorId: 0,
-        kind: 'useGate',
-        payload: {},
-      });
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'useGate', payload: {} });
     },
     onMinimapFocus(x, z) {
       setFollow(false);
       renderer.cameraController.focusOn({ x, y: compiledMap.getHeightAt(x, z), z });
     },
     onMinimapMove(x, z) {
-      world.enqueueCommand({
-        tick: world.tick,
-        actorId: 0,
-        kind: 'move',
-        payload: { x, z },
-      });
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'move', payload: { x, z } });
     },
   });
-  hud.syncControls(
-    renderer.getOverlayMode(),
-    renderer.getCameraPreset(),
-    showTowerRanges,
-    lockFollow,
-  );
+  hud.syncControls(renderer.getOverlayMode(), renderer.getCameraPreset(), showTowerRanges, lockFollow);
 
   const combatHud = new CombatHud(hudRoot, {
     onCastAbility: castAtCursor,
@@ -184,7 +188,22 @@ async function bootstrap(): Promise<void> {
     },
   });
 
-  // Start inside the blue base rear fountain & shop courtyard.
+  const shopHud = new ShopHud(hudRoot, {
+    onBuyItem(itemId) {
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'buyItem', payload: { itemId } });
+    },
+    onSellItem(slotIndex) {
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'sellItem', payload: { slotIndex } });
+    },
+    onUseActiveItem: useActiveItemAtCursor,
+    onRestartMatch() {
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'restartMatch', payload: {} });
+      const sp = ARENA_V1_BLUEPRINT.spawnZones.find((z) => z.team === 'blue');
+      const fx = (sp?.x ?? -137.0) + 5.0;
+      renderer.cameraController.focusOn({ x: fx, y: compiledMap.getHeightAt(fx, 0), z: 0 });
+    },
+  });
+
   const blueSpawn = ARENA_V1_BLUEPRINT.spawnZones.find((z) => z.team === 'blue');
   const startFocusX = (blueSpawn?.x ?? -137.0) + 5.0;
   renderer.cameraController.focusOn({
@@ -240,7 +259,9 @@ async function bootstrap(): Promise<void> {
   );
 
   window.addEventListener('keydown', (e) => {
-    if (e.repeat && (e.code === 'Space' || e.code === 'KeyT' || e.code.startsWith('Digit'))) return;
+    if (e.repeat && (e.code === 'Space' || e.code === 'KeyT' || e.code === 'KeyB' || e.code.startsWith('Digit'))) {
+      return;
+    }
     pressedKeys.add(e.code);
 
     const abilitySlot = ABILITY_KEY_MAP[e.code];
@@ -248,28 +269,23 @@ async function bootstrap(): Promise<void> {
       castAtCursor(abilitySlot);
       return;
     }
-
-    if (e.code === 'KeyA') {
+    if (e.code === 'KeyB') {
+      shopHud.toggleShop();
+    } else if (e.code === 'KeyC') {
+      useActiveItemAtCursor(0);
+    } else if (e.code === 'KeyF') {
+      useActiveItemAtCursor(1);
+    } else if (e.code === 'KeyA') {
       const hit = renderer.pickGround(cursorClientX, cursorClientY);
       if (hit) {
-        world.enqueueCommand({
-          tick: world.tick,
-          actorId: 0,
-          kind: 'attackMove',
-          payload: { x: hit.x, z: hit.z },
-        });
+        world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'attackMove', payload: { x: hit.x, z: hit.z } });
       }
     } else if (e.code === 'KeyS') {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'stop', payload: {} });
     } else if (e.code === 'KeyT') {
       setTowerRanges(!showTowerRanges);
     } else if (e.code === 'KeyG') {
-      world.enqueueCommand({
-        tick: world.tick,
-        actorId: 0,
-        kind: 'useGate',
-        payload: {},
-      });
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'useGate', payload: {} });
     } else if (e.code === 'KeyV') {
       setCameraPreset(renderer.getCameraPreset() === 'lol-45' ? 'flat-0' : 'lol-45');
     } else if (e.code === 'Space') {
@@ -287,9 +303,7 @@ async function bootstrap(): Promise<void> {
       setOverlay('none');
     }
   });
-  window.addEventListener('keyup', (e) => {
-    pressedKeys.delete(e.code);
-  });
+  window.addEventListener('keyup', (e) => pressedKeys.delete(e.code));
   window.addEventListener('resize', () => renderer.resize());
 
   let lastTime = performance.now();
@@ -307,37 +321,17 @@ async function bootstrap(): Promise<void> {
     }
     const alpha = Math.max(0, Math.min(1, accumulator / SIM_DT));
 
-    const moveX =
-      (pressedKeys.has('ArrowRight') ? 1 : 0) - (pressedKeys.has('ArrowLeft') ? 1 : 0);
-    const moveZ =
-      (pressedKeys.has('ArrowUp') ? 1 : 0) - (pressedKeys.has('ArrowDown') ? 1 : 0);
-    if ((moveX !== 0 || moveZ !== 0) && lockFollow) {
-      setFollow(false);
-    }
+    const moveX = (pressedKeys.has('ArrowRight') ? 1 : 0) - (pressedKeys.has('ArrowLeft') ? 1 : 0);
+    const moveZ = (pressedKeys.has('ArrowUp') ? 1 : 0) - (pressedKeys.has('ArrowDown') ? 1 : 0);
+    if ((moveX !== 0 || moveZ !== 0) && lockFollow) setFollow(false);
 
-    const stats = renderer.render(
-      snapshot,
-      alpha,
-      dt,
-      {
-        moveX,
-        moveZ,
-        panDeltaX,
-        panDeltaY,
-        zoomDelta,
-      },
-      lockFollow,
-    );
+    const stats = renderer.render(snapshot, alpha, dt, { moveX, moveZ, panDeltaX, panDeltaY, zoomDelta }, lockFollow);
     zoomDelta = 0;
     panDeltaX = 0;
     panDeltaY = 0;
-    hud.update(
-      snapshot,
-      stats,
-      renderer.cameraController.target.x,
-      renderer.cameraController.target.z,
-    );
+    hud.update(snapshot, stats, renderer.cameraController.target.x, renderer.cameraController.target.z);
     combatHud.update(snapshot, renderer, dt);
+    shopHud.update(snapshot);
 
     rafId = window.requestAnimationFrame(frame);
   };

@@ -1,0 +1,304 @@
+import type {
+  AbilityDef,
+  ModifierDef,
+  StatModifierEntry,
+  UnitArchetypeDef,
+} from './combat-defs';
+import { SLOW_BOLT_DEBUFF } from './combat-defs';
+import type { StructureKind } from './map-blueprint';
+
+/** Declarative M2 items (4-slot, max-2 active), minion archetypes, and structure combat stats. */
+
+export interface ItemDef {
+  readonly id: string;
+  readonly label: string;
+  readonly tier: 1 | 2;
+  readonly cost: number;
+  readonly description: string;
+  readonly stats: readonly StatModifierEntry[];
+  readonly bonusVsShieldMultiplier?: number | undefined;
+  readonly active?: AbilityDef | undefined;
+}
+
+export interface StructureCombatStats {
+  readonly maxHp: number;
+  readonly armor: number;
+  readonly attackDamage: number;
+  readonly attackCooldownSec: number;
+  readonly projectileSpeed: number;
+  readonly goldBounty: number;
+}
+
+export const MAX_INVENTORY_SLOTS = 4;
+export const MAX_ACTIVE_ITEM_SLOTS = 2;
+export const SELL_REFUND_RATIO = 0.7;
+
+export const TIDAL_BLESSING_BUFF: ModifierDef = {
+  id: 'buff_tidal_blessing',
+  label: '潮汐赐福',
+  polarity: 'buff',
+  dispelTier: 'undispellable',
+  stackRule: 'refresh',
+  maxStacks: 1,
+  durationSec: 18.0,
+  statMods: [
+    { stat: 'moveSpeed', op: 'mul', value: 0.22 },
+    { stat: 'attackDamage', op: 'add', value: 18 },
+  ],
+};
+
+export const M2_ITEMS: readonly ItemDef[] = [
+  // Tier 1 core components
+  {
+    id: 'item_longsword',
+    label: '长剑',
+    tier: 1,
+    cost: 350,
+    description: '+14 攻击力',
+    stats: [{ stat: 'attackDamage', op: 'add', value: 14 }],
+  },
+  {
+    id: 'item_cloth_armor',
+    label: '布甲',
+    tier: 1,
+    cost: 300,
+    description: '+18 护甲',
+    stats: [{ stat: 'armor', op: 'add', value: 18 }],
+  },
+  {
+    id: 'item_null_mantle',
+    label: '抗魔斗篷',
+    tier: 1,
+    cost: 300,
+    description: '+18 魔抗',
+    stats: [{ stat: 'magicResist', op: 'add', value: 18 }],
+  },
+  {
+    id: 'item_ruby_crystal',
+    label: '红水晶',
+    tier: 1,
+    cost: 400,
+    description: '+180 生命',
+    stats: [{ stat: 'maxHp', op: 'add', value: 180 }],
+  },
+
+  // Tier 2 tactical items (active items reuse AbilityDef primitives)
+  {
+    id: 'item_force_staff',
+    label: '推推杖',
+    tier: 2,
+    cost: 1100,
+    description: '+12 急速 +150 生命 · 主动：短距冲刺 (16s)',
+    stats: [
+      { stat: 'cooldownHaste', op: 'add', value: 12 },
+      { stat: 'maxHp', op: 'add', value: 150 },
+    ],
+    active: {
+      id: 'active_force_staff',
+      slot: 'r',
+      label: '推推杖',
+      castType: 'instant',
+      windupSec: 0,
+      cooldownSec: 16.0,
+      range: 6.5,
+      mechanicTags: ['dash'],
+      primitives: [{ kind: 'dash', maxDistance: 6.5, speed: 30, canCrossCliff: false }],
+    },
+  },
+  {
+    id: 'item_shieldbreaker',
+    label: '破盾重刃',
+    tier: 2,
+    cost: 1200,
+    description: '+32 攻击力 · 被动：对护盾造成 200% 伤害',
+    stats: [{ stat: 'attackDamage', op: 'add', value: 32 }],
+    bonusVsShieldMultiplier: 2.0,
+  },
+  {
+    id: 'item_purifier_locket',
+    label: '净世挂坠',
+    tier: 2,
+    cost: 1150,
+    description: '+20 魔抗 +200 生命 · 主动：强驱散+220护盾 (22s)',
+    stats: [
+      { stat: 'magicResist', op: 'add', value: 20 },
+      { stat: 'maxHp', op: 'add', value: 200 },
+    ],
+    active: {
+      id: 'active_purifier_locket',
+      slot: 'd',
+      label: '净世挂坠',
+      castType: 'instant',
+      windupSec: 0,
+      cooldownSec: 22.0,
+      range: 0,
+      mechanicTags: ['dispel:strong', 'shield'],
+      primitives: [
+        { kind: 'dispel', tier: 'strong' },
+        { kind: 'shield', id: 'shield_purifier_locket', amount: 220, durationSec: 3.5 },
+      ],
+    },
+  },
+  {
+    id: 'item_rift_gauntlet',
+    label: '裂隙护手',
+    tier: 2,
+    cost: 1250,
+    description: '+300 生命 +26 护甲 · 主动：范围震荡减速 (16s)',
+    stats: [
+      { stat: 'maxHp', op: 'add', value: 300 },
+      { stat: 'armor', op: 'add', value: 26 },
+    ],
+    active: {
+      id: 'active_rift_gauntlet',
+      slot: 'e',
+      label: '裂隙护手',
+      castType: 'instant',
+      windupSec: 0,
+      cooldownSec: 16.0,
+      range: 0,
+      mechanicTags: ['aoe', 'cc:slow'],
+      primitives: [
+        {
+          kind: 'delayed-aoe',
+          radius: 4.5,
+          delaySec: 0.15,
+          damage: 90,
+          damageType: 'magical',
+          onHitModifier: SLOW_BOLT_DEBUFF,
+        },
+      ],
+    },
+  },
+  {
+    id: 'item_stride_boots',
+    label: '疾行靴',
+    tier: 2,
+    cost: 750,
+    description: '+1.15 移速 +15 急速',
+    stats: [
+      { stat: 'moveSpeed', op: 'add', value: 1.15 },
+      { stat: 'cooldownHaste', op: 'add', value: 15 },
+    ],
+  },
+];
+
+export const ITEMS_BY_ID: ReadonlyMap<string, ItemDef> = new Map(
+  M2_ITEMS.map((item) => [item.id, item]),
+);
+
+export type MinionKind = 'melee' | 'ranged' | 'siege';
+
+export const MINION_ARCHETYPES: Readonly<Record<MinionKind, UnitArchetypeDef>> = {
+  melee: {
+    id: 'minion_melee',
+    label: '近战兵',
+    radius: 0.56,
+    attackWindupSec: 0.25,
+    attackBackswingSec: 0.25,
+    projectileSpeed: 0,
+    baseStats: {
+      maxHp: 340,
+      attackDamage: 20,
+      abilityPower: 0,
+      armor: 12,
+      magicResist: 8,
+      moveSpeed: 3.9,
+      attackSpeed: 0.85,
+      attackRange: 1.85,
+      cooldownHaste: 0,
+      tenacity: 0,
+    },
+  },
+  ranged: {
+    id: 'minion_ranged',
+    label: '远程兵',
+    radius: 0.5,
+    attackWindupSec: 0.28,
+    attackBackswingSec: 0.28,
+    projectileSpeed: 18,
+    baseStats: {
+      maxHp: 210,
+      attackDamage: 28,
+      abilityPower: 0,
+      armor: 6,
+      magicResist: 6,
+      moveSpeed: 3.9,
+      attackSpeed: 0.78,
+      attackRange: 6.2,
+      cooldownHaste: 0,
+      tenacity: 0,
+    },
+  },
+  siege: {
+    id: 'minion_siege',
+    label: '攻城车',
+    radius: 0.72,
+    attackWindupSec: 0.35,
+    attackBackswingSec: 0.35,
+    projectileSpeed: 20,
+    baseStats: {
+      maxHp: 620,
+      attackDamage: 48,
+      abilityPower: 0,
+      armor: 22,
+      magicResist: 14,
+      moveSpeed: 3.7,
+      attackSpeed: 0.65,
+      attackRange: 7.2,
+      cooldownHaste: 0,
+      tenacity: 0,
+    },
+  },
+};
+
+export const STRUCTURE_COMBAT_STATS: Readonly<Record<StructureKind, StructureCombatStats>> = {
+  outer: {
+    maxHp: 1800,
+    armor: 36,
+    attackDamage: 125,
+    attackCooldownSec: 1.25,
+    projectileSpeed: 24,
+    goldBounty: 250,
+  },
+  tier2: {
+    maxHp: 2100,
+    armor: 42,
+    attackDamage: 140,
+    attackCooldownSec: 1.25,
+    projectileSpeed: 24,
+    goldBounty: 250,
+  },
+  inner: {
+    maxHp: 2300,
+    armor: 46,
+    attackDamage: 155,
+    attackCooldownSec: 1.2,
+    projectileSpeed: 24,
+    goldBounty: 250,
+  },
+  crystal: {
+    maxHp: 1600,
+    armor: 24,
+    attackDamage: 0,
+    attackCooldownSec: 0,
+    projectileSpeed: 0,
+    goldBounty: 250,
+  },
+  base: {
+    maxHp: 2200,
+    armor: 44,
+    attackDamage: 150,
+    attackCooldownSec: 1.2,
+    projectileSpeed: 24,
+    goldBounty: 250,
+  },
+  nexus: {
+    maxHp: 2800,
+    armor: 30,
+    attackDamage: 0,
+    attackCooldownSec: 0,
+    projectileSpeed: 0,
+    goldBounty: 0,
+  },
+};

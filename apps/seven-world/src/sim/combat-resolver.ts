@@ -158,6 +158,34 @@ export type CombatEvent =
       readonly x: number;
       readonly y: number;
       readonly z: number;
+    }
+  | {
+      readonly kind: 'structureDestroyed';
+      readonly tick: number;
+      readonly structureId: string;
+      readonly team: 'blue' | 'red';
+      readonly isNexus: boolean;
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+    }
+  | {
+      readonly kind: 'runeCaptured';
+      readonly tick: number;
+      readonly team: 'blue' | 'red';
+      readonly anchorId: string;
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+    }
+  | {
+      readonly kind: 'levelUp';
+      readonly tick: number;
+      readonly unitId: number;
+      readonly level: number;
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
     };
 
 export const UPHILL_MISS_ELEVATION_DIFF = 0.85;

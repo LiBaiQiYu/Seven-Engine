@@ -82,7 +82,7 @@ export class M0Hud {
     leftGroup.className = 'sw-pill-group';
     const title = document.createElement('span');
     title.className = 'sw-title';
-    title.textContent = 'Seven World · M1 战斗内核';
+    title.textContent = 'Seven World · M2 单局闭环';
     this.backendEl = document.createElement('span');
     this.backendEl.className = 'sw-badge';
     this.backendEl.textContent = backendLabel;
@@ -233,7 +233,7 @@ export class M0Hud {
     const hint = document.createElement('div');
     hint.className = 'sw-bottom-hint';
     hint.innerHTML =
-      '<kbd>Q/W/E/R/D</kbd> 施法 · <kbd>右键</kbd> 移动/普攻/走A · <kbd>A</kbd> 攻击移动 · <kbd>G</kbd> 传送 · <kbd>V</kbd> 视角 · <kbd>Space</kbd> 跟随 · <kbd>1-5</kbd> 视图 · <kbd>T</kbd> 塔射程';
+      '<kbd>B</kbd> 商店 · <kbd>C/F</kbd> 主动装 · <kbd>Q/W/E/R/D</kbd> 施法 · <kbd>右键</kbd> 移动/攻塔/走A · <kbd>A</kbd> 攻击移动 · <kbd>G</kbd> 传送 · <kbd>1-5</kbd> 视图 · <kbd>T</kbd> 塔射程';
 
     this.minimap = new ArenaMinimap(compiledMap, {
       onFocus: (x, z) => this.callbacks.onMinimapFocus(x, z),

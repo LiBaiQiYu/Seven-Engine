@@ -10,10 +10,31 @@ import type {
 } from '../data/combat-defs';
 import type { TeamId } from '../data/game-mode';
 import type { CombatEvent, CombatUnitState } from './combat-resolver';
-import type { HeroTravelPhase, M0WorldSnapshot } from './m0-sandbox';
+import type { HeroTravelPhase, M0StructureState, M0WorldSnapshot } from './m0-sandbox';
+import type { TidalRuneSnapshot } from './objective-system';
 import type { ModifierContainer } from './stats-and-modifiers';
 
-/** Internal & snapshot contracts for Seven World M1 SimWorld (Layer 2: zero DOM / renderer deps). */
+/** Internal & snapshot contracts for Seven World M1/M2 SimWorld (Layer 2: zero DOM / renderer deps). */
+
+export type MatchState = 'playing' | 'blue-victory' | 'red-victory';
+
+export interface M2StructureState extends M0StructureState {
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly targetUnitId: number | null;
+  readonly backdoorActive: boolean;
+}
+
+export interface InventorySlotSnapshot {
+  readonly slotIndex: number;
+  readonly itemId: string;
+  readonly label: string;
+  readonly tier: 1 | 2;
+  readonly hasActive: boolean;
+  readonly activeKey: string | null;
+  readonly cooldownRemaining: number;
+  readonly cooldownTotal: number;
+}
 
 export interface AbilitySlotSnapshot {
   readonly slot: AbilitySlot;
@@ -82,6 +103,21 @@ export interface SimDelayedAoeSnapshot {
 
 export interface SimWorldSnapshot extends M0WorldSnapshot {
   readonly simTimeSec: number;
+  readonly matchLoop: boolean;
+  readonly matchState: MatchState;
+  readonly overloadActive: boolean;
+  readonly gold: number;
+  readonly level: number;
+  readonly xp: number;
+  readonly xpToNext: number;
+  readonly airdropRemainingSec: number;
+  readonly canShopNow: boolean;
+  readonly inventory: readonly InventorySlotSnapshot[];
+  readonly structures: readonly M2StructureState[];
+  readonly tidalRune: TidalRuneSnapshot;
+  readonly waveCount: number;
+  readonly nextWaveSec: number;
+  readonly minionsEnabled: boolean;
   readonly units: readonly SimUnitSnapshot[];
   readonly projectiles: readonly SimProjectileSnapshot[];
   readonly delayedAoes: readonly SimDelayedAoeSnapshot[];
@@ -124,6 +160,7 @@ export interface SimUnit extends CombatUnitState {
   team: TeamId;
   readonly isPlayer: boolean;
   readonly isDummy: boolean;
+  readonly isMinion: boolean;
   readonly anchorX: number;
   readonly anchorZ: number;
   readonly autoShieldAmount: number;
@@ -141,6 +178,7 @@ export interface SimUnit extends CombatUnitState {
   targetX: number | null;
   targetZ: number | null;
   attackTargetId: number | null;
+  attackStructureId: string | null;
   attackMoveTarget: { x: number; z: number } | null;
   attackPhase: 'idle' | 'windup' | 'backswing';
   attackTimer: number;

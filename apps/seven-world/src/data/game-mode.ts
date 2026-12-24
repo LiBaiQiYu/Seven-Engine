@@ -63,8 +63,14 @@ export type M0CommandKind =
 export type SimCommandKind =
   | M0CommandKind
   | 'attackUnit'
+  | 'attackStructure'
   | 'attackMove'
   | 'castAbility'
+  | 'buyItem'
+  | 'sellItem'
+  | 'useItem'
+  | 'restartMatch'
+  | 'toggleWaveMode'
   | 'resetDummies';
 
 export type SimCommandPayloadValue = number | string | boolean;

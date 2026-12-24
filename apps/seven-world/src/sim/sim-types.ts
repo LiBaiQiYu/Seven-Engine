@@ -3,13 +3,16 @@ import type {
   AbilityDef,
   AbilitySlot,
   DamageType,
+  HeroRole,
   ModifierDef,
   StatBlock,
   StatusFlag,
   UnitArchetypeDef,
 } from '../data/combat-defs';
+import type { AugmentDef, AugmentTier } from '../data/augments-defs';
 import type { TeamId } from '../data/game-mode';
 import type { CombatEvent, CombatUnitState } from './combat-resolver';
+import type { EconomySystem } from './economy-system';
 import type { HeroTravelPhase, M0StructureState, M0WorldSnapshot } from './m0-sandbox';
 import type { TidalRuneSnapshot } from './objective-system';
 import type { ModifierContainer } from './stats-and-modifiers';
@@ -52,7 +55,14 @@ export interface SimUnitSnapshot {
   readonly label: string;
   readonly team: TeamId;
   readonly isPlayer: boolean;
+  readonly isHero: boolean;
+  readonly isAi: boolean;
   readonly isDummy: boolean;
+  readonly heroId: string | null;
+  readonly role: HeroRole | null;
+  readonly tintHex: number;
+  readonly augmentIds: readonly string[];
+  readonly level: number;
   readonly alive: boolean;
   readonly x: number;
   readonly y: number;
@@ -70,6 +80,8 @@ export interface SimUnitSnapshot {
   readonly attackPhase: 'idle' | 'windup' | 'backswing';
   readonly debuffFlags: readonly StatusFlag[];
   readonly stunned: boolean;
+  readonly visibleToActiveTeam: boolean;
+  readonly stats: StatBlock;
   readonly respawnRemaining: number;
 }
 
@@ -85,6 +97,7 @@ export interface SimProjectileSnapshot {
   readonly prevZ: number;
   readonly radius: number;
   readonly heightLayer: 'ground' | 'air';
+  readonly damageType: DamageType;
   readonly isAutoAttack: boolean;
 }
 
@@ -101,15 +114,44 @@ export interface SimDelayedAoeSnapshot {
   readonly delaySec: number;
 }
 
+export interface SimZoneSnapshot {
+  readonly id: number;
+  readonly sourceId: number;
+  readonly team: TeamId;
+  readonly abilityId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly radius: number;
+  readonly remainingSec: number;
+  readonly durationSec: number;
+  readonly isHealZone: boolean;
+}
+
+export interface HeroDraftSnapshot {
+  readonly options: readonly string[];
+  readonly rerollsRemaining: number;
+  readonly selectedHeroId: string;
+}
+
+export interface AugmentDraftSnapshot {
+  readonly tier: AugmentTier;
+  readonly options: readonly AugmentDef[];
+  readonly matchedIds: readonly string[];
+  readonly rerollsRemaining: number;
+}
+
 export interface SimWorldSnapshot extends M0WorldSnapshot {
   readonly simTimeSec: number;
   readonly matchLoop: boolean;
   readonly matchState: MatchState;
+  readonly teamSize: number;
   readonly overloadActive: boolean;
   readonly gold: number;
   readonly level: number;
   readonly xp: number;
   readonly xpToNext: number;
+  readonly playerStats: StatBlock;
   readonly airdropRemainingSec: number;
   readonly canShopNow: boolean;
   readonly inventory: readonly InventorySlotSnapshot[];
@@ -121,7 +163,14 @@ export interface SimWorldSnapshot extends M0WorldSnapshot {
   readonly units: readonly SimUnitSnapshot[];
   readonly projectiles: readonly SimProjectileSnapshot[];
   readonly delayedAoes: readonly SimDelayedAoeSnapshot[];
+  readonly zones: readonly SimZoneSnapshot[];
   readonly abilities: readonly AbilitySlotSnapshot[];
+  readonly heroDraft: HeroDraftSnapshot;
+  readonly augmentDraft: AugmentDraftSnapshot | null;
+  readonly playerAugments: readonly string[];
+  readonly playerAttackTargetId: number | null;
+  readonly playerAttackStructureId: string | null;
+  readonly allHeroAugments: Readonly<Record<number, readonly string[]>>;
   readonly combatEvents: readonly CombatEvent[];
 }
 
@@ -156,9 +205,12 @@ export interface ActiveCastState {
 
 export interface SimUnit extends CombatUnitState {
   readonly id: number;
-  readonly archetype: UnitArchetypeDef;
+  archetype: UnitArchetypeDef;
   team: TeamId;
   readonly isPlayer: boolean;
+  readonly isHero: boolean;
+  readonly isAi: boolean;
+  heroId: string | null;
   readonly isDummy: boolean;
   readonly isMinion: boolean;
   readonly anchorX: number;
@@ -170,9 +222,12 @@ export interface SimUnit extends CombatUnitState {
   prevZ: number;
   yaw: number;
   prevYaw: number;
-  readonly radius: number;
+  radius: number;
   stats: StatBlock;
   readonly modifiers: ModifierContainer;
+  readonly abilities: Map<AbilitySlot, AbilityDef>;
+  readonly abilityCooldowns: Map<AbilitySlot, number>;
+  readonly economy: EconomySystem | null;
   waypoints: NavPoint2D[];
   waypointIndex: number;
   targetX: number | null;
@@ -230,4 +285,23 @@ export interface SimDelayedAoe {
   readonly damage: number;
   readonly damageType: DamageType;
   readonly onHitModifier?: ModifierDef | undefined;
+}
+
+export interface SimZone {
+  readonly id: number;
+  readonly sourceId: number;
+  readonly team: TeamId;
+  readonly abilityId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly radius: number;
+  readonly durationSec: number;
+  remainingSec: number;
+  readonly tickIntervalSec: number;
+  tickTimer: number;
+  readonly damagePerTick: number;
+  readonly damageType: DamageType;
+  readonly onTickModifier?: ModifierDef | undefined;
+  readonly healPerTick: number;
 }

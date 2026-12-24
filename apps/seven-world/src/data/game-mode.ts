@@ -53,12 +53,7 @@ export const ARAM_5V5_MODE: GameModeConfig = {
 };
 
 export type M0CommandKind =
-  | 'move'
-  | 'stop'
-  | 'toggleStructure'
-  | 'switchTeam'
-  | 'teleport'
-  | 'useGate';
+  'move' | 'stop' | 'toggleStructure' | 'switchTeam' | 'teleport' | 'useGate';
 
 export type SimCommandKind =
   | M0CommandKind
@@ -71,7 +66,12 @@ export type SimCommandKind =
   | 'useItem'
   | 'restartMatch'
   | 'toggleWaveMode'
-  | 'resetDummies';
+  | 'resetDummies'
+  | 'pickHero'
+  | 'rerollHero'
+  | 'pickAugment'
+  | 'rerollAugment'
+  | 'setTeamSize';
 
 export type SimCommandPayloadValue = number | string | boolean;
 

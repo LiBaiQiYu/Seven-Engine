@@ -67,15 +67,26 @@ export interface ModifierDef {
 export type MechanicTag =
   | 'projectile'
   | 'aoe'
+  | 'zone'
   | 'dash'
+  | 'blink'
   | 'knockback'
+  | 'pull'
   | 'cc:slow'
+  | 'cc:root'
+  | 'cc:silence'
+  | 'cc:disarm'
   | 'cc:stun'
   | 'shield'
   | 'heal'
   | 'dispel:basic'
   | 'dispel:strong'
+  | 'reveal'
+  | 'dot'
   | 'wall-slam';
+
+export type HeroRole =
+  'vanguard' | 'bruiser' | 'controller' | 'marksman' | 'assassin' | 'enchanter';
 
 export type AbilitySlot = 'q' | 'w' | 'e' | 'r' | 'd';
 
@@ -133,6 +144,48 @@ export type AbilityPrimitiveDef =
   | {
       readonly kind: 'apply-self-modifier';
       readonly modifier: ModifierDef;
+    }
+  | {
+      readonly kind: 'zone';
+      readonly radius: number;
+      readonly durationSec: number;
+      readonly tickIntervalSec: number;
+      readonly damagePerTick: number;
+      readonly damageType: DamageType;
+      readonly onTickModifier?: ModifierDef;
+      readonly healPerTick?: number;
+    }
+  | {
+      readonly kind: 'pull';
+      readonly range: number;
+      readonly width: number;
+      readonly pullDistance: number;
+      readonly pullSpeed: number;
+      readonly damage: number;
+      readonly damageType: DamageType;
+      readonly onHitModifier?: ModifierDef;
+    }
+  | {
+      readonly kind: 'blink';
+      readonly maxDistance: number;
+      readonly canCrossCliff: boolean;
+    }
+  | {
+      readonly kind: 'reveal';
+      readonly radius: number;
+      readonly durationSec: number;
+    }
+  | {
+      readonly kind: 'ally-shield';
+      readonly range: number;
+      readonly id: string;
+      readonly amount: number;
+      readonly durationSec: number;
+    }
+  | {
+      readonly kind: 'ally-heal';
+      readonly range: number;
+      readonly amount: number;
     };
 
 export interface AbilityDef {
@@ -155,6 +208,11 @@ export interface UnitArchetypeDef {
   readonly attackWindupSec: number;
   readonly attackBackswingSec: number;
   readonly projectileSpeed: number;
+  readonly role?: HeroRole;
+  readonly tintHex?: number;
+  readonly scale?: { readonly x: number; readonly y: number };
+  readonly mechanicTags?: readonly MechanicTag[];
+  readonly abilities?: readonly AbilityDef[];
 }
 
 export const SLOW_BOLT_DEBUFF: ModifierDef = {

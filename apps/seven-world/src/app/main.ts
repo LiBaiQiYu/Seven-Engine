@@ -6,8 +6,11 @@ import { ArenaRenderer, type CameraViewPreset } from '../render/arena-renderer';
 import { compileMap } from '../sim/map-compiler';
 import { SIM_DT, SimWorld } from '../sim/sim-world';
 import { CombatHud } from '../ui/combat-hud';
+import { DotaHud } from '../ui/dota-hud';
+import { DraftHud } from '../ui/draft-hud';
 import { M0Hud } from '../ui/m0-hud';
 import { ShopHud } from '../ui/shop-hud';
+import { SoundFxEngine } from './sound-fx';
 
 const ABILITY_KEY_MAP: Readonly<Record<string, AbilitySlot>> = {
   KeyQ: 'q',
@@ -28,7 +31,11 @@ async function bootstrap(): Promise<void> {
   const forceWebGL2 = params.get('backend') === 'webgl2';
 
   const compiledMap = compileMap(ARENA_V1_BLUEPRINT);
-  const world = new SimWorld(compiledMap, 'blue', 0x77012026, { matchLoop: true });
+  const world = new SimWorld(compiledMap, 'blue', 0x77012026, {
+    matchLoop: true,
+    aiHeroes: true,
+    enableAugments: true,
+  });
   const renderer = await ArenaRenderer.create(canvas, compiledMap, forceWebGL2);
 
   let showTowerRanges = true;
@@ -43,7 +50,60 @@ async function bootstrap(): Promise<void> {
   let cursorClientX = window.innerWidth * 0.5;
   let cursorClientY = window.innerHeight * 0.5;
   let lastMoveIssuedAt = 0;
+  let lastAlpha = 1;
+  let attackTargetMode = false;
   const pressedKeys = new Set<string>();
+
+  const setAttackMode = (active: boolean): void => {
+    attackTargetMode = active;
+    renderer.setAttackTargetMode(active);
+  };
+
+  const issueSmartAttackAt = (clientX: number, clientY: number): void => {
+    const snap = world.getSnapshot();
+    const picked = renderer.pickUnitAt(clientX, clientY, snap.units, 1, {
+      teamFilter: 'enemy',
+      activeTeam: snap.activeTeam,
+      alpha: lastAlpha,
+    });
+    if (picked) {
+      world.enqueueCommand({
+        tick: world.tick,
+        actorId: 0,
+        kind: 'attackUnit',
+        payload: { targetId: picked.id },
+      });
+      renderer.spawnOrderPing(picked.x, picked.z, 'attack');
+      return;
+    }
+    const pickedStructId = renderer.pickStructureAt(
+      clientX,
+      clientY,
+      snap.structures,
+      snap.activeTeam,
+    );
+    if (pickedStructId) {
+      const st = snap.structures.find((s) => s.def.id === pickedStructId);
+      world.enqueueCommand({
+        tick: world.tick,
+        actorId: 0,
+        kind: 'attackStructure',
+        payload: { structureId: pickedStructId },
+      });
+      if (st) renderer.spawnOrderPing(st.def.x, st.def.z, 'attack');
+      return;
+    }
+    const hit = renderer.pickGround(clientX, clientY);
+    if (hit) {
+      world.enqueueCommand({
+        tick: world.tick,
+        actorId: 0,
+        kind: 'attackMove',
+        payload: { x: hit.x, z: hit.z },
+      });
+      renderer.spawnOrderPing(hit.x, hit.z, 'attack');
+    }
+  };
 
   const setOverlay = (mode: DebugOverlayMode): void => {
     renderer.setOverlayMode(mode);
@@ -58,18 +118,32 @@ async function bootstrap(): Promise<void> {
   const setTowerRanges = (show: boolean): void => {
     showTowerRanges = show;
     renderer.setShowTowerRanges(show);
-    hud.syncControls(renderer.getOverlayMode(), renderer.getCameraPreset(), showTowerRanges, lockFollow);
+    hud.syncControls(
+      renderer.getOverlayMode(),
+      renderer.getCameraPreset(),
+      showTowerRanges,
+      lockFollow,
+    );
   };
 
   const setFollow = (lock: boolean): void => {
     lockFollow = lock;
-    hud.syncControls(renderer.getOverlayMode(), renderer.getCameraPreset(), showTowerRanges, lockFollow);
+    hud.syncControls(
+      renderer.getOverlayMode(),
+      renderer.getCameraPreset(),
+      showTowerRanges,
+      lockFollow,
+    );
   };
 
   const castAtCursor = (slot: AbilitySlot): void => {
     const snap = world.getSnapshot();
     const hit = renderer.pickGround(cursorClientX, cursorClientY);
-    const enemy = renderer.pickUnitAt(cursorClientX, cursorClientY, snap.units, 1);
+    const enemy = renderer.pickUnitAt(cursorClientX, cursorClientY, snap.units, 1, {
+      teamFilter: 'enemy',
+      activeTeam: snap.activeTeam,
+      alpha: lastAlpha,
+    });
     world.enqueueCommand({
       tick: world.tick,
       actorId: 0,
@@ -96,40 +170,44 @@ async function bootstrap(): Promise<void> {
   };
 
   const issueRightClickAt = (clientX: number, clientY: number, allowTargetUnit: boolean): void => {
+    if (attackTargetMode) setAttackMode(false);
     const snap = world.getSnapshot();
     if (allowTargetUnit) {
-      const picked = renderer.pickUnitAt(clientX, clientY, snap.units, 1);
-      if (picked && picked.team !== snap.activeTeam) {
+      const picked = renderer.pickUnitAt(clientX, clientY, snap.units, 1, {
+        teamFilter: 'enemy',
+        activeTeam: snap.activeTeam,
+        alpha: lastAlpha,
+      });
+      if (picked) {
         world.enqueueCommand({
           tick: world.tick,
           actorId: 0,
           kind: 'attackUnit',
           payload: { targetId: picked.id },
         });
+        renderer.spawnOrderPing(picked.x, picked.z, 'attack');
+        return;
+      }
+      const pickedStructId = renderer.pickStructureAt(
+        clientX,
+        clientY,
+        snap.structures,
+        snap.activeTeam,
+      );
+      if (pickedStructId) {
+        const st = snap.structures.find((s) => s.def.id === pickedStructId);
+        world.enqueueCommand({
+          tick: world.tick,
+          actorId: 0,
+          kind: 'attackStructure',
+          payload: { structureId: pickedStructId },
+        });
+        if (st) renderer.spawnOrderPing(st.def.x, st.def.z, 'attack');
         return;
       }
     }
     const hit = renderer.pickGround(clientX, clientY);
     if (!hit) return;
-
-    if (allowTargetUnit) {
-      const enemyStruct = snap.structures.find(
-        (s) =>
-          s.alive &&
-          s.vulnerable &&
-          s.def.team !== snap.activeTeam &&
-          Math.hypot(hit.x - s.def.x, hit.z - s.def.z) <= s.def.radius + 1.1,
-      );
-      if (enemyStruct) {
-        world.enqueueCommand({
-          tick: world.tick,
-          actorId: 0,
-          kind: 'attackStructure',
-          payload: { structureId: enemyStruct.def.id },
-        });
-        return;
-      }
-    }
 
     const activeGate = snap.gates.find((g) => g.def.team === snap.activeTeam && g.available);
     if (
@@ -151,6 +229,7 @@ async function bootstrap(): Promise<void> {
       kind: 'move',
       payload: { x: hit.x, z: hit.z },
     });
+    if (allowTargetUnit) renderer.spawnOrderPing(hit.x, hit.z, 'move');
   };
 
   const hud = new M0Hud(hudRoot, renderer.backendLabel, compiledMap, {
@@ -166,7 +245,12 @@ async function bootstrap(): Promise<void> {
       renderer.cameraController.focusOn({ x, y: compiledMap.getHeightAt(x, z), z });
     },
     onToggleStructure(id) {
-      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id } });
+      world.enqueueCommand({
+        tick: world.tick,
+        actorId: 0,
+        kind: 'toggleStructure',
+        payload: { id },
+      });
     },
     onUseGate() {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'useGate', payload: {} });
@@ -179,28 +263,76 @@ async function bootstrap(): Promise<void> {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'move', payload: { x, z } });
     },
   });
-  hud.syncControls(renderer.getOverlayMode(), renderer.getCameraPreset(), showTowerRanges, lockFollow);
+  hud.syncControls(
+    renderer.getOverlayMode(),
+    renderer.getCameraPreset(),
+    showTowerRanges,
+    lockFollow,
+  );
 
-  const combatHud = new CombatHud(hudRoot, {
-    onCastAbility: castAtCursor,
-    onResetDummies() {
-      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'resetDummies', payload: {} });
-    },
-  });
+  const combatHud = new CombatHud(hudRoot);
 
   const shopHud = new ShopHud(hudRoot, {
     onBuyItem(itemId) {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'buyItem', payload: { itemId } });
     },
-    onSellItem(slotIndex) {
-      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'sellItem', payload: { slotIndex } });
-    },
-    onUseActiveItem: useActiveItemAtCursor,
     onRestartMatch() {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'restartMatch', payload: {} });
       const sp = ARENA_V1_BLUEPRINT.spawnZones.find((z) => z.team === 'blue');
       const fx = (sp?.x ?? -137.0) + 5.0;
       renderer.cameraController.focusOn({ x: fx, y: compiledMap.getHeightAt(fx, 0), z: 0 });
+    },
+  });
+
+  const dotaHud = new DotaHud(hudRoot, {
+    onCastAbility: castAtCursor,
+    onResetDummies() {
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'resetDummies', payload: {} });
+    },
+    onUseActiveItem: useActiveItemAtCursor,
+    onSellItem(slotIndex) {
+      world.enqueueCommand({
+        tick: world.tick,
+        actorId: 0,
+        kind: 'sellItem',
+        payload: { slotIndex },
+      });
+    },
+    onToggleShop() {
+      shopHud.toggleShop();
+    },
+    onToggleMute() {
+      soundFx.unlock();
+      return soundFx.toggleMute();
+    },
+  });
+  const soundFx = new SoundFxEngine();
+
+  const draftHud = new DraftHud(hudRoot, {
+    onPickHero(heroId) {
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'pickHero', payload: { heroId } });
+    },
+    onRerollHero() {
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'rerollHero', payload: {} });
+    },
+    onPickAugment(augmentId) {
+      world.enqueueCommand({
+        tick: world.tick,
+        actorId: 0,
+        kind: 'pickAugment',
+        payload: { augmentId },
+      });
+    },
+    onRerollAugment() {
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'rerollAugment', payload: {} });
+    },
+    onSetTeamSize(teamSize) {
+      world.enqueueCommand({
+        tick: world.tick,
+        actorId: 0,
+        kind: 'setTeamSize',
+        payload: { teamSize },
+      });
     },
   });
 
@@ -212,32 +344,58 @@ async function bootstrap(): Promise<void> {
     z: 0,
   });
 
+  const resetPointerDragState = (): void => {
+    middleDragging = false;
+    rightDragging = false;
+    pressedKeys.clear();
+  };
+
   const activeCanvas = renderer.canvas;
   activeCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  activeCanvas.addEventListener('pointerdown', (e) => {
+  activeCanvas.addEventListener('auxclick', (e) => {
+    if (e.button === 1) e.preventDefault();
+  });
+  activeCanvas.addEventListener('mousedown', (e) => {
+    soundFx.unlock();
     cursorClientX = e.clientX;
     cursorClientY = e.clientY;
-    if (e.button === 2) {
-      rightDragging = true;
-      issueRightClickAt(e.clientX, e.clientY, true);
-      lastMoveIssuedAt = performance.now();
+    if (e.button === 0 && attackTargetMode) {
+      e.preventDefault();
+      issueSmartAttackAt(e.clientX, e.clientY);
+      setAttackMode(false);
+    } else if (e.button === 0) {
+      const snap = world.getSnapshot();
+      const picked = renderer.pickUnitAt(e.clientX, e.clientY, snap.units, 1, {
+        teamFilter: 'any',
+        activeTeam: snap.activeTeam,
+        alpha: lastAlpha,
+      });
+      dotaHud.setInspectedUnit(picked?.id ?? null);
     } else if (e.button === 1) {
       e.preventDefault();
       middleDragging = true;
       lastPointerX = e.clientX;
       lastPointerY = e.clientY;
       setFollow(false);
+    } else if (e.button === 2) {
+      e.preventDefault();
+      rightDragging = true;
+      issueRightClickAt(e.clientX, e.clientY, true);
+      lastMoveIssuedAt = performance.now();
     }
   });
-  window.addEventListener('pointermove', (e) => {
+  window.addEventListener('mousemove', (e) => {
     cursorClientX = e.clientX;
     cursorClientY = e.clientY;
+    if (middleDragging && (e.buttons & 4) === 0) middleDragging = false;
+    if (rightDragging && (e.buttons & 2) === 0) rightDragging = false;
     if (middleDragging) {
       panDeltaX += e.clientX - lastPointerX;
       panDeltaY -= e.clientY - lastPointerY;
       lastPointerX = e.clientX;
       lastPointerY = e.clientY;
-    } else if (rightDragging) {
+    }
+    if (rightDragging && !middleDragging) {
       const now = performance.now();
       if (now - lastMoveIssuedAt >= 90) {
         issueRightClickAt(e.clientX, e.clientY, false);
@@ -245,9 +403,13 @@ async function bootstrap(): Promise<void> {
       }
     }
   });
-  window.addEventListener('pointerup', (e) => {
-    if (e.button === 2) rightDragging = false;
-    if (e.button === 1) middleDragging = false;
+  window.addEventListener('mouseup', (e) => {
+    if (e.button === 1 || (e.buttons & 4) === 0) middleDragging = false;
+    if (e.button === 2 || (e.buttons & 2) === 0) rightDragging = false;
+  });
+  window.addEventListener('blur', resetPointerDragState);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) resetPointerDragState();
   });
   activeCanvas.addEventListener(
     'wheel',
@@ -259,7 +421,11 @@ async function bootstrap(): Promise<void> {
   );
 
   window.addEventListener('keydown', (e) => {
-    if (e.repeat && (e.code === 'Space' || e.code === 'KeyT' || e.code === 'KeyB' || e.code.startsWith('Digit'))) {
+    soundFx.unlock();
+    if (
+      e.repeat &&
+      (e.code === 'Space' || e.code === 'KeyT' || e.code === 'KeyB' || e.code.startsWith('Digit'))
+    ) {
       return;
     }
     pressedKeys.add(e.code);
@@ -276,10 +442,14 @@ async function bootstrap(): Promise<void> {
     } else if (e.code === 'KeyF') {
       useActiveItemAtCursor(1);
     } else if (e.code === 'KeyA') {
-      const hit = renderer.pickGround(cursorClientX, cursorClientY);
-      if (hit) {
-        world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'attackMove', payload: { x: hit.x, z: hit.z } });
+      if (attackTargetMode) {
+        issueSmartAttackAt(cursorClientX, cursorClientY);
+        setAttackMode(false);
+      } else {
+        setAttackMode(true);
       }
+    } else if (e.code === 'Escape') {
+      if (attackTargetMode) setAttackMode(false);
     } else if (e.code === 'KeyS') {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'stop', payload: {} });
     } else if (e.code === 'KeyT') {
@@ -320,18 +490,52 @@ async function bootstrap(): Promise<void> {
       accumulator -= SIM_DT;
     }
     const alpha = Math.max(0, Math.min(1, accumulator / SIM_DT));
+    lastAlpha = alpha;
+
+    const hoveredEnemy = renderer.pickUnitAt(cursorClientX, cursorClientY, snapshot.units, 1, {
+      teamFilter: 'enemy',
+      activeTeam: snapshot.activeTeam,
+      alpha,
+    });
+    const hoveredStructId = hoveredEnemy
+      ? null
+      : renderer.pickStructureAt(
+          cursorClientX,
+          cursorClientY,
+          snapshot.structures,
+          snapshot.activeTeam,
+        );
+    renderer.setHoveredTarget(hoveredEnemy?.id ?? null, hoveredStructId);
+    activeCanvas.classList.toggle(
+      'sw-cursor--attack',
+      attackTargetMode || hoveredEnemy !== null || hoveredStructId !== null,
+    );
 
     const moveX = (pressedKeys.has('ArrowRight') ? 1 : 0) - (pressedKeys.has('ArrowLeft') ? 1 : 0);
     const moveZ = (pressedKeys.has('ArrowUp') ? 1 : 0) - (pressedKeys.has('ArrowDown') ? 1 : 0);
     if ((moveX !== 0 || moveZ !== 0) && lockFollow) setFollow(false);
 
-    const stats = renderer.render(snapshot, alpha, dt, { moveX, moveZ, panDeltaX, panDeltaY, zoomDelta }, lockFollow);
+    const stats = renderer.render(
+      snapshot,
+      alpha,
+      dt,
+      { moveX, moveZ, panDeltaX, panDeltaY, zoomDelta },
+      lockFollow,
+    );
     zoomDelta = 0;
     panDeltaX = 0;
     panDeltaY = 0;
-    hud.update(snapshot, stats, renderer.cameraController.target.x, renderer.cameraController.target.z);
-    combatHud.update(snapshot, renderer, dt);
+    hud.update(
+      snapshot,
+      stats,
+      renderer.cameraController.target.x,
+      renderer.cameraController.target.z,
+    );
+    combatHud.update(snapshot, renderer, dt, alpha);
+    dotaHud.update(snapshot, dt);
     shopHud.update(snapshot);
+    draftHud.update(snapshot);
+    soundFx.processEvents(snapshot);
 
     rafId = window.requestAnimationFrame(frame);
   };

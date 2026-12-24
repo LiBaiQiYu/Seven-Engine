@@ -92,7 +92,7 @@ export class ObjectiveSystem {
     let redHero = false;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
-      if (!u || !u.alive || !u.isPlayer) continue;
+      if (!u || !u.alive || !u.isHero) continue;
       if (Math.hypot(u.x - anchor.x, u.z - anchor.z) <= anchor.radius) {
         if (u.team === 'blue') blueHero = true;
         else redHero = true;

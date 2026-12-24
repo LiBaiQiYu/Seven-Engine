@@ -82,7 +82,7 @@ export class M0Hud {
     leftGroup.className = 'sw-pill-group';
     const title = document.createElement('span');
     title.className = 'sw-title';
-    title.textContent = 'Seven World · M2 单局闭环';
+    title.textContent = 'Seven World · M3';
     this.backendEl = document.createElement('span');
     this.backendEl.className = 'sw-badge';
     this.backendEl.textContent = backendLabel;
@@ -191,7 +191,11 @@ export class M0Hud {
     redBtn.textContent = '切换红方视野';
     redBtn.addEventListener('click', () => this.callbacks.onSwitchTeam('red'));
     teamRow.append(blueBtn, redBtn);
-    swSec.append(this.rangeCheck.parentElement as HTMLElement, this.followCheck.parentElement as HTMLElement, teamRow);
+    swSec.append(
+      this.rangeCheck.parentElement as HTMLElement,
+      this.followCheck.parentElement as HTMLElement,
+      teamRow,
+    );
 
     const gateRow = this.makeSection('快速出门传送门 (G)');
     this.gateBtn = document.createElement('button');

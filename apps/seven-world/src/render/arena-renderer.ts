@@ -1,9 +1,9 @@
-import { PerspectiveCamera, TopDownCameraController, type CameraControllerInput } from '@ure/camera';
 import {
-  QUALITY_PRESETS,
-  type ViewportMetrics,
-  computeViewportMetrics,
-} from '@ure/core';
+  PerspectiveCamera,
+  TopDownCameraController,
+  type CameraControllerInput,
+} from '@ure/camera';
+import { QUALITY_PRESETS, type ViewportMetrics, computeViewportMetrics } from '@ure/core';
 import { Color, Matrix4, Quaternion, Ray, Vector3 } from '@ure/math';
 import {
   ForwardRenderer,
@@ -139,6 +139,20 @@ export class ArenaRenderer {
   private viewport: ViewportMetrics;
   private cameraPreset: CameraViewPreset = 'lol-45';
   private showTowerRanges = true;
+  private hoveredUnitId: number | null = null;
+  private hoveredStructureId: string | null = null;
+  private attackTargetMode = false;
+  private readonly orderPingMesh: MeshHandle;
+  private readonly orderPingMoveMat: Material;
+  private readonly orderPingAttackMat: Material;
+  private readonly attackRangeMat: Material;
+  private readonly orderPingModel = new Matrix4();
+  private readonly attackRangeModel = new Matrix4();
+  private orderPingActive = false;
+  private orderPingX = 0;
+  private orderPingZ = 0;
+  private orderPingKind: 'move' | 'attack' = 'move';
+  private orderPingElapsed = 0;
   private fpsAccum = 0;
   private fpsFrames = 0;
   private fpsValue = 0;
@@ -422,7 +436,9 @@ export class ArenaRenderer {
       const mesh = this.renderer.uploadMesh(buildStructureBodyMesh(s.kind, s.radius, s.height));
       const rangeMesh =
         s.attackRange > 0
-          ? this.renderer.uploadMesh(buildRingMesh(`sw.range.${s.id}`, s.attackRange - 0.16, s.attackRange, 64))
+          ? this.renderer.uploadMesh(
+              buildRingMesh(`sw.range.${s.id}`, s.attackRange - 0.16, s.attackRange, 64),
+            )
           : null;
       const ringBaseMesh = this.renderer.uploadMesh(
         buildRingMesh(`sw.base.${s.id}`, s.radius + 0.18, s.radius + 0.52, 32),
@@ -440,7 +456,9 @@ export class ArenaRenderer {
 
     this.runeRingMesh = this.renderer.uploadMesh(buildRingMesh('sw.rune.ring', 3.7, 4.0, 48));
     for (const a of map.blueprint.objectiveAnchors) {
-      this.runeModels.push(new Matrix4().makeTranslation(a.x, map.getHeightAt(a.x, a.z) + 0.08, a.z));
+      this.runeModels.push(
+        new Matrix4().makeTranslation(a.x, map.getHeightAt(a.x, a.z) + 0.08, a.z),
+      );
     }
     this.fountainRingMesh = this.renderer.uploadMesh(buildRingMesh('sw.fountain', 4.55, 5.0, 48));
     for (const sp of map.blueprint.spawnZones) {
@@ -503,10 +521,42 @@ export class ArenaRenderer {
       castShadow: false,
       receiveShadow: false,
     });
+    this.orderPingMesh = this.renderer.uploadMesh(buildRingMesh('sw.orderPing', 0.72, 0.96, 28));
+    this.orderPingMoveMat = new Material({
+      id: 'sw.mat.orderPingMove',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0x4ade80, 0.92),
+      alphaMode: 'blend',
+      depthWrite: false,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    this.orderPingAttackMat = new Material({
+      id: 'sw.mat.orderPingAttack',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0xff3b30, 0.96),
+      alphaMode: 'blend',
+      depthWrite: false,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    this.attackRangeMat = new Material({
+      id: 'sw.mat.attackRangeRing',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0xef4444, 0.7),
+      alphaMode: 'blend',
+      depthWrite: false,
+      castShadow: false,
+      receiveShadow: false,
+    });
 
     this.overlay = new DebugOverlayController(this.renderer, map);
     this.viewport = computeViewportMetrics(
-      { logicalWidth: logicalW, logicalHeight: logicalH, devicePixelRatio: window.devicePixelRatio || 1 },
+      {
+        logicalWidth: logicalW,
+        logicalHeight: logicalH,
+        devicePixelRatio: window.devicePixelRatio || 1,
+      },
       QUALITY_PRESETS.balanced,
     );
   }
@@ -519,7 +569,12 @@ export class ArenaRenderer {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
-    const handle = await createArenaBackend(canvas, Math.round(w * dpr), Math.round(h * dpr), forceWebGL2);
+    const handle = await createArenaBackend(
+      canvas,
+      Math.round(w * dpr),
+      Math.round(h * dpr),
+      forceWebGL2,
+    );
     return new ArenaRenderer(handle, map, w, h);
   }
 
@@ -576,7 +631,10 @@ export class ArenaRenderer {
   }
 
   public pickGround(screenX: number, screenY: number): { x: number; z: number } | null {
-    const vp = { logicalWidth: Math.max(1, window.innerWidth), logicalHeight: Math.max(1, window.innerHeight) };
+    const vp = {
+      logicalWidth: Math.max(1, window.innerWidth),
+      logicalHeight: Math.max(1, window.innerHeight),
+    };
     this.camera.screenToRay(screenX, screenY, vp, this.scratchRay);
     const hit = raycastHeightmap(this.map.heightmap, this.scratchRay, 260);
     if (hit) return { x: hit.point.x, z: hit.point.z };
@@ -590,7 +648,11 @@ export class ArenaRenderer {
     };
   }
 
-  public projectToScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
+  public projectToScreen(
+    x: number,
+    y: number,
+    z: number,
+  ): { x: number; y: number; visible: boolean } {
     const e = this.camera.viewProjectionMatrix.elements;
     const cx = (e[0] ?? 0) * x + (e[4] ?? 0) * y + (e[8] ?? 0) * z + (e[12] ?? 0);
     const cy = (e[1] ?? 0) * x + (e[5] ?? 0) * y + (e[9] ?? 0) * z + (e[13] ?? 0);
@@ -607,28 +669,211 @@ export class ArenaRenderer {
     };
   }
 
+  public setHoveredTarget(unitId: number | null, structureId: string | null): void {
+    this.hoveredUnitId = unitId;
+    this.hoveredStructureId = structureId;
+  }
+
+  public setAttackTargetMode(active: boolean): void {
+    this.attackTargetMode = active;
+  }
+
+  public spawnOrderPing(x: number, z: number, kind: 'move' | 'attack'): void {
+    this.orderPingActive = true;
+    this.orderPingX = x;
+    this.orderPingZ = z;
+    this.orderPingKind = kind;
+    this.orderPingElapsed = 0;
+  }
+
+  private rayToVerticalSegmentDist(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    sx: number,
+    sy0: number,
+    sy1: number,
+    sz: number,
+  ): { dist: number; depth: number } {
+    const uy = sy1 - sy0;
+    const wx = ox - sx;
+    const wy = oy - sy0;
+    const wz = oz - sz;
+    const a = dx * dx + dy * dy + dz * dz;
+    const b = dy * uy;
+    const c = uy * uy;
+    const d = dx * wx + dy * wy + dz * wz;
+    const e = uy * wy;
+    const denom = a * c - b * b;
+    let sN = 0;
+    let tN = 0;
+    if (denom > 1e-6) {
+      sN = Math.max(0, (b * e - c * d) / denom);
+      tN = (a * e - b * d) / denom;
+    } else {
+      sN = Math.max(0, -d / Math.max(1e-6, a));
+      tN = 0;
+    }
+    if (tN < 0) {
+      tN = 0;
+      sN = Math.max(0, -d / Math.max(1e-6, a));
+    } else if (tN > 1) {
+      tN = 1;
+      sN = Math.max(0, (b - d) / Math.max(1e-6, a));
+    }
+    const rx = ox + dx * sN - sx;
+    const ry = oy + dy * sN - (sy0 + uy * tN);
+    const rz = oz + dz * sN - sz;
+    return { dist: Math.hypot(rx, ry, rz), depth: sN };
+  }
+
   public pickUnitAt(
     screenX: number,
     screenY: number,
     units: readonly SimUnitSnapshot[],
     excludeId: number,
+    options: {
+      teamFilter?: 'enemy' | 'ally' | 'any';
+      activeTeam?: 'blue' | 'red';
+      alpha?: number;
+    } = {},
   ): SimUnitSnapshot | null {
+    const teamFilter = options.teamFilter ?? 'any';
+    const activeTeam = options.activeTeam;
+    const alpha = options.alpha ?? 1;
+
+    const vp = {
+      logicalWidth: Math.max(1, window.innerWidth),
+      logicalHeight: Math.max(1, window.innerHeight),
+    };
+    this.camera.screenToRay(screenX, screenY, vp, this.scratchRay);
+    const ro = this.scratchRay.origin;
+    const rd = this.scratchRay.direction;
+
     let best: SimUnitSnapshot | null = null;
-    let bestDistSq = 38 * 38;
+    let bestScore = Infinity;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
-      if (!u || !u.alive || u.id === excludeId) continue;
-      const proj = this.projectToScreen(u.x, u.y + 1.0, u.z);
-      if (!proj.visible) continue;
-      const dx = proj.x - screenX;
-      const dy = proj.y - screenY;
-      const dSq = dx * dx + dy * dy;
-      if (dSq <= bestDistSq) {
-        bestDistSq = dSq;
+      if (!u || !u.alive || !u.visibleToActiveTeam || u.id === excludeId) continue;
+      if (activeTeam && teamFilter === 'enemy' && u.team === activeTeam) continue;
+      if (activeTeam && teamFilter === 'ally' && u.team !== activeTeam) continue;
+
+      const ux = u.prevX + (u.x - u.prevX) * alpha;
+      const uy = u.prevY + (u.y - u.prevY) * alpha;
+      const uz = u.prevZ + (u.z - u.prevZ) * alpha;
+      const height = u.isHero ? 2.2 : u.archetypeId === 'minion_siege' ? 1.7 : 1.4;
+      const cylRadius = u.isHero ? 1.15 : u.archetypeId === 'minion_siege' ? 1.0 : 0.88;
+
+      const rayHit = this.rayToVerticalSegmentDist(
+        ro.x,
+        ro.y,
+        ro.z,
+        rd.x,
+        rd.y,
+        rd.z,
+        ux,
+        uy,
+        uy + height,
+        uz,
+      );
+      let hit = rayHit.dist <= cylRadius;
+      let normDist = rayHit.dist / cylRadius;
+
+      if (!hit) {
+        const foot = this.projectToScreen(ux, uy + 0.15, uz);
+        const head = this.projectToScreen(ux, uy + height, uz);
+        if (!foot.visible && !head.visible) continue;
+        const cx = (foot.x + head.x) * 0.5;
+        const cy = (foot.y + head.y) * 0.5;
+        const halfW = Math.max(u.isHero ? 32 : 24, Math.abs(foot.y - head.y) * 0.45);
+        const halfH = Math.max(u.isHero ? 42 : 32, Math.abs(foot.y - head.y) * 0.62);
+        const dx = Math.abs(screenX - cx);
+        const dy = Math.abs(screenY - cy);
+        if (dx > halfW || dy > halfH) continue;
+        hit = true;
+        normDist = Math.hypot(dx / halfW, dy / halfH) + 0.2;
+      }
+
+      if (!hit) continue;
+      // Camera-depth tie-break + slight hero priority over overlapping minions.
+      const score = normDist + rayHit.depth * 0.004 + (u.isHero ? -0.18 : 0.12);
+      if (score < bestScore) {
+        bestScore = score;
         best = u;
       }
     }
     return best;
+  }
+
+  public pickStructureAt(
+    screenX: number,
+    screenY: number,
+    structures: readonly {
+      readonly alive: boolean;
+      readonly vulnerable: boolean;
+      readonly def: {
+        readonly id: string;
+        readonly team: 'blue' | 'red';
+        readonly x: number;
+        readonly z: number;
+        readonly radius: number;
+        readonly height: number;
+      };
+    }[],
+    activeTeam: 'blue' | 'red',
+  ): string | null {
+    const vp = {
+      logicalWidth: Math.max(1, window.innerWidth),
+      logicalHeight: Math.max(1, window.innerHeight),
+    };
+    this.camera.screenToRay(screenX, screenY, vp, this.scratchRay);
+    const ro = this.scratchRay.origin;
+    const rd = this.scratchRay.direction;
+
+    let bestId: string | null = null;
+    let bestScore = Infinity;
+    for (let i = 0; i < structures.length; i++) {
+      const st = structures[i];
+      if (!st || !st.alive || !st.vulnerable || st.def.team === activeTeam) continue;
+      const baseY = Math.abs(st.def.x) >= 92 ? 2.4 : 0;
+      const cylR = st.def.radius + 0.85;
+      const rayHit = this.rayToVerticalSegmentDist(
+        ro.x,
+        ro.y,
+        ro.z,
+        rd.x,
+        rd.y,
+        rd.z,
+        st.def.x,
+        baseY,
+        baseY + st.def.height,
+        st.def.z,
+      );
+      let hit = rayHit.dist <= cylR;
+      let score = rayHit.dist / cylR;
+      if (!hit) {
+        const bot = this.projectToScreen(st.def.x, baseY, st.def.z);
+        const top = this.projectToScreen(st.def.x, baseY + st.def.height, st.def.z);
+        if (!bot.visible && !top.visible) continue;
+        const cx = (bot.x + top.x) * 0.5;
+        const cy = (bot.y + top.y) * 0.5;
+        const halfW = Math.max(36, Math.abs(bot.y - top.y) * 0.4);
+        const halfH = Math.max(46, Math.abs(bot.y - top.y) * 0.6);
+        const dx = Math.abs(screenX - cx);
+        const dy = Math.abs(screenY - cy);
+        if (dx > halfW || dy > halfH) continue;
+        hit = true;
+        score = Math.hypot(dx / halfW, dy / halfH) + 0.25;
+      }
+      if (hit && score < bestScore) {
+        bestScore = score;
+        bestId = st.def.id;
+      }
+    }
+    return bestId;
   }
 
   public render(
@@ -654,13 +899,33 @@ export class ArenaRenderer {
 
     const subs = this.submissions;
     subs.length = 0;
-    subs.push({ mesh: this.terrainMesh, material: this.terrainMat, worldMatrix: this.identity, castShadow: false });
-    subs.push({ mesh: this.parapetMesh, material: this.parapetMat, worldMatrix: this.identity, castShadow: true });
-    subs.push({ mesh: this.piersMesh, material: this.piersMat, worldMatrix: this.identity, castShadow: false });
+    subs.push({
+      mesh: this.terrainMesh,
+      material: this.terrainMat,
+      worldMatrix: this.identity,
+      castShadow: false,
+    });
+    subs.push({
+      mesh: this.parapetMesh,
+      material: this.parapetMat,
+      worldMatrix: this.identity,
+      castShadow: true,
+    });
+    subs.push({
+      mesh: this.piersMesh,
+      material: this.piersMat,
+      worldMatrix: this.identity,
+      castShadow: false,
+    });
     this.vista.appendSubmissions(subs);
 
     const waterM = new Matrix4().makeTranslation(0, this.map.blueprint.waterLevel, 0);
-    subs.push({ mesh: this.waterMesh, material: this.waterMat, worldMatrix: waterM, castShadow: false });
+    subs.push({
+      mesh: this.waterMesh,
+      material: this.waterMat,
+      worldMatrix: waterM,
+      castShadow: false,
+    });
 
     for (let i = 0; i < snapshot.gates.length; i++) {
       const gs = snapshot.gates[i];
@@ -671,28 +936,73 @@ export class ArenaRenderer {
           ? this.gateBlueMat
           : this.gateRedMat
         : this.gateOffMat;
-      subs.push({ mesh: this.gateFrameMesh, material: this.gateFrameMat, worldMatrix: gm.model, castShadow: true });
-      subs.push({ mesh: this.gatePortalMesh, material: pMat, worldMatrix: gm.model, castShadow: false });
-      subs.push({ mesh: this.gatePadMesh, material: pMat, worldMatrix: gm.padModel, castShadow: false });
+      subs.push({
+        mesh: this.gateFrameMesh,
+        material: this.gateFrameMat,
+        worldMatrix: gm.model,
+        castShadow: true,
+      });
+      subs.push({
+        mesh: this.gatePortalMesh,
+        material: pMat,
+        worldMatrix: gm.model,
+        castShadow: false,
+      });
+      subs.push({
+        mesh: this.gatePadMesh,
+        material: pMat,
+        worldMatrix: gm.padModel,
+        castShadow: false,
+      });
       if (gs.def.team === snapshot.activeTeam && gs.activeDest) {
         const dy = this.map.getHeightAt(gs.activeDest.x, gs.activeDest.z) + 0.1;
         this.landingModel.makeTranslation(gs.activeDest.x, dy, gs.activeDest.z);
-        subs.push({ mesh: this.gateLandingMesh, material: pMat, worldMatrix: this.landingModel, castShadow: false });
+        subs.push({
+          mesh: this.gateLandingMesh,
+          material: pMat,
+          worldMatrix: this.landingModel,
+          castShadow: false,
+        });
       }
     }
 
     for (const bm of this.brushMeshes) {
-      subs.push({ mesh: bm, material: this.brushMat, worldMatrix: this.identity, castShadow: false });
+      subs.push({
+        mesh: bm,
+        material: this.brushMat,
+        worldMatrix: this.identity,
+        castShadow: false,
+      });
     }
     for (const rm of this.runeModels) {
-      subs.push({ mesh: this.runeRingMesh, material: this.runeMat, worldMatrix: rm, castShadow: false });
+      subs.push({
+        mesh: this.runeRingMesh,
+        material: this.runeMat,
+        worldMatrix: rm,
+        castShadow: false,
+      });
     }
     for (const fe of this.fountainEntries) {
-      subs.push({ mesh: this.fountainRingMesh, material: fe.mat, worldMatrix: fe.model, castShadow: false });
+      subs.push({
+        mesh: this.fountainRingMesh,
+        material: fe.mat,
+        worldMatrix: fe.model,
+        castShadow: false,
+      });
     }
     for (const se of this.shopEntries) {
-      subs.push({ mesh: this.shopStallMesh, material: this.shopStallMat, worldMatrix: se.stallModel, castShadow: true });
-      subs.push({ mesh: this.shopRingMesh, material: this.shopRingMat, worldMatrix: se.ringModel, castShadow: false });
+      subs.push({
+        mesh: this.shopStallMesh,
+        material: this.shopStallMat,
+        worldMatrix: se.stallModel,
+        castShadow: true,
+      });
+      subs.push({
+        mesh: this.shopRingMesh,
+        material: this.shopRingMat,
+        worldMatrix: se.ringModel,
+        castShadow: false,
+      });
     }
 
     for (let i = 0; i < snapshot.structures.length; i++) {
@@ -707,26 +1017,104 @@ export class ArenaRenderer {
           : st.vulnerable
             ? this.redMat
             : this.redLockedMat;
-      subs.push({ mesh: entry.mesh, material: bodyMat, worldMatrix: entry.model, castShadow: true });
+      subs.push({
+        mesh: entry.mesh,
+        material: bodyMat,
+        worldMatrix: entry.model,
+        castShadow: true,
+      });
       if (st.vulnerable) {
-        subs.push({ mesh: entry.ringBaseMesh, material: this.vulnRingMat, worldMatrix: entry.ringBaseModel, castShadow: false });
+        const isHoveredStruct = this.hoveredStructureId === st.def.id;
+        subs.push({
+          mesh: entry.ringBaseMesh,
+          material: isHoveredStruct ? this.redRangeMat : this.vulnRingMat,
+          worldMatrix: entry.ringBaseModel,
+          castShadow: false,
+        });
       }
       if (this.showTowerRanges && entry.rangeMesh && entry.rangeModel) {
         const rangeMat = st.def.team === 'blue' ? this.blueRangeMat : this.redRangeMat;
-        subs.push({ mesh: entry.rangeMesh, material: rangeMat, worldMatrix: entry.rangeModel, castShadow: false });
+        subs.push({
+          mesh: entry.rangeMesh,
+          material: rangeMat,
+          worldMatrix: entry.rangeModel,
+          castShadow: false,
+        });
       }
     }
 
-    this.heroQuat.fromAxisAngle(Vector3.UP, hyaw);
-    this.heroModel.compose({ x: hx, y: hy, z: hz }, this.heroQuat, this.unitScale);
-    this.heroRingModel.makeTranslation(hx, hy + 0.08, hz);
-    const heroMat = h.team === 'blue' ? this.blueMat : this.redMat;
-    subs.push({ mesh: this.heroBodyMesh, material: heroMat, worldMatrix: this.heroModel, castShadow: true });
-    subs.push({ mesh: this.heroArrowMesh, material: this.heroArrowMat, worldMatrix: this.heroModel, castShadow: false });
-    subs.push({ mesh: this.heroRingMesh, material: heroMat, worldMatrix: this.heroRingModel, castShadow: false });
+    if ('units' in snapshot) {
+      this.combatVisuals.appendSubmissions(
+        subs,
+        snapshot,
+        alpha,
+        dt,
+        this.hoveredUnitId,
+        snapshot.playerAttackTargetId,
+      );
+    } else {
+      this.heroQuat.fromAxisAngle(Vector3.UP, hyaw);
+      this.heroModel.compose({ x: hx, y: hy, z: hz }, this.heroQuat, this.unitScale);
+      this.heroRingModel.makeTranslation(hx, hy + 0.08, hz);
+      const heroMat = h.team === 'blue' ? this.blueMat : this.redMat;
+      subs.push({
+        mesh: this.heroBodyMesh,
+        material: heroMat,
+        worldMatrix: this.heroModel,
+        castShadow: true,
+      });
+      subs.push({
+        mesh: this.heroArrowMesh,
+        material: this.heroArrowMat,
+        worldMatrix: this.heroModel,
+        castShadow: false,
+      });
+      subs.push({
+        mesh: this.heroRingMesh,
+        material: heroMat,
+        worldMatrix: this.heroRingModel,
+        castShadow: false,
+      });
+    }
 
     if ('units' in snapshot) {
-      this.combatVisuals.appendSubmissions(subs, snapshot, alpha, dt);
+      if (this.attackTargetMode) {
+        const atkR = Math.max(1.5, snapshot.playerStats.attackRange);
+        this.attackRangeModel.compose(
+          { x: hx, y: hy + 0.14, z: hz },
+          new Quaternion(),
+          new Vector3(atkR, 1, atkR),
+        );
+        subs.push({
+          mesh: this.orderPingMesh,
+          material: this.attackRangeMat,
+          worldMatrix: this.attackRangeModel,
+          castShadow: false,
+        });
+      }
+    }
+
+    if (this.orderPingActive) {
+      this.orderPingElapsed += dt;
+      if (this.orderPingElapsed >= 0.42) {
+        this.orderPingActive = false;
+      } else {
+        const t = this.orderPingElapsed / 0.42;
+        const sc = 0.5 + (1 - (1 - t) * (1 - t)) * 1.45;
+        const py = this.map.getHeightAt(this.orderPingX, this.orderPingZ) + 0.13;
+        this.orderPingModel.compose(
+          { x: this.orderPingX, y: py, z: this.orderPingZ },
+          new Quaternion(),
+          new Vector3(sc, 1, sc),
+        );
+        subs.push({
+          mesh: this.orderPingMesh,
+          material:
+            this.orderPingKind === 'attack' ? this.orderPingAttackMat : this.orderPingMoveMat,
+          worldMatrix: this.orderPingModel,
+          castShadow: false,
+        });
+      }
     }
 
     if (h.waypoints.length > h.waypointIndex && h.targetX !== null && h.targetZ !== null) {
@@ -761,13 +1149,27 @@ export class ArenaRenderer {
         this.pathData.fill(0, o, o + 12);
       }
       this.renderer.updateMeshVertices(this.pathMesh.id, 0, this.pathData);
-      subs.push({ mesh: this.pathMesh, material: this.pathMat, worldMatrix: this.identity, castShadow: false });
+      subs.push({
+        mesh: this.pathMesh,
+        material: this.pathMat,
+        worldMatrix: this.identity,
+        castShadow: false,
+      });
       const ty = this.map.getHeightAt(h.targetX, h.targetZ) + 0.1;
       this.pingModel.makeTranslation(h.targetX, ty, h.targetZ);
-      subs.push({ mesh: this.pingMesh, material: this.pingMat, worldMatrix: this.pingModel, castShadow: false });
+      subs.push({
+        mesh: this.pingMesh,
+        material: this.pingMat,
+        worldMatrix: this.pingModel,
+        castShadow: false,
+      });
     }
 
-    const frameStats = this.renderer.renderFrame(this.camera.getViewSnapshot(), this.viewport, subs);
+    const frameStats = this.renderer.renderFrame(
+      this.camera.getViewSnapshot(),
+      this.viewport,
+      subs,
+    );
 
     this.fpsAccum += dt;
     this.fpsFrames++;

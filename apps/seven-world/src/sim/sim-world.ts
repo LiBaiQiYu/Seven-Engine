@@ -3,21 +3,30 @@ import type { ViewshedObserver } from '@ure/terrain';
 import {
   type AbilityDef,
   type AbilitySlot,
+  type MechanicTag,
   type ModifierDef,
   TEST_DUMMY_ARCHETYPE,
   TEST_SANDBOX_ABILITIES,
   TEST_VANGUARD_ARCHETYPE,
+  type UnitArchetypeDef,
   WALL_SLAM_STUN_DEBUFF,
 } from '../data/combat-defs';
-import { ARAM_3V3_MODE, type GameModeConfig, type SimCommand, type TeamId } from '../data/game-mode';
+import {
+  ARAM_3V3_MODE,
+  ARAM_5V5_MODE,
+  type GameModeConfig,
+  type SimCommand,
+  type TeamId,
+} from '../data/game-mode';
+import { HEROES_BY_ID, HERO_ROSTER, type HeroDef } from '../data/heroes-defs';
 import { MINION_ARCHETYPES, TIDAL_BLESSING_BUFF, type MinionKind } from '../data/items-defs';
 import type { FastTravelDestDef, FastTravelGateDef } from '../data/map-blueprint';
+import { AugmentSystem } from './augment-system';
 import { type CombatEvent, resolveDamage } from './combat-resolver';
 import { EconomySystem } from './economy-system';
 import {
   HERO_VISION_RADIUS,
   type HeroTravelPhase,
-  type M0GateState,
   SIM_DT,
   SIM_HZ,
   VISION_MAX_ELEVATION_GAIN,
@@ -25,9 +34,12 @@ import {
 import type { CompiledMap } from './map-compiler';
 import { MINION_BOUNTY_GOLD, MINION_BOUNTY_XP, MinionWaveSystem } from './minion-wave-system';
 import { ObjectiveSystem } from './objective-system';
-import { Fnv1aHasher, distToSegmentSq, resolveDashEndpoint, wrapAngle } from './sim-geometry';
+import { distToSegmentSq, resolveDashEndpoint, wrapAngle } from './sim-geometry';
+import { buildSimWorldSnapshot, computeSimWorldHash } from './snapshot-builder';
 import type {
   AbilitySlotSnapshot,
+  AugmentDraftSnapshot,
+  HeroDraftSnapshot,
   M2StructureState,
   MatchState,
   SimDelayedAoe,
@@ -37,6 +49,8 @@ import type {
   SimUnit,
   SimUnitSnapshot,
   SimWorldSnapshot,
+  SimZone,
+  SimZoneSnapshot,
 } from './sim-types';
 import { StructureSystem } from './structure-system';
 import {
@@ -44,21 +58,29 @@ import {
   computeCooldownScale,
   computeEffectiveStats,
 } from './stats-and-modifiers';
+import { stepTacticalAi } from './tactical-ai';
 
 export { SIM_DT, SIM_HZ };
 export type {
   AbilitySlotSnapshot,
+  AugmentDraftSnapshot,
+  HeroDraftSnapshot,
   M2StructureState,
   MatchState,
   SimDelayedAoeSnapshot,
   SimProjectileSnapshot,
   SimUnitSnapshot,
   SimWorldSnapshot,
+  SimZoneSnapshot,
 };
 
 export interface SimWorldOptions {
   readonly matchLoop?: boolean | undefined;
   readonly mode?: GameModeConfig | undefined;
+  readonly aiHeroes?: boolean | undefined;
+  readonly aiAllHeroes?: boolean | undefined;
+  readonly enableAugments?: boolean | undefined;
+  readonly playerHeroId?: string | undefined;
 }
 
 const PLAYER_UNIT_ID = 1;
@@ -94,12 +116,16 @@ export interface SpawnProjectileOptions {
 export class SimWorld {
   public readonly map: CompiledMap;
   public readonly rng: SeededRandom;
-  public readonly mode: GameModeConfig;
+  public mode: GameModeConfig;
   public readonly matchLoop: boolean;
+  public readonly aiHeroes: boolean;
+  public readonly aiAllHeroes: boolean;
+  public readonly enableAugments: boolean;
   public readonly structures: StructureSystem;
   public readonly minions: MinionWaveSystem;
   public readonly objectives: ObjectiveSystem;
-  public readonly economy: EconomySystem;
+  public readonly augments: AugmentSystem;
+  public economy: EconomySystem;
 
   private tickCount = 0;
   private simTimeSec = 0;
@@ -111,16 +137,21 @@ export class SimWorld {
   private readonly observerScratch: ViewshedObserver[] = [];
   private readonly units: SimUnit[] = [];
   private readonly unitsById = new Map<number, SimUnit>();
-  private readonly abilitiesBySlot = new Map<AbilitySlot, AbilityDef>();
-  private readonly abilityCooldowns = new Map<AbilitySlot, number>();
   private readonly projectiles: SimProjectile[] = [];
   private readonly delayedAoes: SimDelayedAoe[] = [];
+  private readonly zones: SimZone[] = [];
   private readonly pendingEvents: CombatEvent[] = [];
   private nextProjectileId = 1;
   private nextAoeId = 1;
+  private nextZoneId = 1;
   private nextMinionId = 1000;
   private visionVersion = 1;
   private visionDirty = true;
+  private selectedPlayerHeroId: string | null = null;
+  private heroDraftOptions: string[] = [];
+  private heroDraftRerolls = 1;
+  private nextAiHeroId = 2;
+  private runesCapturedCount = 0;
 
   private pendingGateId: string | null = null;
   private travelPhase: HeroTravelPhase = 'none';
@@ -144,18 +175,52 @@ export class SimWorld {
     this.rng = new SeededRandom(seed);
     this.mode = options.mode ?? ARAM_3V3_MODE;
     this.matchLoop = options.matchLoop ?? false;
+    this.aiHeroes = options.aiHeroes ?? false;
+    this.aiAllHeroes = options.aiAllHeroes ?? false;
+    this.enableAugments = options.enableAugments ?? false;
+    this.selectedPlayerHeroId = options.playerHeroId ?? null;
     this.structures = new StructureSystem(map);
     this.minions = new MinionWaveSystem(map);
     this.objectives = new ObjectiveSystem(map.blueprint.objectiveAnchors);
+    this.augments = new AugmentSystem();
     this.economy = new EconomySystem(this.mode);
 
-    for (const ab of TEST_SANDBOX_ABILITIES) {
-      this.abilitiesBySlot.set(ab.slot, ab);
-      this.abilityCooldowns.set(ab.slot, 0);
-    }
-
+    this.rollHeroDraftOptions();
     this.initEntities(initialTeam);
     this.updateVision();
+  }
+
+  private rollHeroDraftOptions(excludeIds: readonly string[] = []): void {
+    const pool = HERO_ROSTER.map((h) => h.id).filter((id) => !excludeIds.includes(id));
+    const src = pool.length >= 3 ? pool : HERO_ROSTER.map((h) => h.id);
+    const chosen: string[] = [];
+    const shuffled = [...src];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = this.rng.nextInt(0, i);
+      const a = shuffled[i];
+      const b = shuffled[j];
+      if (a && b) {
+        shuffled[i] = b;
+        shuffled[j] = a;
+      }
+    }
+    for (let i = 0; i < shuffled.length && chosen.length < 3; i++) {
+      const id = shuffled[i];
+      if (id) chosen.push(id);
+    }
+    this.heroDraftOptions = chosen;
+  }
+
+  private getHeroTags(u: SimUnit): readonly MechanicTag[] {
+    if (u.heroId) {
+      const hd = HEROES_BY_ID.get(u.heroId);
+      if (hd) return hd.mechanicTags;
+    }
+    const tags = new Set<MechanicTag>();
+    for (const ab of u.abilities.values()) {
+      for (const t of ab.mechanicTags) tags.add(t);
+    }
+    return [...tags];
   }
 
   private initEntities(team: TeamId): void {
@@ -163,25 +228,80 @@ export class SimWorld {
     this.unitsById.clear();
     this.projectiles.length = 0;
     this.delayedAoes.length = 0;
+    this.zones.length = 0;
     this.pendingEvents.length = 0;
     this.nextProjectileId = 1;
     this.nextAoeId = 1;
+    this.nextZoneId = 1;
     this.nextMinionId = 1000;
+    this.nextAiHeroId = 2;
+    this.runesCapturedCount = 0;
     this.cancelPendingOrChannel(false);
 
-    const player = this.createPlayerUnit(team);
+    const playerHeroDef = this.selectedPlayerHeroId
+      ? HEROES_BY_ID.get(this.selectedPlayerHeroId)
+      : this.aiHeroes
+        ? HERO_ROSTER[0]
+        : undefined;
+    const player = this.createPlayerUnit(team, playerHeroDef);
     this.units.push(player);
     this.unitsById.set(player.id, player);
-    this.placeUnitAtTeamSpawn(player, team);
+    this.placeUnitAtTeamSpawn(player, team, 0);
 
-    if (!this.matchLoop) {
+    if (this.aiHeroes) {
+      const enemyTeam: TeamId = team === 'blue' ? 'red' : 'blue';
+      const usedAlly = new Set<string>(playerHeroDef ? [playerHeroDef.id] : []);
+      for (let slot = 1; slot < this.mode.teamSize; slot++) {
+        const hd = this.pickDistinctHero(usedAlly, slot);
+        usedAlly.add(hd.id);
+        const ally = this.createAiHeroUnit(this.nextAiHeroId++, team, hd);
+        this.units.push(ally);
+        this.unitsById.set(ally.id, ally);
+        this.placeUnitAtTeamSpawn(ally, team, slot);
+      }
+      const usedEnemy = new Set<string>();
+      for (let slot = 0; slot < this.mode.teamSize; slot++) {
+        const hd = this.pickDistinctHero(usedEnemy, slot + 1);
+        usedEnemy.add(hd.id);
+        const enemy = this.createAiHeroUnit(this.nextAiHeroId++, enemyTeam, hd);
+        this.units.push(enemy);
+        this.unitsById.set(enemy.id, enemy);
+        this.placeUnitAtTeamSpawn(enemy, enemyTeam, slot);
+      }
+    } else if (!this.matchLoop) {
       const enemyTeam: TeamId = team === 'blue' ? 'red' : 'blue';
       for (const anchor of DUMMY_ANCHORS) {
-        const dummy = this.createDummyUnit(anchor.id, enemyTeam, anchor.x, anchor.z, anchor.autoShield);
+        const dummy = this.createDummyUnit(
+          anchor.id,
+          enemyTeam,
+          anchor.x,
+          anchor.z,
+          anchor.autoShield,
+        );
         this.units.push(dummy);
         this.unitsById.set(dummy.id, dummy);
       }
     }
+
+    if (this.enableAugments) {
+      for (const u of this.units) {
+        if (!u.isHero) continue;
+        this.augments.checkLevelMilestones(
+          u.id,
+          u.economy?.level ?? this.mode.startingLevel,
+          this.getHeroTags(u),
+          this.rng,
+        );
+      }
+    }
+  }
+
+  private pickDistinctHero(used: Set<string>, fallbackOffset: number): HeroDef {
+    for (let i = 0; i < HERO_ROSTER.length; i++) {
+      const h = HERO_ROSTER[(i + fallbackOffset) % HERO_ROSTER.length];
+      if (h && !used.has(h.id)) return h;
+    }
+    return HERO_ROSTER[fallbackOffset % HERO_ROSTER.length] as HeroDef;
   }
 
   public restartMatch(): void {
@@ -193,10 +313,10 @@ export class SimWorld {
     this.structures.reset();
     this.minions.reset();
     this.objectives.reset();
+    this.augments.reset();
     this.economy.reset();
-    for (const ab of TEST_SANDBOX_ABILITIES) {
-      this.abilityCooldowns.set(ab.slot, 0);
-    }
+    this.heroDraftRerolls = 1;
+    this.rollHeroDraftOptions();
     this.initEntities(this.activeTeam);
     this.updateVision();
   }
@@ -222,7 +342,12 @@ export class SimWorld {
   public applyModifierToUnit(targetId: number, def: ModifierDef, sourceId = 0): boolean {
     const target = this.unitsById.get(targetId);
     if (!target || !target.alive) return false;
-    const res = target.modifiers.applyModifier(def, sourceId, target.stats.tenacity, this.simTimeSec);
+    const res = target.modifiers.applyModifier(
+      def,
+      sourceId,
+      target.stats.tenacity,
+      this.simTimeSec,
+    );
     if (res.applied) {
       this.pendingEvents.push({
         kind: 'ccApplied',
@@ -236,6 +361,12 @@ export class SimWorld {
         y: target.y,
         z: target.z,
       });
+      if (def.polarity === 'debuff' && sourceId > 0) {
+        const src = this.unitsById.get(sourceId);
+        if (src?.isHero) {
+          this.triggerAugmentHook('onCcApplied', src, target);
+        }
+      }
     }
     return res.applied;
   }
@@ -285,10 +416,18 @@ export class SimWorld {
     return null;
   }
 
-  public isHeroInShopZone(): boolean {
-    const hero = this.getPlayer();
-    const shop = this.map.blueprint.shopZones.find((sz) => sz.team === this.activeTeam);
+  public isHeroInShopZone(unit?: SimUnit): boolean {
+    const hero = unit ?? this.getPlayer();
+    const shop = this.map.blueprint.shopZones.find((sz) => sz.team === hero.team);
     return shop ? Math.hypot(hero.x - shop.x, hero.z - shop.z) <= shop.radius : false;
+  }
+
+  public getRunesCapturedCount(): number {
+    return this.runesCapturedCount;
+  }
+
+  public getAllUnits(): readonly SimUnit[] {
+    return this.units;
   }
 
   public step(): SimWorldSnapshot {
@@ -307,12 +446,23 @@ export class SimWorld {
     this.consumeCommands();
 
     if (this.matchState === 'playing') {
-      // 2. Timers, economy, waves, objectives, and structures
+      // 2. Timers, economy, augments, waves, objectives, and structures
       this.tickTimers(SIM_DT);
       if (this.matchLoop) {
-        const hero = this.getPlayer();
-        const leveled = this.economy.tick(SIM_DT, true);
-        if (leveled) this.emitLevelUp(hero);
+        for (let i = 0; i < this.units.length; i++) {
+          const u = this.units[i];
+          if (!u || !u.isHero || !u.economy) continue;
+          const leveled = u.economy.tick(SIM_DT, true);
+          if (leveled) this.emitLevelUp(u);
+          if (this.enableAugments) {
+            this.augments.checkLevelMilestones(
+              u.id,
+              u.economy.level,
+              this.getHeroTags(u),
+              this.rng,
+            );
+          }
+        }
 
         this.minions.tick(
           SIM_DT,
@@ -354,6 +504,7 @@ export class SimWorld {
 
         const runeCap = this.objectives.tick(SIM_DT, this.rng, this.units);
         if (runeCap) {
+          this.runesCapturedCount++;
           this.pendingEvents.push({
             kind: 'runeCaptured',
             tick: this.tickCount,
@@ -363,26 +514,86 @@ export class SimWorld {
             y: this.map.getHeightAt(runeCap.x, runeCap.z),
             z: runeCap.z,
           });
-          if (runeCap.team === hero.team) {
-            this.economy.gold += runeCap.gold;
-            this.economy.openAirdropWindow();
-            if (this.economy.addXp(runeCap.xp)) this.emitLevelUp(hero);
-            this.applyModifierToUnit(hero.id, TIDAL_BLESSING_BUFF, hero.id);
+          for (let i = 0; i < this.units.length; i++) {
+            const u = this.units[i];
+            if (!u || !u.isHero || u.team !== runeCap.team || !u.economy) continue;
+            u.economy.gold += runeCap.gold;
+            u.economy.openAirdropWindow();
+            if (u.economy.addXp(runeCap.xp)) this.emitLevelUp(u);
+            this.applyModifierToUnit(u.id, TIDAL_BLESSING_BUFF, u.id);
           }
         }
       }
 
-      // 3. Hero combat actions
+      // 2.5 Tactical AI decisions for AI heroes
+      if (this.aiHeroes) {
+        const runeSnap = this.objectives.getSnapshot();
+        const aiCtx = {
+          units: this.units,
+          structures: this.structures,
+          tidalRune: runeSnap,
+          delayedAoes: this.delayedAoes,
+          augments: this.augments,
+          rng: this.rng,
+          tick: this.tickCount,
+          isInShopZone: (u: SimUnit) => this.isHeroInShopZone(u),
+          onMove: (u: SimUnit, x: number, z: number) => {
+            u.attackTargetId = null;
+            u.attackStructureId = null;
+            this.setPathTo(u, x, z);
+          },
+          onAttackUnit: (u: SimUnit, target: SimUnit) => {
+            u.attackTargetId = target.id;
+            u.attackStructureId = null;
+          },
+          onAttackStructure: (u: SimUnit, structureId: string) => {
+            u.attackTargetId = null;
+            u.attackStructureId = structureId;
+          },
+          onCastAbility: (
+            u: SimUnit,
+            slot: AbilitySlot,
+            tx: number,
+            tz: number,
+            tid: number | null,
+          ) => {
+            this.tryCastAbility(u, slot, tx, tz, tid);
+          },
+          onUseActiveItem: (u: SimUnit, activeIndex: number, tx: number, tz: number) => {
+            this.useActiveItemForUnit(u, activeIndex, tx, tz);
+          },
+          onUseGate: (u: SimUnit) => {
+            const gate = this.map.blueprint.fastTravelGates.find((g) => g.team === u.team);
+            if (!gate || Math.hypot(u.x - gate.x, u.z - gate.z) > gate.interactRadius + 4) return;
+            const dest = this.resolveGateDestination(gate);
+            if (!dest) return;
+            u.x = dest.x;
+            u.z = dest.z;
+            u.y = this.map.getHeightAt(dest.x, dest.z);
+            u.prevX = u.x;
+            u.prevY = u.y;
+            u.prevZ = u.z;
+            this.clearPath(u);
+          },
+        };
+        for (let i = 0; i < this.units.length; i++) {
+          const u = this.units[i];
+          if (u && u.isAi && u.isHero) stepTacticalAi(u, aiCtx);
+        }
+      }
+
+      // 3. Hero combat actions (all heroes)
       this.tickCombatActions(SIM_DT);
 
       // 4. Motion, dashes, knockbacks & Hexgate travel
       this.tickMotionAndTravel(SIM_DT);
 
-      // 5. Projectiles & delayed AOEs
+      // 5. Projectiles, delayed AOEs & persistent zones
       this.tickProjectiles(SIM_DT);
       this.tickDelayedAoes(SIM_DT);
+      this.tickZones(SIM_DT);
 
-      // 6. Cleanup dead minions & recompute stats
+      // 6. Cleanup dead minions & recompute stats (incl. augment statMods)
       for (let i = this.units.length - 1; i >= 0; i--) {
         const u = this.units[i];
         if (!u) continue;
@@ -394,14 +605,37 @@ export class SimWorld {
         u.modifiers.tick(SIM_DT, this.simTimeSec);
         const riverFactor = this.map.sampleAt(u.x, u.z).zone === 'river' ? 0.86 : 1.0;
         const base =
-          u.isPlayer && this.matchLoop
-            ? this.economy.buildEffectiveBaseStats(u.archetype.baseStats)
+          u.isHero && this.matchLoop && u.economy
+            ? u.economy.buildEffectiveBaseStats(u.archetype.baseStats)
             : u.archetype.baseStats;
-        u.stats = computeEffectiveStats(base, u.modifiers.modifiers, riverFactor);
+        const augMods = u.isHero && this.enableAugments ? this.augments.collectStatMods(u.id) : [];
+        const statList =
+          augMods.length > 0
+            ? [
+                ...u.modifiers.modifiers,
+                {
+                  def: {
+                    id: '__aug_stats__',
+                    label: 'aug',
+                    polarity: 'buff' as const,
+                    dispelTier: 'undispellable' as const,
+                    stackRule: 'refresh' as const,
+                    maxStacks: 1,
+                    durationSec: 1,
+                    statMods: augMods,
+                  },
+                  sourceUnitId: u.id,
+                  stacks: 1,
+                  remainingSec: 1,
+                  durationSec: 1,
+                },
+              ]
+            : u.modifiers.modifiers;
+        u.stats = computeEffectiveStats(base, statList, riverFactor);
         if (u.hp > u.stats.maxHp) u.hp = u.stats.maxHp;
 
-        // Fountain regen for player hero inside own spawn zone.
-        if (u.isPlayer && u.alive && this.matchLoop) {
+        // Fountain regen for heroes inside own spawn zone.
+        if (u.isHero && u.alive && this.matchLoop) {
           const sp = this.map.blueprint.spawnZones.find((z) => z.team === u.team);
           if (sp && Math.hypot(u.x - sp.x, u.z - sp.z) <= sp.radius && u.hp < u.stats.maxHp) {
             u.hp = Math.min(u.stats.maxHp, u.hp + u.stats.maxHp * 0.18 * SIM_DT);
@@ -421,16 +655,30 @@ export class SimWorld {
   }
 
   private emitLevelUp(hero: SimUnit): void {
-    hero.hp = Math.min(hero.hp + 92, this.economy.buildEffectiveBaseStats(hero.archetype.baseStats).maxHp);
+    const eco = hero.economy ?? this.economy;
+    hero.hp = Math.min(hero.hp + 92, eco.buildEffectiveBaseStats(hero.archetype.baseStats).maxHp);
     this.pendingEvents.push({
       kind: 'levelUp',
       tick: this.tickCount,
       unitId: hero.id,
-      level: this.economy.level,
+      level: eco.level,
       x: hero.x,
       y: hero.y,
       z: hero.z,
     });
+  }
+
+  private createAbilityMaps(abilities: readonly AbilityDef[]): {
+    map: Map<AbilitySlot, AbilityDef>;
+    cds: Map<AbilitySlot, number>;
+  } {
+    const map = new Map<AbilitySlot, AbilityDef>();
+    const cds = new Map<AbilitySlot, number>();
+    for (const ab of abilities) {
+      map.set(ab.slot, ab);
+      cds.set(ab.slot, 0);
+    }
+    return { map, cds };
   }
 
   private spawnMinion(team: TeamId, kind: MinionKind, x: number, z: number): SimUnit {
@@ -442,6 +690,9 @@ export class SimWorld {
       archetype: arch,
       team,
       isPlayer: false,
+      isHero: false,
+      isAi: false,
+      heroId: null,
       isDummy: false,
       isMinion: true,
       anchorX: x,
@@ -461,6 +712,9 @@ export class SimWorld {
       hp: arch.baseStats.maxHp,
       stats: { ...arch.baseStats },
       modifiers: new ModifierContainer(),
+      abilities: new Map(),
+      abilityCooldowns: new Map(),
+      economy: null,
       waypoints: [],
       waypointIndex: 0,
       targetX: null,
@@ -501,8 +755,19 @@ export class SimWorld {
           z: st.def.z,
         });
         if (attacker.team === this.activeTeam) {
-          this.economy.gold += res.goldBounty;
-          this.economy.openAirdropWindow();
+          for (const u of this.units) {
+            if (u.isHero && u.team === attacker.team && u.economy) {
+              u.economy.gold += res.goldBounty;
+              u.economy.openAirdropWindow();
+            }
+          }
+        } else {
+          for (const u of this.units) {
+            if (u.isHero && u.team === attacker.team && u.economy) {
+              u.economy.gold += res.goldBounty;
+              u.economy.openAirdropWindow();
+            }
+          }
         }
         if (res.isNexus) {
           this.matchState = st.def.team === 'red' ? 'blue-victory' : 'red-victory';
@@ -512,14 +777,21 @@ export class SimWorld {
     }
   }
 
-  private createPlayerUnit(team: TeamId): SimUnit {
-    const arch = TEST_VANGUARD_ARCHETYPE;
-    const base = this.matchLoop ? this.economy.buildEffectiveBaseStats(arch.baseStats) : arch.baseStats;
+  private createPlayerUnit(team: TeamId, heroDef?: HeroDef): SimUnit {
+    const arch: UnitArchetypeDef = heroDef ?? TEST_VANGUARD_ARCHETYPE;
+    const abilityList = heroDef ? heroDef.abilities : TEST_SANDBOX_ABILITIES;
+    const { map, cds } = this.createAbilityMaps(abilityList);
+    const base = this.matchLoop
+      ? this.economy.buildEffectiveBaseStats(arch.baseStats)
+      : arch.baseStats;
     return {
       id: PLAYER_UNIT_ID,
       archetype: arch,
       team,
       isPlayer: true,
+      isHero: true,
+      isAi: this.aiAllHeroes,
+      heroId: heroDef?.id ?? null,
       isDummy: false,
       isMinion: false,
       anchorX: 0,
@@ -539,6 +811,9 @@ export class SimWorld {
       hp: base.maxHp,
       stats: { ...base },
       modifiers: new ModifierContainer(),
+      abilities: map,
+      abilityCooldowns: cds,
+      economy: this.economy,
       waypoints: [],
       waypointIndex: 0,
       targetX: null,
@@ -558,7 +833,66 @@ export class SimWorld {
     };
   }
 
-  private createDummyUnit(id: number, team: TeamId, x: number, z: number, autoShieldAmount: number): SimUnit {
+  private createAiHeroUnit(id: number, team: TeamId, heroDef: HeroDef): SimUnit {
+    const { map, cds } = this.createAbilityMaps(heroDef.abilities);
+    const eco = new EconomySystem(this.mode);
+    const base = eco.buildEffectiveBaseStats(heroDef.baseStats);
+    return {
+      id,
+      archetype: heroDef,
+      team,
+      isPlayer: false,
+      isHero: true,
+      isAi: true,
+      heroId: heroDef.id,
+      isDummy: false,
+      isMinion: false,
+      anchorX: 0,
+      anchorZ: 0,
+      autoShieldAmount: 0,
+      autoShieldTimer: 0,
+      alive: true,
+      x: team === 'blue' ? -137 : 137,
+      y: 2.4,
+      z: 0,
+      prevX: team === 'blue' ? -137 : 137,
+      prevY: 2.4,
+      prevZ: 0,
+      yaw: team === 'blue' ? Math.PI * 0.5 : -Math.PI * 0.5,
+      prevYaw: team === 'blue' ? Math.PI * 0.5 : -Math.PI * 0.5,
+      radius: heroDef.radius,
+      hp: base.maxHp,
+      stats: { ...base },
+      modifiers: new ModifierContainer(),
+      abilities: map,
+      abilityCooldowns: cds,
+      economy: eco,
+      waypoints: [],
+      waypointIndex: 0,
+      targetX: null,
+      targetZ: null,
+      attackTargetId: null,
+      attackStructureId: null,
+      attackMoveTarget: null,
+      attackPhase: 'idle',
+      attackTimer: 0,
+      attackCooldown: 0,
+      attackFired: false,
+      castState: null,
+      dashState: null,
+      knockbackState: null,
+      travelPhase: 'none',
+      respawnTimer: 0,
+    };
+  }
+
+  private createDummyUnit(
+    id: number,
+    team: TeamId,
+    x: number,
+    z: number,
+    autoShieldAmount: number,
+  ): SimUnit {
     const arch = TEST_DUMMY_ARCHETYPE;
     const y = this.map.getHeightAt(x, z);
     const modifiers = new ModifierContainer();
@@ -570,6 +904,9 @@ export class SimWorld {
       archetype: arch,
       team,
       isPlayer: false,
+      isHero: false,
+      isAi: false,
+      heroId: null,
       isDummy: true,
       isMinion: false,
       anchorX: x,
@@ -589,6 +926,9 @@ export class SimWorld {
       hp: arch.baseStats.maxHp,
       stats: { ...arch.baseStats },
       modifiers,
+      abilities: new Map(),
+      abilityCooldowns: new Map(),
+      economy: null,
       waypoints: [],
       waypointIndex: 0,
       targetX: null,
@@ -608,10 +948,14 @@ export class SimWorld {
     };
   }
 
-  private placeUnitAtTeamSpawn(u: SimUnit, team: TeamId): void {
+  private placeUnitAtTeamSpawn(u: SimUnit, team: TeamId, slotOffset = 0): void {
     const sp = this.map.blueprint.spawnZones.find((z) => z.team === team);
-    u.x = sp ? sp.x : team === 'blue' ? -137.0 : 137.0;
-    u.z = sp ? sp.z : 0;
+    const row = Math.floor(slotOffset / 2);
+    const side = slotOffset % 2 === 0 ? -1 : 1;
+    const zOff = slotOffset === 0 ? 0 : side * (1.8 + row * 1.4);
+    const xOff = slotOffset === 0 ? 0 : (team === 'blue' ? -1 : 1) * row * 1.1;
+    u.x = (sp ? sp.x : team === 'blue' ? -137.0 : 137.0) + xOff;
+    u.z = zOff;
     u.y = this.map.getHeightAt(u.x, u.z);
     u.prevX = u.x;
     u.prevY = u.y;
@@ -641,7 +985,14 @@ export class SimWorld {
         u.autoShieldTimer = 0;
       }
       u.stats = { ...u.archetype.baseStats };
-      this.pendingEvents.push({ kind: 'respawn', tick: this.tickCount, unitId: u.id, x: u.x, y: u.y, z: u.z });
+      this.pendingEvents.push({
+        kind: 'respawn',
+        tick: this.tickCount,
+        unitId: u.id,
+        x: u.x,
+        y: u.y,
+        z: u.z,
+      });
     }
   }
 
@@ -676,27 +1027,80 @@ export class SimWorld {
       }
       if (cmd.kind === 'sellItem') {
         const slotIndex = typeof cmd.payload.slotIndex === 'number' ? cmd.payload.slotIndex : -1;
-        this.economy.sellItem(slotIndex, this.economy.canShopNow(this.isHeroInShopZone(), hero.alive));
+        this.economy.sellItem(
+          slotIndex,
+          this.economy.canShopNow(this.isHeroInShopZone(), hero.alive),
+        );
         continue;
       }
       if (cmd.kind === 'toggleWaveMode') {
         this.minionsEnabled = !this.minionsEnabled;
         continue;
       }
+      if (cmd.kind === 'pickHero') {
+        const heroId = typeof cmd.payload.heroId === 'string' ? cmd.payload.heroId : '';
+        const hd = HEROES_BY_ID.get(heroId);
+        if (hd) {
+          this.selectedPlayerHeroId = hd.id;
+          hero.heroId = hd.id;
+          hero.archetype = hd;
+          hero.radius = hd.radius;
+          hero.abilities.clear();
+          hero.abilityCooldowns.clear();
+          for (const ab of hd.abilities) {
+            hero.abilities.set(ab.slot, ab);
+            hero.abilityCooldowns.set(ab.slot, 0);
+          }
+          const base = this.matchLoop
+            ? this.economy.buildEffectiveBaseStats(hd.baseStats)
+            : hd.baseStats;
+          hero.stats = { ...base };
+          hero.hp = base.maxHp;
+        }
+        continue;
+      }
+      if (cmd.kind === 'rerollHero') {
+        if (this.heroDraftRerolls > 0) {
+          this.heroDraftRerolls -= 1;
+          this.rollHeroDraftOptions(this.heroDraftOptions);
+        }
+        continue;
+      }
+      if (cmd.kind === 'pickAugment') {
+        const augmentId = typeof cmd.payload.augmentId === 'string' ? cmd.payload.augmentId : '';
+        this.augments.pickAugment(hero.id, augmentId);
+        continue;
+      }
+      if (cmd.kind === 'rerollAugment') {
+        this.augments.rerollAugment(hero.id, this.getHeroTags(hero), this.rng);
+        continue;
+      }
+      if (cmd.kind === 'setTeamSize') {
+        const nextSize = cmd.payload.teamSize === 5 ? 5 : 3;
+        if (nextSize !== this.mode.teamSize) {
+          this.mode = nextSize === 5 ? ARAM_5V5_MODE : ARAM_3V3_MODE;
+          this.economy = new EconomySystem(this.mode);
+          this.restartMatch();
+          return;
+        }
+        continue;
+      }
       if (cmd.kind === 'useItem') {
         const activeIdx = typeof cmd.payload.activeIndex === 'number' ? cmd.payload.activeIndex : 0;
-        const activeSlots = this.economy.getActiveSlotIndices();
-        const slotIdx = activeSlots[activeIdx];
-        const entry = slotIdx !== undefined ? this.economy.slots[slotIdx] : undefined;
-        if (!entry?.item.active || entry.cooldownRemaining > 0 || !hero.alive) continue;
-        const tx = typeof cmd.payload.targetX === 'number' ? cmd.payload.targetX : hero.x + Math.sin(hero.yaw) * 6;
-        const tz = typeof cmd.payload.targetZ === 'number' ? cmd.payload.targetZ : hero.z + Math.cos(hero.yaw) * 6;
-        this.executeAbility(hero, entry.item.active, tx, tz);
-        entry.cooldownRemaining = entry.item.active.cooldownSec * computeCooldownScale(hero.stats.cooldownHaste);
+        const tx =
+          typeof cmd.payload.targetX === 'number'
+            ? cmd.payload.targetX
+            : hero.x + Math.sin(hero.yaw) * 6;
+        const tz =
+          typeof cmd.payload.targetZ === 'number'
+            ? cmd.payload.targetZ
+            : hero.z + Math.cos(hero.yaw) * 6;
+        this.useActiveItemForUnit(hero, activeIdx, tx, tz);
         continue;
       }
       if (cmd.kind === 'move') {
-        if (!hero.alive || this.travelPhase === 'flying' || hero.dashState || hero.knockbackState) continue;
+        if (!hero.alive || this.travelPhase === 'flying' || hero.dashState || hero.knockbackState)
+          continue;
         this.cancelPendingOrChannel();
         hero.attackTargetId = null;
         hero.attackStructureId = null;
@@ -743,15 +1147,46 @@ export class SimWorld {
         this.cancelPendingOrChannel();
         const tx = typeof cmd.payload.x === 'number' ? cmd.payload.x : hero.x;
         const tz = typeof cmd.payload.z === 'number' ? cmd.payload.z : hero.z;
-        hero.attackMoveTarget = { x: tx, z: tz };
-        hero.attackStructureId = null;
-        hero.attackTargetId = this.findNearestEnemy(hero, hero.stats.attackRange + 8)?.id ?? null;
-        if (!hero.attackTargetId) this.setPathTo(hero, tx, tz);
+        // Dota 2 Smart Attack-Move: prioritize closest enemy unit/structure near the click point first.
+        const nearClick = this.findNearestEnemyToPoint(hero.team, tx, tz, 4.8);
+        if (nearClick) {
+          hero.attackTargetId = nearClick.id;
+          hero.attackStructureId = null;
+          hero.attackMoveTarget = null;
+        } else {
+          let nearStructId: string | null = null;
+          let nearStructDist = 5.0;
+          for (const st of this.structures.getAllStates()) {
+            if (!st.alive || !st.vulnerable || st.def.team === hero.team) continue;
+            const sd = Math.hypot(st.def.x - tx, st.def.z - tz) - st.def.radius;
+            if (sd <= nearStructDist) {
+              nearStructDist = sd;
+              nearStructId = st.def.id;
+            }
+          }
+          if (nearStructId) {
+            hero.attackTargetId = null;
+            hero.attackStructureId = nearStructId;
+            hero.attackMoveTarget = null;
+          } else {
+            hero.attackMoveTarget = { x: tx, z: tz };
+            hero.attackStructureId = null;
+            hero.attackTargetId =
+              this.findNearestEnemy(hero, hero.stats.attackRange + 8)?.id ?? null;
+            if (!hero.attackTargetId) this.setPathTo(hero, tx, tz);
+          }
+        }
       } else if (cmd.kind === 'castAbility') {
         const slot = cmd.payload.slot as AbilitySlot | undefined;
         if (!slot) continue;
-        const tx = typeof cmd.payload.targetX === 'number' ? cmd.payload.targetX : hero.x + Math.sin(hero.yaw) * 6;
-        const tz = typeof cmd.payload.targetZ === 'number' ? cmd.payload.targetZ : hero.z + Math.cos(hero.yaw) * 6;
+        const tx =
+          typeof cmd.payload.targetX === 'number'
+            ? cmd.payload.targetX
+            : hero.x + Math.sin(hero.yaw) * 6;
+        const tz =
+          typeof cmd.payload.targetZ === 'number'
+            ? cmd.payload.targetZ
+            : hero.z + Math.cos(hero.yaw) * 6;
         const tid = typeof cmd.payload.targetId === 'number' ? cmd.payload.targetId : null;
         this.tryCastAbility(hero, slot, tx, tz, tid);
       } else if (cmd.kind === 'resetDummies') {
@@ -844,6 +1279,18 @@ export class SimWorld {
     u.targetZ = null;
   }
 
+  private useActiveItemForUnit(u: SimUnit, activeIdx: number, tx: number, tz: number): void {
+    const eco = u.economy;
+    if (!eco || !u.alive) return;
+    const activeSlots = eco.getActiveSlotIndices();
+    const slotIdx = activeSlots[activeIdx];
+    const entry = slotIdx !== undefined ? eco.slots[slotIdx] : undefined;
+    if (!entry?.item.active || entry.cooldownRemaining > 0) return;
+    this.executeAbility(u, entry.item.active, tx, tz);
+    entry.cooldownRemaining =
+      entry.item.active.cooldownSec * computeCooldownScale(u.stats.cooldownHaste);
+  }
+
   private tryCastAbility(
     caster: SimUnit,
     slot: AbilitySlot,
@@ -851,11 +1298,13 @@ export class SimWorld {
     targetZ: number,
     targetId: number | null,
   ): void {
-    const ability = this.abilitiesBySlot.get(slot);
-    if (!ability || !caster.alive || this.travelPhase === 'flying') return;
-    if ((this.abilityCooldowns.get(slot) ?? 0) > 0) return;
+    const ability = caster.abilities.get(slot);
+    if (!ability || !caster.alive || (caster.isPlayer && this.travelPhase === 'flying')) return;
+    if ((caster.abilityCooldowns.get(slot) ?? 0) > 0) return;
 
-    const isStrongCleanse = ability.primitives.some((p) => p.kind === 'dispel' && p.tier === 'strong');
+    const isStrongCleanse = ability.primitives.some(
+      (p) => p.kind === 'dispel' && p.tier === 'strong',
+    );
     if (
       !isStrongCleanse &&
       (caster.modifiers.hasFlag('stun') ||
@@ -870,7 +1319,7 @@ export class SimWorld {
       caster.attackPhase = 'idle';
       caster.attackTimer = 0;
     }
-    this.cancelPendingOrChannel();
+    if (caster.isPlayer) this.cancelPendingOrChannel();
 
     const dx = targetX - caster.x;
     const dz = targetZ - caster.z;
@@ -878,7 +1327,10 @@ export class SimWorld {
 
     if (ability.castType === 'instant' || ability.windupSec <= 0) {
       this.executeAbility(caster, ability, targetX, targetZ);
-      this.abilityCooldowns.set(slot, ability.cooldownSec * computeCooldownScale(caster.stats.cooldownHaste));
+      caster.abilityCooldowns.set(
+        slot,
+        ability.cooldownSec * computeCooldownScale(caster.stats.cooldownHaste),
+      );
     } else {
       this.clearPath(caster);
       caster.attackTargetId = null;
@@ -887,7 +1339,12 @@ export class SimWorld {
     }
   }
 
-  private executeAbility(caster: SimUnit, ability: AbilityDef, targetX: number, targetZ: number): void {
+  private executeAbility(
+    caster: SimUnit,
+    ability: AbilityDef,
+    targetX: number,
+    targetZ: number,
+  ): void {
     let dirX = targetX - caster.x;
     let dirZ = targetZ - caster.z;
     const dist = Math.hypot(dirX, dirZ);
@@ -899,7 +1356,8 @@ export class SimWorld {
       dirZ = Math.cos(caster.yaw);
     }
 
-    const shieldMult = this.matchLoop && caster.isPlayer ? this.economy.getBonusVsShieldMultiplier() : 1.0;
+    const shieldMult =
+      this.matchLoop && caster.isPlayer ? this.economy.getBonusVsShieldMultiplier() : 1.0;
 
     for (const prim of ability.primitives) {
       if (prim.kind === 'projectile') {
@@ -929,7 +1387,11 @@ export class SimWorld {
           const rz = u.z - caster.z;
           const projAlong = rx * dirX + rz * dirZ;
           const projPerp = Math.abs(rx * -dirZ + rz * dirX);
-          if (projAlong >= -0.4 && projAlong <= prim.range + u.radius && projPerp <= halfW + u.radius) {
+          if (
+            projAlong >= -0.4 &&
+            projAlong <= prim.range + u.radius &&
+            projPerp <= halfW + u.radius
+          ) {
             const res = resolveDamage(
               {
                 sourceUnitId: caster.id,
@@ -986,7 +1448,15 @@ export class SimWorld {
         });
       } else if (prim.kind === 'dash') {
         const desired = dist > 0.5 ? Math.min(dist, prim.maxDistance) : prim.maxDistance;
-        const end = resolveDashEndpoint(this.map, caster.x, caster.z, dirX, dirZ, desired, prim.canCrossCliff);
+        const end = resolveDashEndpoint(
+          this.map,
+          caster.x,
+          caster.z,
+          dirX,
+          dirZ,
+          desired,
+          prim.canCrossCliff,
+        );
         if (end.dist > 0.2) {
           this.clearPath(caster);
           caster.dashState = {
@@ -1046,54 +1516,326 @@ export class SimWorld {
         });
       } else if (prim.kind === 'apply-self-modifier') {
         this.applyModifierToUnit(caster.id, prim.modifier, caster.id);
+      } else if (prim.kind === 'zone') {
+        const clamped = Math.min(dist, ability.range);
+        const zx = ability.range > 0 ? caster.x + dirX * clamped : caster.x;
+        const zz = ability.range > 0 ? caster.z + dirZ * clamped : caster.z;
+        this.zones.push({
+          id: this.nextZoneId++,
+          sourceId: caster.id,
+          team: caster.team,
+          abilityId: ability.id,
+          x: zx,
+          y: this.map.getHeightAt(zx, zz),
+          z: zz,
+          radius: prim.radius,
+          durationSec: prim.durationSec,
+          remainingSec: prim.durationSec,
+          tickIntervalSec: prim.tickIntervalSec,
+          tickTimer: 0.05,
+          damagePerTick: prim.damagePerTick,
+          damageType: prim.damageType,
+          onTickModifier: prim.onTickModifier,
+          healPerTick: prim.healPerTick ?? 0,
+        });
+      } else if (prim.kind === 'pull') {
+        const halfW = prim.width * 0.5;
+        for (const u of this.units) {
+          if (!u.alive || u.team === caster.team) continue;
+          const rx = u.x - caster.x;
+          const rz = u.z - caster.z;
+          const projAlong = rx * dirX + rz * dirZ;
+          const projPerp = Math.abs(rx * -dirZ + rz * dirX);
+          if (
+            projAlong >= 0.4 &&
+            projAlong <= prim.range + u.radius &&
+            projPerp <= halfW + u.radius
+          ) {
+            const res = resolveDamage(
+              {
+                sourceUnitId: caster.id,
+                targetUnitId: u.id,
+                abilityOrItemId: ability.id,
+                damageType: prim.damageType,
+                rawAmount: prim.damage,
+                sourceFlags: {
+                  isAutoAttack: false,
+                  isDot: false,
+                  isDerivedAugment: false,
+                  bonusVsShieldMultiplier: shieldMult,
+                },
+              },
+              caster,
+              u,
+              this.rng,
+              this.pendingEvents,
+              { tick: this.tickCount },
+            );
+            if (u.alive && prim.onHitModifier) {
+              this.applyModifierToUnit(u.id, prim.onHitModifier, caster.id);
+            }
+            if (res.killed) this.handleUnitKilled(caster, u);
+            if (u.alive) {
+              u.knockbackState = {
+                sourceId: caster.id,
+                abilityId: ability.id,
+                dirX: -dirX,
+                dirZ: -dirZ,
+                remainingDist: Math.min(prim.pullDistance, Math.max(0.5, projAlong - 1.5)),
+                speed: prim.pullSpeed,
+                wallSlamDamage: 0,
+                wallSlamStunSec: 0,
+              };
+            }
+          }
+        }
+      } else if (prim.kind === 'blink') {
+        const desired = dist > 0.5 ? Math.min(dist, prim.maxDistance) : prim.maxDistance;
+        const end = resolveDashEndpoint(
+          this.map,
+          caster.x,
+          caster.z,
+          dirX,
+          dirZ,
+          desired,
+          prim.canCrossCliff,
+        );
+        if (end.dist > 0.2) {
+          this.clearPath(caster);
+          const fromX = caster.x;
+          const fromZ = caster.z;
+          caster.x = end.x;
+          caster.z = end.z;
+          caster.y = this.map.getHeightAt(caster.x, caster.z);
+          this.pendingEvents.push({
+            kind: 'dash',
+            tick: this.tickCount,
+            unitId: caster.id,
+            fromX,
+            fromZ,
+            toX: end.x,
+            toZ: end.z,
+          });
+          if (caster.isPlayer) this.visionDirty = true;
+          this.triggerAugmentHook('onDashOrBlink', caster, null);
+        }
+      } else if (prim.kind === 'reveal') {
+        const clamped = Math.min(dist, ability.range);
+        const rx = ability.range > 0 ? caster.x + dirX * clamped : caster.x;
+        const rz = ability.range > 0 ? caster.z + dirZ * clamped : caster.z;
+        const revealDef: ModifierDef = {
+          id: 'debuff_revealed',
+          label: '显形',
+          polarity: 'debuff',
+          dispelTier: 'basic',
+          stackRule: 'refresh',
+          maxStacks: 1,
+          durationSec: prim.durationSec,
+          statusFlags: ['revealed'],
+        };
+        for (const u of this.units) {
+          if (!u.alive || u.team === caster.team) continue;
+          if (Math.hypot(u.x - rx, u.z - rz) <= prim.radius) {
+            this.applyModifierToUnit(u.id, revealDef, caster.id);
+          }
+        }
+      } else if (prim.kind === 'ally-shield') {
+        const ally = this.findLowestHpAlly(caster, prim.range);
+        if (ally) {
+          ally.modifiers.applyShield(prim.id, prim.amount, prim.durationSec);
+          this.pendingEvents.push({
+            kind: 'shield',
+            tick: this.tickCount,
+            targetId: ally.id,
+            shieldId: prim.id,
+            amount: prim.amount,
+            x: ally.x,
+            y: ally.y,
+            z: ally.z,
+          });
+          this.triggerAugmentHook('onShieldOrHeal', caster, ally);
+        }
+      } else if (prim.kind === 'ally-heal') {
+        const ally = this.findLowestHpAlly(caster, prim.range);
+        if (ally) {
+          const gained = Math.min(ally.stats.maxHp - ally.hp, prim.amount);
+          ally.hp += gained;
+          this.pendingEvents.push({
+            kind: 'heal',
+            tick: this.tickCount,
+            targetId: ally.id,
+            amount: Math.round(gained),
+            x: ally.x,
+            y: ally.y,
+            z: ally.z,
+          });
+          this.triggerAugmentHook('onShieldOrHeal', caster, ally);
+        }
+      }
+
+      if (prim.kind === 'dash') {
+        this.triggerAugmentHook('onDashOrBlink', caster, null);
+      } else if (prim.kind === 'shield' || prim.kind === 'heal') {
+        this.triggerAugmentHook('onShieldOrHeal', caster, null);
       }
     }
   }
 
+  private findLowestHpAlly(caster: SimUnit, range: number): SimUnit | null {
+    let best: SimUnit | null = null;
+    let bestRatio = Infinity;
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u || !u.alive || !u.isHero || u.team !== caster.team || u.id === caster.id) continue;
+      if (Math.hypot(u.x - caster.x, u.z - caster.z) > range) continue;
+      const ratio = u.hp / Math.max(1, u.stats.maxHp);
+      if (ratio < bestRatio) {
+        bestRatio = ratio;
+        best = u;
+      }
+    }
+    return best;
+  }
+
+  private triggerAugmentHook(
+    trigger:
+      | 'onDamageDealt'
+      | 'onCcApplied'
+      | 'onWallSlam'
+      | 'onDashOrBlink'
+      | 'onShieldOrHeal'
+      | 'onKillOrAssist'
+      | 'onTakeDamage',
+    actor: SimUnit,
+    target: SimUnit | null,
+  ): void {
+    if (!this.enableAugments || !actor.isHero) return;
+    const hpRatio = target ? target.hp / Math.max(1, target.stats.maxHp) : 1.0;
+    this.augments.dispatchHook(trigger, actor.id, this.simTimeSec, hpRatio, {
+      onDerivedDamage: (amount, damageType, augmentId) => {
+        if (!target || !target.alive) return;
+        const res = resolveDamage(
+          {
+            sourceUnitId: actor.id,
+            targetUnitId: target.id,
+            abilityOrItemId: augmentId,
+            damageType,
+            rawAmount: amount,
+            sourceFlags: { isAutoAttack: false, isDot: false, isDerivedAugment: true },
+          },
+          actor,
+          target,
+          this.rng,
+          this.pendingEvents,
+          { tick: this.tickCount },
+        );
+        if (res.killed) this.handleUnitKilled(actor, target);
+      },
+      onSelfShield: (id, amount, durationSec) => {
+        if (!actor.alive) return;
+        actor.modifiers.applyShield(id, amount, durationSec);
+        this.pendingEvents.push({
+          kind: 'shield',
+          tick: this.tickCount,
+          targetId: actor.id,
+          shieldId: id,
+          amount,
+          x: actor.x,
+          y: actor.y,
+          z: actor.z,
+        });
+      },
+      onSelfHeal: (amount) => {
+        if (!actor.alive) return;
+        const gained = Math.min(actor.stats.maxHp - actor.hp, amount);
+        actor.hp += gained;
+        if (gained > 0.5) {
+          this.pendingEvents.push({
+            kind: 'heal',
+            tick: this.tickCount,
+            targetId: actor.id,
+            amount: Math.round(gained),
+            x: actor.x,
+            y: actor.y,
+            z: actor.z,
+          });
+        }
+      },
+      onCooldownRefund: (refundSec) => {
+        for (const [slot, cd] of actor.abilityCooldowns) {
+          if (cd > 0) actor.abilityCooldowns.set(slot, Math.max(0, cd - refundSec));
+        }
+      },
+    });
+  }
+
   private handleUnitKilled(killer: SimUnit | null, victim: SimUnit): void {
+    if (killer?.isHero) {
+      this.triggerAugmentHook('onKillOrAssist', killer, null);
+    }
     if (victim.isDummy) {
       victim.respawnTimer = DUMMY_RESPAWN_SEC;
       return;
     }
-    if (victim.isPlayer) {
-      victim.respawnTimer = Math.min(18, 4.5 + this.economy.level * 0.75);
+    if (victim.isHero) {
+      const eco = victim.economy ?? this.economy;
+      victim.respawnTimer = Math.min(18, 4.5 + eco.level * 0.75);
       victim.attackTargetId = null;
       victim.attackStructureId = null;
       victim.castState = null;
       victim.dashState = null;
       victim.knockbackState = null;
       this.clearPath(victim);
+      if (this.matchLoop && killer && killer.team !== victim.team && killer.economy) {
+        killer.economy.gold += 300;
+        if (killer.economy.addXp(180)) this.emitLevelUp(killer);
+      }
       return;
     }
     if (victim.isMinion && this.matchLoop) {
-      const hero = this.getPlayer();
-      if (victim.team !== hero.team) {
-        if (killer?.isPlayer) {
-          this.economy.gold += MINION_BOUNTY_GOLD;
-          if (this.economy.addXp(MINION_BOUNTY_XP)) this.emitLevelUp(hero);
-        } else if (hero.alive && Math.hypot(hero.x - victim.x, hero.z - victim.z) <= this.mode.xpShareRadius) {
-          this.economy.gold += MINION_BOUNTY_GOLD * this.mode.nonLastHitGoldRatio;
-          if (this.economy.addXp(MINION_BOUNTY_XP * 0.8)) this.emitLevelUp(hero);
+      for (const h of this.units) {
+        if (!h.isHero || h.team === victim.team || !h.economy) continue;
+        if (killer?.id === h.id) {
+          h.economy.gold += MINION_BOUNTY_GOLD;
+          if (h.economy.addXp(MINION_BOUNTY_XP)) this.emitLevelUp(h);
+        } else if (
+          h.alive &&
+          Math.hypot(h.x - victim.x, h.z - victim.z) <= this.mode.xpShareRadius
+        ) {
+          h.economy.gold += MINION_BOUNTY_GOLD * this.mode.nonLastHitGoldRatio;
+          if (h.economy.addXp(MINION_BOUNTY_XP * 0.8)) this.emitLevelUp(h);
         }
       }
     }
   }
 
   private tickTimers(dt: number): void {
-    for (const [slot, cd] of this.abilityCooldowns) {
-      if (cd > 0) this.abilityCooldowns.set(slot, Math.max(0, cd - dt));
-    }
     for (const u of this.units) {
+      if (u.isHero) {
+        for (const [slot, cd] of u.abilityCooldowns) {
+          if (cd > 0) u.abilityCooldowns.set(slot, Math.max(0, cd - dt));
+        }
+      }
       if (u.attackCooldown > 0) u.attackCooldown = Math.max(0, u.attackCooldown - dt);
-      if (u.isPlayer && !u.alive) {
+      if (u.isHero && !u.alive) {
         u.respawnTimer -= dt;
         if (u.respawnTimer <= 0) {
           u.alive = true;
           u.modifiers.clearAll();
-          this.placeUnitAtTeamSpawn(u, u.team);
-          const base = this.matchLoop ? this.economy.buildEffectiveBaseStats(u.archetype.baseStats) : u.archetype.baseStats;
+          this.placeUnitAtTeamSpawn(u, u.team, u.id % 5);
+          const eco = u.economy ?? this.economy;
+          const base = this.matchLoop
+            ? eco.buildEffectiveBaseStats(u.archetype.baseStats)
+            : u.archetype.baseStats;
           u.hp = base.maxHp;
-          this.pendingEvents.push({ kind: 'respawn', tick: this.tickCount, unitId: u.id, x: u.x, y: u.y, z: u.z });
+          this.pendingEvents.push({
+            kind: 'respawn',
+            tick: this.tickCount,
+            unitId: u.id,
+            x: u.x,
+            y: u.y,
+            z: u.z,
+          });
         }
       } else if (u.isDummy) {
         if (!u.alive) {
@@ -1109,7 +1851,14 @@ export class SimWorld {
               u.modifiers.applyShield(`dummy_shield_${u.id}`, u.autoShieldAmount, 8.0);
               u.autoShieldTimer = 0;
             }
-            this.pendingEvents.push({ kind: 'respawn', tick: this.tickCount, unitId: u.id, x: u.x, y: u.y, z: u.z });
+            this.pendingEvents.push({
+              kind: 'respawn',
+              tick: this.tickCount,
+              unitId: u.id,
+              x: u.x,
+              y: u.y,
+              z: u.z,
+            });
           }
         } else if (u.autoShieldAmount > 0) {
           u.autoShieldTimer += dt;
@@ -1123,100 +1872,129 @@ export class SimWorld {
   }
 
   private tickCombatActions(dt: number): void {
-    const hero = this.getPlayer();
-    if (!hero.alive) return;
+    for (let i = 0; i < this.units.length; i++) {
+      const hero = this.units[i];
+      if (!hero || !hero.isHero || !hero.alive) continue;
 
-    if (hero.castState) {
-      hero.castState.remainingSec -= dt;
-      if (hero.castState.remainingSec <= 0) {
-        const cs = hero.castState;
-        hero.castState = null;
-        this.executeAbility(hero, cs.ability, cs.targetX, cs.targetZ);
-        this.abilityCooldowns.set(cs.ability.slot, cs.ability.cooldownSec * computeCooldownScale(hero.stats.cooldownHaste));
-      }
-      return;
-    }
-
-    if (hero.attackPhase === 'windup') {
-      hero.attackTimer -= dt;
-      if (hero.attackTimer <= 0) {
-        const target = hero.attackTargetId !== null ? this.unitsById.get(hero.attackTargetId) : undefined;
-        if (target && target.alive && !hero.attackFired) {
-          hero.attackFired = true;
-          this.fireUnitAttack(hero, target);
-        } else if (hero.attackStructureId && !hero.attackFired) {
-          hero.attackFired = true;
-          this.hitStructure(hero, hero.attackStructureId, hero.stats.attackDamage);
+      if (hero.castState) {
+        hero.castState.remainingSec -= dt;
+        if (hero.castState.remainingSec <= 0) {
+          const cs = hero.castState;
+          hero.castState = null;
+          this.executeAbility(hero, cs.ability, cs.targetX, cs.targetZ);
+          hero.abilityCooldowns.set(
+            cs.ability.slot,
+            cs.ability.cooldownSec * computeCooldownScale(hero.stats.cooldownHaste),
+          );
         }
-        hero.attackPhase = 'backswing';
-        hero.attackTimer = hero.archetype.attackBackswingSec;
+        continue;
       }
-      return;
-    }
 
-    if (hero.attackPhase === 'backswing') {
-      hero.attackTimer -= dt;
-      if (hero.attackTimer <= 0) hero.attackPhase = 'idle';
-      else return;
-    }
-
-    if (hero.attackMoveTarget && hero.attackTargetId === null && hero.attackStructureId === null) {
-      const near = this.findNearestEnemy(hero, hero.stats.attackRange + 8);
-      if (near) hero.attackTargetId = near.id;
-    }
-
-    if (hero.attackStructureId) {
-      const st = this.structures.getState(hero.attackStructureId);
-      if (!st || !st.alive || !st.vulnerable) {
-        hero.attackStructureId = null;
-        return;
-      }
-      const dist = Math.hypot(st.def.x - hero.x, st.def.z - hero.z);
-      if (dist <= hero.stats.attackRange + st.def.radius) {
-        this.clearPath(hero);
-        hero.yaw = Math.atan2(st.def.x - hero.x, st.def.z - hero.z);
-        if (hero.attackCooldown <= 0 && !hero.modifiers.hasFlag('stun') && !hero.modifiers.hasFlag('disarm')) {
-          hero.attackPhase = 'windup';
-          hero.attackTimer = hero.archetype.attackWindupSec;
-          hero.attackFired = false;
-          hero.attackCooldown = 1 / Math.max(0.25, hero.stats.attackSpeed);
+      if (hero.attackPhase === 'windup') {
+        hero.attackTimer -= dt;
+        if (hero.attackTimer <= 0) {
+          const target =
+            hero.attackTargetId !== null ? this.unitsById.get(hero.attackTargetId) : undefined;
+          if (target && target.alive && !hero.attackFired) {
+            hero.attackFired = true;
+            this.fireUnitAttack(hero, target);
+          } else if (hero.attackStructureId && !hero.attackFired) {
+            hero.attackFired = true;
+            this.hitStructure(hero, hero.attackStructureId, hero.stats.attackDamage);
+          }
+          hero.attackPhase = 'backswing';
+          hero.attackTimer = hero.archetype.attackBackswingSec;
         }
-      } else if (hero.waypoints.length === 0) {
-        this.setPathTo(hero, st.def.x, st.def.z);
+        continue;
       }
-      return;
-    }
 
-    if (hero.attackTargetId !== null) {
-      const target = this.unitsById.get(hero.attackTargetId);
-      if (!target || !target.alive || target.team === hero.team) {
-        hero.attackTargetId = null;
-        if (hero.attackMoveTarget) this.setPathTo(hero, hero.attackMoveTarget.x, hero.attackMoveTarget.z);
-        return;
+      if (hero.attackPhase === 'backswing') {
+        hero.attackTimer -= dt;
+        if (hero.attackTimer <= 0) hero.attackPhase = 'idle';
+        else continue;
       }
-      const dist = Math.hypot(target.x - hero.x, target.z - hero.z);
-      if (dist <= hero.stats.attackRange + target.radius) {
-        this.clearPath(hero);
-        hero.yaw = Math.atan2(target.x - hero.x, target.z - hero.z);
-        if (
-          hero.attackCooldown <= 0 &&
-          !hero.modifiers.hasFlag('stun') &&
-          !hero.modifiers.hasFlag('disarm') &&
-          !hero.modifiers.hasFlag('airborne')
-        ) {
-          hero.attackPhase = 'windup';
-          hero.attackTimer = hero.archetype.attackWindupSec;
-          hero.attackFired = false;
-          hero.attackCooldown = 1 / Math.max(0.25, hero.stats.attackSpeed);
+
+      if (
+        hero.attackMoveTarget &&
+        hero.attackTargetId === null &&
+        hero.attackStructureId === null
+      ) {
+        const near = this.findNearestEnemy(hero, hero.stats.attackRange + 8);
+        if (near) {
+          hero.attackTargetId = near.id;
+        } else {
+          for (const st of this.structures.getAllStates()) {
+            if (!st.alive || !st.vulnerable || st.def.team === hero.team) continue;
+            if (
+              Math.hypot(st.def.x - hero.x, st.def.z - hero.z) <=
+              hero.stats.attackRange + st.def.radius + 5
+            ) {
+              hero.attackStructureId = st.def.id;
+              break;
+            }
+          }
         }
-      } else if (hero.waypoints.length === 0) {
-        this.setPathTo(hero, target.x, target.z);
+      }
+
+      if (hero.attackStructureId) {
+        const st = this.structures.getState(hero.attackStructureId);
+        if (!st || !st.alive || !st.vulnerable) {
+          hero.attackStructureId = null;
+          continue;
+        }
+        const dist = Math.hypot(st.def.x - hero.x, st.def.z - hero.z);
+        if (dist <= hero.stats.attackRange + st.def.radius) {
+          this.clearPath(hero);
+          hero.yaw = Math.atan2(st.def.x - hero.x, st.def.z - hero.z);
+          if (
+            hero.attackCooldown <= 0 &&
+            !hero.modifiers.hasFlag('stun') &&
+            !hero.modifiers.hasFlag('disarm')
+          ) {
+            hero.attackPhase = 'windup';
+            hero.attackTimer = hero.archetype.attackWindupSec;
+            hero.attackFired = false;
+            hero.attackCooldown = 1 / Math.max(0.25, hero.stats.attackSpeed);
+          }
+        } else if (hero.waypoints.length === 0) {
+          this.setPathTo(hero, st.def.x, st.def.z);
+        }
+        continue;
+      }
+
+      if (hero.attackTargetId !== null) {
+        const target = this.unitsById.get(hero.attackTargetId);
+        if (!target || !target.alive || target.team === hero.team) {
+          hero.attackTargetId = null;
+          if (hero.attackMoveTarget)
+            this.setPathTo(hero, hero.attackMoveTarget.x, hero.attackMoveTarget.z);
+          continue;
+        }
+        const dist = Math.hypot(target.x - hero.x, target.z - hero.z);
+        if (dist <= hero.stats.attackRange + target.radius) {
+          this.clearPath(hero);
+          hero.yaw = Math.atan2(target.x - hero.x, target.z - hero.z);
+          if (
+            hero.attackCooldown <= 0 &&
+            !hero.modifiers.hasFlag('stun') &&
+            !hero.modifiers.hasFlag('disarm') &&
+            !hero.modifiers.hasFlag('airborne')
+          ) {
+            hero.attackPhase = 'windup';
+            hero.attackTimer = hero.archetype.attackWindupSec;
+            hero.attackFired = false;
+            hero.attackCooldown = 1 / Math.max(0.25, hero.stats.attackSpeed);
+          }
+        } else if (hero.waypoints.length === 0) {
+          this.setPathTo(hero, target.x, target.z);
+        }
       }
     }
   }
 
   private fireUnitAttack(source: SimUnit, target: SimUnit): void {
-    const shieldMult = this.matchLoop && source.isPlayer ? this.economy.getBonusVsShieldMultiplier() : 1.0;
+    const shieldMult =
+      this.matchLoop && source.isPlayer ? this.economy.getBonusVsShieldMultiplier() : 1.0;
     if (source.stats.attackRange > 3.5 && source.archetype.projectileSpeed > 0) {
       this.spawnProjectile({
         sourceId: source.id,
@@ -1289,35 +2067,42 @@ export class SimWorld {
         }
         if (hitWall) {
           u.knockbackState = null;
-          this.pendingEvents.push({
-            kind: 'wallSlam',
-            tick: this.tickCount,
-            sourceId: kb.sourceId,
-            targetId: u.id,
-            x: u.x,
-            y: u.y,
-            z: u.z,
-          });
-          const src = this.unitsById.get(kb.sourceId) ?? null;
-          const res = resolveDamage(
-            {
-              sourceUnitId: kb.sourceId,
-              targetUnitId: u.id,
-              abilityOrItemId: `${kb.abilityId}_wall_slam`,
-              damageType: 'physical',
-              rawAmount: kb.wallSlamDamage,
-              sourceFlags: { isAutoAttack: false, isDot: false, isDerivedAugment: false },
-            },
-            src,
-            u,
-            this.rng,
-            this.pendingEvents,
-            { tick: this.tickCount },
-          );
-          if (u.alive) {
-            this.applyModifierToUnit(u.id, { ...WALL_SLAM_STUN_DEBUFF, durationSec: kb.wallSlamStunSec }, kb.sourceId);
-          } else if (res.killed) {
-            this.handleUnitKilled(src, u);
+          if (kb.wallSlamDamage > 0) {
+            this.pendingEvents.push({
+              kind: 'wallSlam',
+              tick: this.tickCount,
+              sourceId: kb.sourceId,
+              targetId: u.id,
+              x: u.x,
+              y: u.y,
+              z: u.z,
+            });
+            const src = this.unitsById.get(kb.sourceId) ?? null;
+            const res = resolveDamage(
+              {
+                sourceUnitId: kb.sourceId,
+                targetUnitId: u.id,
+                abilityOrItemId: `${kb.abilityId}_wall_slam`,
+                damageType: 'physical',
+                rawAmount: kb.wallSlamDamage,
+                sourceFlags: { isAutoAttack: false, isDot: false, isDerivedAugment: false },
+              },
+              src,
+              u,
+              this.rng,
+              this.pendingEvents,
+              { tick: this.tickCount },
+            );
+            if (src?.isHero) this.triggerAugmentHook('onWallSlam', src, u);
+            if (u.alive && kb.wallSlamStunSec > 0) {
+              this.applyModifierToUnit(
+                u.id,
+                { ...WALL_SLAM_STUN_DEBUFF, durationSec: kb.wallSlamStunSec },
+                kb.sourceId,
+              );
+            } else if (res.killed) {
+              this.handleUnitKilled(src, u);
+            }
           }
         } else if (kb.remainingDist <= 0.01) {
           u.knockbackState = null;
@@ -1341,65 +2126,68 @@ export class SimWorld {
       }
     }
 
-    const hero = this.getPlayer();
-    if (!hero.alive) return;
-    if (this.travelPhase === 'channeling' || this.travelPhase === 'flying') {
-      this.integrateTravel(hero, dt);
-      return;
-    }
-    if (
-      hero.dashState ||
-      hero.knockbackState ||
-      hero.castState ||
-      hero.modifiers.hasFlag('stun') ||
-      hero.modifiers.hasFlag('root') ||
-      hero.modifiers.hasFlag('airborne')
-    ) {
-      return;
-    }
-
-    let budget = hero.stats.moveSpeed * dt;
-    while (budget > 1e-5 && hero.waypointIndex < hero.waypoints.length) {
-      const wp = hero.waypoints[hero.waypointIndex];
-      if (!wp) break;
-      const dx = wp.x - hero.x;
-      const dz = wp.z - hero.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist <= 1e-4) {
-        hero.waypointIndex++;
+    for (let idx = 0; idx < this.units.length; idx++) {
+      const hero = this.units[idx];
+      if (!hero || !hero.isHero || !hero.alive) continue;
+      if (hero.isPlayer && (this.travelPhase === 'channeling' || this.travelPhase === 'flying')) {
+        this.integrateTravel(hero, dt);
         continue;
       }
-      hero.yaw = Math.atan2(dx, dz);
-      if (dist <= budget) {
-        if (this.map.isWalkable(wp.x, wp.z)) {
-          hero.x = wp.x;
-          hero.z = wp.z;
-          this.visionDirty = true;
-        }
-        budget -= dist;
-        hero.waypointIndex++;
-      } else {
-        const nx = hero.x + (dx / dist) * budget;
-        const nz = hero.z + (dz / dist) * budget;
-        if (this.map.isWalkable(nx, nz)) {
-          hero.x = nx;
-          hero.z = nz;
-          this.visionDirty = true;
-        } else {
-          this.clearPath(hero);
-        }
-        budget = 0;
+      if (
+        hero.dashState ||
+        hero.knockbackState ||
+        hero.castState ||
+        hero.modifiers.hasFlag('stun') ||
+        hero.modifiers.hasFlag('root') ||
+        hero.modifiers.hasFlag('airborne')
+      ) {
+        continue;
       }
-    }
-    if (hero.waypointIndex >= hero.waypoints.length && hero.waypoints.length > 0) this.clearPath(hero);
-    hero.y = this.map.getHeightAt(hero.x, hero.z);
 
-    if (this.pendingGateId) {
-      const gate = this.map.blueprint.fastTravelGates.find((g) => g.id === this.pendingGateId);
-      if (gate && Math.hypot(hero.x - gate.x, hero.z - gate.z) <= gate.interactRadius + 0.25) {
-        this.pendingGateId = null;
+      let budget = hero.stats.moveSpeed * dt;
+      while (budget > 1e-5 && hero.waypointIndex < hero.waypoints.length) {
+        const wp = hero.waypoints[hero.waypointIndex];
+        if (!wp) break;
+        const dx = wp.x - hero.x;
+        const dz = wp.z - hero.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= 1e-4) {
+          hero.waypointIndex++;
+          continue;
+        }
+        hero.yaw = Math.atan2(dx, dz);
+        if (dist <= budget) {
+          if (this.map.isWalkable(wp.x, wp.z)) {
+            hero.x = wp.x;
+            hero.z = wp.z;
+            if (hero.isPlayer) this.visionDirty = true;
+          }
+          budget -= dist;
+          hero.waypointIndex++;
+        } else {
+          const nx = hero.x + (dx / dist) * budget;
+          const nz = hero.z + (dz / dist) * budget;
+          if (this.map.isWalkable(nx, nz)) {
+            hero.x = nx;
+            hero.z = nz;
+            if (hero.isPlayer) this.visionDirty = true;
+          } else {
+            this.clearPath(hero);
+          }
+          budget = 0;
+        }
+      }
+      if (hero.waypointIndex >= hero.waypoints.length && hero.waypoints.length > 0)
         this.clearPath(hero);
-        this.startGateChannel(gate);
+      hero.y = this.map.getHeightAt(hero.x, hero.z);
+
+      if (hero.isPlayer && this.pendingGateId) {
+        const gate = this.map.blueprint.fastTravelGates.find((g) => g.id === this.pendingGateId);
+        if (gate && Math.hypot(hero.x - gate.x, hero.z - gate.z) <= gate.interactRadius + 0.25) {
+          this.pendingGateId = null;
+          this.clearPath(hero);
+          this.startGateChannel(gate);
+        }
       }
     }
   }
@@ -1533,13 +2321,97 @@ export class SimWorld {
               this.pendingEvents,
               { tick: this.tickCount },
             );
-            if (u.alive && aoe.onHitModifier) this.applyModifierToUnit(u.id, aoe.onHitModifier, aoe.sourceId);
+            if (u.alive && aoe.onHitModifier)
+              this.applyModifierToUnit(u.id, aoe.onHitModifier, aoe.sourceId);
             if (res.killed) this.handleUnitKilled(src, u);
           }
         }
         this.delayedAoes.splice(i, 1);
       }
     }
+  }
+
+  private tickZones(dt: number): void {
+    for (let i = this.zones.length - 1; i >= 0; i--) {
+      const z = this.zones[i];
+      if (!z) continue;
+      z.remainingSec -= dt;
+      z.tickTimer -= dt;
+      if (z.tickTimer <= 0) {
+        z.tickTimer += z.tickIntervalSec;
+        const src = this.unitsById.get(z.sourceId) ?? null;
+        for (let j = 0; j < this.units.length; j++) {
+          const u = this.units[j];
+          if (!u || !u.alive) continue;
+          if (Math.hypot(u.x - z.x, u.z - z.z) > z.radius + u.radius) continue;
+          if (u.team !== z.team && z.damagePerTick > 0) {
+            const res = resolveDamage(
+              {
+                sourceUnitId: z.sourceId,
+                targetUnitId: u.id,
+                abilityOrItemId: z.abilityId,
+                damageType: z.damageType,
+                rawAmount: z.damagePerTick,
+                sourceFlags: { isAutoAttack: false, isDot: true, isDerivedAugment: false },
+              },
+              src,
+              u,
+              this.rng,
+              this.pendingEvents,
+              {
+                tick: this.tickCount,
+                onPostDamageHook: () => {
+                  if (src?.isHero) this.triggerAugmentHook('onDamageDealt', src, u);
+                  if (u.isHero && src) this.triggerAugmentHook('onTakeDamage', u, src);
+                },
+              },
+            );
+            if (u.alive && z.onTickModifier)
+              this.applyModifierToUnit(u.id, z.onTickModifier, z.sourceId);
+            if (res.killed) this.handleUnitKilled(src, u);
+          } else if (u.team === z.team && u.isHero && z.healPerTick > 0) {
+            const gained = Math.min(u.stats.maxHp - u.hp, z.healPerTick);
+            if (gained > 0.5) {
+              u.hp += gained;
+              this.pendingEvents.push({
+                kind: 'heal',
+                tick: this.tickCount,
+                targetId: u.id,
+                amount: Math.round(gained),
+                x: u.x,
+                y: u.y,
+                z: u.z,
+              });
+            }
+          }
+        }
+      }
+      if (z.remainingSec <= 0) {
+        this.zones.splice(i, 1);
+      }
+    }
+  }
+
+  private findNearestEnemyToPoint(
+    team: TeamId,
+    px: number,
+    pz: number,
+    maxRadius: number,
+  ): SimUnit | null {
+    let best: SimUnit | null = null;
+    let bestScore = maxRadius;
+    for (const u of this.units) {
+      if (!u.alive || u.team === team) continue;
+      const d = Math.hypot(u.x - px, u.z - pz);
+      if (d > maxRadius) continue;
+      // Prefer heroes slightly when overlapping with a minion near the click point.
+      const score = u.isHero ? d - 0.6 : d;
+      if (score < bestScore) {
+        bestScore = score;
+        best = u;
+      }
+    }
+    return best;
   }
 
   private findNearestEnemy(source: SimUnit, maxRange: number): SimUnit | null {
@@ -1613,17 +2485,20 @@ export class SimWorld {
 
   private updateVision(): void {
     this.observerScratch.length = 0;
-    const hero = this.getPlayer();
-    this.observerScratch.push({
-      x: hero.x,
-      z: hero.z,
-      radius: HERO_VISION_RADIUS,
-      eyeHeight: 1.2,
-      targetHeight: 0.35,
-      maxElevationGain: VISION_MAX_ELEVATION_GAIN,
-      elevationBlend: 0.25,
-      tacticalDownhill: true,
-    });
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u || !u.alive || u.team !== this.activeTeam) continue;
+      this.observerScratch.push({
+        x: u.x,
+        z: u.z,
+        radius: u.isHero ? HERO_VISION_RADIUS : 11.0,
+        eyeHeight: u.isHero ? 1.2 : 0.9,
+        targetHeight: 0.35,
+        maxElevationGain: VISION_MAX_ELEVATION_GAIN,
+        elevationBlend: 0.25,
+        tacticalDownhill: true,
+      });
+    }
     for (const st of this.structures.getAllStates()) {
       if (st.def.team !== this.activeTeam || !st.alive) continue;
       this.observerScratch.push({
@@ -1643,180 +2518,53 @@ export class SimWorld {
   }
 
   public computeStateHash(): number {
-    const h = new Fnv1aHasher();
-    h.pushInt(this.tickCount);
-    h.pushInt(this.rng.getState());
-    h.pushFloat(this.economy.gold, 10);
-    h.pushInt(this.economy.level);
-    h.pushInt(this.minions.currentWaveCount);
-    for (const u of this.units) {
-      h.pushInt(u.id);
-      h.pushInt(u.alive ? 1 : 0);
-      h.pushFloat(u.x);
-      h.pushFloat(u.y);
-      h.pushFloat(u.z);
-      h.pushFloat(u.hp, 10);
-      h.pushFloat(u.modifiers.getShieldTotal(), 10);
-      h.pushInt(u.modifiers.modifiers.length);
-    }
-    for (const st of this.structures.getAllStates()) {
-      h.pushInt(st.alive ? 1 : 0);
-      h.pushFloat(st.hp, 10);
-    }
-    for (const p of this.projectiles) {
-      h.pushInt(p.id);
-      h.pushFloat(p.x);
-      h.pushFloat(p.z);
-    }
-    for (const a of this.delayedAoes) {
-      h.pushInt(a.id);
-      h.pushFloat(a.remainingSec);
-    }
-    return h.digest();
+    return computeSimWorldHash({
+      tickCount: this.tickCount,
+      rng: this.rng,
+      economy: this.economy,
+      minions: this.minions,
+      units: this.units,
+      structures: this.structures,
+      projectiles: this.projectiles,
+      delayedAoes: this.delayedAoes,
+      zones: this.zones,
+    });
   }
 
   public getSnapshot(): SimWorldSnapshot {
     const hero = this.getPlayer();
-    const sample = this.map.sampleAt(hero.x, hero.z);
-    const brush = this.map.getBrushAt(hero.x, hero.z);
-    const inShopZone = this.isHeroInShopZone();
-    const structures: M2StructureState[] = this.structures.getAllStates().map((st) => ({
-      def: st.def,
-      alive: st.alive,
-      vulnerable: st.vulnerable,
-      hp: st.hp,
-      maxHp: st.maxHp,
-      targetUnitId: st.targetUnitId,
-      backdoorActive: st.backdoorActive,
-    }));
-    const gates: M0GateState[] = this.map.blueprint.fastTravelGates.map((def) => {
-      const activeDest = this.resolveGateDestination(def);
-      return { def, activeDest, available: activeDest !== null };
-    });
-    const travelProgress =
-      this.travelPhase === 'channeling' && this.travelGate
-        ? Math.min(1, this.travelTimer / this.travelGate.channelSec)
-        : this.travelPhase === 'flying' && this.travelGate
-          ? Math.min(1, this.travelTimer / this.travelGate.flightSec)
-          : 0;
-
-    const unitSnaps: SimUnitSnapshot[] = this.units.map((u) => ({
-      id: u.id,
-      archetypeId: u.archetype.id,
-      label: u.archetype.label,
-      team: u.team,
-      isPlayer: u.isPlayer,
-      isDummy: u.isDummy,
-      alive: u.alive,
-      x: u.x,
-      y: u.y,
-      z: u.z,
-      prevX: u.prevX,
-      prevY: u.prevY,
-      prevZ: u.prevZ,
-      yaw: u.yaw,
-      prevYaw: u.prevYaw,
-      radius: u.radius,
-      hp: u.hp,
-      maxHp: u.stats.maxHp,
-      shield: u.modifiers.getShieldTotal(),
-      moveSpeed: u.stats.moveSpeed,
-      attackPhase: u.attackPhase,
-      debuffFlags: u.modifiers.getActiveDebuffFlags(),
-      stunned: u.modifiers.hasFlag('stun') || u.modifiers.hasFlag('airborne'),
-      respawnRemaining: Math.max(0, u.respawnTimer),
-    }));
-
-    const projSnaps: SimProjectileSnapshot[] = this.projectiles.map((p) => ({
-      id: p.id,
-      sourceId: p.sourceId,
-      team: p.team,
-      abilityId: p.abilityId,
-      x: p.x,
-      y: p.y,
-      z: p.z,
-      prevX: p.prevX,
-      prevZ: p.prevZ,
-      radius: p.radius,
-      heightLayer: p.heightLayer,
-      isAutoAttack: p.isAutoAttack,
-    }));
-
-    const aoeSnaps: SimDelayedAoeSnapshot[] = this.delayedAoes.map((a) => ({
-      id: a.id,
-      sourceId: a.sourceId,
-      team: a.team,
-      abilityId: a.abilityId,
-      x: a.x,
-      y: a.y,
-      z: a.z,
-      radius: a.radius,
-      remainingSec: a.remainingSec,
-      delaySec: a.delaySec,
-    }));
-
-    const abilitySnaps: AbilitySlotSnapshot[] = TEST_SANDBOX_ABILITIES.map((ab) => ({
-      slot: ab.slot,
-      id: ab.id,
-      label: ab.label,
-      cooldownRemaining: this.abilityCooldowns.get(ab.slot) ?? 0,
-      cooldownTotal: ab.cooldownSec * computeCooldownScale(hero.stats.cooldownHaste),
-      range: ab.range,
-      casting: hero.castState?.ability.slot === ab.slot,
-    }));
-
-    return {
-      tick: this.tickCount,
+    const inShopZone = this.isHeroInShopZone(hero);
+    return buildSimWorldSnapshot({
+      tickCount: this.tickCount,
       simTimeSec: this.simTimeSec,
       matchLoop: this.matchLoop,
       matchState: this.matchState,
-      overloadActive: this.simTimeSec >= this.mode.overloadStartSec,
-      gold: Math.floor(this.economy.gold),
-      level: this.economy.level,
-      xp: Math.floor(this.economy.xp),
-      xpToNext: this.economy.getXpToNextLevel(),
-      airdropRemainingSec: this.economy.airdropRemainingSec,
-      canShopNow: this.economy.canShopNow(inShopZone, hero.alive),
-      inventory: this.economy.getSnapshots(hero.stats.cooldownHaste),
+      mode: this.mode,
       activeTeam: this.activeTeam,
-      hero: {
-        team: hero.team,
-        x: hero.x,
-        y: hero.y,
-        z: hero.z,
-        prevX: hero.prevX,
-        prevY: hero.prevY,
-        prevZ: hero.prevZ,
-        yaw: hero.yaw,
-        prevYaw: hero.prevYaw,
-        speed: hero.stats.moveSpeed,
-        moving: hero.waypointIndex < hero.waypoints.length || this.travelPhase === 'flying' || hero.dashState !== null,
-        zone: sample.zone,
-        brushId: brush?.id ?? null,
-        brushLabel: brush?.label ?? null,
-        waypoints: hero.waypoints,
-        waypointIndex: hero.waypointIndex,
-        targetX: hero.targetX,
-        targetZ: hero.targetZ,
-        travelPhase: this.travelPhase,
-        travelProgress,
-        travelDestLabel: this.travelDest?.label ?? null,
-        inShopZone,
-      },
-      structures,
-      gates,
-      tidalRune: this.objectives.getSnapshot(),
-      waveCount: this.minions.currentWaveCount,
-      nextWaveSec: this.minions.getNextWaveRemaining(this.simTimeSec),
+      map: this.map,
+      hero,
+      economy: this.economy,
+      structures: this.structures,
+      minions: this.minions,
+      objectives: this.objectives,
+      augments: this.augments,
+      enableAugments: this.enableAugments,
       minionsEnabled: this.minionsEnabled,
       visionVersion: this.visionVersion,
-      navVersion: this.map.navGrid.version,
-      units: unitSnaps,
-      projectiles: projSnaps,
-      delayedAoes: aoeSnaps,
-      abilities: abilitySnaps,
-      combatEvents: [...this.pendingEvents],
-    };
+      units: this.units,
+      projectiles: this.projectiles,
+      delayedAoes: this.delayedAoes,
+      zones: this.zones,
+      pendingEvents: this.pendingEvents,
+      heroDraftOptions: this.heroDraftOptions,
+      heroDraftRerolls: this.heroDraftRerolls,
+      travelPhase: this.travelPhase,
+      travelGate: this.travelGate,
+      travelDest: this.travelDest,
+      travelTimer: this.travelTimer,
+      inShopZone,
+      resolveGateDestination: (g) => this.resolveGateDestination(g),
+    });
   }
 }
 

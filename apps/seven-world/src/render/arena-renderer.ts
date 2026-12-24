@@ -18,12 +18,15 @@ import { raycastHeightmap } from '@ure/terrain';
 import { ARENA_V1_VISTA } from '../data/vista-blueprint';
 import type { M0WorldSnapshot } from '../sim/m0-sandbox';
 import type { CompiledMap } from '../sim/map-compiler';
+import type { SimUnitSnapshot, SimWorldSnapshot } from '../sim/sim-types';
 import { AbyssVistaLayer } from './abyss-vista';
 import { createArenaBackend, type BackendHandle } from './backend';
+import { CombatVisualsLayer } from './combat-visuals';
 import { DebugOverlayController, type DebugOverlayMode } from './debug-overlay';
 import {
   buildAbyssPiersMesh,
   buildFastTravelGateMeshes,
+  buildShopStallMesh,
 } from './graybox-props';
 import {
   buildBridgeParapetMesh,
@@ -83,6 +86,7 @@ export class ArenaRenderer {
   private readonly piersMesh: MeshHandle;
   private readonly piersMat: Material;
   private readonly vista: AbyssVistaLayer;
+  private readonly combatVisuals: CombatVisualsLayer;
   private readonly gateFrameMesh: MeshHandle;
   private readonly gatePortalMesh: MeshHandle;
   private readonly gatePadMesh: MeshHandle;
@@ -112,6 +116,11 @@ export class ArenaRenderer {
   private readonly runeMat: Material;
   private readonly fountainRingMesh: MeshHandle;
   private readonly fountainEntries: { model: Matrix4; mat: Material }[] = [];
+  private readonly shopStallMesh: MeshHandle;
+  private readonly shopRingMesh: MeshHandle;
+  private readonly shopStallMat: Material;
+  private readonly shopRingMat: Material;
+  private readonly shopEntries: { stallModel: Matrix4; ringModel: Matrix4 }[] = [];
   private readonly pathMesh: MeshHandle;
   private readonly pathData: Float32Array;
   private readonly pathMat: Material;
@@ -255,6 +264,7 @@ export class ArenaRenderer {
       receiveShadow: true,
     });
     this.vista = new AbyssVistaLayer(this.renderer, ARENA_V1_VISTA);
+    this.combatVisuals = new CombatVisualsLayer(this.renderer);
     const gateMeshes = buildFastTravelGateMeshes();
     this.gateFrameMesh = this.renderer.uploadMesh(gateMeshes.frame);
     this.gatePortalMesh = this.renderer.uploadMesh(gateMeshes.portal);
@@ -432,11 +442,39 @@ export class ArenaRenderer {
     for (const a of map.blueprint.objectiveAnchors) {
       this.runeModels.push(new Matrix4().makeTranslation(a.x, map.getHeightAt(a.x, a.z) + 0.08, a.z));
     }
-    this.fountainRingMesh = this.renderer.uploadMesh(buildRingMesh('sw.fountain', 4.1, 4.5, 48));
+    this.fountainRingMesh = this.renderer.uploadMesh(buildRingMesh('sw.fountain', 4.55, 5.0, 48));
     for (const sp of map.blueprint.spawnZones) {
       this.fountainEntries.push({
         model: new Matrix4().makeTranslation(sp.x, map.getHeightAt(sp.x, sp.z) + 0.09, sp.z),
         mat: sp.team === 'blue' ? this.blueRangeMat : this.redRangeMat,
+      });
+    }
+    this.shopStallMesh = this.renderer.uploadMesh(buildShopStallMesh());
+    this.shopRingMesh = this.renderer.uploadMesh(buildRingMesh('sw.shop.ring', 9.9, 10.5, 56));
+    this.shopStallMat = new Material({
+      id: 'sw.mat.shop.stall',
+      shadingModel: 'pbr',
+      baseColor: colorLin(0xd97706),
+      roughness: 0.62,
+      metallic: 0.22,
+      castShadow: true,
+      receiveShadow: true,
+    });
+    this.shopRingMat = new Material({
+      id: 'sw.mat.shop.ring',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0xfbbf24, 0.58),
+      alphaMode: 'blend',
+      depthWrite: false,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    for (const sz of map.blueprint.shopZones) {
+      const sy = map.getHeightAt(sz.x, sz.z);
+      const stY = map.getHeightAt(sz.stallX, sz.stallZ);
+      this.shopEntries.push({
+        stallModel: new Matrix4().makeTranslation(sz.stallX, stY, sz.stallZ),
+        ringModel: new Matrix4().makeTranslation(sz.x, sy + 0.08, sz.z),
       });
     }
 
@@ -552,8 +590,49 @@ export class ArenaRenderer {
     };
   }
 
+  public projectToScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
+    const e = this.camera.viewProjectionMatrix.elements;
+    const cx = (e[0] ?? 0) * x + (e[4] ?? 0) * y + (e[8] ?? 0) * z + (e[12] ?? 0);
+    const cy = (e[1] ?? 0) * x + (e[5] ?? 0) * y + (e[9] ?? 0) * z + (e[13] ?? 0);
+    const cz = (e[2] ?? 0) * x + (e[6] ?? 0) * y + (e[10] ?? 0) * z + (e[14] ?? 0);
+    const cw = (e[3] ?? 0) * x + (e[7] ?? 0) * y + (e[11] ?? 0) * z + (e[15] ?? 0);
+    if (cw <= 1e-4) return { x: 0, y: 0, visible: false };
+    const nx = cx / cw;
+    const ny = cy / cw;
+    const nz = cz / cw;
+    return {
+      x: (nx * 0.5 + 0.5) * this.viewport.logicalWidth,
+      y: (0.5 - ny * 0.5) * this.viewport.logicalHeight,
+      visible: nz >= -1 && nz <= 1,
+    };
+  }
+
+  public pickUnitAt(
+    screenX: number,
+    screenY: number,
+    units: readonly SimUnitSnapshot[],
+    excludeId: number,
+  ): SimUnitSnapshot | null {
+    let best: SimUnitSnapshot | null = null;
+    let bestDistSq = 38 * 38;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || !u.alive || u.id === excludeId) continue;
+      const proj = this.projectToScreen(u.x, u.y + 1.0, u.z);
+      if (!proj.visible) continue;
+      const dx = proj.x - screenX;
+      const dy = proj.y - screenY;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        best = u;
+      }
+    }
+    return best;
+  }
+
   public render(
-    snapshot: M0WorldSnapshot,
+    snapshot: M0WorldSnapshot | SimWorldSnapshot,
     alpha: number,
     dt: number,
     camInput: CameraControllerInput,
@@ -611,6 +690,10 @@ export class ArenaRenderer {
     for (const fe of this.fountainEntries) {
       subs.push({ mesh: this.fountainRingMesh, material: fe.mat, worldMatrix: fe.model, castShadow: false });
     }
+    for (const se of this.shopEntries) {
+      subs.push({ mesh: this.shopStallMesh, material: this.shopStallMat, worldMatrix: se.stallModel, castShadow: true });
+      subs.push({ mesh: this.shopRingMesh, material: this.shopRingMat, worldMatrix: se.ringModel, castShadow: false });
+    }
 
     for (let i = 0; i < snapshot.structures.length; i++) {
       const st = snapshot.structures[i];
@@ -641,6 +724,10 @@ export class ArenaRenderer {
     subs.push({ mesh: this.heroBodyMesh, material: heroMat, worldMatrix: this.heroModel, castShadow: true });
     subs.push({ mesh: this.heroArrowMesh, material: this.heroArrowMat, worldMatrix: this.heroModel, castShadow: false });
     subs.push({ mesh: this.heroRingMesh, material: heroMat, worldMatrix: this.heroRingModel, castShadow: false });
+
+    if ('units' in snapshot) {
+      this.combatVisuals.appendSubmissions(subs, snapshot, alpha, dt);
+    }
 
     if (h.waypoints.length > h.waypointIndex && h.targetX !== null && h.targetZ !== null) {
       let seg = 0;

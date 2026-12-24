@@ -36,7 +36,7 @@ const OVERLAY_OPTIONS: readonly { mode: DebugOverlayMode; label: string }[] = [
 ];
 
 const TELEPORT_PRESETS: readonly { label: string; x: number; z: number }[] = [
-  { label: '蓝方高地', x: -102, z: 0 },
+  { label: '蓝泉水/商店', x: -137, z: 0 },
   { label: '蓝二塔前', x: -75, z: 0 },
   { label: '蓝一塔前', x: -41, z: 0 },
   { label: '中央石桥', x: 0, z: 0 },
@@ -51,6 +51,7 @@ export class M0Hud {
   private readonly posEl: HTMLElement;
   private readonly zoneEl: HTMLElement;
   private readonly brushEl: HTMLElement;
+  private readonly shopEl: HTMLElement;
   private readonly teamEl: HTMLElement;
   private readonly travelEl: HTMLElement;
   private readonly gateBtn: HTMLButtonElement;
@@ -81,7 +82,7 @@ export class M0Hud {
     leftGroup.className = 'sw-pill-group';
     const title = document.createElement('span');
     title.className = 'sw-title';
-    title.textContent = 'Seven World · M0 白模战场';
+    title.textContent = 'Seven World · M1 战斗内核';
     this.backendEl = document.createElement('span');
     this.backendEl.className = 'sw-badge';
     this.backendEl.textContent = backendLabel;
@@ -101,10 +102,14 @@ export class M0Hud {
     this.zoneEl.className = 'sw-badge sw-badge--amber';
     this.brushEl = document.createElement('span');
     this.brushEl.className = 'sw-badge sw-badge--green';
+    this.shopEl = document.createElement('span');
+    this.shopEl.className = 'sw-badge sw-badge--amber';
+    this.shopEl.textContent = '商店区 (可购买)';
+    this.shopEl.style.display = 'none';
     this.travelEl = document.createElement('span');
     this.travelEl.className = 'sw-badge';
     this.travelEl.style.display = 'none';
-    rightGroup.append(this.posEl, this.zoneEl, this.brushEl, this.travelEl);
+    rightGroup.append(this.posEl, this.zoneEl, this.brushEl, this.shopEl, this.travelEl);
     top.append(leftGroup, rightGroup);
 
     this.panelEl = document.createElement('aside');
@@ -167,7 +172,7 @@ export class M0Hud {
 
     // Switches
     const swSec = this.makeSection('交互选项');
-    this.rangeCheck = this.makeCheckbox('显示防御塔射程环 (R)', true, (checked) => {
+    this.rangeCheck = this.makeCheckbox('显示防御塔射程环 (T)', true, (checked) => {
       this.callbacks.onToggleTowerRanges(checked);
     });
     this.followCheck = this.makeCheckbox('镜头跟随英雄 (Space)', false, (checked) => {
@@ -228,7 +233,7 @@ export class M0Hud {
     const hint = document.createElement('div');
     hint.className = 'sw-bottom-hint';
     hint.innerHTML =
-      '<kbd>右键</kbd> 寻路/点传送门 · <kbd>G</kbd> 传送出门 · <kbd>S</kbd> 停止 · <kbd>V</kbd> 45°/0° · <kbd>方向键</kbd>/<kbd>中键</kbd> 平移 · <kbd>Space</kbd> 锁定英雄 · <kbd>1-5</kbd> 视图 · <kbd>R</kbd> 塔射程';
+      '<kbd>Q/W/E/R/D</kbd> 施法 · <kbd>右键</kbd> 移动/普攻/走A · <kbd>A</kbd> 攻击移动 · <kbd>G</kbd> 传送 · <kbd>V</kbd> 视角 · <kbd>Space</kbd> 跟随 · <kbd>1-5</kbd> 视图 · <kbd>T</kbd> 塔射程';
 
     this.minimap = new ArenaMinimap(compiledMap, {
       onFocus: (x, z) => this.callbacks.onMinimapFocus(x, z),
@@ -268,6 +273,7 @@ export class M0Hud {
     this.zoneEl.textContent = ZONE_LABELS[h.zone];
     this.brushEl.textContent = h.brushLabel ? `草丛: ${h.brushLabel}` : '视野开阔';
     this.brushEl.style.opacity = h.brushLabel ? '1' : '0.6';
+    this.shopEl.style.display = h.inShopZone ? 'inline-flex' : 'none';
     this.teamEl.textContent = snapshot.activeTeam === 'blue' ? '蓝方视野' : '红方视野';
     this.teamEl.classList.toggle('sw-badge--red', snapshot.activeTeam === 'red');
     const activeGate = snapshot.gates.find((g) => g.def.team === snapshot.activeTeam);

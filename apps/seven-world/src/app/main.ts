@@ -1,10 +1,20 @@
 import '../style.css';
+import type { AbilitySlot } from '../data/combat-defs';
 import { ARENA_V1_BLUEPRINT } from '../data/map-blueprint';
 import type { DebugOverlayMode } from '../render/debug-overlay';
 import { ArenaRenderer, type CameraViewPreset } from '../render/arena-renderer';
-import { M0SandboxWorld, SIM_DT } from '../sim/m0-sandbox';
 import { compileMap } from '../sim/map-compiler';
+import { SIM_DT, SimWorld } from '../sim/sim-world';
+import { CombatHud } from '../ui/combat-hud';
 import { M0Hud } from '../ui/m0-hud';
+
+const ABILITY_KEY_MAP: Readonly<Record<string, AbilitySlot>> = {
+  KeyQ: 'q',
+  KeyW: 'w',
+  KeyE: 'e',
+  KeyR: 'r',
+  KeyD: 'd',
+};
 
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('viewport-canvas') as HTMLCanvasElement | null;
@@ -17,7 +27,7 @@ async function bootstrap(): Promise<void> {
   const forceWebGL2 = params.get('backend') === 'webgl2';
 
   const compiledMap = compileMap(ARENA_V1_BLUEPRINT);
-  const world = new M0SandboxWorld(compiledMap, 'blue');
+  const world = new SimWorld(compiledMap, 'blue');
   const renderer = await ArenaRenderer.create(canvas, compiledMap, forceWebGL2);
 
   let showTowerRanges = true;
@@ -29,6 +39,8 @@ async function bootstrap(): Promise<void> {
   let rightDragging = false;
   let lastPointerX = 0;
   let lastPointerY = 0;
+  let cursorClientX = window.innerWidth * 0.5;
+  let cursorClientY = window.innerHeight * 0.5;
   let lastMoveIssuedAt = 0;
   const pressedKeys = new Set<string>();
 
@@ -53,10 +65,38 @@ async function bootstrap(): Promise<void> {
     hud.syncControls(renderer.getOverlayMode(), renderer.getCameraPreset(), showTowerRanges, lockFollow);
   };
 
-  const issueMoveAt = (clientX: number, clientY: number): void => {
+  const castAtCursor = (slot: AbilitySlot): void => {
+    const snap = world.getSnapshot();
+    const hit = renderer.pickGround(cursorClientX, cursorClientY);
+    const enemy = renderer.pickUnitAt(cursorClientX, cursorClientY, snap.units, 1);
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'castAbility',
+      payload: {
+        slot,
+        ...(hit ? { targetX: hit.x, targetZ: hit.z } : {}),
+        ...(enemy ? { targetId: enemy.id } : {}),
+      },
+    });
+  };
+
+  const issueRightClickAt = (clientX: number, clientY: number, allowTargetUnit: boolean): void => {
+    const snap = world.getSnapshot();
+    if (allowTargetUnit) {
+      const picked = renderer.pickUnitAt(clientX, clientY, snap.units, 1);
+      if (picked && picked.team !== snap.activeTeam) {
+        world.enqueueCommand({
+          tick: world.tick,
+          actorId: 0,
+          kind: 'attackUnit',
+          payload: { targetId: picked.id },
+        });
+        return;
+      }
+    }
     const hit = renderer.pickGround(clientX, clientY);
     if (!hit) return;
-    const snap = world.getSnapshot();
     const activeGate = snap.gates.find((g) => g.def.team === snap.activeTeam && g.available);
     if (
       activeGate &&
@@ -137,8 +177,16 @@ async function bootstrap(): Promise<void> {
     lockFollow,
   );
 
+  const combatHud = new CombatHud(hudRoot, {
+    onCastAbility: castAtCursor,
+    onResetDummies() {
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'resetDummies', payload: {} });
+    },
+  });
+
+  // Start inside the blue base rear fountain & shop courtyard.
   const blueSpawn = ARENA_V1_BLUEPRINT.spawnZones.find((z) => z.team === 'blue');
-  const startFocusX = (blueSpawn?.x ?? -127.5) + 22;
+  const startFocusX = (blueSpawn?.x ?? -137.0) + 5.0;
   renderer.cameraController.focusOn({
     x: startFocusX,
     y: compiledMap.getHeightAt(startFocusX, 0),
@@ -148,9 +196,11 @@ async function bootstrap(): Promise<void> {
   const activeCanvas = renderer.canvas;
   activeCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
   activeCanvas.addEventListener('pointerdown', (e) => {
+    cursorClientX = e.clientX;
+    cursorClientY = e.clientY;
     if (e.button === 2) {
       rightDragging = true;
-      issueMoveAt(e.clientX, e.clientY);
+      issueRightClickAt(e.clientX, e.clientY, true);
       lastMoveIssuedAt = performance.now();
     } else if (e.button === 1) {
       e.preventDefault();
@@ -161,6 +211,8 @@ async function bootstrap(): Promise<void> {
     }
   });
   window.addEventListener('pointermove', (e) => {
+    cursorClientX = e.clientX;
+    cursorClientY = e.clientY;
     if (middleDragging) {
       panDeltaX += e.clientX - lastPointerX;
       panDeltaY -= e.clientY - lastPointerY;
@@ -169,7 +221,7 @@ async function bootstrap(): Promise<void> {
     } else if (rightDragging) {
       const now = performance.now();
       if (now - lastMoveIssuedAt >= 90) {
-        issueMoveAt(e.clientX, e.clientY);
+        issueRightClickAt(e.clientX, e.clientY, false);
         lastMoveIssuedAt = now;
       }
     }
@@ -188,11 +240,28 @@ async function bootstrap(): Promise<void> {
   );
 
   window.addEventListener('keydown', (e) => {
-    if (e.repeat && (e.code === 'Space' || e.code === 'KeyR' || e.code.startsWith('Digit'))) return;
+    if (e.repeat && (e.code === 'Space' || e.code === 'KeyT' || e.code.startsWith('Digit'))) return;
     pressedKeys.add(e.code);
-    if (e.code === 'KeyS') {
+
+    const abilitySlot = ABILITY_KEY_MAP[e.code];
+    if (abilitySlot) {
+      castAtCursor(abilitySlot);
+      return;
+    }
+
+    if (e.code === 'KeyA') {
+      const hit = renderer.pickGround(cursorClientX, cursorClientY);
+      if (hit) {
+        world.enqueueCommand({
+          tick: world.tick,
+          actorId: 0,
+          kind: 'attackMove',
+          payload: { x: hit.x, z: hit.z },
+        });
+      }
+    } else if (e.code === 'KeyS') {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'stop', payload: {} });
-    } else if (e.code === 'KeyR') {
+    } else if (e.code === 'KeyT') {
       setTowerRanges(!showTowerRanges);
     } else if (e.code === 'KeyG') {
       world.enqueueCommand({
@@ -268,6 +337,7 @@ async function bootstrap(): Promise<void> {
       renderer.cameraController.target.x,
       renderer.cameraController.target.z,
     );
+    combatHud.update(snapshot, renderer, dt);
 
     rafId = window.requestAnimationFrame(frame);
   };

@@ -72,6 +72,17 @@ export interface SpawnZoneDef {
   readonly radius: number;
 }
 
+export interface ShopZoneDef {
+  readonly id: string;
+  readonly team: TeamId;
+  readonly label: string;
+  readonly x: number;
+  readonly z: number;
+  readonly stallX: number;
+  readonly stallZ: number;
+  readonly radius: number;
+}
+
 export interface FastTravelDestDef {
   readonly requiredStructureId: string;
   readonly x: number;
@@ -136,6 +147,7 @@ export interface MapBlueprint {
   readonly structures: readonly StructurePlacementDef[];
   readonly objectiveAnchors: readonly ObjectiveAnchorDef[];
   readonly spawnZones: readonly SpawnZoneDef[];
+  readonly shopZones: readonly ShopZoneDef[];
   readonly fastTravelGates: readonly FastTravelGateDef[];
 }
 
@@ -250,8 +262,8 @@ function buildTeamStructures(team: TeamId): StructurePlacementDef[] {
 
 export const ARENA_V1_BLUEPRINT: MapBlueprint = {
   id: 'seven-world-arena-v1-graybox',
-  worldSize: [300, 120],
-  playableLength: 260,
+  worldSize: [332, 120],
+  playableLength: 288,
   cellSize: 1.0,
   symmetry: 'mirror-x',
   elevationTiers: [
@@ -266,7 +278,7 @@ export const ARENA_V1_BLUEPRINT: MapBlueprint = {
   plazaStartX: 26.0,
   plazaHalfWidth: 17.0,
   baseStartX: 92.0,
-  baseEndX: 130.0,
+  baseEndX: 144.0,
   baseHalfWidth: 15.0,
   riverHalfLengthX: 10.0,
   riverInnerZ: 6.5,
@@ -382,16 +394,38 @@ export const ARENA_V1_BLUEPRINT: MapBlueprint = {
     },
   ],
   spawnZones: [
-    { id: 'blue_fountain', team: 'blue', x: -127.5, z: 0, radius: 4.5 },
-    { id: 'red_fountain', team: 'red', x: 127.5, z: 0, radius: 4.5 },
+    { id: 'blue_fountain', team: 'blue', x: -137.0, z: 0, radius: 5.0 },
+    { id: 'red_fountain', team: 'red', x: 137.0, z: 0, radius: 5.0 },
+  ],
+  shopZones: [
+    {
+      id: 'blue_shop',
+      team: 'blue',
+      label: '蓝方商店',
+      x: -137.0,
+      z: 3.0,
+      stallX: -140.5,
+      stallZ: 10.5,
+      radius: 10.5,
+    },
+    {
+      id: 'red_shop',
+      team: 'red',
+      label: '红方商店',
+      x: 137.0,
+      z: 3.0,
+      stallX: 140.5,
+      stallZ: 10.5,
+      radius: 10.5,
+    },
   ],
   fastTravelGates: [
     {
       id: 'blue_hexgate',
       team: 'blue',
       label: '蓝方海克斯传送门',
-      x: -125.0,
-      z: -6.0,
+      x: -135.5,
+      z: -7.5,
       interactRadius: 3.2,
       channelSec: 0.45,
       flightSec: 1.25,
@@ -407,8 +441,8 @@ export const ARENA_V1_BLUEPRINT: MapBlueprint = {
       id: 'red_hexgate',
       team: 'red',
       label: '红方海克斯传送门',
-      x: 125.0,
-      z: -6.0,
+      x: 135.5,
+      z: -7.5,
       interactRadius: 3.2,
       channelSec: 0.45,
       flightSec: 1.25,

@@ -1,0 +1,195 @@
+import type { NavPoint2D } from '@ure/nav';
+import type {
+  AbilityDef,
+  AbilitySlot,
+  DamageType,
+  ModifierDef,
+  StatBlock,
+  StatusFlag,
+  UnitArchetypeDef,
+} from '../data/combat-defs';
+import type { TeamId } from '../data/game-mode';
+import type { CombatEvent, CombatUnitState } from './combat-resolver';
+import type { HeroTravelPhase, M0WorldSnapshot } from './m0-sandbox';
+import type { ModifierContainer } from './stats-and-modifiers';
+
+/** Internal & snapshot contracts for Seven World M1 SimWorld (Layer 2: zero DOM / renderer deps). */
+
+export interface AbilitySlotSnapshot {
+  readonly slot: AbilitySlot;
+  readonly id: string;
+  readonly label: string;
+  readonly cooldownRemaining: number;
+  readonly cooldownTotal: number;
+  readonly range: number;
+  readonly casting: boolean;
+}
+
+export interface SimUnitSnapshot {
+  readonly id: number;
+  readonly archetypeId: string;
+  readonly label: string;
+  readonly team: TeamId;
+  readonly isPlayer: boolean;
+  readonly isDummy: boolean;
+  readonly alive: boolean;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly prevX: number;
+  readonly prevY: number;
+  readonly prevZ: number;
+  readonly yaw: number;
+  readonly prevYaw: number;
+  readonly radius: number;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly shield: number;
+  readonly moveSpeed: number;
+  readonly attackPhase: 'idle' | 'windup' | 'backswing';
+  readonly debuffFlags: readonly StatusFlag[];
+  readonly stunned: boolean;
+  readonly respawnRemaining: number;
+}
+
+export interface SimProjectileSnapshot {
+  readonly id: number;
+  readonly sourceId: number;
+  readonly team: TeamId;
+  readonly abilityId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly prevX: number;
+  readonly prevZ: number;
+  readonly radius: number;
+  readonly heightLayer: 'ground' | 'air';
+  readonly isAutoAttack: boolean;
+}
+
+export interface SimDelayedAoeSnapshot {
+  readonly id: number;
+  readonly sourceId: number;
+  readonly team: TeamId;
+  readonly abilityId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly radius: number;
+  readonly remainingSec: number;
+  readonly delaySec: number;
+}
+
+export interface SimWorldSnapshot extends M0WorldSnapshot {
+  readonly simTimeSec: number;
+  readonly units: readonly SimUnitSnapshot[];
+  readonly projectiles: readonly SimProjectileSnapshot[];
+  readonly delayedAoes: readonly SimDelayedAoeSnapshot[];
+  readonly abilities: readonly AbilitySlotSnapshot[];
+  readonly combatEvents: readonly CombatEvent[];
+}
+
+export interface ActiveDashState {
+  readonly startX: number;
+  readonly startZ: number;
+  readonly targetX: number;
+  readonly targetZ: number;
+  readonly speed: number;
+  elapsedSec: number;
+  readonly durationSec: number;
+}
+
+export interface ActiveKnockbackState {
+  readonly sourceId: number;
+  readonly abilityId: string;
+  readonly dirX: number;
+  readonly dirZ: number;
+  remainingDist: number;
+  readonly speed: number;
+  readonly wallSlamDamage: number;
+  readonly wallSlamStunSec: number;
+}
+
+export interface ActiveCastState {
+  readonly ability: AbilityDef;
+  remainingSec: number;
+  readonly targetX: number;
+  readonly targetZ: number;
+  readonly targetId: number | null;
+}
+
+export interface SimUnit extends CombatUnitState {
+  readonly id: number;
+  readonly archetype: UnitArchetypeDef;
+  team: TeamId;
+  readonly isPlayer: boolean;
+  readonly isDummy: boolean;
+  readonly anchorX: number;
+  readonly anchorZ: number;
+  readonly autoShieldAmount: number;
+  autoShieldTimer: number;
+  prevX: number;
+  prevY: number;
+  prevZ: number;
+  yaw: number;
+  prevYaw: number;
+  readonly radius: number;
+  stats: StatBlock;
+  readonly modifiers: ModifierContainer;
+  waypoints: NavPoint2D[];
+  waypointIndex: number;
+  targetX: number | null;
+  targetZ: number | null;
+  attackTargetId: number | null;
+  attackMoveTarget: { x: number; z: number } | null;
+  attackPhase: 'idle' | 'windup' | 'backswing';
+  attackTimer: number;
+  attackCooldown: number;
+  attackFired: boolean;
+  castState: ActiveCastState | null;
+  dashState: ActiveDashState | null;
+  knockbackState: ActiveKnockbackState | null;
+  travelPhase: HeroTravelPhase;
+  respawnTimer: number;
+}
+
+export interface SimProjectile {
+  readonly id: number;
+  readonly sourceId: number;
+  readonly team: TeamId;
+  readonly abilityId: string;
+  readonly isAutoAttack: boolean;
+  readonly speed: number;
+  readonly maxRange: number;
+  readonly radius: number;
+  readonly heightLayer: 'ground' | 'air';
+  readonly damage: number;
+  readonly damageType: DamageType;
+  readonly onHitModifier?: ModifierDef | undefined;
+  readonly bonusVsShieldMultiplier?: number | undefined;
+  readonly targetUnitId: number | null;
+  x: number;
+  y: number;
+  z: number;
+  prevX: number;
+  prevZ: number;
+  dirX: number;
+  dirZ: number;
+  traveled: number;
+}
+
+export interface SimDelayedAoe {
+  readonly id: number;
+  readonly sourceId: number;
+  readonly team: TeamId;
+  readonly abilityId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly radius: number;
+  readonly delaySec: number;
+  remainingSec: number;
+  readonly damage: number;
+  readonly damageType: DamageType;
+  readonly onHitModifier?: ModifierDef | undefined;
+}

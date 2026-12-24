@@ -207,11 +207,28 @@ describe('Seven World M0 — MapBlueprint compiler & headless 30Hz sandbox', () 
     const map = compileMap(ARENA_V1_BLUEPRINT);
     expect(map.getHeightAt(0, 32)).toBeLessThanOrEqual(-10);
     expect(map.getHeightAt(0, -32)).toBeLessThanOrEqual(-10);
-    expect(map.getHeightAt(142, 0)).toBeLessThanOrEqual(-12);
-    expect(map.getHeightAt(142, 0)).toBeCloseTo(map.getHeightAt(-142, 0), 4);
+    expect(map.getHeightAt(156, 0)).toBeLessThanOrEqual(-12);
+    expect(map.getHeightAt(156, 0)).toBeCloseTo(map.getHeightAt(-156, 0), 4);
     expect(map.getHeightAt(60, 28)).toBeCloseTo(map.getHeightAt(-60, 28), 4);
     expect(map.isWalkable(0, 32)).toBe(false);
-    expect(map.isWalkable(142, 0)).toBe(false);
+    expect(map.isWalkable(156, 0)).toBe(false);
+  });
+
+  it('places spawn and shop zones inside the walkable rear base courtyard', () => {
+    const map = compileMap(ARENA_V1_BLUEPRINT);
+    for (const sp of map.blueprint.spawnZones) {
+      expect(map.isWalkable(sp.x, sp.z)).toBe(true);
+      expect(map.getHeightAt(sp.x, sp.z)).toBeCloseTo(2.4, 3);
+    }
+    for (const sz of map.blueprint.shopZones) {
+      expect(map.isWalkable(sz.x, sz.z)).toBe(true);
+      expect(map.isWalkable(sz.stallX, sz.stallZ)).toBe(true);
+      expect(map.getHeightAt(sz.x, sz.z)).toBeCloseTo(2.4, 3);
+    }
+    const world = new M0SandboxWorld(map, 'blue');
+    const snap = world.getSnapshot();
+    expect(snap.hero.x).toBeCloseTo(-137.0, 2);
+    expect(snap.hero.inShopZone).toBe(true);
   });
 
   it('links Hexgate fast-travel destinations to alive structures and flies deterministically', () => {
@@ -268,7 +285,7 @@ describe('Seven World M0 — MapBlueprint compiler & headless 30Hz sandbox', () 
 
     for (const s of ARENA_V1_VISTA.spires) {
       const outsideZ = Math.abs(s.z) >= 42;
-      const outsideX = Math.abs(s.x) >= 145;
+      const outsideX = Math.abs(s.x) >= 165;
       expect(outsideZ || outsideX).toBe(true);
       expect(s.topY).toBeGreaterThan(s.baseY);
     }

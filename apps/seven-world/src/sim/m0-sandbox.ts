@@ -49,6 +49,7 @@ export interface M0HeroSnapshot {
   readonly travelPhase: HeroTravelPhase;
   readonly travelProgress: number;
   readonly travelDestLabel: string | null;
+  readonly inShopZone: boolean;
 }
 
 export interface M0WorldSnapshot {
@@ -327,8 +328,9 @@ export class M0SandboxWorld {
 
   private placeHeroAtTeamSpawn(team: TeamId): void {
     const sp = this.map.blueprint.spawnZones.find((z) => z.team === team);
-    const x = sp ? sp.x + (team === 'blue' ? 7.5 : -7.5) : team === 'blue' ? -120.0 : 120.0;
-    this.teleportToNearestWalkable(x, 0);
+    const x = sp ? sp.x : team === 'blue' ? -137.0 : 137.0;
+    const z = sp ? sp.z : 0;
+    this.teleportToNearestWalkable(x, z);
     this.prevX = this.heroX;
     this.prevY = this.heroY;
     this.prevZ = this.heroZ;
@@ -470,6 +472,10 @@ export class M0SandboxWorld {
         : Math.max(0.05, this.travelGate?.flightSec ?? 0.95);
     const travelProgress =
       this.travelPhase === 'none' ? 0 : Math.min(1, this.travelTimer / travelDenom);
+    const shop = this.map.blueprint.shopZones.find((sz) => sz.team === this.activeTeam);
+    const inShopZone = shop
+      ? Math.hypot(this.heroX - shop.x, this.heroZ - shop.z) <= shop.radius
+      : false;
     return {
       tick: this.tickCount,
       activeTeam: this.activeTeam,
@@ -495,6 +501,7 @@ export class M0SandboxWorld {
         travelPhase: this.travelPhase,
         travelProgress,
         travelDestLabel: this.travelDest?.label ?? null,
+        inShopZone,
       },
       structures,
       gates,

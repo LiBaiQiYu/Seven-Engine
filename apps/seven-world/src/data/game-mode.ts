@@ -60,11 +60,18 @@ export type M0CommandKind =
   | 'teleport'
   | 'useGate';
 
+export type SimCommandKind =
+  | M0CommandKind
+  | 'attackUnit'
+  | 'attackMove'
+  | 'castAbility'
+  | 'resetDummies';
+
 export type SimCommandPayloadValue = number | string | boolean;
 
 export interface SimCommand {
   readonly tick: number;
   readonly actorId: number;
-  readonly kind: M0CommandKind;
+  readonly kind: SimCommandKind;
   readonly payload: Readonly<Record<string, SimCommandPayloadValue>>;
 }

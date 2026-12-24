@@ -7,6 +7,9 @@ import {
   createWhiteFurnaceHdr,
 } from '@ure/renderer-core';
 import { WebGPUBackend, WebGPUCoreBackend } from '@ure/renderer-webgpu';
+import { WGSL_CORE_PBR_SHADER } from '../src/wgsl-core';
+import { WGSL_FEATHER_FRAGMENT } from '../src/wgsl-feather-fragment';
+import { WGSL_PBR_SHADER } from '../src/wgsl-pbr';
 import { createMockWebGpuDevice } from './mock-device';
 
 describe('WebGPU rgba16float cubemap & IBL lifecycle (ADR-0092)', () => {
@@ -57,5 +60,19 @@ describe('WebGPU rgba16float cubemap & IBL lifecycle (ADR-0092)', () => {
     full.dispose();
     fullBackend.dispose();
     expect(fullMock1.spy.liveBuffers.size + fullMock1.spy.liveTextures.size).toBe(0);
+  });
+
+  it('uses Fdez-Aguera Fss*Favg multi-scatter against irradiance and specular dominant direction in all WGSL shaders', () => {
+    const shaders = [
+      ['pbr', WGSL_PBR_SHADER],
+      ['core', WGSL_CORE_PBR_SHADER],
+      ['feather', WGSL_FEATHER_FRAGMENT],
+    ] as const;
+    for (const [name, src] of shaders) {
+      expect(src, `${name} must not use Ess*Favg`).not.toMatch(/ess\s*\*\s*favg/i);
+      expect(src, `${name} must use Fss*Favg`).toMatch(/fss\s*\*\s*favg/i);
+      expect(src, `${name} must apply multiIrr * fmsEms`).toMatch(/multiIrr\s*\*\s*fmsEms/i);
+      expect(src, `${name} must use specularDominantDir`).toContain('specularDominantDir(');
+    }
   });
 });

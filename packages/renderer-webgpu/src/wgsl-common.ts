@@ -128,6 +128,10 @@ fn rotateEnvY(v:vec3f,a:f32)->vec3f{
   let c=cos(a); let s=sin(a);
   return vec3f(c*v.x+s*v.z,v.y,-s*v.x+c*v.z);
 }
+fn specularDominantDir(n:vec3f,r:vec3f,rough:f32)->vec3f{
+  let s=clamp(1.0-rough,0.0,1.0);
+  return normalize(mix(n,r,s*(sqrt(s)+rough)));
+}
 fn evalEnvIrradianceSh(n:vec3f)->vec3f{
   let c=lights.irradianceSh[0].xyz*0.28209479
     +lights.irradianceSh[1].xyz*(0.48860251*n.y)

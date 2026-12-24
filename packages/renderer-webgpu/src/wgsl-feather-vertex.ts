@@ -105,7 +105,7 @@ fn featherDeform(
     tip = vec4f(max(m * tip.rgb, vec3f(0.0)), tip.a);
     iri = vec4f(max(m * iri.rgb, vec3f(0.0)), iri.a);
     iri2 = vec4f(max(m * iri2.rgb, vec3f(0.0)), iri2.a);
-  } else if (channel < 2.5) {
+  } else if (channel > 1.5 && channel < 2.5) {
     let m = u.fPal[1];
     base = vec4f(max(m * base.rgb, vec3f(0.0)), base.a);
     tip = vec4f(max(m * tip.rgb, vec3f(0.0)), tip.a);

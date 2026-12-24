@@ -624,11 +624,11 @@ export const MOUNTAIN_GEM: Species = {
     color: 0x1d222c,
   },
   legs: {
-    spread: 0.062,
-    hip: [0.072, 0.105, -0.05],
-    toe: 0.076,
+    spread: 0.075,
+    hip: [0.085, 0.11, -0.05],
+    toe: 0.085,
     perchRadius: 0.0405,
-    color: 0x161414,
+    color: 0x16110f,
   },
   behaviour: {
     breathHz: [3.4, 5.2],

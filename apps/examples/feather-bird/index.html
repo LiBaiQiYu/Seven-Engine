@@ -134,8 +134,16 @@
       </div>
     </header>
 
-    <div id="status" role="status">
-      <span lang="zh-CN">载入中…</span><span lang="en">Loading…</span>
+    <div id="status" role="status" aria-live="polite">
+      <div class="status-row">
+        <span id="status-label">
+          <span lang="zh-CN">初始化场景…</span><span lang="en">Initializing scene…</span>
+        </span>
+        <b id="status-pct">6%</b>
+      </div>
+      <div class="status-bar" aria-hidden="true">
+        <i id="status-fill"></i>
+      </div>
     </div>
 
     <div class="hud-telemetry" id="stats" aria-live="off">

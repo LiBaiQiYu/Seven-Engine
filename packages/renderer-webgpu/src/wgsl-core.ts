@@ -179,6 +179,11 @@ fn rotateEnvY(v : vec3<f32>, a : f32) -> vec3<f32> {
   return vec3<f32>(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
 }
 
+fn specularDominantDir(n : vec3<f32>, r : vec3<f32>, rough : f32) -> vec3<f32> {
+  let s = clamp(1.0 - rough, 0.0, 1.0);
+  return normalize(mix(n, r, s * (sqrt(s) + rough)));
+}
+
 fn evalIrradianceSh(n : vec3<f32>) -> vec3<f32> {
   let c = u.irradianceSh[0].xyz * 0.28209479
     + u.irradianceSh[1].xyz * (0.48860251 * n.y)
@@ -283,24 +288,22 @@ fn fs_main(input : VertexOut, @builtin(front_facing) frontFacing : bool) -> @loc
   var specIbl = vec3<f32>(0.0);
   if (u.envParams.x > 0.5) {
     let Nrot = rotateEnvY(N, u.envParams.z);
-    let Rrot = rotateEnvY(reflect(-V, N), u.envParams.z);
+    let Rrot = rotateEnvY(specularDominantDir(N, reflect(-V, N), roughness), u.envParams.z);
     let brdfUv = vec2<f32>(clamp(NdotV, 0.001, 0.999), clamp(roughness, 0.001, 0.999));
     let brdf = textureSampleLevel(brdfLut, linearSampler, brdfUv, 0.0).rg;
     let Fss = F0 * brdf.x + brdf.y;
     let Ess = brdf.x + brdf.y;
     let Ems = max(1.0 - Ess, 0.0);
     let Favg = F0 + (vec3<f32>(1.0) - F0) / 21.0;
-    let Fms = (Ess * Favg) / max(vec3<f32>(1.0) - Favg * Ems, vec3<f32>(1e-4));
-    let specWeight = select(Fss, Fss + Fms * Ems, u.envParams.w > 0.5);
+    let Fms = (Fss * Favg) / max(vec3<f32>(1.0) - Favg * Ems, vec3<f32>(1e-4));
+    let FmsEms = select(vec3<f32>(0.0), Fms * Ems, u.envParams.w > 0.5);
     let prefiltered = textureSampleLevel(envMap, envSampler, Rrot, roughness * u.envParams.y).rgb;
-    specIbl = prefiltered * specWeight * u.ambientGround.w;
-    let irr = select(
-      mix(u.ambientGround.xyz, u.ambientSky.xyz, N.y * 0.5 + 0.5) * u.ambientSky.w,
-      evalIrradianceSh(Nrot) * u.ambientSky.w,
-      u.irradianceSh[0].w > 0.5,
-    );
-    let kS = clamp(specWeight, vec3<f32>(0.0), vec3<f32>(1.0));
-    diffIbl = (vec3<f32>(1.0) - kS) * (1.0 - metallic) * albedo.rgb * irr;
+    let hasSh = u.irradianceSh[0].w > 0.5;
+    let envIrr = select(mix(u.ambientGround.xyz, u.ambientSky.xyz, N.y * 0.5 + 0.5), evalIrradianceSh(Nrot), hasSh);
+    let multiIrr = select(prefiltered, envIrr, hasSh);
+    specIbl = (prefiltered * Fss + multiIrr * FmsEms) * u.ambientGround.w;
+    let kS = clamp(Fss + FmsEms, vec3<f32>(0.0), vec3<f32>(1.0));
+    diffIbl = (vec3<f32>(1.0) - kS) * (1.0 - metallic) * albedo.rgb * (envIrr * u.ambientSky.w);
   } else {
     let Fa = fresnelSchlickRoughness(NdotV, F0, roughness);
     let fDielA = fresnelSchlickRoughness(NdotV, vec3<f32>(0.04), roughness).x;

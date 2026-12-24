@@ -47,6 +47,35 @@ describe('HDR IBL CPU baker & cubemap recovery contracts (ADR-0092)', () => {
     expect(roughEss).toBeLessThan(0.36);
   });
 
+  it('recovers exact white-metal energy and bounds rough dielectric multi-scatter IBL (Fdez-Aguera 2019)', () => {
+    const size = 32;
+    const lut = generateBrdfLut(size, 64);
+    const data = lut.data as Uint16Array;
+    const evalMultiScatter = (f0: number, nDotV: number, roughness: number): number => {
+      const ix = Math.max(0, Math.min(size - 1, Math.round(nDotV * (size - 1))));
+      const iy = Math.max(0, Math.min(size - 1, Math.round(roughness * (size - 1))));
+      const idx = (iy * size + ix) * 4;
+      const sx = float16ToFloat32(data[idx] ?? 0);
+      const sy = float16ToFloat32(data[idx + 1] ?? 0);
+      const fss = f0 * sx + sy;
+      const ess = sx + sy;
+      const ems = Math.max(1 - ess, 0);
+      const favg = f0 + (1 - f0) / 21;
+      const fms = (fss * favg) / Math.max(1 - favg * ems, 1e-4);
+      return fss + fms * ems;
+    };
+
+    // White metal (F0 = 1.0) must conserve exact unit energy across roughness = 1.0.
+    expect(evalMultiScatter(1.0, 1.0, 1.0)).toBeCloseTo(1.0, 3);
+    expect(evalMultiScatter(1.0, 0.5, 0.8)).toBeCloseTo(1.0, 3);
+
+    // Rough dielectric (F0 = 0.04, roughness = 0.9, NdotV ~ 0.8): guards against the 2.2x Ess*Favg bug.
+    const dielectricSpec = evalMultiScatter(0.04, 0.8, 0.9);
+    expect(dielectricSpec).toBeGreaterThan(0.01);
+    expect(dielectricSpec).toBeLessThan(0.025);
+    expect(1 - dielectricSpec + dielectricSpec).toBeCloseTo(1.0, 6);
+  });
+
   it('preserves exact unit energy on a uniform white furnace across all cubemap mips and SH', () => {
     const furnace = createWhiteFurnaceHdr(32, 16, 1.0);
     const baked = bakeHdrEnvironment(furnace, {

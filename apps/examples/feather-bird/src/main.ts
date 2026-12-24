@@ -102,12 +102,31 @@ async function main(): Promise<void> {
   const getSurface = (): HTMLCanvasElement | null => surfaceEl;
   let currentLang: Lang = readInitialLang(params);
   applyDocumentLang(currentLang);
-  let statusKey: 'loading' | 'geometry' | null = 'loading';
+  type StatusKey = 'loading' | 'geometry' | 'branch' | 'shaders' | 'reveal';
+  let statusKey: StatusKey | null = 'loading';
+  let loadPct = 6;
+  const statusLabel = el('status-label');
+  const statusPctEl = el('status-pct');
+  const statusFillEl = el('status-fill');
   let settingsUi: ReturnType<typeof createSettings> | null = null;
   const langButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-set-lang]'));
 
   const renderStatus = (): void => {
-    status.textContent = statusKey ? pickText(UI_TEXT[statusKey], currentLang) : '';
+    if (document.body.dataset.state === 'error') return;
+    if (!statusKey) {
+      status.hidden = true;
+      return;
+    }
+    status.hidden = false;
+    statusLabel.textContent = pickText(UI_TEXT[statusKey], currentLang);
+    const pct = Math.max(0, Math.min(100, Math.round(loadPct)));
+    statusPctEl.textContent = `${pct}%`;
+    statusFillEl.style.width = `${pct}%`;
+  };
+  const setLoadProgress = (pct: number, key: StatusKey): void => {
+    if (pct > loadPct) loadPct = Math.min(100, pct);
+    statusKey = key;
+    renderStatus();
   };
   const syncSoundButton = (): void => {
     const btn = document.getElementById('btn-sound');
@@ -164,10 +183,12 @@ async function main(): Promise<void> {
   const startRevealFade = (): void => {
     if (!stage) return;
     if (surfaceEl) surfaceEl.style.opacity = '1';
+    loadPct = 100;
+    statusKey = null;
+    renderStatus();
     document.body.classList.remove('intro');
     document.body.classList.add('sketch');
     document.body.dataset.state = 'ready';
-    status.textContent = '';
     revealed = true;
     revealPending = false;
     revealActive = true;
@@ -289,7 +310,18 @@ async function main(): Promise<void> {
   };
 
   const setDrawing = (on: boolean): void => {
-    if (!stage || document.body.classList.contains('intro') || !revealed) return;
+    if (!stage) return;
+    if (!revealed) {
+      drawingMode = on;
+      sketchVisible = on || document.body.classList.contains('intro');
+      el('btn-wire').classList.toggle('active', on);
+      document.body.classList.toggle('drawing', on);
+      if (on) {
+        stage.setSketchMode(true);
+        stage.setCameraFrozen(false);
+      }
+      return;
+    }
     if (revealActive || revealPending) {
       revealActive = false;
       revealPending = false;
@@ -527,15 +559,24 @@ async function main(): Promise<void> {
             hideBirdFuzz: params.has('nofuzz'),
             hideFeathers: params.has('skin'),
             onStatus: (text) => {
-              if (text === 'ready') {
+              if (text === '生成羽毛几何中…') {
+                setLoadProgress(10, 'geometry');
+              } else if (text === 'ready') {
                 statusKey = null;
                 renderStatus();
-              } else if (text === '生成羽毛几何中…') {
-                statusKey = 'geometry';
+              } else if (text) {
+                status.hidden = false;
+                statusLabel.textContent = text;
+              }
+            },
+            onProgress: (fraction, phase) => {
+              const pct = Math.max(8, Math.min(96, Math.round(fraction * 100)));
+              if (phase === 'ready') {
+                loadPct = 100;
+                statusKey = null;
                 renderStatus();
               } else {
-                statusKey = null;
-                status.textContent = text;
+                setLoadProgress(pct, phase);
               }
             },
             onStats: (s) => {
@@ -574,6 +615,7 @@ async function main(): Promise<void> {
           info.setSketchMode(sketchVisible);
           colorPrewarm = info.prewarmColorScene(signal).then((r) => {
             colorPrewarmOk = !r.cancelled && r.failedPipelines === 0;
+            setLoadProgress(88, 'shaders');
           });
           if (surfaceEl) surfaceEl.style.opacity = '1';
           introCanvas.style.opacity = '0';
@@ -825,7 +867,6 @@ async function main(): Promise<void> {
           window.addEventListener(
             'keydown',
             (ev) => {
-              if (document.body.classList.contains('intro')) return;
               if (
                 ev.target instanceof HTMLSelectElement ||
                 ev.target instanceof HTMLInputElement ||
@@ -981,7 +1022,9 @@ async function main(): Promise<void> {
       }
       getStage()?.setCameraFrozen(false);
       document.body.dataset.state = 'ready';
-      status.textContent = '';
+      loadPct = 100;
+      statusKey = null;
+      renderStatus();
       if (params.has('demo')) setDemo(true);
       if (drawingMode) {
         void pendingBranchReady.then(() => {
@@ -997,15 +1040,17 @@ async function main(): Promise<void> {
     } else {
       void (async () => {
         await pendingBranchReady;
+        setLoadProgress(78, 'shaders');
         const branchPrewarm = signal.aborted
           ? Promise.resolve()
           : (getStage()
               ?.prewarmColorScene(signal)
               .then((r) => {
                 colorPrewarmOk = !r.cancelled && r.failedPipelines === 0;
+                setLoadProgress(96, 'reveal');
               }) ?? Promise.resolve());
         const first = firstSketchAt || performance.now();
-        const wait = Math.max(0, 1600 - (performance.now() - first));
+        const wait = Math.max(0, 450 - (performance.now() - first));
         const minWait =
           wait > 0
             ? new Promise<void>((resolve) => {
@@ -1013,6 +1058,7 @@ async function main(): Promise<void> {
               })
             : Promise.resolve();
         await Promise.all([minWait, colorPrewarm, branchPrewarm]);
+        setLoadProgress(100, 'reveal');
         if (drawingMode) {
           document.body.classList.remove('intro');
           document.body.classList.add('drawing', 'sketch');
@@ -1025,7 +1071,8 @@ async function main(): Promise<void> {
           getStage()?.setSketchMode(true);
           getStage()?.setCameraFrozen(false);
           document.body.dataset.state = 'ready';
-          status.textContent = '';
+          statusKey = null;
+          renderStatus();
           return;
         }
         const activeStage = getStage();
@@ -1043,7 +1090,10 @@ async function main(): Promise<void> {
   } catch (error) {
     console.error(error);
     document.body.dataset.state = 'error';
-    status.textContent = `ERROR ${String(error)}`;
+    status.hidden = false;
+    statusLabel.textContent = `ERROR ${String(error)}`;
+    statusPctEl.textContent = '';
+    statusFillEl.style.width = '0%';
   }
 }
 

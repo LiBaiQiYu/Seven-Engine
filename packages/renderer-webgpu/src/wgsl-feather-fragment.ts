@@ -63,8 +63,8 @@ fn featherShade(i: FeatherOut, front: bool) -> SurfaceOut {
   );
   let ridge = 0.5 + 0.5 * cos(arg);
   let edge = select(
-    select(max(au, (vv - 0.55) / 0.45), au * 0.85, vv <= 0.5),
-    select(length(vec2f(uu, (vv - 0.5) * 2.0)), au * 0.85, vv <= 0.5),
+    max(au, (vv - 0.55) / 0.45),
+    select(au * 0.85, length(vec2f(uu, (vv - 0.5) * 2.0)), vv > 0.5),
     scallop,
   );
   let aa = max(fwidth(edge), 1e-4);
@@ -113,21 +113,8 @@ fn featherShade(i: FeatherOut, front: bool) -> SurfaceOut {
     fBarbHue = mix(tone, 0.5, lodF);
     fIriMask = mix(step(0.62, pick) * dash * 2.6, 0.4, lodF);
     roughV = clamp(0.95 + 0.06 * fBarb, 0.08, 1.0);
-    if (u.encoding.w == 1.0) {
-      return SurfaceOut(vec4f(geomN * 0.5 + 0.5, alphaOut), neutralSurface);
-    }
-    if (alphaOut < 0.03) { discard; }
-    let direct = shade(i.world, i.normal, geomN, V, pig, 0.0, roughV, 1.0, geomN, 1.0, 0.0, 0.0);
-    let ambientIrrF = mix(u.ground.rgb, u.sky.rgb, geomN.y * 0.5 + 0.5) * u.sky.w;
-    let c = clamp(dot(iriN, V) + (fBarbRand - 0.5) * fTilt, 0.0, 1.0);
-    let flashF = i.base.rgb * pow(c, max(i.iri.a * 32.0, 1.0)) * (ambientIrrF / 3.14159265 * 2.2 + 0.05) * u.fParams.w;
-    let fresF = pow(clamp(1.0 - dot(geomN, V), 0.0, 1.0), 3.0);
-    var colorF = direct + flashF * fIriMask + pig * ambientIrrF / 3.14159265 * fresF * 1.6;
-    colorF = applyWorldOverlay(colorF, i.world);
-    return SurfaceOut(vec4f(min(encode(colorF), vec3f(65504.0)), alphaOut), packSurface(geomN, roughV, 0.0));
-  }
-
-  // ---- vane path ----
+  } else {
+    // ---- vane path ----
   fBarb = (ridge * 2.0 - 1.0) * (1.0 - lod);
   fBarbRand = mix(h2, 0.5, lod);
   let shaft = 1.0 - smoothstep(0.0, select(0.09, 0.07, flight), au);
@@ -136,7 +123,7 @@ fn featherShade(i: FeatherOut, front: bool) -> SurfaceOut {
   let coverShadow = cover * (1.0 - clamp(liftAngle * 1.6, 0.0, 0.8));
   let bare = smoothstep(coverShadow - 0.3, coverShadow + 0.12, vv + 0.1 * (1.0 - au));
   let occ = select(
-    mix(select(0.42, mix(0.74, 0.96, plush), scale), 1.0, bare),
+    mix(select(mix(0.74, 0.96, plush), 0.42, scale), 1.0, bare),
     mix(0.5, 1.0, smoothstep(0.0, 0.25, vv)),
     flight,
   );
@@ -146,7 +133,11 @@ fn featherShade(i: FeatherOut, front: bool) -> SurfaceOut {
     pig *= mix(mix(mix(0.3, 0.74, plush), mix(1.3, 1.08, plush), strand), 0.86, lod) *
       (0.88 + 0.24 * mix(h, 0.5, lod));
   }
-  fBarbHue = select(0.5, mix(0.55 * fract(rnd * 5.31) + 0.45 * fract(h2 * 3.7 + h), 0.5, lod * 0.6), flight || scale);
+  fBarbHue = select(
+    mix(0.55 * fract(rnd * 5.31) + 0.45 * fract(h2 * 3.7 + h), 0.5, lod * 0.6),
+    0.5,
+    flight || scale,
+  );
   if (!flight && !scale) {
     let r1 = fract(rnd * 17.13);
     let r2 = fract(rnd * 41.71);
@@ -174,7 +165,7 @@ fn featherShade(i: FeatherOut, front: bool) -> SurfaceOut {
 
   // Alpha-to-coverage comb outline
   if (!flight) {
-    var cut = mix(select(0.7, mix(0.62, 0.45, loose), scale), 1.03, h * h) -
+    var cut = mix(select(mix(0.62, 0.45, loose), 0.7, scale), 1.03, h * h) -
       select(0.0, 0.45, h2 < 0.05 + 0.1 * loose);
     if (scallop) {
       cut = 1.0 - 0.13 * h2 * h2 - select(0.0, 0.12, h < 0.07);
@@ -196,22 +187,20 @@ fn featherShade(i: FeatherOut, front: bool) -> SurfaceOut {
   }
   let streak = mix(strand * (0.25 + 2.3 * h * h), 0.55 * (1.0 + 1.6 * step(0.9, fract(rnd * 3.77))), lod);
   let scaleEdge = 1.0 - 0.6 * smoothstep(0.8, 1.0, edge);
+  let scaleIriMask = select(bare, mix(0.3, 1.0, bare), scallop) *
+    mix((0.3 + 0.95 * strand) * select(1.0, 0.62 + 0.85 * h * h, scallop), 0.62 + 0.18 * ridge, lod) *
+    (1.0 - select(0.3, 0.0, scallop) * shaft) * scaleEdge;
   fIriMask = select(
-    bare * streak,
-    select(
-      mix(0.3, 1.0, bare) *
-        mix((0.3 + 0.95 * strand) * select(1.0, 0.62 + 0.85 * h * h, scallop), 0.62 + 0.18 * ridge, lod) *
-        (1.0 - select(0.3, 0.0, scallop) * shaft) * scaleEdge,
-      1.0,
-      flight,
-    ),
-    !flight && !scale,
+    select(bare * streak, scaleIriMask, scale),
+    1.0,
+    flight,
   );
   fSoft = select(0.0, 1.0, !flight && !scale);
   fTilt = select(fSoft * 0.35, 0.16, scallop);
   roughV = clamp((0.92 + 0.06 * fBarb), 0.08, 1.0);
   if (flight) { roughV = clamp(0.8 + 0.06 * fBarb, 0.08, 1.0); }
   if (scale) { roughV = clamp(0.55 + 0.06 * fBarb, 0.08, 1.0); }
+  }
 
   let base = pig;
   let directSpecScale = select(select(0.22, 0.06, fSoft > 0.5), 0.18, flight);
@@ -240,32 +229,34 @@ fn featherShade(i: FeatherOut, front: bool) -> SurfaceOut {
   var ambientIrr = mix(u.ground.rgb, u.sky.rgb, geomN.y * 0.5 + 0.5) * u.sky.w;
   if (lights.iblParams.x > 0.5) {
     let nRot = rotateEnvY(geomN, lights.iblParams.z);
-    let rRot = rotateEnvY(reflect(-V, geomN), lights.iblParams.z);
+    let rRot = rotateEnvY(specularDominantDir(geomN, reflect(-V, geomN), roughV), lights.iblParams.z);
     let brdfUv = vec2f(clamp(NdotV, 0.001, 0.999), clamp(roughV, 0.001, 0.999));
     let brdfSample = textureSampleLevel(brdfLut, envSampler, brdfUv, 0.0).rg;
     let fss = vec3f(0.04) * brdfSample.x + brdfSample.y;
     let ess = brdfSample.x + brdfSample.y;
     let ems = max(1.0 - ess, 0.0);
     let favg = vec3f(0.04) + (vec3f(1.0) - vec3f(0.04)) / 21.0;
-    let fms = (ess * favg) / max(vec3f(1.0) - favg * ems, vec3f(1e-4));
-    let specWeight = select(fss, fss + fms * ems, lights.iblParams.w > 0.5);
+    let fms = (fss * favg) / max(vec3f(1.0) - favg * ems, vec3f(1e-4));
+    let fmsEms = select(vec3f(0.0), fms * ems, lights.iblParams.w > 0.5);
     let prefiltered = textureSampleLevel(envMap, envSampler, rRot, roughV * lights.iblParams.y).rgb;
+    let hasSh = lights.irradianceSh[0].w > 0.5;
+    let envIrr = select(mix(u.ground.rgb, u.sky.rgb, geomN.y * 0.5 + 0.5), evalEnvIrradianceSh(nRot), hasSh);
+    let multiIrr = select(prefiltered, envIrr, hasSh);
     let indirectSpecScale = select(select(0.3, 0.06, fSoft > 0.5), 0.12, flight);
-    let specIbl = prefiltered * specWeight * u.ground.w * indirectSpecScale;
-    let irr = select(
-      mix(u.ground.rgb, u.sky.rgb, geomN.y * 0.5 + 0.5) * u.sky.w,
-      evalEnvIrradianceSh(nRot) * u.sky.w,
-      lights.irradianceSh[0].w > 0.5,
-    );
-    ambientIrr = irr;
-    let ks = clamp(specWeight, vec3f(0.0), vec3f(1.0));
-    let diffIbl = (vec3f(1.0) - ks) * base * irr;
+    let specIbl = (prefiltered * fss + multiIrr * fmsEms) * (u.ground.w * indirectSpecScale);
+    ambientIrr = envIrr * u.sky.w;
+    let ks = clamp(fss + fmsEms, vec3f(0.0), vec3f(1.0));
+    let diffIbl = (vec3f(1.0) - ks) * base * ambientIrr;
     ambient = diffIbl + specIbl;
   } else {
     let fDiel = fresnelSchlickRoughness(NdotV, vec3f(0.04), roughV).r;
     ambient = (1.0 - fDiel) * base * ambientIrr;
   }
-  let ambientRadiance = ambientIrr / 3.14159265;
+  let ambientRadiance = select(
+    ambientIrr / 3.14159265,
+    ambientIrr,
+    lights.iblParams.x > 0.5 && lights.irradianceSh[0].w > 0.5,
+  );
   let cc = clamp(dot(iriN, V) + (fBarbRand - 0.5) * fTilt, 0.0, 1.0);
   let power = max(i.iri.a * 32.0, 1.0);
   let strength = i.base.a * 4.0;
@@ -283,6 +274,18 @@ fn featherShade(i: FeatherOut, front: bool) -> SurfaceOut {
   colL = mix(colL, vec3f(colL.g * 1.15, colL.g * 1.05, colL.b * 0.25), fGold);
   colL = mix(colL, vec3f(colL.r * 0.5, colL.g * 0.95, colL.g * 0.95), fTeal);
   flash += colL * pow(nh, power * 8.0) * cl * (u.light.rgb * u.sun.w) * 0.35 * u.fPivot.w;
+  let extraDirCount = min(i32(lights.extraDirMeta.x + 0.5), MAX_EXTRA_DIRS);
+  for (var di: i32 = 0; di < extraDirCount; di = di + 1) {
+    let eDir = normalize(lights.extraDirDirs[di].xyz);
+    let eCol = lights.extraDirColors[di];
+    let hExtra = normalize(eDir + V);
+    let nhE = max(dot(iriN, hExtra), 0.0);
+    let clE = max(dot(iriN, eDir), 0.0);
+    var colE = mix(i.iri2.rgb, i.iri.rgb, smoothstep(0.3, 0.8, nhE));
+    colE = mix(colE, vec3f(colE.g * 1.15, colE.g * 1.05, colE.b * 0.25), fGold);
+    colE = mix(colE, vec3f(colE.r * 0.5, colE.g * 0.95, colE.g * 0.95), fTeal);
+    flash += colE * pow(nhE, power * 8.0) * clE * (eCol.rgb * eCol.w) * 0.35 * u.fPivot.w;
+  }
   var fl = max(flash * strength, vec3f(0.0));
   let fm = max(max(fl.r, fl.g), fl.b);
   fl *= 1.0 / (1.0 + fm / 0.55);
@@ -298,7 +301,8 @@ fn featherShade(i: FeatherOut, front: bool) -> SurfaceOut {
     let z = saturate(length(u.camera.xyz - i.world) / max(u.camera.w, 1.0));
     return SurfaceOut(vec4f(vec3f(1.0 - log(1.0 + z * 24.0) / log(25.0)), alphaOut), neutralSurface);
   }
-  if (alphaOut < 0.02) { discard; }
+  let alphaMin = select(0.02, 0.03, fFuzz);
+  if (alphaOut < alphaMin) { discard; }
   color = applyWorldOverlay(color, i.world);
   return SurfaceOut(vec4f(min(encode(color), vec3f(65504.0)), alphaOut), packSurface(geomN, roughV, 0.0));
 }

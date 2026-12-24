@@ -207,6 +207,10 @@ vec3 rotateEnvY(vec3 v, float a) {
   float c = cos(a), s = sin(a);
   return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
 }
+vec3 specularDominantDir(vec3 n, vec3 r, float rough) {
+  float s = clamp(1.0 - rough, 0.0, 1.0);
+  return normalize(mix(n, r, s * (sqrt(s) + rough)));
+}
 vec3 evalIrradianceSh(vec3 n) {
   vec3 c = u_irradianceSh[0] * 0.28209479
     + u_irradianceSh[1] * (0.48860251 * n.y)
@@ -288,21 +292,22 @@ void main() {
   vec3 specIbl = vec3(0.0);
   if (u_hasEnvMap == 1) {
     vec3 Nrot = rotateEnvY(N, u_envRotation);
-    vec3 Rrot = rotateEnvY(reflect(-V, N), u_envRotation);
+    vec3 Rrot = rotateEnvY(specularDominantDir(N, reflect(-V, N), roughness), u_envRotation);
     vec2 brdf = texture(u_brdfLut, vec2(clamp(NdotV, 0.001, 0.999), clamp(roughness, 0.001, 0.999))).rg;
     vec3 Fss = F0 * brdf.x + brdf.y;
     float Ess = brdf.x + brdf.y;
     float Ems = max(1.0 - Ess, 0.0);
     vec3 Favg = F0 + (vec3(1.0) - F0) / 21.0;
-    vec3 Fms = (Ess * Favg) / max(vec3(1.0) - Favg * Ems, vec3(1e-4));
-    vec3 specWeight = u_envMultiScatter == 1 ? (Fss + Fms * Ems) : Fss;
+    vec3 Fms = (Fss * Favg) / max(vec3(1.0) - Favg * Ems, vec3(1e-4));
+    vec3 FmsEms = u_envMultiScatter == 1 ? (Fms * Ems) : vec3(0.0);
     vec3 prefiltered = textureLod(u_envMap, Rrot, roughness * u_envMaxMip).rgb;
-    specIbl = prefiltered * specWeight * u_iblIntensity;
-    vec3 irr = u_hasIrradianceSh == 1
-      ? evalIrradianceSh(Nrot) * u_ambientIntensity
-      : mix(u_ambientGround, u_ambientSky, N.y * 0.5 + 0.5) * u_ambientIntensity;
-    vec3 kS = clamp(specWeight, vec3(0.0), vec3(1.0));
-    diffIbl = (vec3(1.0) - kS) * (1.0 - metallic) * albedo.rgb * irr;
+    vec3 envIrr = u_hasIrradianceSh == 1
+      ? evalIrradianceSh(Nrot)
+      : mix(u_ambientGround, u_ambientSky, N.y * 0.5 + 0.5);
+    vec3 multiIrr = u_hasIrradianceSh == 1 ? envIrr : prefiltered;
+    specIbl = (prefiltered * Fss + multiIrr * FmsEms) * u_iblIntensity;
+    vec3 kS = clamp(Fss + FmsEms, vec3(0.0), vec3(1.0));
+    diffIbl = (vec3(1.0) - kS) * (1.0 - metallic) * albedo.rgb * (envIrr * u_ambientIntensity);
   } else {
     vec3 Fa = fresnelSchlickRoughness(NdotV, F0, roughness);
     float fDielA = fresnelSchlickRoughness(NdotV, vec3(0.04), roughness).r;

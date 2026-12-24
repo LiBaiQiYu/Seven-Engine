@@ -242,10 +242,41 @@ async function decodeBranchImage(image: GltfImageAsset): Promise<DecodedGltfImag
 export async function loadBranchGlb(
   renderer: ForwardRenderer,
   url: string,
+  onProgress?: (fraction: number) => void,
 ): Promise<BranchGlbResult> {
+  onProgress?.(0.02);
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Failed to fetch ${url}: HTTP ${response.status}`);
-  const buffer = await response.arrayBuffer();
+  let buffer: ArrayBuffer;
+  const contentLength = Number(response.headers.get('content-length') || 0);
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        received += value.byteLength;
+        if (contentLength > 0) {
+          onProgress?.(Math.min(0.82, (received / contentLength) * 0.82));
+        } else {
+          onProgress?.(Math.min(0.75, 0.1 + received / (received + 260_000)));
+        }
+      }
+    }
+    const merged = new Uint8Array(received);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    buffer = merged.buffer;
+  } else {
+    buffer = await response.arrayBuffer();
+  }
+  onProgress?.(0.9);
   const asset = parseGlb(buffer, 'branch.glb');
   const decodedPixels = new Map<string, SurfacePixelBuffer>();
   const built = await buildGltfResources(
@@ -283,6 +314,7 @@ export async function loadBranchGlb(
       baseColorPixels: texId ? (decodedPixels.get(texId) ?? null) : null,
     };
   });
+  onProgress?.(1);
   return {
     entries,
     dispose() {

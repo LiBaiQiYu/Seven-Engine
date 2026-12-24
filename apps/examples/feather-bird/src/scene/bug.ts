@@ -4,10 +4,13 @@ import { Material } from '@ure/renderer-core';
 import { colorHex } from '../mathx';
 import { addEllipsoid, buildStaticMesh, emptyStaticArrays } from './static-mesh';
 import { vertexColorPbrMaterial } from './fx';
+import { buildLineMesh } from './sketch';
 
 export interface BugAssets {
   readonly bodyHandle: MeshHandle;
   readonly wingHandle: MeshHandle;
+  readonly bodyWireHandle: MeshHandle;
+  readonly wingWireHandle: MeshHandle;
   readonly bodyMaterial: Material;
   readonly wingMaterial: Material;
   readonly bodyMatrix: Matrix4;
@@ -46,6 +49,7 @@ export function createBugAssets(renderer: ForwardRenderer, opts: BugOptions): Bu
   );
   const bodyMesh = buildStaticMesh(`${opts.id}.body`, bodyArrays);
   const bodyHandle = renderer.uploadMesh(bodyMesh);
+  const bodyWireHandle = renderer.uploadMesh(buildLineMesh(bodyMesh));
   const bodyMaterial = vertexColorPbrMaterial(`${opts.id}.body.mat`, 0.55);
 
   const wingArrays = emptyStaticArrays();
@@ -72,6 +76,7 @@ export function createBugAssets(renderer: ForwardRenderer, opts: BugOptions): Bu
   void wingWhite;
   const wingMesh = buildStaticMesh(`${opts.id}.wing`, wingArrays);
   const wingHandle = renderer.uploadMesh(wingMesh);
+  const wingWireHandle = renderer.uploadMesh(buildLineMesh(wingMesh));
   const wc = colorHex(opts.wingColor);
   const wingMaterial = new Material({
     id: `${opts.id}.wing.mat`,
@@ -89,6 +94,8 @@ export function createBugAssets(renderer: ForwardRenderer, opts: BugOptions): Bu
   return {
     bodyHandle,
     wingHandle,
+    bodyWireHandle,
+    wingWireHandle,
     bodyMaterial,
     wingMaterial,
     bodyMatrix: new Matrix4(),
@@ -100,6 +107,8 @@ export function createBugAssets(renderer: ForwardRenderer, opts: BugOptions): Bu
     dispose(): void {
       renderer.destroyMesh(bodyHandle.id);
       renderer.destroyMesh(wingHandle.id);
+      renderer.destroyMesh(bodyWireHandle.id);
+      renderer.destroyMesh(wingWireHandle.id);
     },
   };
 }

@@ -297,21 +297,22 @@ void main() {
   if (u_hasEnvMap == 1) {
     float NdotV = max(dot(N, V), 0.001);
     vec3 Nrot = rotateEnvY(N, u_envRotation);
-    vec3 Rrot = rotateEnvY(reflect(-V, N), u_envRotation);
+    vec3 Rrot = rotateEnvY(specularDominantDir(N, reflect(-V, N), roughness), u_envRotation);
     vec2 brdf = texture(u_brdfLut, vec2(clamp(NdotV, 0.001, 0.999), clamp(roughness, 0.001, 0.999))).rg;
     vec3 Fss = F0 * brdf.x + brdf.y;
     float Ess = brdf.x + brdf.y;
     float Ems = max(1.0 - Ess, 0.0);
     vec3 Favg = F0 + (vec3(1.0) - F0) / 21.0;
-    vec3 Fms = (Ess * Favg) / max(vec3(1.0) - Favg * Ems, vec3(1e-4));
-    vec3 specWeight = u_envMultiScatter == 1 ? (Fss + Fms * Ems) : Fss;
+    vec3 Fms = (Fss * Favg) / max(vec3(1.0) - Favg * Ems, vec3(1e-4));
+    vec3 FmsEms = u_envMultiScatter == 1 ? (Fms * Ems) : vec3(0.0);
     vec3 prefiltered = textureLod(u_envMap, Rrot, roughness * u_envMaxMip).rgb;
-    vec3 specIbl = prefiltered * specWeight * (u_iblIntensity * voxelVis.y);
-    vec3 irr = u_hasIrradianceSh == 1
-      ? evalEnvIrradianceSh(Nrot) * u_ambientIntensity
-      : mix(u_ambientGround, u_ambientSky, N.y * 0.5 + 0.5) * u_ambientIntensity;
-    vec3 kS = clamp(specWeight, vec3(0.0), vec3(1.0));
-    vec3 diffIbl = (vec3(1.0) - kS) * (1.0 - metallic) * albedo.rgb * (irr * voxelVis.x);
+    vec3 envIrr = u_hasIrradianceSh == 1
+      ? evalEnvIrradianceSh(Nrot)
+      : mix(u_ambientGround, u_ambientSky, N.y * 0.5 + 0.5);
+    vec3 multiIrr = u_hasIrradianceSh == 1 ? envIrr : prefiltered;
+    vec3 specIbl = (prefiltered * Fss + multiIrr * FmsEms) * (u_iblIntensity * voxelVis.y);
+    vec3 kS = clamp(Fss + FmsEms, vec3(0.0), vec3(1.0));
+    vec3 diffIbl = (vec3(1.0) - kS) * (1.0 - metallic) * albedo.rgb * (envIrr * u_ambientIntensity * voxelVis.x);
     ambient = (diffIbl + specIbl) * ao;
   } else if (u_giEnabled == 1) {
     float giSkyVis = 1.0;

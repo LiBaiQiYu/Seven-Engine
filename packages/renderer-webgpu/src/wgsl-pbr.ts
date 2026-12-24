@@ -229,24 +229,22 @@ fn shade(pos:vec3f,interpolated:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32,r:f32
   var specular=vec3f(0.0);
   if(lights.iblParams.x>0.5){
     let nRot=rotateEnvY(n,lights.iblParams.z);
-    let rRot=rotateEnvY(reflect(-v,n),lights.iblParams.z);
+    let rRot=rotateEnvY(specularDominantDir(n,reflect(-v,n),r),lights.iblParams.z);
     let brdfUv=vec2f(clamp(nv,0.001,0.999),clamp(r,0.001,0.999));
     let brdfSample=textureSampleLevel(brdfLut,envSampler,brdfUv,0.0).rg;
     let fss=f0*brdfSample.x+brdfSample.y;
     let ess=brdfSample.x+brdfSample.y;
     let ems=max(1.0-ess,0.0);
     let favg=f0+(vec3f(1.0)-f0)/21.0;
-    let fms=(ess*favg)/max(vec3f(1.0)-favg*ems,vec3f(1e-4));
-    let specWeight=select(fss,fss+fms*ems,lights.iblParams.w>0.5);
+    let fms=(fss*favg)/max(vec3f(1.0)-favg*ems,vec3f(1e-4));
+    let fmsEms=select(vec3f(0.0),fms*ems,lights.iblParams.w>0.5);
     let prefiltered=textureSampleLevel(envMap,envSampler,rRot,r*lights.iblParams.y).rgb;
-    specular=prefiltered*specWeight*u.ground.w;
-    let irr=select(
-      mix(u.ground.rgb,u.sky.rgb,n.y*0.5+0.5)*u.sky.w,
-      evalEnvIrradianceSh(nRot)*u.sky.w,
-      lights.irradianceSh[0].w>0.5,
-    );
-    let ks=clamp(specWeight,vec3f(0.0),vec3f(1.0));
-    indirect=(vec3f(1.0)-ks)*(1.0-metal)*base*irr;
+    let hasSh=lights.irradianceSh[0].w>0.5;
+    let envIrr=select(mix(u.ground.rgb,u.sky.rgb,n.y*0.5+0.5),evalEnvIrradianceSh(nRot),hasSh);
+    let multiIrr=select(prefiltered,envIrr,hasSh);
+    specular=(prefiltered*fss+multiIrr*fmsEms)*u.ground.w;
+    let ks=clamp(fss+fmsEms,vec3f(0.0),vec3f(1.0));
+    indirect=(vec3f(1.0)-ks)*(1.0-metal)*base*(envIrr*u.sky.w);
   }else{
     let fresnel=fresnelSchlickRoughness(nv,f0,r);
     var irradiance=mix(u.ground.rgb,u.sky.rgb,n.y*0.5+0.5)*u.sky.w;

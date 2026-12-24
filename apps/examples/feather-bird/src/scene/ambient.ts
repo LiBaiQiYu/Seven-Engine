@@ -2,6 +2,7 @@ import { Matrix4, Quaternion, Vector3 } from '@ure/math';
 import type {
   ForwardRenderer,
   InstancedBillboardBatch,
+  Material,
   RenderSubmissionItem,
   TextureHandle,
 } from '@ure/renderer-core';
@@ -35,6 +36,7 @@ export interface Ambient {
   update(dt: number): void;
   appendBillboards(out: InstancedBillboardBatch[], warmup?: boolean): void;
   appendSubmissions(out: RenderSubmissionItem[], warmup?: boolean): void;
+  appendSketchSubmissions(out: RenderSubmissionItem[], inkMaterial: Material): void;
   dispose(): void;
 }
 
@@ -601,6 +603,38 @@ export function createAmbient(o: AmbientOptions): Ambient {
         worldMatrix: flyWingBMatrix,
         castShadow: false,
         renderOrder: 2,
+      });
+    },
+    appendSketchSubmissions(out: RenderSubmissionItem[], inkMaterial: Material): void {
+      if (!flyVisible) return;
+      flyBodyMatrix.compose(flyPos, flyQuat, flyScale);
+      out.push({
+        mesh: flyAssets.bodyWireHandle,
+        material: inkMaterial,
+        worldMatrix: flyBodyMatrix,
+        renderOrder: 1,
+        castShadow: false,
+      });
+      const beat = Math.sin(time * 210) * 0.7;
+      flyWingQ.fromAxisAngle(zAxis, beat);
+      flyLocal.compose(flyZero, flyWingQ, flyScale);
+      flyWingA.multiplyMatrices(flyBodyMatrix, flyLocal);
+      out.push({
+        mesh: flyAssets.wingWireHandle,
+        material: inkMaterial,
+        worldMatrix: flyWingA,
+        renderOrder: 1,
+        castShadow: false,
+      });
+      flyWingB.fromAxisAngle(yAxis, Math.PI).multiply(flyWingQ);
+      flyLocalB.compose(flyZero, flyWingB, flyScale);
+      flyWingBMatrix.multiplyMatrices(flyBodyMatrix, flyLocalB);
+      out.push({
+        mesh: flyAssets.wingWireHandle,
+        material: inkMaterial,
+        worldMatrix: flyWingBMatrix,
+        renderOrder: 1,
+        castShadow: false,
       });
     },
     dispose(): void {

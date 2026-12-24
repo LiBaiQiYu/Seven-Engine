@@ -192,13 +192,10 @@ export function buildMeshBindGroupEntries(
       { binding: 10, resource: shadow },
       { binding: 14, resource: ov.view },
       { binding: 15, resource: ov.sampler },
-      { binding: 16, resource: input.probes ?? base.view },
       { binding: 19, resource: input.cube.view },
       { binding: 20, resource: input.cube.sampler },
       { binding: 21, resource: input.brdfView },
       { binding: 24, resource: input.localShadow },
-      { binding: 25, resource: input.voxelTex.view },
-      { binding: 26, resource: input.voxelTex.sampler },
     ];
   }
   if (input.lens) {

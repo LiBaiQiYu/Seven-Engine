@@ -109,6 +109,7 @@ export interface StageOptions {
   hideBirdFuzz?: boolean;
   hideFeathers?: boolean;
   onStatus?: (text: string) => void;
+  onProgress?: (fraction: number, phase: 'geometry' | 'branch' | 'shaders' | 'ready') => void;
   onStats?: (stats: { fps: number; triangles: number; drawCalls: number }) => void;
   onPaletteChanged?: (index: number) => void;
 }
@@ -181,7 +182,9 @@ export function createStage(
 ): Stage {
   const env = renderer.environment;
   const onStatus = options.onStatus ?? (() => {});
+  const onProgress = options.onProgress ?? (() => {});
   onStatus('生成羽毛几何中…');
+  onProgress(0.08, 'geometry');
 
   // --- environment: forest daylight -------------------------------------------
   Object.assign(env.clearColor, { r: 0.02, g: 0.055, b: 0.03, a: 1 });
@@ -324,6 +327,7 @@ export function createStage(
   }));
   const sketch = new SketchLayer(renderer);
   sketch.initBird(bird);
+  onProgress(0.22, 'branch');
 
   // --- branch (procedural fallback, then the reference branch.glb) ---------------
   const branch = buildBranchVisual();
@@ -459,8 +463,10 @@ export function createStage(
 
   // --- branch load -------------------------------------------------------------
   const branchReady = options.useProceduralBranch
-    ? Promise.resolve(false)
-    : loadBranchGlb(renderer, new URL('branch.glb', document.baseURI).href)
+    ? (onProgress(0.72, 'shaders'), Promise.resolve(false))
+    : loadBranchGlb(renderer, new URL('branch.glb', document.baseURI).href, (frac) => {
+        onProgress(0.22 + frac * 0.5, frac >= 1 ? 'shaders' : 'branch');
+      })
         .then((loaded) => {
           const previous = branchEntries;
           branchEntries = loaded.entries.map<UploadedEntry>((e) => ({
@@ -481,10 +487,12 @@ export function createStage(
           const sampler = createPerchSampler(loaded.entries);
           if (sampler) bird.setPerch(sampler, PERCH_RANGE);
           branchFuzzBatch = createBranchFuzz(loaded.entries, sway);
+          onProgress(0.72, 'shaders');
           return true;
         })
         .catch((error: unknown) => {
           console.warn('branch.glb unavailable; keeping procedural twig', error);
+          onProgress(0.72, 'shaders');
           return false;
         });
 
@@ -532,6 +540,9 @@ export function createStage(
         inkOpacity: SKETCH_INK_OPACITY,
         collectItems: (_ctx, out) => {
           sketch.submitWireframeOnly(out, birdWorld, bird.rig.jointMatrices, getBranchWireMatrix);
+          seeds.appendSketchSubmissions(out, sketch.inkMaterial);
+          insects.appendSketchSubmissions(out, sketch.inkMaterial);
+          ambient.appendSketchSubmissions(out, sketch.inkMaterial);
         },
       })
     : null;
@@ -930,6 +941,9 @@ export function createStage(
       if (sketchMode) {
         if (!overlayPass) {
           sketch.submit(submissions, camera, viewport, birdWorld, bird.rig.jointMatrices);
+          seeds.appendSketchSubmissions(submissions, sketch.inkMaterial);
+          insects.appendSketchSubmissions(submissions, sketch.inkMaterial);
+          ambient.appendSketchSubmissions(submissions, sketch.inkMaterial);
         }
       } else {
         const warmup = !colorPrewarmed && colorFrames < 3;
@@ -1118,6 +1132,9 @@ export function createStage(
       ambient.appendBillboards(bbList, true);
       if (overlayPass) {
         sketch.submitWireframeOnly(list, birdWorld, bird.rig.jointMatrices);
+        seeds.appendSketchSubmissions(list, sketch.inkMaterial);
+        insects.appendSketchSubmissions(list, sketch.inkMaterial);
+        ambient.appendSketchSubmissions(list, sketch.inkMaterial);
       }
       const colorEnv = {
         ...env,
@@ -1262,6 +1279,5 @@ export function createStage(
       bird.dispose();
     },
   };
-  onStatus('ready');
   return stage;
 }

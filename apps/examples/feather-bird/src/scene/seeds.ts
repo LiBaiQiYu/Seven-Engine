@@ -6,6 +6,7 @@ import { colorHex } from '../mathx';
 import type { Food } from '../bird/types';
 import { addEllipsoid, buildStaticMesh, emptyStaticArrays } from './static-mesh';
 import { addTaperedTube, vertexColorPbrMaterial } from './fx';
+import { buildLineMesh } from './sketch';
 
 // Seeds on the air: a dark spindle on a fine beak, a parachute of pale hairs.
 // Click drops one where you clicked; it drifts down on a lazy breeze. The bird
@@ -53,6 +54,7 @@ export interface Seeds {
     headPos?: Vector3,
   ): void;
   appendSubmissions(out: RenderSubmissionItem[], warmup?: boolean): void;
+  appendSketchSubmissions(out: RenderSubmissionItem[], inkMaterial: Material): void;
   dispose(): void;
 }
 
@@ -109,6 +111,7 @@ export function createSeeds(renderer: ForwardRenderer): Seeds {
   const solidMesh = buildSeedSolidMesh();
   const fiberMeshHandle: MeshHandle = renderer.uploadMesh(fiberMesh);
   const solidMeshHandle: MeshHandle = renderer.uploadMesh(solidMesh);
+  const solidWireHandle: MeshHandle = renderer.uploadMesh(buildLineMesh(solidMesh));
   const fc = colorHex(0xf2f0e6);
   const fibreMat = new Material({
     id: 'seed.fibres.mat',
@@ -284,9 +287,38 @@ export function createSeeds(renderer: ForwardRenderer): Seeds {
         });
       }
     },
+    appendSketchSubmissions(out: RenderSubmissionItem[], inkMaterial: Material): void {
+      for (const s of seeds) {
+        if (s.state === 'gone') continue;
+        if (s.state === 'drift') {
+          s.quat.fromEuler(s.rotX, s.rotY, s.rotZ);
+        }
+        s.scaleVec.set(s.scale, s.scale, s.scale);
+        s.matrix.compose(s.position, s.quat, s.scaleVec);
+        out.push({
+          mesh: solidWireHandle,
+          material: inkMaterial,
+          worldMatrix: s.matrix,
+          renderOrder: 1,
+          castShadow: false,
+        });
+        if (s.state === 'carried') {
+          s.scaleVec.set(s.scale * s.fibreSX, s.scale * s.fibreSY, s.scale * s.fibreSZ);
+        }
+        s.fibreMatrix.compose(s.position, s.quat, s.scaleVec);
+        out.push({
+          mesh: fiberMeshHandle,
+          material: inkMaterial,
+          worldMatrix: s.fibreMatrix,
+          renderOrder: 1,
+          castShadow: false,
+        });
+      }
+    },
     dispose(): void {
       renderer.destroyMesh(fiberMeshHandle.id);
       renderer.destroyMesh(solidMeshHandle.id);
+      renderer.destroyMesh(solidWireHandle.id);
     },
   };
 }

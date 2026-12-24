@@ -38,7 +38,7 @@ export function buildParts(rig: Rig): Parts {
   const skinCol = colorHex(sp.skin);
   const up = new Vector3(0, 1, 0);
 
-  // --- skin: loft + lids + orbital ring ----------------------------------------
+  // --- skin: loft + lids + orbital ring + legs ---------------------------------
   const skinB = new PartBuilder(rig);
   const lidCol = colorHex(0x24262b);
   const ringCol = colorHex(0x77777c);
@@ -47,70 +47,57 @@ export function buildParts(rig: Rig): Parts {
     skinB.add(lidShell(R * 1.04, 12 * DEG, 112 * DEG, 78 * DEG), `lidUpper.${side}`, lidCol);
     skinB.add(lidShell(R * 1.036, -106 * DEG, 16 * DEG, 78 * DEG), `lidLower.${side}`, lidCol);
   }
-  // --- legs, toes & claws (dedicated satin-keratin material matching macro refs) --
-  const feetB = new PartBuilder(rig);
+  // legs
   const legCol = colorHex(sp.legs.color);
-  const clawCol = colorHex(0x040405);
   const Rp = sp.legs.perchRadius;
   for (const side of SIDES) {
     const sg = sideSign(side);
     const len = rig.tarsusLength;
-    feetB.add(
+    skinB.add(
       tube(
         [0, 0.25, 0.5, 0.75, 1, 1.15].map((t) => new Vector3(0, 0, t * len)),
-        (t) => [lerp(0.007, 0.01, t), lerp(0.007, 0.01, t)],
+        (t) => [lerp(0.011, 0.017, t), lerp(0.011, 0.017, t)],
         up,
         8,
       ),
       `tarsus.${side}`,
       legCol,
     );
-    // Slender anisodactyl toes wrapping tightly around the twig (3 nearly parallel forward + 1 rear hallux)
-    const rt = 0.0058;
+    // toes wrap the perch: theta 0 = top, positive forward
+    const rt = 0.0085;
     const toe = (i: number, th0: number, th1: number, x0: number, x1: number) => {
       const pts: Vector3[] = [];
-      const N = 18;
+      const N = 14;
       for (let k = 0; k <= N; k++) {
         const t = k / N;
         const th = lerp(th0, th1, t);
-        // Sharp crescent claw begins at t = 0.66 and hooks cleanly inward to a needle tip.
-        const clawS = smoothstep(0.66, 1, t);
-        const hook = clawS * clawS * 0.017;
-        const lift = (1 - smoothstep(0, 0.16, t)) * 0.007;
-        const rr = Rp + rt * 0.85 - hook + lift;
+        // the claw hooks in past the pad
+        const hook = smoothstep(0.78, 1, t) * 0.012;
+        const lift = (1 - smoothstep(0, 0.2, t)) * 0.012;
+        const rr = Rp + rt * 0.9 - hook + lift;
         pts.push(new Vector3(lerp(x0, x1, t), -Rp + rr * Math.cos(th), rr * Math.sin(th)));
       }
-      const segs = 8;
-      const g = tube(
-        pts,
-        (t) => {
-          if (t > 0.66) {
-            const ct = (t - 0.66) / 0.34;
-            const blade = lerp(0.88, 0.05, Math.pow(ct, 0.85));
-            return [rt * blade * 0.68, rt * blade * 1.12];
-          }
-          const scute = 1 + 0.08 * Math.sin(t * 28);
-          return [rt * scute, rt * scute * 0.92];
-        },
-        new Vector3(1, 0, 0),
-        segs,
+      skinB.add(
+        tube(
+          pts,
+          (t) => {
+            const taper =
+              t > 0.78 ? lerp(0.75, 0.08, (t - 0.78) / 0.22) : 1 + 0.12 * Math.sin(t * 22);
+            return [rt * taper, rt * taper * 0.9];
+          },
+          new Vector3(1, 0, 0),
+          7,
+        ),
+        `toe.${side}.${i}`,
+        // every other toe a shade darker
+        legCol.clone().scaleRGB(1 - (i % 2) * 0.12),
       );
-      const baseToeCol = legCol.clone().scaleRGB(1 - (i % 2) * 0.1);
-      const col3: number[] = [];
-      const tmp = new Color();
-      for (let k = 0; k <= N; k++) {
-        const clawMix = smoothstep(0.66, 0.78, k / N);
-        tmp.copy(baseToeCol).lerp(clawCol, clawMix);
-        for (let j = 0; j <= segs; j++) col3.push(tmp.r, tmp.g, tmp.b);
-      }
-      g.col3 = col3;
-      feetB.add(g, `toe.${side}.${i}`, baseToeCol);
     };
     const fwd = sp.legs.toe / (Rp + rt);
-    toe(1, -0.08, fwd * 0.92, -0.003 * sg, -0.016 * sg);
-    toe(2, -0.08, fwd * 1.08, 0, 0.001 * sg);
-    toe(3, -0.08, fwd * 0.95, 0.003 * sg, 0.018 * sg);
-    toe(4, 0.04, -fwd * 0.82, 0, -0.004 * sg);
+    toe(1, -0.12, fwd * 0.95, 0, -0.03 * sg);
+    toe(2, -0.12, fwd * 1.1, 0, 0.002 * sg);
+    toe(3, -0.12, fwd * 0.98, 0, 0.034 * sg);
+    toe(4, 0.05, -fwd * 0.8, 0, -0.006 * sg);
   }
   const skinMat = new Material({
     id: 'bird.bare.mat',
@@ -118,17 +105,6 @@ export function buildParts(rig: Rig): Parts {
     baseColor: { r: 1, g: 1, b: 1, a: 1 },
     roughness: 0.9,
     metallic: 0,
-    doubleSided: true,
-    castShadow: true,
-    receiveShadow: true,
-  });
-  const feetMat = new Material({
-    id: 'bird.feet.mat',
-    shadingModel: 'pbr',
-    baseColor: { r: 1, g: 1, b: 1, a: 1 },
-    roughness: 0.44,
-    metallic: 0,
-    specularStrength: 0.85,
     doubleSided: true,
     castShadow: true,
     receiveShadow: true,
@@ -145,7 +121,6 @@ export function buildParts(rig: Rig): Parts {
   });
   const loftMesh = buildSkinMesh(rig, 'bird.skin');
   const bare = skinB.build('bird.bare');
-  const feet = feetB.build('bird.feet');
 
   // --- bill ------------------------------------------------------------------------
   const billB = new PartBuilder(rig);
@@ -369,7 +344,6 @@ extEmissive += eyeCanopy * (0.08 + 0.35 * eyeFresnel) + vec3f(1.15, 1.08, 0.96) 
   const entries: PartEntry[] = [
     { mesh: loftMesh, material: loftMat, castShadow: true, receiveShadow: true },
     { mesh: bare, material: skinMat, castShadow: true, receiveShadow: true },
-    { mesh: feet, material: feetMat, castShadow: true, receiveShadow: true },
     { mesh: bill, material: billMat, castShadow: true, receiveShadow: true },
     { mesh: tongue, material: tongueMat, castShadow: false, receiveShadow: false },
     { mesh: eyes, material: eyeMaterial, castShadow: false, receiveShadow: false },

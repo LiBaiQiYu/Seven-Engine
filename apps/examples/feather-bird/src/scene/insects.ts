@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from '@ure/math';
-import type { ForwardRenderer, RenderSubmissionItem } from '@ure/renderer-core';
+import type { ForwardRenderer, Material, RenderSubmissionItem } from '@ure/renderer-core';
 import type { Food } from '../bird/types';
 import type { BugAssets } from './bug';
 import { createBugAssets } from './bug';
@@ -46,6 +46,7 @@ export interface Insects {
   food(): ReadonlyArray<Food>;
   update(dt: number, t: number, billTip?: (out: Vector3) => Vector3): void;
   appendSubmissions(out: RenderSubmissionItem[], warmup?: boolean): void;
+  appendSketchSubmissions(out: RenderSubmissionItem[], inkMaterial: Material): void;
   dispose(): void;
 }
 
@@ -267,6 +268,37 @@ export function createInsects(renderer: ForwardRenderer, around: () => Vector3):
           worldMatrix: g.wingMatB,
           castShadow: false,
           renderOrder: 2,
+        });
+      }
+    },
+    appendSketchSubmissions(out: RenderSubmissionItem[], inkMaterial: Material): void {
+      for (const g of gnats) {
+        if (g.state === 'gone' || g.state === 'carried') continue;
+        g.matrix.compose(g.position, g.quat, one);
+        out.push({
+          mesh: assets.bodyWireHandle,
+          material: inkMaterial,
+          worldMatrix: g.matrix,
+          renderOrder: 1,
+          castShadow: false,
+        });
+        wingLocal.compose(zero, g.wingAQuat, one);
+        g.wingMat.multiplyMatrices(g.matrix, wingLocal);
+        out.push({
+          mesh: assets.wingWireHandle,
+          material: inkMaterial,
+          worldMatrix: g.wingMat,
+          renderOrder: 1,
+          castShadow: false,
+        });
+        wingLocalB.compose(zero, g.wingBQuat, one);
+        g.wingMatB.multiplyMatrices(g.matrix, wingLocalB);
+        out.push({
+          mesh: assets.wingWireHandle,
+          material: inkMaterial,
+          worldMatrix: g.wingMatB,
+          renderOrder: 1,
+          castShadow: false,
         });
       }
     },

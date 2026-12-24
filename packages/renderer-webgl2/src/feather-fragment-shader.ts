@@ -128,6 +128,8 @@ void main() {
   float fTilt = 0.0;
   float fCover = v_iri2.a;
   vec3 pig = v_tip.rgb;
+  float alphaAC = 1.0;
+  float roughV = 0.92;
 
   if (fFuzz > 0.5) {
     // Downy shell: procedural short hairs arranged in two offset comb layers, with fwidth LOD.
@@ -166,7 +168,7 @@ void main() {
     pig = mix(v_base.rgb, v_tip.rgb, 0.75) *
       mix(mix(0.55, 0.75, plushF) + mix(0.9, 0.4, plushF) * tone, mix(1.0, 0.95, plushF), lodF);
     float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    float outAlphaFuzz = clamp(alpha + (ign - 0.5) * 0.3 * min(alpha * 3.0, 1.0), 0.0, 1.0);
+    alphaAC = clamp(alpha + (ign - 0.5) * 0.3 * min(alpha * 3.0, 1.0), 0.0, 1.0);
     fBarb = 0.0;
     fEdge = 0.0;
     fSoft = 1.0;
@@ -174,50 +176,9 @@ void main() {
     fBarbRand = mix(pick, 0.5, lodF);
     fBarbHue = mix(tone, 0.5, lodF);
     fIriMask = mix(step(0.62, pick) * dash * 2.6, 0.4, lodF);
-    float roughF = clamp(0.95 + 0.06 * fBarb, 0.08, 1.0);
-    vec3 baseF = pig;
-    // Feather down is nearly pure diffuse with a faint grazing rim.
-    float shadowF = 1.0;
-    if (u_shadowEnabled == 1) {
-      if (u_csmCascadeCount > 1) {
-        float viewZ = -dot(vec4(v_worldPos, 1.0), u_viewRow2);
-        shadowF = sampleCsmShadow(u_shadowMap, v_worldPos, geomN, u_shadowNormalBias, viewZ,
-          u_csmMatrices, u_csmSplits, u_csmCascadeCount, u_csmBlendFraction, u_shadowBias, max(dot(geomN, sunL), 0.0), u_shadowPcf);
-      } else {
-        shadowF = sampleDirectionalShadow(u_shadowMap, v_shadowCoord, u_shadowBias, max(dot(geomN, sunL), 0.0), u_shadowPcf);
-      }
-    }
-    vec3 sunRadF = u_sunColor * (u_sunIntensity * shadowF);
-    vec3 LoF = evaluateDirectPbr(geomN, V, sunL, sunRadF, baseF, 0.0, roughF, vec3(0.04));
-    LoF += evaluateDynamicLights(v_worldPos, geomN, V, baseF, 0.0, roughF, vec3(0.04), true);
-    vec3 ambientIrrF = mix(u_ambientGround, u_ambientSky, geomN.y * 0.5 + 0.5) * u_ambientIntensity;
-    if (u_hasEnvMap == 1 && u_hasIrradianceSh == 1) {
-      ambientIrrF = featherEnvShIrradiance(featherRotateEnvY(geomN, u_envRotation)) * u_ambientIntensity;
-    } else if (u_hasEnvMap == 1) {
-      ambientIrrF = mix(u_ambientGround, u_ambientSky, geomN.y * 0.5 + 0.5) * u_ambientIntensity;
-    }
-    vec3 colorF = LoF + baseF * ambientIrrF / PI + ambientIrrF / PI * 0.12;
-    float NdotVF = max(dot(geomN, V), 0.001);
-    vec3 flashF = v_base.rgb * pow(clamp(dot(iriN, V) + (fBarbRand - 0.5) * fTilt, 0.0, 1.0), max(v_iri.a * 32.0, 1.0)) * (ambientIrrF / PI * 2.2 + 0.05) * u_featherFlash;
-    flashF += v_base.rgb * pow(max(dot(geomN, V), 0.0), 3.0) * 0.0;
-    colorF += flashF * fIriMask;
-    float fresF = pow(clamp(1.0 - dot(geomN, V), 0.0, 1.0), 3.0);
-    colorF += baseF * ambientIrrF / PI * fresF * 1.6;
-    float outAlpha = outAlphaFuzz;
-    if (u_debugViewMode == 1) {
-      outColor = vec4(geomN * 0.5 + 0.5, outAlpha);
-      outSurface = vec4(0.5, 0.5, 1.0, 0.0);
-      return;
-    }
-    if (outAlpha < 0.03) discard;
-    vec3 finalF = applyWorldOverlay(colorF, v_worldPos);
-    if (u_applyOutputEncoding == 1) finalF = applyToneMappingAndGamma(finalF, u_toneMappingMode, u_exposure, u_gamma);
-    outColor = vec4(min(finalF, vec3(65504.0)), outAlpha);
-    outSurface = vec4(encodeOctNormal(geomN), roughF, 0.0);
-    return;
-  }
-
-  // ---- vane shading (contour feathers, gorget/crown scales, flight blades) ----
+    roughV = clamp(0.95 + 0.06 * fBarb, 0.08, 1.0);
+  } else {
+    // ---- vane shading (contour feathers, gorget/crown scales, flight blades) ----
   // barb fan coordinates
   float outline = mix(0.5, 1.0, smoothstep(0.0, 0.5, v)) * pow(max(1.0 - pow(clamp((v - 0.5) / 0.5, 0.0, 1.0), 1.9), 0.0001), 0.53);
   float fanX = u * outline / (v + 0.4) * 1.4;
@@ -277,7 +238,6 @@ void main() {
   }
 
   // Alpha-to-coverage comb outline with mip/fwinth LOD fallback.
-  float alphaAC = 1.0;
   float aa = max(fwidth(edge), 1e-4);
   if (!flight) {
     float cut = mix(scale ? 0.7 : mix(0.62, 0.45, loose), 1.03, h * h) - (h2 < 0.05 + 0.1 * loose ? 0.45 : 0.0);
@@ -306,11 +266,12 @@ void main() {
       : bare * streak;
   fSoft = (flight || scale) ? 0.0 : 1.0;
   fTilt = scallop ? 0.16 : fSoft * 0.35;
-  float roughV = clamp(
-    (channel > 3.5 ? 0.95 : flight ? 0.8 : scale ? 0.55 : 0.92) + 0.06 * fBarb,
+  roughV = clamp(
+    (flight ? 0.8 : scale ? 0.55 : 0.92) + 0.06 * fBarb,
     0.08,
     1.0
   );
+  }
   vec3 base = pig;
 
   // Lighting (Matte plumage: direct/indirect specular strongly attenuated, diffuse + flash dominate).
@@ -351,29 +312,32 @@ void main() {
   vec3 ambient = vec3(0.0);
   if (u_hasEnvMap == 1) {
     vec3 Nrot = featherRotateEnvY(geomN, u_envRotation);
-    vec3 Rrot = featherRotateEnvY(reflect(-V, geomN), u_envRotation);
+    vec3 Rrot = featherRotateEnvY(specularDominantDir(geomN, reflect(-V, geomN), roughV), u_envRotation);
     vec2 brdfUv = vec2(clamp(NdotV, 0.001, 0.999), clamp(roughV, 0.001, 0.999));
     vec2 brdfSample = texture(u_brdfLut, brdfUv).rg;
     vec3 Fss = F0 * brdfSample.x + brdfSample.y;
     float Ess = brdfSample.x + brdfSample.y;
     float Ems = max(1.0 - Ess, 0.0);
     vec3 Favg = F0 + (vec3(1.0) - F0) / 21.0;
-    vec3 Fms = (Ess * Favg) / max(vec3(1.0) - Favg * Ems, vec3(1e-4));
-    vec3 specWeight = u_envMultiScatter == 1 ? (Fss + Fms * Ems) : Fss;
+    vec3 Fms = (Fss * Favg) / max(vec3(1.0) - Favg * Ems, vec3(1e-4));
+    vec3 FmsEms = u_envMultiScatter == 1 ? (Fms * Ems) : vec3(0.0);
     vec3 prefiltered = textureLod(u_envMap, Rrot, roughV * u_envMaxMip).rgb;
-    vec3 specIbl = prefiltered * specWeight * u_iblIntensity * indirectSpecScale;
-    vec3 irr = u_hasIrradianceSh == 1
-      ? featherEnvShIrradiance(Nrot) * u_ambientIntensity
-      : ambientIrr;
-    ambientIrr = irr;
-    vec3 kS = clamp(specWeight, vec3(0.0), vec3(1.0));
-    vec3 diffIbl = (vec3(1.0) - kS) * base * irr;
+    vec3 envIrr = u_hasIrradianceSh == 1
+      ? featherEnvShIrradiance(Nrot)
+      : mix(u_ambientGround, u_ambientSky, geomN.y * 0.5 + 0.5);
+    vec3 multiIrr = u_hasIrradianceSh == 1 ? envIrr : prefiltered;
+    vec3 specIbl = (prefiltered * Fss + multiIrr * FmsEms) * (u_iblIntensity * indirectSpecScale);
+    ambientIrr = envIrr * u_ambientIntensity;
+    vec3 kS = clamp(Fss + FmsEms, vec3(0.0), vec3(1.0));
+    vec3 diffIbl = (vec3(1.0) - kS) * base * ambientIrr;
     ambient = diffIbl + specIbl;
   } else {
     ambient = evaluateAnalyticIbl(geomN, V, sunL, u_sunColor, u_ambientSky, u_ambientGround,
       u_ambientIntensity, u_iblIntensity, base, metallic, roughV, F0, 1.0);
   }
-  vec3 ambientRadiance = ambientIrr / PI;
+  vec3 ambientRadiance = (u_hasEnvMap == 1 && u_hasIrradianceSh == 1)
+    ? ambientIrr
+    : ambientIrr / PI;
 
   // Structural colour lobe + directional glint.
   float c = clamp(dot(iriN, V) + (fBarbRand - 0.5) * fTilt, 0.0, 1.0);
@@ -393,6 +357,18 @@ void main() {
   colL = mix(colL, vec3(colL.g * 1.15, colL.g * 1.05, colL.b * 0.25), fGold);
   colL = mix(colL, vec3(colL.r * 0.5, colL.g * 0.95, colL.g * 0.95), fTeal);
   flash += colL * pow(nh, power * 8.0) * cl * (u_sunColor * u_sunIntensity) * 0.35 * u_featherGlint;
+  int extraDirCount = min(int(u_extraDirMeta.x + 0.5), MAX_EXTRA_DIRECTIONAL_LIGHTS);
+  for (int di = 0; di < extraDirCount; di++) {
+    vec3 eDir = normalize(u_extraDirDirs[di].xyz);
+    vec4 eCol = u_extraDirColors[di];
+    vec3 hExtra = normalize(eDir + V);
+    float nhE = max(dot(iriN, hExtra), 0.0);
+    float clE = max(dot(iriN, eDir), 0.0);
+    vec3 colE = mix(v_iri2.rgb, v_iri.rgb, smoothstep(0.3, 0.8, nhE));
+    colE = mix(colE, vec3(colE.g * 1.15, colE.g * 1.05, colE.b * 0.25), fGold);
+    colE = mix(colE, vec3(colE.r * 0.5, colE.g * 0.95, colE.g * 0.95), fTeal);
+    flash += colE * pow(nhE, power * 8.0) * clE * (eCol.rgb * eCol.w) * 0.35 * u_featherGlint;
+  }
   vec3 fl = max(flash * strength, vec3(0.0));
   float fm = max(max(fl.r, fl.g), fl.b);
   fl *= 1.0 / (1.0 + fm / 0.55);
@@ -415,7 +391,7 @@ void main() {
     outSurface = vec4(0.5, 0.5, 1.0, 0.0);
     return;
   }
-  if (alphaAC < 0.02) discard;
+  if (alphaAC < (fFuzz > 0.5 ? 0.03 : 0.02)) discard;
   color = applyWorldOverlay(color, v_worldPos);
   if (u_applyOutputEncoding == 1) {
     color = applyToneMappingAndGamma(color, u_toneMappingMode, u_exposure, u_gamma);

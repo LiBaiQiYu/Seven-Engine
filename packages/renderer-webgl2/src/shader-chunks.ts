@@ -297,6 +297,11 @@ vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness) {
   return F0 + (max(vec3(1.0 - roughness), F0) - F0) * (t2 * t2 * t);
 }
 
+vec3 specularDominantDir(vec3 n, vec3 r, float rough) {
+  float s = clamp(1.0 - rough, 0.0, 1.0);
+  return normalize(mix(n, r, s * (sqrt(s) + rough)));
+}
+
 vec3 evaluateDirectPbr(
   vec3 N,
   vec3 V,

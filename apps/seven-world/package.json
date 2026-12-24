@@ -1,0 +1,26 @@
+{
+  "name": "@seven-world/v1",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4190"
+  },
+  "dependencies": {
+    "@ure/camera": "workspace:*",
+    "@ure/core": "workspace:*",
+    "@ure/geometry": "workspace:*",
+    "@ure/math": "workspace:*",
+    "@ure/nav": "workspace:*",
+    "@ure/renderer-core": "workspace:*",
+    "@ure/renderer-webgl2": "workspace:*",
+    "@ure/renderer-webgpu": "workspace:*",
+    "@ure/terrain": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}

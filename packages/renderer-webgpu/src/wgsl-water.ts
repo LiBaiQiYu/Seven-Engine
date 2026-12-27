@@ -107,16 +107,17 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
   let flowRelief = flowSample.a;
   let useFlow = u.riverA.w > 0.5 && u.riverB.x > 0.001;
   let flowCycle = max(u.riverB.y, 0.5);
+  let camDistM = camDist / max(u.params[2].w, 1e-4);
   let detailN = select(
-    evaluateDetailWaveNormal(i.world.xz, u.eye.w, u.detail.x, u.detail.y, u.scroll.xy, u.scroll.zw, u.detail.z, camDist/u.params[2].w),
-    evaluateDualPhaseFlowNormal(i.world.xz, u.eye.w, flowVec, flowCycle, u.detail.x, u.detail.y, u.scroll.xy, u.scroll.zw, u.detail.z, camDist/u.params[2].w),
+    evaluateDetailWaveNormal(i.world.xz, u.eye.w, u.detail.x, u.detail.y, u.scroll.xy, u.scroll.zw, u.detail.z, camDistM),
+    evaluateDualPhaseFlowNormal(i.world.xz, u.eye.w, flowVec, flowCycle, u.detail.x, u.detail.y, u.scroll.xy, u.scroll.zw, u.detail.z, camDistM),
     useFlow
   );
   var N = blendNormalsWhiteout(macroN, detailN);
 
   if (u.flags.z == 1) {
     let baseUvA = i.world.xz * (u.detail.x * 0.35);
-    let rot = mat2x2f(0.883, -0.469, 0.469, 0.883);
+    let rot = mat2x2f(0.883, 0.469, -0.469, 0.883);
     let baseUvB = (rot * i.world.xz) * (u.detail.x * 0.54) + vec2f(0.37, 0.61);
     var blendedMap = vec3f(0.0, 0.0, 1.0);
     if (useFlow) {
@@ -133,16 +134,25 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
       let mapNA = mix(n1, n0, w0);
       let mapNB = mix(nB1, nB0, w0);
       let invGain = inverseSqrt(max(w0 * w0 + (1.0 - w0) * (1.0 - w0), 0.5));
-      blendedMap = normalize(vec3f((mapNA.xy + mapNB.xy) * invGain, max(mapNA.z * mapNB.z, 0.05)));
+      blendedMap = normalize(vec3f(
+        (mapNA.xy * 0.64 + mapNB.xy * 0.36) * invGain,
+        max(mapNA.z * mapNB.z, 0.05)
+      ));
     } else {
       let uvA = baseUvA + u.scroll.xy * u.eye.w * 0.25;
       let uvB = baseUvB + u.scroll.zw * u.eye.w * 0.32;
       let mapNA = textureSample(normalMap, normalSampler, uvA).xyz * 2.0 - 1.0;
       let mapNB = textureSample(normalMap, normalSampler, uvB).xyz * 2.0 - 1.0;
-      blendedMap = normalize(vec3f(mapNA.xy + mapNB.xy, max(mapNA.z * mapNB.z, 0.05)));
+      blendedMap = normalize(vec3f(mapNA.xy * 0.64 + mapNB.xy * 0.36, max(mapNA.z * mapNB.z, 0.05)));
     }
+    let slopeLen = max(length(blendedMap.xy), 1e-4);
+    blendedMap = normalize(vec3f(
+      blendedMap.xy * min(1.0, 0.82 / slopeLen),
+      blendedMap.z
+    ));
+    let mapFade = 1.0 - smoothstep(20.0, 64.0, camDistM) * 0.45;
     let frame = cotangentFrame(N, dpdx(i.world), -dpdy(i.world), dpdx(baseUvA), -dpdy(baseUvA));
-    N = normalize(frame * vec3f(blendedMap.xy * u.light.w * 0.78, blendedMap.z));
+    N = normalize(frame * vec3f(blendedMap.xy * u.light.w * 0.78 * mapFade, blendedMap.z));
   }
 
   var splashFoam = 0.0;
@@ -196,19 +206,29 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
   var reflectCol = mix(canopyTint, skyReflRaw * u.reflectionTint.rgb, 0.72) * u.riverA.y;
   reflectCol = mix(reflectCol, u.canopy.rgb * (0.45 + 0.55 * u.ambient.w), bankMask);
   let waveTilt = saturate(length(N.xz - macroN.xz) * 1.65);
-  let effFresnel = clamp(fresnel * (1.0 - bankMask * 0.58) + waveTilt * 0.085 * (1.0 - bankMask * 0.45), 0.0, 1.0);
-  let specRough = clamp(u.canopy.w + smoothstep(6.0, 48.0, camDist) * 0.05 + (1.0 - NdotV) * 0.012, 0.015, 0.35);
-  let ggxTight = evaluateWaterSpecularGGX(N, V, L, specRough);
-  let ggxGlint = evaluateWaterSpecularGGX(N, V, L, clamp(specRough * 2.6, 0.055, 0.22)) * 0.18;
-  let sunGlitter = u.light.rgb * ((ggxTight + ggxGlint) * u.sun.w * sunShadow * u.riverC.x * (0.28 + 0.72 * effFresnel));
+  let effFresnel = clamp(fresnel * (1.0 - bankMask * 0.58) + waveTilt * 0.06 * (1.0 - bankMask * 0.45), 0.0, 1.0);
+  // Microfacet roughness varies with local wave slope, distance footprint and grazing angle.
+  let waveRough = clamp(length(N.xz - macroN.xz) * 0.9, 0.0, 0.35);
+  let specRough = clamp(
+    u.canopy.w + waveRough * 0.22 + smoothstep(6.0, 48.0, camDistM) * 0.04 + (1.0 - NdotV) * 0.015,
+    0.025, 0.36
+  );
+  // Dielectric GGX weighted by Schlick Fresnel F(V·H): F0≈0.02 rather than metal-like reflectance.
+  let ggxTight = evaluateWaterSpecularFresnelGGX(N, V, L, specRough, effF0);
+  let ggxGlint = evaluateWaterSpecularFresnelGGX(N, V, L, clamp(specRough * 2.2, 0.1, 0.3), effF0) * 0.25;
+  let sunGlitter = u.light.rgb * ((ggxTight + ggxGlint) * u.sun.w * sunShadow * u.riverC.x);
 
   // Backlit crests.
   let thinCrest = pow(clamp(i.crest, 0.0, 1.0), 1.5) * smoothstep(0.12, 0.68, i.shore);
   let backScatter = pow(clamp(dot(V, normalize(-L + N * 0.38)), 0.0, 1.0), 3.6);
   let sssGlow = u.shallow.rgb * u.light.rgb * (backScatter * thinCrest * u.sun.w * sunShadow * 0.56);
 
-  // Volume irradiance.
-  let waterIrradiance = u.ambient.rgb * (u.ambient.w * 0.78) + u.light.rgb * ((0.24 + 0.76 * max(L.y, 0.0)) * u.sun.w * (0.2 + 0.8 * sunShadow) * 0.35);
+  // Volume irradiance. Low-light readability: moonlit sky ambient still scatters through the
+  // water volume when the night LUT crushes deep shadows; bounded so daylight stays unchanged.
+  let ambientIrr = u.ambient.rgb * (u.ambient.w * 0.92);
+  let ambientLum = dot(ambientIrr, vec3f(0.2126, 0.7152, 0.0722));
+  let nightScatterLift = clamp(0.28 / max(ambientLum, 0.02), 1.0, 2.2);
+  let waterIrradiance = ambientIrr * nightScatterLift + u.light.rgb * ((0.24 + 0.76 * max(L.y, 0.0)) * u.sun.w * (0.26 + 0.74 * sunShadow) * 0.35);
 
   var underwaterCol:vec3f;
   var rawBg = vec3f(0.0);
@@ -216,6 +236,7 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
   var refractedScene = vec3f(0.0);
   var opticalDepth = 2.8;
   var shoreDepth = 2.8;
+  var debugVertDepth = 0.0;
   if (u.flags.x == 1) {
     let screenUV = i.clip.xy / max(u.viewport.xy, vec2f(1.0));
     rawBg = background(screenUV,0);
@@ -277,6 +298,7 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
       opticalDepth = max(viewDelta * 0.72, vertDepth);
       shoreDepth = min(shoreDepth, vertDepth);
     }
+    debugVertDepth = select(shoreDepth, vertDepth, hasSeabed);
 
     // SceneColorPyramid depth-dependent turbidity blur (ADR-0019 / ADR-0136)
     let turb = u.riverC.y;
@@ -328,9 +350,13 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
     bgTransWeight = transmittance * edgeDark;
   } else {
     underwaterCol = mix(u.deep.rgb, u.shallow.rgb, 0.45) * waterIrradiance;
+    debugVertDepth = 2.8;
   }
 
-  let dynLights = evaluateWaterDynamicLights(i.world, N, V, specRough, u.shallow.rgb, effFresnel, u.eye.w, u.params[3].w);
+  let dynResult = evaluateWaterDynamicLights(i.world, N, V, specRough, effF0, u.shallow.rgb, effFresnel, u.eye.w, u.params[3].w);
+  let dynSpecular = dynResult.specular;
+  let dynScatter = max(dynResult.total - dynSpecular, vec3f(0.0)) * select(1.0, clamp(smoothstep(0.04, 0.55, opticalDepth), 0.15, 1.0), u.flags.x == 1);
+  let dynLights = dynSpecular + dynScatter;
   let waterRgb = mix(underwaterCol + sssGlow, reflectCol, effFresnel) + sunGlitter + dynLights;
 
   // 4. Porous Lacy Seafoam: Crest Whitecaps + Breaking Surf Lace + Interactive Ripples
@@ -366,6 +392,40 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
   let rough=clamp(0.062+u.detail.z*0.13+totalFoam*0.34,0.062,0.38);
   let strength=u.params[0].w;
   let mask=select(clamp(0.24*min(strength,1.5)*(1.0-totalFoam*0.92)*smoothstep(0.02,0.24,shoreDepth),0.0,0.82),0.0,strength<=0.001);
+  let debugView = i32(u.riverC.z + 0.5);
+  if (debugView > 0) {
+    // Debug payloads stay linear HDR like normal water shading; the scene post chain applies
+    // tone mapping + gamma once, so no extra sRGB encoding here (otherwise contrast washes out).
+    var dbgCol = shadedFinal;
+    if (debugView == 1) {
+      let baseTint = select(
+        mix(u.deep.rgb, u.shallow.rgb, 0.45),
+        mix(u.deep.rgb, u.shallow.rgb, exp(-max(0.03, opticalDepth) * 0.46)),
+        u.flags.x == 1
+      );
+      dbgCol = clamp(baseTint * 1.8, vec3f(0.0), vec3f(1.0));
+    } else if (debugView == 2) {
+      let nEnc = clamp(vec3f(0.5 + N.x * 1.8, 0.5 + N.z * 1.8, 0.5 + (N.y - 0.5) * 0.5), vec3f(0.0), vec3f(1.0));
+      dbgCol = nEnc * nEnc;
+    } else if (debugView == 3) {
+      let t = clamp((specRough - 0.12) / 0.18, 0.0, 1.0);
+      dbgCol = mix(vec3f(0.015, 0.05, 0.22), vec3f(0.85, 0.38, 0.05), t);
+    } else if (debugView == 4) {
+      dbgCol = vec3f(0.0);
+    } else if (debugView == 5) {
+      let t = sqrt(clamp(effFresnel, 0.0, 1.0));
+      dbgCol = mix(vec3f(0.015, 0.025, 0.10), vec3f(0.85, 0.72, 0.45), t);
+    } else if (debugView == 6) {
+      dbgCol = clamp(reflectCol, vec3f(0.0), vec3f(1.0));
+    } else if (debugView == 7) {
+      let directSpec = sunGlitter + dynSpecular;
+      dbgCol = (directSpec / (vec3f(1.0) + directSpec)) * 0.85;
+    } else if (debugView == 8) {
+      let t = clamp(debugVertDepth / 2.2, 0.0, 1.0);
+      dbgCol = mix(vec3f(0.01, 0.04, 0.14), vec3f(0.35, 0.85, 1.0), t);
+    }
+    return SurfaceOut(vec4f(encode(dbgCol), 1.0), packSurface(N, specRough, 0.0));
+  }
   return SurfaceOut(vec4f(encode(shadedFinal),alpha),packSurface(N,rough,mask));
 }
 `;

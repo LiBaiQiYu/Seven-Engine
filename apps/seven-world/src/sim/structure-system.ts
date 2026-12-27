@@ -47,6 +47,7 @@ export interface StructureDamageResult {
 }
 
 function getAggroPriority(u: SimUnit): number {
+  if (u.isSummon) return 4;
   if (u.archetype.id === 'minion_super') return 4;
   if (u.archetype.id === 'minion_siege') return 4;
   if (u.archetype.id === 'minion_melee') return 3;
@@ -74,6 +75,7 @@ export class StructureSystem {
 
     for (const def of this.map.blueprint.structures) {
       const combat = STRUCTURE_COMBAT_STATS[def.kind];
+      const isCrystal = def.kind === 'crystal' || def.kind === 'nexus';
       const st: StructureRuntimeState = {
         def,
         alive: true,
@@ -81,10 +83,10 @@ export class StructureSystem {
         hp: combat.maxHp,
         maxHp: combat.maxHp,
         armor: combat.armor,
-        attackDamage: combat.attackDamage,
-        attackCooldownSec: combat.attackCooldownSec,
+        attackDamage: isCrystal ? 0 : combat.attackDamage,
+        attackCooldownSec: isCrystal ? 0 : combat.attackCooldownSec,
         attackTimer: 0,
-        projectileSpeed: combat.projectileSpeed,
+        projectileSpeed: isCrystal ? 0 : combat.projectileSpeed,
         goldBounty: combat.goldBounty,
         targetUnitId: null,
         heatTargetUnitId: null,
@@ -224,7 +226,17 @@ export class StructureSystem {
       }
       st.backdoorActive = !this.hasNearbyEnemyMinion(st, units);
 
-      if (st.def.attackRange <= 0 || st.attackDamage <= 0) continue;
+      if (
+        st.def.kind === 'crystal' ||
+        st.def.kind === 'nexus' ||
+        st.def.attackRange <= 0 ||
+        st.attackDamage <= 0
+      ) {
+        st.targetUnitId = null;
+        st.heatTargetUnitId = null;
+        st.heatStacks = 0;
+        continue;
+      }
       if (st.attackTimer > 0) st.attackTimer = Math.max(0, st.attackTimer - dt);
 
       const range = st.def.attackRange;

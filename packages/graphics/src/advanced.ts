@@ -46,7 +46,9 @@ export {
   SubmissionOverrideBuilder,
   type TerrainSplatParams,
   type TerrainSplatParamsOptions,
+  WATER_DEBUG_VIEWS,
   type UnderwaterConfig,
+  type WaterDebugView,
   type WaterMaterialParams,
   WaterRenderPass,
   applyMaterialOverrides,
@@ -68,7 +70,9 @@ export {
   createTerrainSplatParams,
   packMeshInstance,
   packMeshInstanceTRS,
+  parseWaterDebugView,
   setClippingPlaneFromNormalAndPoint,
+  waterDebugViewToInt,
 } from '@ure/renderer-core';
 
 export { createWebGL2GraphicsBackend, webgl2BackendCandidate } from '@ure/renderer-webgl2';

@@ -5,7 +5,6 @@ import {
   createCylinderGeometry,
   createIndexArray,
   createInterleavedVertexBuffer,
-  createSphereGeometry,
   mergeMeshes,
 } from '@ure/geometry';
 import { Color, Matrix4, Quaternion, SeededRandom, Vector3 } from '@ure/math';
@@ -152,11 +151,7 @@ interface DragonflyAnchor {
  */
 export class Stage1BiomePropsLayer {
   private readonly batches: InstancedMeshBatch[] = [];
-  private readonly flameBatch: InstancedMeshBatch;
-  private readonly flameAnchors: BrazierAnchor[] = [];
-  private readonly flameData: Float32Array;
-  private readonly coreFlameBatch: InstancedMeshBatch;
-  private readonly coreFlameData: Float32Array;
+  private readonly brazierAnchors: BrazierAnchor[] = [];
   private readonly leafBatch: InstancedMeshBatch;
   private readonly leafData: Float32Array;
   private readonly leaves: DriftLeaf[] = [];
@@ -168,7 +163,7 @@ export class Stage1BiomePropsLayer {
   private readonly waterLevel: number;
   private readonly flowSample: WaterFlowSample = { vx: 0, vz: 0, speed: 0, relief: 0.5 };
   private lastSimTime = 0;
-  private flameVersion = 1;
+  private animVersion = 1;
 
   public constructor(
     renderer: ForwardRenderer,
@@ -298,15 +293,6 @@ export class Stage1BiomePropsLayer {
           matrix: new Matrix4().makeTranslation(0, 2.2, 0),
         },
       ]),
-    );
-
-    const flameMesh = renderer.uploadMesh(
-      createSphereGeometry({
-        radius: 0.28,
-        widthSegments: 8,
-        heightSegments: 6,
-        id: 'sw.bio.flame',
-      }),
     );
 
     // Upload @ure/renderer-core procedural PBR texture sets (ADR-0135)
@@ -595,21 +581,6 @@ export class Stage1BiomePropsLayer {
       roughness: 0.9,
       metallic: 0.03,
     });
-    const flameOuterMat = new Material({
-      id: 'sw.bio.mat.flameOuter',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0xff8c24),
-      castShadow: false,
-      receiveShadow: false,
-    });
-    const flameCoreMat = new Material({
-      id: 'sw.bio.mat.flameCore',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0xffe066),
-      castShadow: false,
-      receiveShadow: false,
-    });
-
     // Helper: push packed TRS buffers cleanly
     const makeBatch = (
       id: string,
@@ -958,7 +929,7 @@ export class Stage1BiomePropsLayer {
         } else {
           direBraziers.push({ x: b.x, y: b.y, z: b.z, yaw: 0, sx: 0.92, sy: 0.88, sz: 0.92 });
         }
-        this.flameAnchors.push({ x: b.x, y: b.y + 1.54, z: b.z, phase: i * 1.7 + 0.4 });
+        this.brazierAnchors.push({ x: b.x, y: b.y + 1.54, z: b.z, phase: i * 1.7 + 0.4 });
       }
       for (const bn of borderAnchors.banners) {
         if (bn.team === 'blue') {
@@ -1040,27 +1011,6 @@ export class Stage1BiomePropsLayer {
     maybePush(makeBatch('sw.bio.direBraziers', brazierMesh, direBrazierMat, direBraziers, false));
     maybePush(makeBatch('sw.bio.blueBanners', bannerMesh, blueBannerMat, blueBanners, false));
     maybePush(makeBatch('sw.bio.redBanners', bannerMesh, redBannerMat, redBanners, false));
-
-    this.flameData = new Float32Array(this.flameAnchors.length * MESH_INSTANCE_FLOATS);
-    this.coreFlameData = new Float32Array(this.flameAnchors.length * MESH_INSTANCE_FLOATS);
-    this.flameBatch = {
-      id: 'sw.bio.flameOuter',
-      mesh: flameMesh,
-      material: flameOuterMat,
-      instanceData: this.flameData,
-      instanceCount: this.flameAnchors.length,
-      castShadow: false,
-      version: 1,
-    };
-    this.coreFlameBatch = {
-      id: 'sw.bio.flameCore',
-      mesh: flameMesh,
-      material: flameCoreMat,
-      instanceData: this.coreFlameData,
-      instanceCount: this.flameAnchors.length,
-      castShadow: false,
-      version: 1,
-    };
 
     // 6. Close-up riverbank ruins: chunky weathered stone pedestals, stair blocks & mossy fallen logs.
     const pillarMesh = renderer.uploadMesh(
@@ -1370,59 +1320,29 @@ export class Stage1BiomePropsLayer {
       version: 1,
     };
 
-    this.updateFlames(0);
-    this.batches.push(
-      this.flameBatch,
-      this.coreFlameBatch,
-      this.leafBatch,
-      this.dragonflyBatch,
-      this.dragonflyShadowBatch,
-    );
+    this.updateAnimatedProps(0);
+    this.batches.push(this.leafBatch, this.dragonflyBatch, this.dragonflyShadowBatch);
   }
 
   public getBrazierAnchors(): readonly BrazierAnchor[] {
-    return this.flameAnchors;
+    return this.brazierAnchors;
   }
 
   public getInstancedBatches(
     simTimeSec: number,
     flowSampler?: { sampleFlow(x: number, z: number, out: WaterFlowSample): WaterFlowSample },
   ): readonly InstancedMeshBatch[] {
-    this.updateFlames(simTimeSec, flowSampler);
+    this.updateAnimatedProps(simTimeSec, flowSampler);
     return this.batches;
   }
 
-  private updateFlames(
+  private updateAnimatedProps(
     t: number,
     flowSampler?: { sampleFlow(x: number, z: number, out: WaterFlowSample): WaterFlowSample },
   ): void {
     const dt = Math.max(0, Math.min(0.05, t - this.lastSimTime));
     this.lastSimTime = t;
-    this.flameVersion++;
-    for (let i = 0; i < this.flameAnchors.length; i++) {
-      const a = this.flameAnchors[i];
-      if (!a) continue;
-      const flicker =
-        0.88 + Math.sin(t * 11.5 + a.phase) * 0.14 + Math.cos(t * 17.3 + a.phase) * 0.08;
-      packMeshInstanceTRS(
-        this.flameData,
-        i,
-        { x: a.x, y: a.y + (flicker - 1) * 0.08, z: a.z },
-        t * 1.8 + a.phase,
-        0.92 * flicker,
-        1.48 * flicker,
-        0.92 * flicker,
-      );
-      packMeshInstanceTRS(
-        this.coreFlameData,
-        i,
-        { x: a.x, y: a.y - 0.04, z: a.z },
-        -t * 2.4 + a.phase,
-        0.52 * flicker,
-        0.88 * flicker,
-        0.52 * flicker,
-      );
-    }
+    this.animVersion++;
     for (let i = 0; i < this.leaves.length; i++) {
       const lf = this.leaves[i];
       if (!lf) continue;
@@ -1466,10 +1386,8 @@ export class Stage1BiomePropsLayer {
         0.78,
       );
     }
-    this.flameBatch.version = this.flameVersion;
-    this.coreFlameBatch.version = this.flameVersion;
-    this.leafBatch.version = this.flameVersion;
-    this.dragonflyBatch.version = this.flameVersion;
-    this.dragonflyShadowBatch.version = this.flameVersion;
+    this.leafBatch.version = this.animVersion;
+    this.dragonflyBatch.version = this.animVersion;
+    this.dragonflyShadowBatch.version = this.animVersion;
   }
 }

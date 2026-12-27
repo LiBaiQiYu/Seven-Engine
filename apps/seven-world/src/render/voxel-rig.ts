@@ -66,6 +66,8 @@ export class VoxelRigRenderer {
   private readonly wizardHatMesh: MeshHandle;
   private readonly hoodMesh: MeshHandle;
   private readonly haloMesh: MeshHandle;
+  private readonly voidTailMesh: MeshHandle;
+  private readonly voidCrownMesh: MeshHandle;
   private readonly shieldMesh: MeshHandle;
   private readonly hammerMesh: MeshHandle;
   private readonly axeMesh: MeshHandle;
@@ -204,6 +206,41 @@ export class VoxelRigRenderer {
     this.haloMesh = renderer.uploadMesh(
       mergeMeshes('sw.vx.halo', 'sw.vx.halo', [
         { primitive: haloTorus, matrix: new Matrix4().makeTranslation(0, 0.68, 0) },
+      ]),
+    );
+    // Enigma & Eidolon floating cosmic void tail + tilted crown ring
+    const voidTail = createConeGeometry({ radius: 0.3, height: 0.72, radialSegments: 10 });
+    const voidTailP = voidTail.primitives[0];
+    this.voidTailMesh = renderer.uploadMesh(
+      voidTailP
+        ? mergeMeshes('sw.vx.voidTail', 'sw.vx.voidTail', [
+            {
+              primitive: voidTailP,
+              matrix: new Matrix4().compose(
+                new Vector3(0, -0.32, 0),
+                new Quaternion().fromAxisAngle(Vector3.RIGHT, Math.PI),
+                new Vector3(1, 1, 1),
+              ),
+            },
+          ])
+        : voidTail,
+    );
+    const crownTorus = createTorusGeometry({
+      radius: 0.42,
+      tubeRadius: 0.042,
+      radialSegments: 8,
+      tubularSegments: 24,
+    });
+    this.voidCrownMesh = renderer.uploadMesh(
+      mergeMeshes('sw.vx.voidCrown', 'sw.vx.voidCrown', [
+        {
+          primitive: crownTorus,
+          matrix: new Matrix4().compose(
+            new Vector3(0, 0.56, 0),
+            new Quaternion().fromEuler(0.32, 0, 0.18),
+            new Vector3(1, 1, 1),
+          ),
+        },
       ]),
     );
 
@@ -465,6 +502,122 @@ export class VoxelRigRenderer {
       return;
     }
 
+    // Dedicated floating cosmic void rig for Enigma (hero_enigma)
+    if (u.heroId === 'hero_enigma') {
+      const hover = 0.28 + Math.sin(simTimeSec * 2.8 + u.id) * 0.09;
+      const bodyMat = hitFlashing
+        ? this.hitFlashMat
+        : u.inStasis
+          ? this.glowGoldMat
+          : u.inBrushStealth
+            ? this.getStealthMat(0x4c1d95)
+            : this.getArmorMat(0x3b0764);
+      const trimGlow = hitFlashing
+        ? this.hitFlashMat
+        : u.inStasis
+          ? this.glowGoldMat
+          : this.glowVioletMat;
+      const channelShake = u.channeling ? Math.sin(simTimeSec * 36) * 0.06 : 0;
+      const armPitch = u.channeling ? -2.35 + channelShake : -0.45 + Math.sin(simTimeSec * 3) * 0.12;
+      const scaleEni = 1.12;
+
+      this.qYaw.fromAxisAngle(Vector3.UP, uyaw);
+      this.vScale.set(scaleEni * stretchXZ, scaleEni * squashY, scaleEni * stretchXZ);
+      this.mRoot.compose({ x: ux, y: uy + hover, z: uz }, this.qYaw, this.vScale);
+
+      // Tapered floating void tail (no legs)
+      this.qLocal.identity();
+      this.mLocal.compose({ x: 0, y: 0.66, z: 0 }, this.qLocal, Vector3.ONE);
+      out.push({
+        mesh: this.voidTailMesh,
+        material: bodyMat,
+        worldMatrix: this.allocMatrix().multiplyMatrices(this.mRoot, this.mLocal),
+        castShadow: true,
+      });
+
+      // Torso + glowing shoulders
+      this.qLocal.fromEuler(u.channeling ? -0.18 : 0.08 + tiltBack, 0, tiltSide);
+      this.mLocal.compose({ x: 0, y: 0.64, z: 0 }, this.qLocal, Vector3.ONE);
+      this.mTorso.multiplyMatrices(this.mRoot, this.mLocal);
+      const torsoW = this.allocMatrix().copy(this.mTorso);
+      out.push({ mesh: this.torsoMesh, material: bodyMat, worldMatrix: torsoW, castShadow: true });
+      out.push({
+        mesh: this.shoulderTrimMesh,
+        material: trimGlow,
+        worldMatrix: torsoW,
+        castShadow: true,
+      });
+
+      // Head + cosmic cyan-violet eyes + rotating crown halo
+      this.qChild.fromAxisAngle(Vector3.UP, simTimeSec * (u.channeling ? 3.8 : 1.15));
+      this.mLocal.compose({ x: 0, y: 0.56, z: 0 }, this.qChild, Vector3.ONE);
+      const crownW = this.allocMatrix().multiplyMatrices(this.mTorso, this.mLocal);
+      out.push({
+        mesh: this.voidCrownMesh,
+        material: u.channeling ? this.glowCyanMat : trimGlow,
+        worldMatrix: crownW,
+        castShadow: false,
+      });
+
+      this.qChild.identity();
+      this.mLocal.compose({ x: 0, y: 0.56, z: 0 }, this.qChild, Vector3.ONE);
+      const headW = this.allocMatrix().multiplyMatrices(this.mTorso, this.mLocal);
+      out.push({ mesh: this.headMesh, material: bodyMat, worldMatrix: headW, castShadow: true });
+      out.push({ mesh: this.eyesMesh, material: this.glowCyanMat, worldMatrix: headW, castShadow: false });
+
+      // Floating arms raised wide during Black Hole channel
+      this.qChild.fromEuler(armPitch, 0, -0.35 - (u.channeling ? 0.25 : 0));
+      this.mLocal.compose({ x: -0.38, y: 0.52, z: 0 }, this.qChild, Vector3.ONE);
+      out.push({
+        mesh: this.armMesh,
+        material: trimGlow,
+        worldMatrix: this.allocMatrix().multiplyMatrices(this.mTorso, this.mLocal),
+        castShadow: true,
+      });
+
+      this.qChild.fromEuler(armPitch, 0, 0.35 + (u.channeling ? 0.25 : 0));
+      this.mLocal.compose({ x: 0.38, y: 0.52, z: 0 }, this.qChild, Vector3.ONE);
+      out.push({
+        mesh: this.armMesh,
+        material: trimGlow,
+        worldMatrix: this.allocMatrix().multiplyMatrices(this.mTorso, this.mLocal),
+        castShadow: true,
+      });
+      return;
+    }
+
+    // Dedicated hovering miniature void elemental for Eidolons (summon_eidolon)
+    if (u.archetypeId === 'summon_eidolon') {
+      const hover = 0.22 + Math.sin(simTimeSec * 4.5 + u.id * 1.7) * 0.08;
+      const eidMat = hitFlashing
+        ? this.hitFlashMat
+        : u.inStasis
+          ? this.glowGoldMat
+          : this.getArmorMat(u.team === 'blue' ? 0x6d28d9 : 0x7e22ce);
+      const sc = 0.62;
+      this.qYaw.fromAxisAngle(Vector3.UP, uyaw);
+      this.vScale.set(sc * stretchXZ, sc * squashY, sc * stretchXZ);
+      this.mRoot.compose({ x: ux, y: uy + hover, z: uz }, this.qYaw, this.vScale);
+
+      this.qLocal.identity();
+      this.mLocal.compose({ x: 0, y: 0.62, z: 0 }, this.qLocal, Vector3.ONE);
+      out.push({
+        mesh: this.voidTailMesh,
+        material: eidMat,
+        worldMatrix: this.allocMatrix().multiplyMatrices(this.mRoot, this.mLocal),
+        castShadow: true,
+      });
+      this.mLocal.compose({ x: 0, y: 0.62, z: 0 }, this.qLocal, Vector3.ONE);
+      this.mTorso.multiplyMatrices(this.mRoot, this.mLocal);
+      const tW = this.allocMatrix().copy(this.mTorso);
+      out.push({ mesh: this.torsoMesh, material: eidMat, worldMatrix: tW, castShadow: true });
+      this.mLocal.compose({ x: 0, y: 0.5, z: 0 }, this.qLocal, Vector3.ONE);
+      const hW = this.allocMatrix().multiplyMatrices(this.mTorso, this.mLocal);
+      out.push({ mesh: this.headMesh, material: this.glowVioletMat, worldMatrix: hW, castShadow: false });
+      out.push({ mesh: this.eyesMesh, material: this.glowCyanMat, worldMatrix: hW, castShadow: false });
+      return;
+    }
+
     // Humanoid voxel skeleton animation phase
     const speed = Math.hypot(u.x - u.prevX, u.z - u.prevZ) * 30;
     const moving = speed > 0.25;
@@ -506,8 +659,10 @@ export class VoxelRigRenderer {
 
     let armRAngle = -armSwing;
     let armLAngle = armSwing;
+    const windupDur = Math.max(0.06, u.attackWindupSec);
+    const backswingDur = Math.max(0.06, u.attackBackswingSec);
     if (u.attackPhase === 'windup') {
-      const tw = Math.min(1, anim.phaseElapsed / 0.16);
+      const tw = Math.min(1, anim.phaseElapsed / windupDur);
       const e = 1 - (1 - tw) * (1 - tw);
       if (u.role === 'vanguard') {
         armRAngle = -2.15 * e;
@@ -539,7 +694,7 @@ export class VoxelRigRenderer {
         torsoLean = -0.16;
       }
     } else if (u.attackPhase === 'backswing') {
-      const tb = Math.min(1, anim.phaseElapsed / 0.22);
+      const tb = Math.min(1, anim.phaseElapsed / backswingDur);
       const e = 1 - (1 - tb) * (1 - tb);
       const settle = 1 - tb;
       if (u.role === 'vanguard') {

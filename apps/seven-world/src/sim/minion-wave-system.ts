@@ -1,11 +1,29 @@
-import { FlowField, RvoCrowdSolver, type RvoAgentInput } from '@ure/nav';
+import { FlowField } from '@ure/nav';
 import type { TeamId } from '../data/game-mode';
 import { MINION_ARCHETYPES, type MinionKind } from '../data/items-defs';
+import {
+  findStructureAttackSlot,
+  findUnitAttackSlot,
+} from './attack-positioning';
+import {
+  ATTACK_WINDUP_BREAK_BUFFER,
+  STRUCTURE_WINDUP_BREAK_BUFFER,
+  getEffectiveAttackTimings,
+  getUnitAttackRangeToStructure,
+  getUnitAttackRangeToUnit,
+  isUnitBrushStealthedFromTeam,
+  isUnitCannotAttack,
+  isValidAttackTargetStructure,
+  isValidAttackTargetUnit,
+} from './attack-targeting';
 import type { CompiledMap } from './map-compiler';
 import type { SimUnit } from './sim-types';
 import type { StructureSystem } from './structure-system';
 
-/** Lane minion wave spawner + @ure/nav FlowField & RvoCrowdSolver steering (Layer 2: headless). */
+/**
+ * Lane minion wave spawner, target acquisition, attack state machine (windup -> fire -> backswing),
+ * and attack-slot preference provider. Actual velocity/RVO/turning executes inside `NavigationSystem`.
+ */
 
 export const FIRST_WAVE_SEC = 3.0;
 export const WAVE_INTERVAL_SEC = 28.0;
@@ -17,23 +35,20 @@ export interface MinionAttackHandlers {
   onAttackUnit(attacker: SimUnit, target: SimUnit): void;
   onAttackStructure(attacker: SimUnit, structureId: string): void;
   onSpawnMinion(team: TeamId, kind: MinionKind, x: number, z: number): SimUnit;
+  onSummonAttacked?: (summon: SimUnit) => void;
 }
 
 export class MinionWaveSystem {
   public readonly blueToRedFlow: FlowField;
   public readonly redToBlueFlow: FlowField;
-  public readonly rvo: RvoCrowdSolver;
   private lastNavVersion = -1;
   private waveCount = 0;
   private nextWaveAtSec = FIRST_WAVE_SEC;
   private readonly dirScratch = { x: 0, z: 0 };
-  private rvoOut = new Float32Array(128);
-  private readonly rvoAgents: RvoAgentInput[] = [];
 
   public constructor(private readonly map: CompiledMap) {
     this.blueToRedFlow = new FlowField(map.navGrid);
     this.redToBlueFlow = new FlowField(map.navGrid);
-    this.rvo = new RvoCrowdSolver({ timeHorizon: 1.0, neighborDist: 4.2, sampleSteps: 8 });
     this.ensureFlowFields();
   }
 
@@ -61,10 +76,12 @@ export class MinionWaveSystem {
     this.redToBlueFlow.compute(blueNexus?.x ?? -123.5, blueNexus?.z ?? 0);
   }
 
-  public tick(
+  /** Advance wave spawns and minion targeting / attack state machines. */
+  public tickCombat(
     dt: number,
     simTimeSec: number,
     units: readonly SimUnit[],
+    unitsById: ReadonlyMap<number, SimUnit>,
     structures: StructureSystem,
     handlers: MinionAttackHandlers,
     spawnEnabled: boolean,
@@ -79,167 +96,269 @@ export class MinionWaveSystem {
       this.nextWaveAtSec = simTimeSec + interval;
     }
 
-    const minions: SimUnit[] = [];
     for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (u && u.alive && u.archetype.id.startsWith('minion_')) {
-        minions.push(u);
+      const m = units[i];
+      if (!m || !m.alive || (!m.isMinion && !m.isSummon)) continue;
+
+      if (m.dashState || m.knockbackState) {
+        m.behaviorState = m.knockbackState ? 'knockback' : 'dashing';
+        continue;
       }
-    }
-    if (minions.length === 0) return;
 
-    this.rvoAgents.length = 0;
-    const pendingUnitTargets = new Map<number, SimUnit | null>();
-    const pendingStructTargets = new Map<number, string | null>();
+      const cannotAttack = isUnitCannotAttack(m);
+      const timings = getEffectiveAttackTimings(m);
 
-    for (let i = 0; i < minions.length; i++) {
-      const m = minions[i];
-      if (!m) continue;
-      if (m.attackCooldown > 0) m.attackCooldown = Math.max(0, m.attackCooldown - dt);
-      if (m.attackTimer > 0) {
-        m.attackTimer = Math.max(0, m.attackTimer - dt);
+      // 1. Progress active attack windup -> fire -> backswing strictly in order.
+      if (m.attackPhase === 'windup') {
+        m.behaviorState = 'attack-windup';
+        if (cannotAttack) {
+          m.attackPhase = 'idle';
+          m.attackTimer = 0;
+          m.attackCooldown = 0;
+          m.attackFired = false;
+          continue;
+        }
+        const tUnit = m.attackTargetId !== null ? unitsById.get(m.attackTargetId) : undefined;
+        const tStruct = m.attackStructureId ? structures.getState(m.attackStructureId) : undefined;
+        const unitStillValid =
+          tUnit !== undefined &&
+          isValidAttackTargetUnit(m, tUnit, this.map, units, false) &&
+          !isUnitBrushStealthedFromTeam(tUnit, m.team, units, this.map) &&
+          Math.hypot(tUnit.x - m.x, tUnit.z - m.z) <=
+            getUnitAttackRangeToUnit(m, tUnit) + ATTACK_WINDUP_BREAK_BUFFER;
+        const structStillValid =
+          !unitStillValid &&
+          tStruct !== undefined &&
+          isValidAttackTargetStructure(m, tStruct) &&
+          Math.hypot(tStruct.def.x - m.x, tStruct.def.z - m.z) <=
+            getUnitAttackRangeToStructure(m, tStruct.def) + STRUCTURE_WINDUP_BREAK_BUFFER;
+
+        if (!unitStillValid && !structStillValid) {
+          m.attackPhase = 'idle';
+          m.attackTimer = 0;
+          m.attackCooldown = 0;
+          m.attackFired = false;
+        } else {
+          m.attackTimer -= dt;
+          if (m.attackTimer <= 0) {
+            m.attackFired = true;
+            if (unitStillValid && tUnit) {
+              handlers.onAttackUnit(m, tUnit);
+              if (m.isSummon) handlers.onSummonAttacked?.(m);
+            } else if (structStillValid && tStruct) {
+              handlers.onAttackStructure(m, tStruct.def.id);
+              if (m.isSummon) handlers.onSummonAttacked?.(m);
+            }
+            m.attackPhase = 'backswing';
+            m.attackTimer = timings.backswingSec;
+            m.attackCooldown = Math.max(0, timings.intervalSec - timings.windupSec);
+          }
+          continue;
+        }
+      }
+
+      if (m.attackPhase === 'backswing') {
+        m.behaviorState = 'attack-backswing';
+        m.attackTimer -= dt;
         if (m.attackTimer <= 0) m.attackPhase = 'idle';
+        else continue;
       }
 
-      const flow = m.team === 'blue' ? this.blueToRedFlow : this.redToBlueFlow;
+      // 2. Keep current target if still valid and within leash, else acquire best target.
       let targetUnit: SimUnit | null = null;
-      let bestUnitDist = MINION_ACQUIRE_RANGE;
-      for (let j = 0; j < units.length; j++) {
-        const cand = units[j];
-        if (!cand || !cand.alive || cand.team === m.team) continue;
-        const d = Math.hypot(cand.x - m.x, cand.z - m.z);
-        if (d <= bestUnitDist) {
-          bestUnitDist = d;
-          targetUnit = cand;
+      if (m.isSummon && m.ownerUnitId !== null) {
+        const owner = unitsById.get(m.ownerUnitId);
+        if (owner?.alive && owner.attackTargetId !== null) {
+          const ownersTgt = unitsById.get(owner.attackTargetId);
+          if (
+            isValidAttackTargetUnit(m, ownersTgt, this.map, units, false) &&
+            !isUnitBrushStealthedFromTeam(ownersTgt, m.team, units, this.map) &&
+            Math.hypot(ownersTgt.x - m.x, ownersTgt.z - m.z) <= 16.0
+          ) {
+            targetUnit = ownersTgt;
+          }
+        }
+      }
+      if (!targetUnit && m.attackTargetId !== null) {
+        const cur = unitsById.get(m.attackTargetId);
+        if (
+          isValidAttackTargetUnit(m, cur, this.map, units, false) &&
+          !isUnitBrushStealthedFromTeam(cur, m.team, units, this.map) &&
+          Math.hypot(cur.x - m.x, cur.z - m.z) <= MINION_ACQUIRE_RANGE + 2.0
+        ) {
+          targetUnit = cur;
+        }
+      }
+      if (!targetUnit) {
+        let bestUnitDist = MINION_ACQUIRE_RANGE;
+        for (let j = 0; j < units.length; j++) {
+          const cand = units[j];
+          if (!isValidAttackTargetUnit(m, cand, this.map, units, false)) continue;
+          if (isUnitBrushStealthedFromTeam(cand, m.team, units, this.map)) continue;
+          const d = Math.hypot(cand.x - m.x, cand.z - m.z);
+          if (d <= bestUnitDist) {
+            bestUnitDist = d;
+            targetUnit = cand;
+          }
         }
       }
 
       let targetStructId: string | null = null;
-      let targetStructPos: { x: number; z: number; radius: number } | null = null;
-      if (!targetUnit) {
-        let bestSDist = MINION_ACQUIRE_RANGE + 2.5;
-        for (const st of structures.getAllStates()) {
-          if (!st.alive || st.def.team === m.team || !st.vulnerable) continue;
-          const d = Math.hypot(st.def.x - m.x, st.def.z - m.z);
-          if (d <= bestSDist) {
-            bestSDist = d;
-            targetStructId = st.def.id;
-            targetStructPos = { x: st.def.x, z: st.def.z, radius: st.def.radius };
+      if (targetUnit) {
+        if (m.attackTargetId !== targetUnit.id || m.attackStructureId !== null) {
+          m.hasAttackSlot = false;
+        }
+        m.attackTargetId = targetUnit.id;
+        m.attackStructureId = null;
+      } else {
+        m.attackTargetId = null;
+        if (m.attackStructureId) {
+          const curSt = structures.getState(m.attackStructureId);
+          if (
+            isValidAttackTargetStructure(m, curSt) &&
+            Math.hypot(curSt.def.x - m.x, curSt.def.z - m.z) <= MINION_ACQUIRE_RANGE + 4.5
+          ) {
+            targetStructId = curSt.def.id;
           }
         }
-      }
-
-      pendingUnitTargets.set(m.id, targetUnit);
-      pendingStructTargets.set(m.id, targetStructId);
-
-      let prefVx = 0;
-      let prefVz = 0;
-      const locked =
-        m.modifiers.hasFlag('stun') ||
-        m.modifiers.hasFlag('airborne') ||
-        m.modifiers.hasFlag('root');
-
-      if (!locked) {
-        if (targetUnit) {
-          const dist = Math.hypot(targetUnit.x - m.x, targetUnit.z - m.z);
-          if (dist > m.stats.attackRange + targetUnit.radius) {
-            prefVx = ((targetUnit.x - m.x) / Math.max(0.01, dist)) * m.stats.moveSpeed;
-            prefVz = ((targetUnit.z - m.z) / Math.max(0.01, dist)) * m.stats.moveSpeed;
-          }
-        } else if (targetStructPos) {
-          const dist = Math.hypot(targetStructPos.x - m.x, targetStructPos.z - m.z);
-          if (dist > m.stats.attackRange + targetStructPos.radius) {
-            prefVx = ((targetStructPos.x - m.x) / Math.max(0.01, dist)) * m.stats.moveSpeed;
-            prefVz = ((targetStructPos.z - m.z) / Math.max(0.01, dist)) * m.stats.moveSpeed;
-          }
-        } else {
-          flow.sampleDirection(m.x, m.z, this.dirScratch);
-          prefVx = this.dirScratch.x * m.stats.moveSpeed;
-          prefVz = this.dirScratch.z * m.stats.moveSpeed;
-        }
-      }
-
-      this.rvoAgents.push({
-        id: String(m.id),
-        x: m.x,
-        z: m.z,
-        vx: 0,
-        vz: 0,
-        prefVx,
-        prefVz,
-        radius: m.radius,
-        maxSpeed: m.stats.moveSpeed,
-      });
-    }
-
-    const needed = minions.length * 2;
-    if (this.rvoOut.length < needed) {
-      this.rvoOut = new Float32Array(Math.max(needed * 2, 128));
-    }
-    this.rvo.computeVelocities(this.rvoAgents, this.rvoOut);
-
-    for (let i = 0; i < minions.length; i++) {
-      const m = minions[i];
-      if (!m || m.knockbackState || m.dashState) continue;
-      const vx = this.rvoOut[i * 2] ?? 0;
-      const vz = this.rvoOut[i * 2 + 1] ?? 0;
-      const speed = Math.hypot(vx, vz);
-      if (speed > 0.05) {
-        const nx = m.x + vx * dt;
-        const nz = m.z + vz * dt;
-        if (this.map.isWalkable(nx, nz)) {
-          m.x = nx;
-          m.z = nz;
-          m.y = this.map.getHeightAt(nx, nz);
-        } else if (this.map.isWalkable(nx, m.z)) {
-          m.x = nx;
-          m.y = this.map.getHeightAt(nx, m.z);
-        } else if (this.map.isWalkable(m.x, nz)) {
-          m.z = nz;
-          m.y = this.map.getHeightAt(m.x, nz);
-        }
-        m.yaw = Math.atan2(vx, vz);
-      }
-
-      const targetUnit = pendingUnitTargets.get(m.id) ?? null;
-      const targetStructId = pendingStructTargets.get(m.id) ?? null;
-      if (!m.modifiers.hasFlag('stun') && !m.modifiers.hasFlag('disarm')) {
-        let inRange = false;
-        if (targetUnit && targetUnit.alive) {
-          const dist = Math.hypot(targetUnit.x - m.x, targetUnit.z - m.z);
-          inRange = dist <= m.stats.attackRange + targetUnit.radius + 0.15;
-          if (inRange && m.attackCooldown <= 0) {
-            m.yaw = Math.atan2(targetUnit.x - m.x, targetUnit.z - m.z);
-            m.attackCooldown = 1 / Math.max(0.25, m.stats.attackSpeed);
-            m.attackPhase = 'backswing';
-            m.attackTimer = 0.24;
-            handlers.onAttackUnit(m, targetUnit);
-          }
-        } else if (targetStructId) {
-          const st = structures.getState(targetStructId);
-          if (st && st.alive && st.vulnerable) {
-            const dist = Math.hypot(st.def.x - m.x, st.def.z - m.z);
-            inRange = dist <= m.stats.attackRange + st.def.radius + 0.25;
-            if (inRange && m.attackCooldown <= 0) {
-              m.yaw = Math.atan2(st.def.x - m.x, st.def.z - m.z);
-              m.attackCooldown = 1 / Math.max(0.25, m.stats.attackSpeed);
-              m.attackPhase = 'backswing';
-              m.attackTimer = 0.24;
-              handlers.onAttackStructure(m, targetStructId);
+        if (!targetStructId) {
+          let bestSDist = MINION_ACQUIRE_RANGE + 3.0;
+          for (const st of structures.getAllStates()) {
+            if (!isValidAttackTargetStructure(m, st)) continue;
+            const d = Math.hypot(st.def.x - m.x, st.def.z - m.z);
+            if (d <= bestSDist) {
+              bestSDist = d;
+              targetStructId = st.def.id;
             }
           }
         }
-        if (
-          inRange &&
-          m.attackCooldown > 0 &&
-          m.attackCooldown <= 0.16 &&
-          m.attackPhase === 'idle'
-        ) {
-          m.attackPhase = 'windup';
-          m.attackTimer = 0.16;
+        if (m.attackStructureId !== targetStructId) {
+          m.hasAttackSlot = false;
+        }
+        m.attackStructureId = targetStructId;
+      }
+
+      // 3. Initiate windup when in effective range & off cooldown; otherwise clear slot on march.
+      if (targetUnit) {
+        const effRange = getUnitAttackRangeToUnit(m, targetUnit);
+        const dist = Math.hypot(targetUnit.x - m.x, targetUnit.z - m.z);
+        if (dist <= effRange + 0.08) {
+          m.behaviorState = 'idle';
+          if (m.attackCooldown <= 0 && !cannotAttack) {
+            m.attackPhase = 'windup';
+            m.attackTimer = timings.windupSec;
+            m.attackFired = false;
+            m.behaviorState = 'attack-windup';
+          }
+        } else {
+          m.behaviorState = 'approaching';
+        }
+      } else if (targetStructId) {
+        const st = structures.getState(targetStructId);
+        if (st) {
+          const effRange = getUnitAttackRangeToStructure(m, st.def);
+          const dist = Math.hypot(st.def.x - m.x, st.def.z - m.z);
+          if (dist <= effRange + 0.12) {
+            m.behaviorState = 'idle';
+            if (m.attackCooldown <= 0 && !cannotAttack) {
+              m.attackPhase = 'windup';
+              m.attackTimer = timings.windupSec;
+              m.attackFired = false;
+              m.behaviorState = 'attack-windup';
+            }
+          } else {
+            m.behaviorState = 'approaching';
+          }
+        }
+      } else {
+        m.hasAttackSlot = false;
+        m.behaviorState = 'moving';
+      }
+    }
+  }
+
+  /** Compute preferred steering velocity & combat facing yaw for a lane minion. */
+  public fillPreferredVelocity(
+    m: SimUnit,
+    units: readonly SimUnit[],
+    unitsById: ReadonlyMap<number, SimUnit>,
+    structures: StructureSystem,
+    out: { vx: number; vz: number; desiredYaw: number | null },
+  ): void {
+    if (m.attackPhase === 'windup' || m.attackPhase === 'backswing') {
+      const tUnit = m.attackTargetId !== null ? unitsById.get(m.attackTargetId) : undefined;
+      if (tUnit && tUnit.alive) {
+        out.desiredYaw = Math.atan2(tUnit.x - m.x, tUnit.z - m.z);
+      } else if (m.attackStructureId) {
+        const st = structures.getState(m.attackStructureId);
+        if (st && st.alive) out.desiredYaw = Math.atan2(st.def.x - m.x, st.def.z - m.z);
+      }
+      return;
+    }
+
+    if (m.attackTargetId !== null) {
+      const target = unitsById.get(m.attackTargetId);
+      if (target && target.alive) {
+        const effRange = getUnitAttackRangeToUnit(m, target);
+        const dist = Math.hypot(target.x - m.x, target.z - m.z);
+        out.desiredYaw = Math.atan2(target.x - m.x, target.z - m.z);
+        if (dist > effRange) {
+          const needSlot =
+            !m.hasAttackSlot ||
+            Math.hypot(m.attackSlotX - target.x, m.attackSlotZ - target.z) > effRange + 0.5;
+          const slot = needSlot
+            ? findUnitAttackSlot(this.map, m, target, units)
+            : { x: m.attackSlotX, z: m.attackSlotZ };
+          const dx = slot.x - m.x;
+          const dz = slot.z - m.z;
+          const sd = Math.hypot(dx, dz) || 1;
+          out.vx = (dx / sd) * m.stats.moveSpeed;
+          out.vz = (dz / sd) * m.stats.moveSpeed;
+        }
+        return;
+      }
+    }
+
+    if (m.attackStructureId) {
+      const st = structures.getState(m.attackStructureId);
+      if (st && st.alive && st.vulnerable) {
+        const effRange = getUnitAttackRangeToStructure(m, st.def);
+        const dist = Math.hypot(st.def.x - m.x, st.def.z - m.z);
+        out.desiredYaw = Math.atan2(st.def.x - m.x, st.def.z - m.z);
+        if (dist > effRange) {
+          const slot = m.hasAttackSlot
+            ? { x: m.attackSlotX, z: m.attackSlotZ }
+            : findStructureAttackSlot(this.map, m, st.def, units);
+          const dx = slot.x - m.x;
+          const dz = slot.z - m.z;
+          const sd = Math.hypot(dx, dz) || 1;
+          out.vx = (dx / sd) * m.stats.moveSpeed;
+          out.vz = (dz / sd) * m.stats.moveSpeed;
+        }
+        return;
+      }
+    }
+
+    if (m.isSummon && m.ownerUnitId !== null) {
+      const owner = unitsById.get(m.ownerUnitId);
+      if (owner?.alive) {
+        const dx = owner.x - m.x;
+        const dz = owner.z - m.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= 18.0) {
+          if (dist > 3.2) {
+            out.vx = (dx / dist) * m.stats.moveSpeed;
+            out.vz = (dz / dist) * m.stats.moveSpeed;
+          }
+          return;
         }
       }
     }
+
+    const flow = m.team === 'blue' ? this.blueToRedFlow : this.redToBlueFlow;
+    flow.sampleDirection(m.x, m.z, this.dirScratch);
+    out.vx = this.dirScratch.x * m.stats.moveSpeed;
+    out.vz = this.dirScratch.z * m.stats.moveSpeed;
   }
 
   private spawnWave(

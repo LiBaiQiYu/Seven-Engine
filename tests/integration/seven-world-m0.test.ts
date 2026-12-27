@@ -86,12 +86,29 @@ describe('Seven World M0 — MapBlueprint compiler & headless 30Hz sandbox', () 
     expect(map.isWalkable(-70, 0)).toBe(true);
     expect(world.isStructureVulnerable('blue_inner_1')).toBe(true);
 
-    // Destroy inner + crystal + single twin tower -> nexus unlocked ('any' mode).
-    for (const id of ['blue_inner_1', 'blue_crystal', 'blue_base_1']) {
-      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id } });
-      world.step();
-    }
+    // Destroy inner_1 -> unlocks crystal (twin base towers still locked).
+    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'blue_inner_1' } });
+    world.step();
+    expect(world.isStructureVulnerable('blue_crystal')).toBe(true);
+    expect(world.isStructureVulnerable('blue_base_1')).toBe(false);
+    expect(world.isStructureVulnerable('blue_base_2')).toBe(false);
+
+    // Destroy crystal -> unlocks both twin Nexus turrets (nexus still locked).
+    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'blue_crystal' } });
+    world.step();
+    expect(world.isStructureVulnerable('blue_base_1')).toBe(true);
     expect(world.isStructureVulnerable('blue_base_2')).toBe(true);
+    expect(world.isStructureVulnerable('blue_nexus')).toBe(false);
+
+    // LoL ARAM rule ('all'): destroying only ONE twin tower keeps nexus locked!
+    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'blue_base_1' } });
+    world.step();
+    expect(world.isStructureVulnerable('blue_base_2')).toBe(true);
+    expect(world.isStructureVulnerable('blue_nexus')).toBe(false);
+
+    // Destroying BOTH twin towers unlocks the main nexus crystal.
+    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'blue_base_2' } });
+    world.step();
     expect(world.isStructureVulnerable('blue_nexus')).toBe(true);
   });
 

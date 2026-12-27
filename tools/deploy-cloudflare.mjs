@@ -68,7 +68,7 @@ const TARGETS = [
     filter: '@ure/example-nuc13-explorer',
     dir: 'apps/examples/nuc13-explorer/dist',
   },
-  { slug: 'seven-world', filter: '@seven-world/game', dir: 'apps/the-seven-world/dist' },
+  { slug: 'seven-world', filter: '@seven-world/v1', dir: 'apps/seven-world/dist' },
   { slug: 'site', filter: null, dir: 'site', project: 'ure-engine' },
 ];
 

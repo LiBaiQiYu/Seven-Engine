@@ -362,8 +362,8 @@ export function compileMap(blueprint: MapBlueprint): CompiledMap {
 
   const pathfinder = new NavPathfinder(navGrid);
   const viewshed = new HeightmapViewshedSolver(heightmap, {
-    gridWidth: Math.max(32, Math.round(cellsX * 0.5)),
-    gridHeight: Math.max(16, Math.round(cellsZ * 0.5)),
+    gridWidth: Math.max(64, Math.round(cellsX * 0.68)),
+    gridHeight: Math.max(32, Math.round(cellsZ * 0.7)),
     polarRays: 360,
     bias: 0.08,
   });

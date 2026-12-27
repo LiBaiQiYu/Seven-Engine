@@ -22,7 +22,7 @@ export function patchWgslPbrShader(baseSource: string, ext: MaterialShaderExtens
   code = code.replace(
     WGSL_EXT_VS_HOOK_MARKER,
     w?.vertexTransform
-      ? `let u_ext=u.ext;\nlet extUv=uv;\nvar extLocalPos=localPos;\nvar extLocalNormal=localNormal;\nvar extWorldPos=worldPos;\n${w.vertexTransform}\nextOut=ExtVert(extWorldPos,extLocalNormal);`
+      ? `let u_ext=u.ext;\nlet extUv=uv;\nvar extLocalPos=localPos;\nvar extLocalNormal=localNormal;\nvar extWorldPos=worldPos;\nlet extModel=model;\n${w.vertexTransform}\nextOut=ExtVert(extWorldPos,extLocalNormal);`
       : '',
   );
   code = code.replace(WGSL_EXT_FS_HEADER_MARKER, w?.fragmentHeader ?? '');
@@ -49,7 +49,7 @@ export function patchWgslShadowShader(baseSource: string, ext: MaterialShaderExt
   code = code.replace(
     WGSL_EXT_VS_HOOK_MARKER,
     w?.vertexTransform
-      ? `let u_ext=shadowU.ext;\nlet extUv=uv;\nvar extLocalPos=localPos;\nvar extLocalNormal=vec3f(0.0,1.0,0.0);\nvar extWorldPos=worldPos;\n${w.vertexTransform}\nextOut=extWorldPos;`
+      ? `let u_ext=shadowU.ext;\nlet extUv=uv;\nvar extLocalPos=localPos;\nvar extLocalNormal=vec3f(0.0,1.0,0.0);\nvar extWorldPos=worldPos;\nlet extModel=model;\n${w.vertexTransform}\nextOut=extWorldPos;`
       : '',
   );
   return code;

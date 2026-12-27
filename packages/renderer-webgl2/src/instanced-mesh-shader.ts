@@ -69,6 +69,7 @@ uniform float u_shadowNormalBias;
 uniform vec2 u_uvScale;
 uniform vec2 u_uvOffset;
 uniform int u_hasInstEmissive;
+uniform vec4 u_ext[8];
 
 out vec3 v_worldPos;
 out vec3 v_worldNormal;
@@ -81,6 +82,7 @@ out vec4 v_instanceColor;
 out vec4 v_instanceEmissive;
 ${FOLIAGE_WIND_VERTEX_CHUNK}
 ${VAT_SKIN_CHUNK}
+/*__URE_EXT_VS_HEADER__*/
 // G007: exact inverse-transpose 3x3 normal matrix with identity fallback for singular matrices.
 mat3 normalMatrixFromMat3(mat3 m) {
   vec3 c0 = cross(m[1], m[2]);
@@ -96,10 +98,12 @@ void main() {
     instModel = instModel * computeVatSkin(a_joints, a_weights, a_instAnim);
   }
   vec4 localPos = vec4(a_position, 1.0);
+  vec3 localNorm = a_normal;
   vec4 worldPos = instModel * localPos;
   if (u_foliageWindEnabled == 1) {
     worldPos.xyz += computeFoliageWindOffset(localPos.xyz, worldPos.xyz, instModel[3].xyz);
   }
+  /*__URE_EXT_VS_HOOK__*/
   v_worldPos = worldPos.xyz;
   v_localY = localPos.y;
   v_instanceColor = a_instColor;
@@ -107,6 +111,7 @@ void main() {
 
   // G007: exact inverse-transpose normal transform for non-uniform scale, shear, and mirror.
   vec3 wn = normalize(normalMatrixFromMat3(mat3(instModel)) * a_normal);
+  wn = normalize(normalMatrixFromMat3(mat3(instModel)) * localNorm);
   v_worldNormal = wn;
   v_worldTangent = vec4(0.0, 0.0, 0.0, 1.0);
   v_uv = a_texcoord * u_uvScale + u_uvOffset;

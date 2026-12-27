@@ -2,8 +2,10 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 const packages = [
+  'audio',
   'camera',
   'core',
+  'dynamics',
   'geometry',
   'math',
   'nav',
@@ -11,6 +13,7 @@ const packages = [
   'renderer-webgl2',
   'renderer-webgpu',
   'terrain',
+  'water',
 ];
 
 export default defineConfig({

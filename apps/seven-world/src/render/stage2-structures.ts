@@ -21,10 +21,14 @@ import type { M0WorldSnapshot } from '../sim/m0-sandbox';
 import type { CompiledMap } from '../sim/map-compiler';
 import type { SimWorldSnapshot } from '../sim/sim-types';
 import { buildRingMesh } from './graybox-mesh-builder';
+import type { IndicatorTextureAtlas } from './indicator-textures';
 import type { Stage1PbrTextureCache } from './stage1-pbr-cache';
 
-function colorLin(hex: number, a = 1): Color {
+function colorLin(hex: number, a = 1, lift = 1): Color {
   const c = new Color().fromHex(hex).convertSRGBToLinear();
+  c.r *= lift;
+  c.g *= lift;
+  c.b *= lift;
   c.a = a;
   return c;
 }
@@ -622,6 +626,7 @@ export class Stage2StructuresLayer {
   private readonly blueRangeMat: Material;
   private readonly redRangeMat: Material;
   private readonly vulnRingMat: Material;
+  private readonly vulnHoverMat: Material;
   private readonly shopWoodMat: Material;
   private readonly shopRoofBlueMat: Material;
   private readonly shopRoofRedMat: Material;
@@ -642,8 +647,17 @@ export class Stage2StructuresLayer {
   private readonly scratchQuat = new Quaternion();
   private readonly scratchQuatB = new Quaternion();
   private readonly scratchScale = new Vector3(1, 1, 1);
+  private readonly hitFlashTimers = new Map<string, number>();
+  private lastEventTick = -1;
+  private readonly hitFlashMat: Material;
+  private readonly lockedHoverMat: Material;
 
-  public constructor(renderer: ForwardRenderer, map: CompiledMap, pbrCache: Stage1PbrTextureCache) {
+  public constructor(
+    renderer: ForwardRenderer,
+    map: CompiledMap,
+    pbrCache: Stage1PbrTextureCache,
+    indicators: IndicatorTextureAtlas,
+  ) {
     const lime = pbrCache.getOrUpload('sw.s2.lime', 'carved-sanctuary-limestone', 256);
     const inlay = pbrCache.getOrUpload('sw.s2.inlay', 'verdigris-sun-inlay', 256);
     const basalt = pbrCache.getOrUpload('sw.s2.basalt', 'fractured-basalt-paver', 256);
@@ -796,27 +810,67 @@ export class Stage2StructuresLayer {
     this.blueRangeMat = new Material({
       id: 'sw.s2.mat.rangeBlue',
       shadingModel: 'unlit',
-      baseColor: colorLin(0x6ee755, 0.42),
+      baseColor: colorLin(0x38e8b0, 0.5),
+      baseColorTexture: indicators.rangeBand,
+      uvScale: [28, 1],
       alphaMode: 'blend',
       depthWrite: false,
+      doubleSided: true,
       castShadow: false,
       receiveShadow: false,
     });
     this.redRangeMat = new Material({
       id: 'sw.s2.mat.rangeRed',
       shadingModel: 'unlit',
-      baseColor: colorLin(0xf85b4f, 0.46),
+      baseColor: colorLin(0xff5a52, 0.54, 1.12),
+      baseColorTexture: indicators.rangeBand,
+      uvScale: [28, 1],
       alphaMode: 'blend',
       depthWrite: false,
+      doubleSided: true,
       castShadow: false,
       receiveShadow: false,
     });
     this.vulnRingMat = new Material({
       id: 'sw.s2.mat.vuln',
       shadingModel: 'unlit',
-      baseColor: colorLin(0xfacc15, 0.8),
+      baseColor: colorLin(0xfbbf24, 0.78, 1.12),
+      baseColorTexture: indicators.reticleRing,
+      uvScale: [4, 1],
       alphaMode: 'blend',
       depthWrite: false,
+      doubleSided: true,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    this.vulnHoverMat = new Material({
+      id: 'sw.s2.mat.vulnHover',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0xff4757, 0.94, 1.15),
+      baseColorTexture: indicators.reticleRing,
+      uvScale: [4, 1],
+      alphaMode: 'blend',
+      depthWrite: false,
+      doubleSided: true,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    this.hitFlashMat = new Material({
+      id: 'sw.s2.mat.hitFlash',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0xfff4d6, 0.96),
+      castShadow: false,
+      receiveShadow: false,
+    });
+    this.lockedHoverMat = new Material({
+      id: 'sw.s2.mat.lockedHover',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0xd97706, 0.68),
+      baseColorTexture: indicators.reticleRing,
+      uvScale: [4, 1],
+      alphaMode: 'blend',
+      depthWrite: false,
+      doubleSided: true,
       castShadow: false,
       receiveShadow: false,
     });
@@ -863,9 +917,12 @@ export class Stage2StructuresLayer {
     this.shopRingMat = new Material({
       id: 'sw.s2.mat.shopRing',
       shadingModel: 'unlit',
-      baseColor: colorLin(0xfbbf24, 0.5),
+      baseColor: colorLin(0xfbbf24, 0.56),
+      baseColorTexture: indicators.rangeBand,
+      uvScale: [22, 1],
       alphaMode: 'blend',
       depthWrite: false,
+      doubleSided: true,
       castShadow: false,
       receiveShadow: false,
     });
@@ -883,11 +940,11 @@ export class Stage2StructuresLayer {
       const rangeMesh =
         s.attackRange > 0
           ? renderer.uploadMesh(
-              buildRingMesh(`sw.s2.range.${s.id}`, s.attackRange - 0.11, s.attackRange, 72),
+              buildRingMesh(`sw.s2.range.${s.id}`, s.attackRange - 0.62, s.attackRange + 0.08, 72),
             )
           : null;
       const ringBaseMesh = renderer.uploadMesh(
-        buildRingMesh(`sw.s2.base.${s.id}`, s.radius + 0.25, s.radius + 0.58, 36),
+        buildRingMesh(`sw.s2.base.${s.id}`, s.radius + 0.16, s.radius + 0.76, 40),
       );
       this.entries.push({
         id: s.id,
@@ -936,7 +993,7 @@ export class Stage2StructuresLayer {
         id: 'sw.s2.fCore',
       }),
     );
-    this.fountainRingMesh = renderer.uploadMesh(buildRingMesh('sw.s2.fountainRing', 4.55, 5.0, 48));
+    this.fountainRingMesh = renderer.uploadMesh(buildRingMesh('sw.s2.fountainRing', 4.2, 5.05, 48));
     for (const sp of map.blueprint.spawnZones) {
       const sy = map.getHeightAt(sp.x, sp.z);
       const backX = sp.team === 'blue' ? sp.x - 4.4 : sp.x + 4.4;
@@ -988,7 +1045,7 @@ export class Stage2StructuresLayer {
         id: 'sw.s2.lantern',
       }),
     );
-    this.shopRingMesh = renderer.uploadMesh(buildRingMesh('sw.s2.shop.ring', 9.9, 10.5, 56));
+    this.shopRingMesh = renderer.uploadMesh(buildRingMesh('sw.s2.shop.ring', 9.6, 10.55, 56));
     for (const sz of map.blueprint.shopZones) {
       const sy = map.getHeightAt(sz.x, sz.z);
       const stY = map.getHeightAt(sz.stallX, sz.stallZ);
@@ -1036,7 +1093,29 @@ export class Stage2StructuresLayer {
     simTimeSec: number,
     hoveredStructureId: string | null,
     showTowerRanges: boolean,
+    dt = 0.016,
   ): void {
+    for (const [id, rem] of this.hitFlashTimers) {
+      const next = rem - dt;
+      if (next <= 0) this.hitFlashTimers.delete(id);
+      else this.hitFlashTimers.set(id, next);
+    }
+    if ('combatEvents' in snapshot && snapshot.tick !== this.lastEventTick) {
+      this.lastEventTick = snapshot.tick;
+      for (let i = 0; i < snapshot.combatEvents.length; i++) {
+        const ev = snapshot.combatEvents[i];
+        if (ev && ev.kind === 'structureHit') {
+          this.hitFlashTimers.set(ev.structureId, 0.09);
+        }
+      }
+    }
+    // Animate architectural ring flow (zero allocation).
+    this.blueRangeMat.uvOffset[0] = (simTimeSec * 0.016) % 1;
+    this.redRangeMat.uvOffset[0] = (-simTimeSec * 0.016) % 1;
+    this.vulnRingMat.uvOffset[0] = (simTimeSec * 0.12) % 1;
+    this.vulnHoverMat.uvOffset[0] = (-simTimeSec * 0.34) % 1;
+    this.shopRingMat.uvOffset[0] = (simTimeSec * 0.03) % 1;
+
     // Base fountains & spires
     for (let i = 0; i < this.fountains.length; i++) {
       const fe = this.fountains[i];
@@ -1124,6 +1203,8 @@ export class Stage2StructuresLayer {
       }
 
       const aggro = 'targetUnitId' in st && st.targetUnitId !== null;
+      const hitFlashing = this.hitFlashTimers.has(st.def.id);
+      const lowHp = 'hp' in st && st.maxHp > 0 && st.hp / st.maxHp < 0.4;
       out.push({
         mesh: entry.bodyMesh,
         material: isBlue ? this.radStoneMat : this.direStoneMat,
@@ -1132,14 +1213,14 @@ export class Stage2StructuresLayer {
       });
       out.push({
         mesh: entry.trimMesh,
-        material: isBlue ? this.radTrimMat : this.direTrimMat,
+        material: hitFlashing ? this.hitFlashMat : isBlue ? this.radTrimMat : this.direTrimMat,
         worldMatrix: entry.model,
         castShadow: true,
       });
 
       const bob = Math.sin(simTimeSec * (aggro ? 4.8 : 2.3) + i * 1.1) * 0.16;
       const spin = simTimeSec * (aggro ? 2.6 : 0.95) + i * 0.7;
-      const pulse = aggro ? 1.16 + Math.sin(simTimeSec * 11) * 0.08 : 1.0;
+      const pulse = (aggro ? 1.16 + Math.sin(simTimeSec * 11) * 0.08 : 1.0) * (lowHp ? 0.86 : 1.0);
       this.scratchQuat.fromAxisAngle(Vector3.UP, spin);
       this.scratchScale.set(pulse, pulse, pulse);
       entry.coreModel.compose(
@@ -1147,17 +1228,19 @@ export class Stage2StructuresLayer {
         this.scratchQuat,
         this.scratchScale,
       );
-      const coreMat = isBlue
-        ? !st.vulnerable
-          ? this.radCoreLockedMat
-          : aggro
-            ? this.radCoreAggroMat
-            : this.radCoreMat
-        : !st.vulnerable
-          ? this.direCoreLockedMat
-          : aggro
-            ? this.direCoreAggroMat
-            : this.direCoreMat;
+      const coreMat = hitFlashing
+        ? this.hitFlashMat
+        : isBlue
+          ? !st.vulnerable
+            ? this.radCoreLockedMat
+            : aggro
+              ? this.radCoreAggroMat
+              : this.radCoreMat
+          : !st.vulnerable
+            ? this.direCoreLockedMat
+            : aggro
+              ? this.direCoreAggroMat
+              : this.direCoreMat;
       out.push({
         mesh: entry.coreMesh,
         material: coreMat,
@@ -1189,7 +1272,14 @@ export class Stage2StructuresLayer {
         const isHovered = hoveredStructureId === st.def.id;
         out.push({
           mesh: entry.ringBaseMesh,
-          material: isHovered ? this.redRangeMat : this.vulnRingMat,
+          material: isHovered ? this.vulnHoverMat : this.vulnRingMat,
+          worldMatrix: entry.ringBaseModel,
+          castShadow: false,
+        });
+      } else if (hoveredStructureId === st.def.id) {
+        out.push({
+          mesh: entry.ringBaseMesh,
+          material: this.lockedHoverMat,
           worldMatrix: entry.ringBaseModel,
           castShadow: false,
         });

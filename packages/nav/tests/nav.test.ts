@@ -152,4 +152,65 @@ describe('@ure/nav: NavGrid, A* + String Pulling, Dynamic Obstacles, FlowField &
     expect(p.found).toBe(true);
     engine.dispose();
   });
+
+  it('checks continuous world LOS, clamps blocked points, and avoids RVO corridor oscillation', () => {
+    const grid = new NavGrid({
+      width: 24,
+      height: 24,
+      worldWidth: 24,
+      worldDepth: 24,
+      walkableSampler: (x, z) => !(Math.abs(x) < 0.7 && Math.abs(z) < 0.7),
+    });
+    expect(grid.hasWorldLineOfSight(-4, 0, 4, 0)).toBe(false);
+    expect(grid.hasWorldLineOfSight(-4, 3, 4, 3, 0.5)).toBe(true);
+    expect(grid.hasWorldLineOfSight(-4, 0.9, 4, 0.9, 0.5)).toBe(false);
+
+    const clamped = { x: 0, z: 0 };
+    expect(grid.clampToWalkable(0, 0, clamped, 6)).toBe(true);
+    expect(grid.isWorldWalkable(clamped.x, clamped.z)).toBe(true);
+
+    // Narrow corridor passing with velocity continuity should produce smooth sign changes (low jitter).
+    const solver = new RvoCrowdSolver({ timeHorizon: 1.4, neighborDist: 4.5, sampleSteps: 10 });
+    const a = { x: -3, z: 0, vx: 3.0, vz: 0 };
+    const b = { x: 3, z: 0, vx: -3.0, vz: 0 };
+    const out = new Float32Array(4);
+    let prevSign = 0;
+    let flips = 0;
+    for (let t = 0; t < 60; t++) {
+      solver.computeVelocities(
+        [
+          { id: 'a', x: a.x, z: a.z, vx: a.vx, vz: a.vz, prefVx: 3.0, prefVz: -a.z, radius: 0.55, maxSpeed: 3.2 },
+          { id: 'b', x: b.x, z: b.z, vx: b.vx, vz: b.vz, prefVx: -3.0, prefVz: -b.z, radius: 0.55, maxSpeed: 3.2 },
+        ],
+        out,
+      );
+      a.vx = out[0] ?? 0;
+      a.vz = out[1] ?? 0;
+      b.vx = out[2] ?? 0;
+      b.vz = out[3] ?? 0;
+      a.x += a.vx / 30;
+      a.z += a.vz / 30;
+      b.x += b.vx / 30;
+      b.z += b.vz / 30;
+      if (Math.abs(a.vz) > 0.25) {
+        const s = Math.sign(a.vz);
+        if (prevSign !== 0 && s !== prevSign) flips++;
+        prevSign = s;
+      }
+    }
+    expect(flips).toBeLessThanOrEqual(2);
+    expect(a.x).toBeGreaterThan(1.5);
+    expect(b.x).toBeLessThan(-1.5);
+
+    // Stationary unit holding position still yields softly only if overlapping.
+    solver.computeVelocities(
+      [
+        { id: 'idle', x: 0, z: 0, vx: 0, vz: 0, prefVx: 0, prefVz: 0, radius: 0.6, maxSpeed: 3.0 },
+        { id: 'mover', x: 0.4, z: 0, vx: -1, vz: 0, prefVx: -2, prefVz: 0, radius: 0.6, maxSpeed: 3.0 },
+      ],
+      out,
+    );
+    expect(Math.hypot(out[0] ?? 0, out[1] ?? 0)).toBeLessThanOrEqual(3.0 * 0.45 + 1e-4);
+    expect(out[0] ?? 0).toBeLessThan(0);
+  });
 });

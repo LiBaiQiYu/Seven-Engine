@@ -1,6 +1,64 @@
 import { type ColorLike } from '@ure/math';
 import type { TextureHandle } from './handles';
 
+/** Optional per-material water diagnostic views (default `'final'`). */
+export type WaterDebugView =
+  | 'final'
+  | 'base-color'
+  | 'normal'
+  | 'roughness'
+  | 'metallic'
+  | 'fresnel'
+  | 'environment-reflection'
+  | 'direct-specular'
+  | 'water-depth';
+
+export const WATER_DEBUG_VIEWS: readonly WaterDebugView[] = [
+  'final',
+  'base-color',
+  'normal',
+  'roughness',
+  'metallic',
+  'fresnel',
+  'environment-reflection',
+  'direct-specular',
+  'water-depth',
+];
+
+export function waterDebugViewToInt(view: WaterDebugView | undefined): number {
+  const idx = view ? WATER_DEBUG_VIEWS.indexOf(view) : 0;
+  return idx < 0 ? 0 : idx;
+}
+
+/** Parse a URL/query debug token (case-insensitive, kebab/snake/camel friendly). */
+export function parseWaterDebugView(value: string | null | undefined): WaterDebugView {
+  if (!value) return 'final';
+  const compact = value
+    .trim()
+    .toLowerCase()
+    .replace(/[-_\s]+/g, '');
+  const aliases: Readonly<Record<string, WaterDebugView>> = {
+    final: 'final',
+    composite: 'final',
+    basecolor: 'base-color',
+    normal: 'normal',
+    roughness: 'roughness',
+    metal: 'metallic',
+    metallic: 'metallic',
+    fresnel: 'fresnel',
+    environment: 'environment-reflection',
+    environmentreflection: 'environment-reflection',
+    envreflection: 'environment-reflection',
+    reflection: 'environment-reflection',
+    specular: 'direct-specular',
+    directs: 'direct-specular',
+    directspecular: 'direct-specular',
+    depth: 'water-depth',
+    waterdepth: 'water-depth',
+  };
+  return aliases[compact] ?? 'final';
+}
+
 /**
  * Backend-agnostic GPU fluid & ocean material parameters for `shadingModel: 'water'` (ADR-0017).
  * Matches `@ure/water` `packGerstnerUniforms` (`16` floats = 4 directional Gerstner waves) bit-for-bit.
@@ -102,6 +160,8 @@ export interface WaterMaterialParams {
   sunGlitterIntensity: number;
   /** Suspended-sediment shallow-water blur & extinction (`[0, 2]`, default `0.0`). */
   turbidity: number;
+  /** Optional diagnostic layer view (`'final'` default; no effect on production rendering). */
+  debugView: WaterDebugView;
 }
 
 export interface UnderwaterConfig {
@@ -217,6 +277,7 @@ export function createDefaultWaterMaterialParams(
     submergedLightScatter: Math.max(0, Math.min(3, overrides?.submergedLightScatter ?? 1.0)),
     sunGlitterIntensity: Math.max(0, Math.min(2, overrides?.sunGlitterIntensity ?? 1.0)),
     turbidity: Math.max(0, Math.min(2, overrides?.turbidity ?? 0.0)),
+    debugView: overrides?.debugView ?? 'final',
   };
 }
 

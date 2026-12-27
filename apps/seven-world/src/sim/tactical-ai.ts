@@ -153,7 +153,10 @@ function isOffensiveAbility(ab: AbilityDef): boolean {
       p.kind === 'pull' ||
       p.kind === 'delayed-aoe' ||
       p.kind === 'zone' ||
-      p.kind === 'reveal',
+      p.kind === 'reveal' ||
+      p.kind === 'periodic-pulse' ||
+      p.kind === 'summon' ||
+      p.kind === 'vortex',
   );
 }
 
@@ -163,6 +166,9 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
   // Always auto-pick augments & shop while dead or alive.
   tryAutoPickAugment(u, ctx);
   tryAutoBuy(u, ctx);
+
+  // Never self-interrupt channeled ultimates (e.g. Black Hole).
+  if (u.channelState) return;
 
   if ((ctx.simTimeSec ?? 99) < 1.8) return;
   if (!u.alive || u.travelPhase === 'flying' || u.dashState || u.knockbackState) return;
@@ -381,6 +387,11 @@ function engageTarget(u: SimUnit, target: SimUnit, ctx: AiContext): void {
     if (!ab || !isOffensiveAbility(ab)) continue;
     const effRange = ab.range > 0 ? ab.range : 4.2;
     if (dist <= effRange * 0.96) {
+      const isVortex = ab.primitives.some((p) => p.kind === 'vortex');
+      if (isVortex) {
+        ctx.onCastAbility(u, slot, target.x, target.z, target.id);
+        return;
+      }
       const hasDelay = ab.primitives.some((p) => p.kind === 'delayed-aoe');
       const leadSec = hasDelay ? 0.45 : Math.min(0.35, dist / 28);
       ctx.onCastAbility(u, slot, target.x + vx * leadSec, target.z + vz * leadSec, target.id);

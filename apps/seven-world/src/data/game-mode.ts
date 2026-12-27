@@ -71,7 +71,8 @@ export type SimCommandKind =
   | 'rerollHero'
   | 'pickAugment'
   | 'rerollAugment'
-  | 'setTeamSize';
+  | 'setTeamSize'
+  | 'setDayNightMode';
 
 export type SimCommandPayloadValue = number | string | boolean;
 

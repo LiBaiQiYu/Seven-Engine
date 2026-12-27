@@ -14,6 +14,11 @@ interface UnitBarEls {
   roleEl: HTMLElement;
   lvEl: HTMLElement;
   ccBadge: HTMLElement;
+  castBar: HTMLElement;
+  castName: HTMLElement;
+  castTime: HTMLElement;
+  castFill: HTMLElement;
+  lastCastSig: string;
   lastLabel: string;
   lastRole: string;
   lastHpPct: number;
@@ -97,6 +102,8 @@ export class CombatHud {
       }
       if (!u.alive || !u.visibleToActiveTeam) {
         bar.root.style.display = 'none';
+        bar.castBar.style.display = 'none';
+        bar.lastCastSig = '';
         bar.lastHp = -1;
         bar.ghostHp = 0;
         bar.ghostHoldSec = 0;
@@ -108,12 +115,36 @@ export class CombatHud {
       const proj = renderer.projectToScreen(ux, uy + (u.isHero ? 2.55 : 1.9), uz);
       if (!proj.visible) {
         bar.root.style.display = 'none';
+        bar.castBar.style.display = 'none';
+        bar.lastCastSig = '';
         continue;
       }
       bar.root.style.display = 'flex';
       bar.root.style.transform = `translate3d(${Math.round(proj.x)}px, ${Math.round(proj.y)}px, 0) translate(-50%, -100%)`;
       bar.root.classList.toggle('sw-unit-bar--blue', u.team === 'blue');
       bar.root.classList.toggle('sw-unit-bar--red', u.team === 'red');
+
+      // Guided/sustained cast bar: channels always, or long windups (>=0.45s); brief auto-cast
+      // windups stay clean and rely on the cheap ability-slot flash instead of cluttering the lane.
+      const showCast =
+        u.castRemainingSec > 0.001 &&
+        (u.castPhase === 'channel' || (u.castPhase === 'windup' && u.castDurationSec >= 0.45));
+      if (showCast) {
+        bar.castBar.style.display = 'flex';
+        bar.castBar.classList.toggle('sw-unit-cast--channel', u.castPhase === 'channel');
+        const pctHalf = Math.round(Math.max(0, Math.min(1, u.castProgress)) * 200) / 2;
+        const remain = Math.max(0, u.castRemainingSec);
+        const castSig = `${u.castPhase}|${u.castAbilityId ?? ''}|${u.castLabel ?? ''}|${pctHalf}|${remain.toFixed(1)}`;
+        if (castSig !== bar.lastCastSig) {
+          bar.lastCastSig = castSig;
+          bar.castName.textContent = u.castLabel ?? '施法';
+          bar.castTime.textContent = `${u.castPhase === 'channel' ? '引导 ' : ''}${remain.toFixed(1)}s`;
+          bar.castFill.style.width = `${pctHalf}%`;
+        }
+      } else if (bar.lastCastSig !== '' || bar.castBar.style.display !== 'none') {
+        bar.castBar.style.display = 'none';
+        bar.lastCastSig = '';
+      }
 
       this.stepGhostHp(bar, u.hp, u.maxHp, dt);
 
@@ -183,7 +214,10 @@ export class CombatHud {
         }
       }
 
-      if (u.stunned) {
+      if (u.channeling) {
+        // Dedicated cast bar above the HP bar shows ability, progress and remaining time.
+        bar.ccBadge.style.display = 'none';
+      } else if (u.stunned) {
         bar.ccBadge.style.display = 'inline-block';
         bar.ccBadge.className = 'sw-cc-badge sw-cc-badge--stun';
         bar.ccBadge.textContent = '晕眩';
@@ -339,12 +373,25 @@ export class CombatHud {
             const kName = killer ? killer.label : '防御塔';
             this.pushFeed(`${kName} 击杀 ${victim.label}`, victim.team === 'blue' ? 'red' : 'blue');
           }
+        } else if (ev.kind === 'structureHit' && ev.damage > 0) {
+          this.spawnFloat(
+            ev.backdoorActive ? `-${ev.damage} 减伤` : `-${ev.damage}`,
+            ev.x,
+            ev.y + 1.2,
+            ev.z,
+            ev.backdoorActive ? 'sw-float--miss' : 'sw-float--phys',
+            0.78,
+            1.7,
+            ev.damage >= 55 ? 1.28 : 1.05,
+          );
         } else if (ev.kind === 'structureDestroyed') {
           const sideLabel = ev.team === 'blue' ? '蓝方' : '红方';
-          this.pushFeed(
-            `${sideLabel}${ev.isNexus ? '主水晶' : '防御塔'}已被摧毁`,
-            ev.team === 'blue' ? 'red' : 'blue',
-          );
+          const kindLabel = ev.isNexus
+            ? '主水晶'
+            : ev.structureId.endsWith('_crystal')
+              ? '召唤水晶（超级兵已出动）'
+              : '防御塔';
+          this.pushFeed(`${sideLabel}${kindLabel}已被摧毁`, ev.team === 'blue' ? 'red' : 'blue');
         } else if (ev.kind === 'runeCaptured') {
           this.pushFeed(`${ev.team === 'blue' ? '蓝方' : '红方'}夺取潮汐符印 (+160盾)`, ev.team);
         }
@@ -434,6 +481,22 @@ export class CombatHud {
     const ccBadge = document.createElement('span');
     ccBadge.className = 'sw-cc-badge';
     ccBadge.style.display = 'none';
+    const castBar = document.createElement('div');
+    castBar.className = 'sw-unit-cast';
+    castBar.style.display = 'none';
+    const castHead = document.createElement('div');
+    castHead.className = 'sw-unit-cast-head';
+    const castName = document.createElement('span');
+    castName.className = 'sw-unit-cast-name';
+    const castTime = document.createElement('span');
+    castTime.className = 'sw-unit-cast-time';
+    castHead.append(castName, castTime);
+    const castTrack = document.createElement('div');
+    castTrack.className = 'sw-unit-cast-track';
+    const castFill = document.createElement('div');
+    castFill.className = 'sw-unit-cast-fill';
+    castTrack.append(castFill);
+    castBar.append(castHead, castTrack);
     const label = document.createElement('span');
     label.className = 'sw-unit-hp-label';
 
@@ -469,7 +532,7 @@ export class CombatHud {
     trackCol.append(track, subTrack);
 
     row.append(roleEl, trackCol, lvEl);
-    root.append(ccBadge, label, row);
+    root.append(castBar, ccBadge, label, row);
     return {
       root,
       ghostFill,
@@ -482,6 +545,11 @@ export class CombatHud {
       roleEl,
       lvEl,
       ccBadge,
+      castBar,
+      castName,
+      castTime,
+      castFill,
+      lastCastSig: '',
       lastLabel: '',
       lastRole: '',
       lastHpPct: -1,

@@ -284,4 +284,57 @@ export class NavGrid {
     }
     return true;
   }
+
+  /** Continuous world LOS check (optional lateral `clearance`) to prevent corner clipping. */
+  public hasWorldLineOfSight(
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    clearance = 0,
+  ): boolean {
+    if (!this.isWorldWalkable(ax, az) || !this.isWorldWalkable(bx, bz)) return false;
+    const dx = bx - ax;
+    const dz = bz - az;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= 1e-5) return true;
+    const stepLen = Math.max(0.1, Math.min(this.cellSizeX, this.cellSizeZ) * 0.4);
+    const steps = Math.max(1, Math.ceil(dist / stepLen));
+    const nx = (-dz / dist) * clearance;
+    const nz = (dx / dist) * clearance;
+    const startIdx = this.worldToCellZ(az) * this.width + this.worldToCellX(ax);
+    const maxAllowedCost = (this.baseCost[startIdx] ?? 10) + 5;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const px = ax + dx * t;
+      const pz = az + dz * t;
+      if (!this.isWorldWalkable(px, pz)) return false;
+      const idx = this.worldToCellZ(pz) * this.width + this.worldToCellX(px);
+      if ((this.baseCost[idx] ?? 0) > maxAllowedCost) return false;
+      if (clearance > 1e-4 && (!this.isWorldWalkable(px + nx, pz + nz) || !this.isWorldWalkable(px - nx, pz - nz))) return false;
+    }
+    return true;
+  }
+
+  /** Clamp a world point onto the nearest walkable position without allocating. */
+  public clampToWalkable(
+    worldX: number,
+    worldZ: number,
+    out: NavPoint2DMutable,
+    maxRadiusCells = 8,
+  ): boolean {
+    if (this.isWorldWalkable(worldX, worldZ)) {
+      out.x = worldX;
+      out.z = worldZ;
+      return true;
+    }
+    const cell = this.findNearestWalkableCell(
+      this.worldToCellX(worldX),
+      this.worldToCellZ(worldZ),
+      maxRadiusCells,
+    );
+    if (cell < 0) return false;
+    this.cellToWorld(cell % this.width, Math.floor(cell / this.width), out);
+    return true;
+  }
 }

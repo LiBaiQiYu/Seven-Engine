@@ -1,310 +1,174 @@
 import type { EngineContext, EngineModule } from '@ure/core';
-import { type Vec3Like, Vector3, clamp } from '@ure/math';
+import { type Vec3Like, Vector3 } from '@ure/math';
+import { buildAudioDebugSnapshot } from './audio-debug';
+import { AudioListener, AudioSource } from './audio-source';
+import { playAudioOneShot, triggerAudioEvent, type VoiceTriggerContext } from './audio-trigger';
 import {
   AUDIO_TOKEN,
   type AudioBusId,
   type AudioClipGenerator,
+  type AudioDebugSnapshot,
+  type AudioEventDef,
+  type AudioEventTriggerOptions,
+  type AudioOcclusionQuery,
+  type AudioOcclusionResult,
   type AudioOneShotOptions,
-  type AudioPlaybackState,
+  type AudioReverbPreset,
+  type AudioReverbZone,
   type AudioSourceOptions,
-  type AudioVoiceParams,
+  type AudioSpatialMode,
+  type AudioSystemOptions,
   type IAudioBackend,
   type IAudioSystem,
 } from './contracts';
-import { type SpatialAcousticOutput, computeSpatialAcoustic } from './spatial';
+import { AudioEventRegistry } from './event-registry';
+import { AudioMixer } from './mixer';
 import { MockAudioBackend } from './mock-audio-backend';
+import { DynamicMusicEngine } from './music-engine';
+import { AudioResourceManager } from './resource-manager';
+import { type ReverbZoneEvalOutput, evaluateReverbZones } from './spatial';
+import { AudioVoiceManager } from './voice-manager';
 
+export { AudioListener, AudioSource } from './audio-source';
 export { MockAudioBackend } from './mock-audio-backend';
 
-const MAX_ONE_SHOTS = 24;
-const DEFAULT_LOWPASS_HZ = 20000;
-
-export class AudioListener {
-  public readonly position = new Vector3();
-  public readonly forward = new Vector3(0, 0, -1);
-  public readonly up = new Vector3(0, 1, 0);
-  public readonly velocity = new Vector3();
-  public speedOfSound = 343;
-
-  public setTransform(
-    position: Vec3Like,
-    forward: Vec3Like,
-    up: Vec3Like = Vector3.UP,
-    velocity?: Vec3Like,
-  ): this {
-    this.position.copy(position);
-    this.forward.copy(forward).normalize();
-    this.up.copy(up).normalize();
-    if (velocity) this.velocity.copy(velocity);
-    return this;
-  }
-
-  public getRight(out: Vector3 = new Vector3()): Vector3 {
-    return out.crossVectors(this.forward, this.up).normalize();
-  }
-}
-
-export class AudioSource {
-  public readonly id: string;
-  public readonly clipId: string;
-  public readonly position: Vector3;
-  public readonly velocity: Vector3;
-  public volume: number;
-  public pitch: number;
-  public loop: boolean;
-  public spatial: boolean;
-  public bus: AudioBusId;
-  public refDistance: number;
-  public maxDistance: number;
-  public rolloffFactor: number;
-  public dopplerFactor: number;
-  public airAbsorption: number;
-  public lowpassHz: number;
-
-  private _state: AudioPlaybackState = 'stopped';
-  private _effectiveGain = 0;
-  private _effectivePan = 0;
-  private _effectivePitch = 1;
-  private _effectiveLowpassHz = DEFAULT_LOWPASS_HZ;
-  private readonly acousticOut: SpatialAcousticOutput = {
-    gain: 0,
-    pan: 0,
-    pitch: 1,
-    lowpassHz: DEFAULT_LOWPASS_HZ,
-  };
-
-  public constructor(
-    options: AudioSourceOptions,
-    private readonly backend: IAudioBackend,
-  ) {
-    this.id = options.id;
-    this.clipId = options.clipId;
-    this.position = new Vector3().copy(options.position ?? Vector3.ZERO);
-    this.velocity = new Vector3().copy(options.velocity ?? Vector3.ZERO);
-    this.volume = clamp(options.volume ?? 1, 0, 2);
-    this.pitch = clamp(options.pitch ?? 1, 0.25, 4);
-    this._effectivePitch = this.pitch;
-    this.loop = options.loop ?? false;
-    this.spatial = options.spatial ?? true;
-    this.bus = options.bus ?? 'sfx';
-    this.refDistance = Math.max(0.05, options.refDistance ?? 1.5);
-    this.maxDistance = Math.max(this.refDistance + 0.1, options.maxDistance ?? 35);
-    this.rolloffFactor = Math.max(0, options.rolloffFactor ?? 1);
-    this.dopplerFactor = Math.max(0, options.dopplerFactor ?? 0);
-    this.airAbsorption = clamp(options.airAbsorption ?? 0, 0, 1);
-    this.lowpassHz = clamp(options.lowpassHz ?? DEFAULT_LOWPASS_HZ, 200, DEFAULT_LOWPASS_HZ);
-    this._effectiveLowpassHz = this.lowpassHz;
-  }
-
-  public get state(): AudioPlaybackState {
-    return this._state;
-  }
-
-  public get effectiveGain(): number {
-    return this._effectiveGain;
-  }
-
-  public get effectivePan(): number {
-    return this._effectivePan;
-  }
-
-  public get effectivePitch(): number {
-    return this._effectivePitch;
-  }
-
-  public get effectiveLowpassHz(): number {
-    return this._effectiveLowpassHz;
-  }
-
-  /** Compute spatial acoustic params without mutating backend voice state. */
-  public computeSpatialParams(
-    listener: AudioListener,
-    listenerRight: Vector3,
-    masterGain: number,
-    busGain: number,
-    scratchToSrc: Vector3,
-    scratchRelVel: Vector3,
-  ): AudioVoiceParams {
-    const out = computeSpatialAcoustic(
-      {
-        sourcePosition: this.position,
-        sourceVelocity: this.velocity,
-        listenerPosition: listener.position,
-        listenerForward: listener.forward,
-        listenerRight,
-        listenerVelocity: listener.velocity,
-        speedOfSound: listener.speedOfSound,
-        spatial: this.spatial,
-        volume: this.volume,
-        pitch: this.pitch,
-        refDistance: this.refDistance,
-        maxDistance: this.maxDistance,
-        rolloffFactor: this.rolloffFactor,
-        dopplerFactor: this.dopplerFactor,
-        airAbsorption: this.airAbsorption,
-        baseLowpassHz: this.lowpassHz,
-        masterGain,
-        busGain,
-        scratchToSrc,
-        scratchRelVel,
-      },
-      this.acousticOut,
-    );
-    this._effectiveGain = out.gain;
-    this._effectivePan = out.pan;
-    this._effectivePitch = out.pitch;
-    this._effectiveLowpassHz = out.lowpassHz;
-    return {
-      gain: out.gain,
-      pan: out.pan,
-      pitch: out.pitch,
-      loop: this.loop,
-      lowpassHz: out.lowpassHz,
-      bus: this.bus,
-    };
-  }
-
-  public play(): void {
-    this._state = 'playing';
-    this._effectiveGain = this.volume;
-    this._effectivePitch = this.pitch;
-    this._effectiveLowpassHz = this.lowpassHz;
-    this.backend.startVoice(this.id, this.clipId, {
-      gain: this.volume,
-      pan: this._effectivePan,
-      pitch: this.pitch,
-      loop: this.loop,
-      lowpassHz: this.lowpassHz,
-      bus: this.bus,
-    });
-  }
-
-  /** Start playing using immediately computed spatial parameters (prevents 1-frame pop). */
-  public playSpatial(
-    listener: AudioListener,
-    listenerRight: Vector3,
-    masterGain: number,
-    busGain: number,
-    scratchToSrc: Vector3,
-    scratchRelVel: Vector3,
-  ): void {
-    this._state = 'playing';
-    const params = this.computeSpatialParams(
-      listener,
-      listenerRight,
-      masterGain,
-      busGain,
-      scratchToSrc,
-      scratchRelVel,
-    );
-    this.backend.startVoice(this.id, this.clipId, params);
-  }
-
-  public pause(): void {
-    if (this._state !== 'playing') return;
-    this._state = 'paused';
-    this.backend.pauseVoice(this.id);
-  }
-
-  public resume(): void {
-    if (this._state !== 'paused') return;
-    this._state = 'playing';
-    this.backend.resumeVoice(this.id);
-  }
-
-  public stop(): void {
-    if (this._state === 'stopped') return;
-    this._state = 'stopped';
-    this._effectiveGain = 0;
-    this.backend.stopVoice(this.id);
-  }
-
-  /** Sync stopped state when backend reports natural voice completion. */
-  public markEnded(): void {
-    this._state = 'stopped';
-    this._effectiveGain = 0;
-  }
-
-  /** Recompute 3D rolloff, panning, air absorption, head shadow, and Doppler shift. */
-  public updateSpatial(
-    listener: AudioListener,
-    listenerRight: Vector3,
-    masterGain: number,
-    busGain: number,
-    scratchToSrc: Vector3,
-    scratchRelVel: Vector3,
-  ): void {
-    if (this._state !== 'playing') return;
-    const params = this.computeSpatialParams(
-      listener,
-      listenerRight,
-      masterGain,
-      busGain,
-      scratchToSrc,
-      scratchRelVel,
-    );
-    this.backend.updateVoice(this.id, params);
-  }
-}
-
+/**
+ * Full-featured platform-decoupled MOBA/game AudioSystem (ADR-0010, ADR-0114, ADR-0139):
+ * - 7-bus AudioMixer with smooth combat ducking
+ * - AudioEvent registry with deterministic clip variation & jitter
+ * - Priority-aware AudioVoiceManager (stealing, coalescing, per-group limits, distance culling)
+ * - AudioResourceManager (URL fallback, refcounts, LRU eviction)
+ * - Shared reverb zones, acoustic occlusion query & DynamicMusicEngine
+ */
 export class AudioSystem implements IAudioSystem {
   public readonly backend: IAudioBackend;
   public readonly listener = new AudioListener();
+  public readonly mixer = new AudioMixer();
+  public readonly events: AudioEventRegistry;
+  public readonly voiceManager: AudioVoiceManager;
+  public readonly resources: AudioResourceManager;
+  public readonly music: DynamicMusicEngine;
 
   private readonly sources = new Map<string, AudioSource>();
-  private readonly oneShotIds: string[] = [];
-  private readonly oneShotSet = new Set<string>();
-  private readonly busVolumes: Record<AudioBusId, number> = {
-    sfx: 1,
-    ambient: 1,
-    voice: 1,
-    ui: 1,
-  };
+  private readonly reverbZones: AudioReverbZone[] = [];
   private readonly scratchRight = new Vector3();
   private readonly scratchToSrc = new Vector3();
   private readonly scratchRelVel = new Vector3();
+  private readonly reverbOut: ReverbZoneEvalOutput = {
+    preset: 'none',
+    wetLevel: 0,
+    activeZoneId: null,
+  };
+  private occlusionQuery: AudioOcclusionQuery | null = null;
+  private spatialMode: AudioSpatialMode;
+  private defaultReverbPreset: AudioReverbPreset;
+  private defaultReverbWet: number;
+  private lastMusicDuckPush = -1;
+  private lastAmbientDuckPush = -1;
   private nextOneShotId = 0;
-  private _masterVolume = 1;
-  private _muted = false;
+  private unlocked = false;
+  private suspended = false;
+  private simClockMs = 0;
 
-  public constructor(backend: IAudioBackend = new MockAudioBackend()) {
+  public constructor(
+    backend: IAudioBackend = new MockAudioBackend(),
+    options: AudioSystemOptions = {},
+  ) {
     this.backend = backend;
+    this.events = new AudioEventRegistry(options.seed);
+    this.voiceManager = new AudioVoiceManager(
+      options.maxVoices ?? 32,
+      options.maxOneShots ?? 24,
+      options.cullGainThreshold ?? 0.004,
+    );
+    this.resources = new AudioResourceManager(backend);
+    this.spatialMode = options.spatialMode ?? 'stereo';
+    this.defaultReverbPreset = options.defaultReverbPreset ?? 'none';
+    this.defaultReverbWet = options.defaultReverbWet ?? 0;
+    this.music = new DynamicMusicEngine(
+      backend,
+      () => this.mixer.getEffectiveMasterGain() * this.mixer.getEffectiveBusGain('music'),
+    );
     this.backend.initialize();
+    this.backend.setSpatialMode?.(this.spatialMode);
     this.backend.setVoiceEndedListener?.((sourceId) => this.handleVoiceEnded(sourceId));
   }
 
   public get masterVolume(): number {
-    return this._masterVolume;
+    return this.mixer.masterVolume;
   }
 
   public set masterVolume(v: number) {
-    this._masterVolume = clamp(v, 0, 2);
-    this.backend.setMasterVolume(this._muted ? 0 : this._masterVolume);
+    this.mixer.masterVolume = v;
+    this.backend.setMasterVolume(this.mixer.getEffectiveMasterGain());
   }
 
   public get muted(): boolean {
-    return this._muted;
+    return this.mixer.muted;
   }
 
   public set muted(m: boolean) {
-    this._muted = m;
-    this.backend.setMasterVolume(this._muted ? 0 : this._masterVolume);
+    this.mixer.muted = m;
+    this.backend.setMasterVolume(this.mixer.getEffectiveMasterGain());
   }
 
   public unlock(): boolean {
-    return this.backend.unlock?.() ?? true;
+    const ok = this.backend.unlock?.() ?? true;
+    if (ok) {
+      this.unlocked = true;
+      this.suspended = false;
+    }
+    return ok;
+  }
+
+  public suspend(): void {
+    this.suspended = true;
+    this.backend.suspend?.();
+  }
+
+  public resumeContext(): void {
+    this.suspended = false;
+    this.backend.resumeContext?.();
   }
 
   public setBusVolume(bus: AudioBusId, volume: number): void {
-    this.busVolumes[bus] = clamp(volume, 0, 2);
+    this.mixer.setBusVolume(bus, volume);
+    if (bus === 'master') {
+      this.backend.setMasterVolume(this.mixer.getEffectiveMasterGain());
+    } else {
+      this.backend.setBusVolume?.(bus, this.mixer.getEffectiveBusGain(bus));
+    }
   }
 
   public getBusVolume(bus: AudioBusId): number {
-    return this.busVolumes[bus];
+    return this.mixer.getBusVolume(bus);
+  }
+
+  public setBusMuted(bus: AudioBusId, muted: boolean): void {
+    this.mixer.setBusMuted(bus, muted);
+    if (bus === 'master') {
+      this.backend.setMasterVolume(this.mixer.getEffectiveMasterGain());
+    } else {
+      this.backend.setBusMuted?.(bus, muted);
+    }
+  }
+
+  public isBusMuted(bus: AudioBusId): boolean {
+    return this.mixer.isBusMuted(bus);
+  }
+
+  public setSpatialMode(mode: AudioSpatialMode): void {
+    this.spatialMode = mode;
+    this.backend.setSpatialMode?.(mode);
+  }
+
+  public getSpatialMode(): AudioSpatialMode {
+    return this.spatialMode;
   }
 
   public registerProceduralGenerator(clipId: string, generator: AudioClipGenerator): void {
     this.backend.registerProceduralGenerator?.(clipId, generator);
+    this.resources.markProcedural(clipId);
   }
 
   public registerPcmClip(
@@ -313,40 +177,79 @@ export class AudioSystem implements IAudioSystem {
     sampleRate: number,
   ): void {
     this.backend.registerPcmClip?.(clipId, channels, sampleRate);
+    this.resources.markPcm(clipId, channels);
+  }
+
+  public registerUrlClip(
+    clipId: string,
+    urls: string | readonly string[],
+    options?: { readonly pinned?: boolean | undefined },
+  ): void {
+    this.resources.registerUrl(clipId, urls, options?.pinned ?? false);
+  }
+
+  public preloadClips(clipIds: readonly string[]): Promise<void> {
+    return this.resources.preload(clipIds);
+  }
+
+  public registerEvent(def: AudioEventDef): void {
+    this.events.register(def);
+  }
+
+  public registerEvents(defs: readonly AudioEventDef[]): void {
+    this.events.registerMany(defs);
+  }
+
+  public setOcclusionQuery(query: AudioOcclusionQuery | null): void {
+    this.occlusionQuery = query;
+  }
+
+  public addReverbZone(zone: AudioReverbZone): void {
+    this.removeReverbZone(zone.id);
+    this.reverbZones.push(zone);
+  }
+
+  public removeReverbZone(zoneId: string): boolean {
+    const idx = this.reverbZones.findIndex((z) => z.id === zoneId);
+    if (idx < 0) return false;
+    this.reverbZones.splice(idx, 1);
+    return true;
   }
 
   public createSource(options: AudioSourceOptions): AudioSource {
     const existing = this.sources.get(options.id);
-    if (existing) existing.stop();
-    this.removeOneShotTracking(options.id);
+    if (existing) this.removeSource(options.id);
     const src = new AudioSource(options, this.backend);
     this.sources.set(src.id, src);
+    this.resources.retain(src.clipId);
     return src;
   }
 
   public playOneShot(options: AudioOneShotOptions): AudioSource {
-    const id = options.id ?? `__oneshot_${++this.nextOneShotId}`;
-    while (this.oneShotIds.length >= MAX_ONE_SHOTS) {
-      const oldest = this.oneShotIds.shift();
-      if (oldest) {
-        this.oneShotSet.delete(oldest);
-        this.removeSource(oldest);
-      }
-    }
-    const src = this.createSource({ ...options, id, loop: false });
-    this.oneShotIds.push(id);
-    this.oneShotSet.add(id);
-    const masterGain = this._muted ? 0 : this._masterVolume;
-    this.listener.getRight(this.scratchRight);
-    src.playSpatial(
-      this.listener,
-      this.scratchRight,
-      masterGain,
-      this.busVolumes[src.bus],
-      this.scratchToSrc,
-      this.scratchRelVel,
-    );
-    return src;
+    return playAudioOneShot(this.makeTriggerCtx(), options);
+  }
+
+  public triggerEvent(eventId: string, options: AudioEventTriggerOptions = {}): AudioSource | null {
+    return triggerAudioEvent(this.makeTriggerCtx(), eventId, options);
+  }
+
+  private makeTriggerCtx(): VoiceTriggerContext {
+    return {
+      backend: this.backend,
+      listener: this.listener,
+      mixer: this.mixer,
+      events: this.events,
+      voiceManager: this.voiceManager,
+      resources: this.resources,
+      sources: this.sources,
+      getSimClockMs: () => this.simClockMs,
+      nextId: () => ++this.nextOneShotId,
+      getOcclusionQuery: () => this.occlusionQuery,
+      removeSource: (id) => this.removeSource(id),
+      scratchRight: this.scratchRight,
+      scratchToSrc: this.scratchToSrc,
+      scratchRelVel: this.scratchRelVel,
+    };
   }
 
   public getSource(id: string): AudioSource | undefined {
@@ -357,7 +260,8 @@ export class AudioSystem implements IAudioSystem {
     const src = this.sources.get(id);
     if (!src) return false;
     src.stop();
-    this.removeOneShotTracking(id);
+    this.resources.release(src.clipId);
+    this.voiceManager.unregister(id);
     return this.sources.delete(id);
   }
 
@@ -368,46 +272,108 @@ export class AudioSystem implements IAudioSystem {
     velocity?: Vec3Like,
   ): void {
     this.listener.setTransform(position, forward, up, velocity);
+    this.backend.setListenerPose?.(this.listener.position, this.listener.forward, this.listener.up);
   }
 
-  public update(): void {
-    const gain = this._muted ? 0 : this._masterVolume;
+  public update(dt = 1 / 60): void {
+    const safeDt = Math.max(0, Math.min(0.25, dt));
+    this.simClockMs += safeDt * 1000;
+    this.mixer.update(safeDt);
+
+    // Sync ducked bus gains only when changed noticeably (avoids redundant param schedules).
+    const musicDuck = this.mixer.getDuckMultiplier('music');
+    if (Math.abs(musicDuck - this.lastMusicDuckPush) > 0.01) {
+      this.lastMusicDuckPush = musicDuck;
+      this.backend.setBusVolume?.('music', this.mixer.getEffectiveBusGain('music'));
+    }
+    const ambDuck = this.mixer.getDuckMultiplier('ambient');
+    if (Math.abs(ambDuck - this.lastAmbientDuckPush) > 0.01) {
+      this.lastAmbientDuckPush = ambDuck;
+      this.backend.setBusVolume?.('ambient', this.mixer.getEffectiveBusGain('ambient'));
+    }
+
+    if (this.reverbZones.length > 0 || this.defaultReverbPreset !== 'none') {
+      evaluateReverbZones(
+        this.listener.position,
+        this.reverbZones,
+        this.defaultReverbPreset,
+        this.defaultReverbWet,
+        this.reverbOut,
+      );
+      this.backend.setReverbPreset?.(this.reverbOut.preset, this.reverbOut.wetLevel);
+    }
+
+    this.music.update(safeDt);
+
+    const masterGain = this.mixer.getEffectiveMasterGain();
     this.listener.getRight(this.scratchRight);
     for (const src of this.sources.values()) {
+      const occ = src.occlusionEnabled ? this.queryOcclusion(src) : 0;
       src.updateSpatial(
         this.listener,
         this.scratchRight,
-        gain,
-        this.busVolumes[src.bus],
+        masterGain,
+        this.mixer.getEffectiveBusGain(src.bus),
         this.scratchToSrc,
         this.scratchRelVel,
+        occ,
+      );
+      this.voiceManager.updateVoice(
+        src.id,
+        src.effectiveGain,
+        src.position.x,
+        src.position.y,
+        src.position.z,
+        src.spatial,
       );
     }
   }
 
+  public getDebugSnapshot(): AudioDebugSnapshot {
+    this.listener.getRight(this.scratchRight);
+    return buildAudioDebugSnapshot({
+      backend: this.backend,
+      unlocked: this.unlocked,
+      suspended: this.suspended,
+      spatialMode: this.spatialMode,
+      listener: this.listener,
+      listenerRight: this.scratchRight,
+      reverb: this.reverbOut,
+      mixer: this.mixer,
+      music: this.music,
+      resources: this.resources,
+      voiceManager: this.voiceManager,
+      sources: this.sources,
+    });
+  }
+
   public dispose(): void {
-    for (const src of this.sources.values()) src.stop();
+    for (const src of this.sources.values()) {
+      src.stop();
+      this.resources.release(src.clipId);
+    }
     this.sources.clear();
-    this.oneShotIds.length = 0;
-    this.oneShotSet.clear();
+    this.voiceManager.clear();
+    this.music.stop(0);
+    this.resources.clear();
     this.backend.setVoiceEndedListener?.(null);
     this.backend.dispose();
   }
 
-  private handleVoiceEnded(sourceId: string): void {
-    const src = this.sources.get(sourceId);
-    if (src) src.markEnded();
-    if (this.oneShotSet.delete(sourceId)) {
-      this.sources.delete(sourceId);
-      const idx = this.oneShotIds.indexOf(sourceId);
-      if (idx >= 0) this.oneShotIds.splice(idx, 1);
-    }
+  private queryOcclusion(src: AudioSource): number | AudioOcclusionResult {
+    if (!this.occlusionQuery || !src.spatial) return 0;
+    return this.occlusionQuery(src.position, this.listener.position);
   }
 
-  private removeOneShotTracking(id: string): void {
-    if (!this.oneShotSet.delete(id)) return;
-    const idx = this.oneShotIds.indexOf(id);
-    if (idx >= 0) this.oneShotIds.splice(idx, 1);
+  private handleVoiceEnded(sourceId: string): void {
+    const src = this.sources.get(sourceId);
+    const tracked = this.voiceManager.get(sourceId);
+    if (src) src.markEnded();
+    this.voiceManager.unregister(sourceId);
+    if (tracked?.isOneShot && src) {
+      this.resources.release(src.clipId);
+      this.sources.delete(sourceId);
+    }
   }
 }
 
@@ -417,15 +383,18 @@ export class AudioModule implements EngineModule {
 
   private system: AudioSystem | null = null;
 
-  public constructor(private readonly backend?: IAudioBackend) {}
+  public constructor(
+    private readonly backend?: IAudioBackend,
+    private readonly options?: AudioSystemOptions,
+  ) {}
 
   public initialize(context: EngineContext): void {
-    this.system = new AudioSystem(this.backend);
+    this.system = new AudioSystem(this.backend, this.options);
     context.registerService(AUDIO_TOKEN, this.system);
   }
 
-  public update(): void {
-    this.system?.update();
+  public update(dt = 1 / 60): void {
+    this.system?.update(dt);
   }
 
   public dispose(): void {

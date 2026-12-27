@@ -96,18 +96,23 @@ export class NavPathfinder {
       return { found: true, partial: false, waypoints: [targetPt], cost: 0, expandedNodes: 0 };
     }
 
-    // Fast path: direct clear line-of-sight skips A* expansion completely!
-    if (smooth && g.hasCellLineOfSight(sx, sz, gx, gz)) {
+    // Fast path: direct clear line-of-sight (cell + continuous world check) skips A* expansion.
+    if (smooth) {
       const endPt = snappedGoal
         ? { x: g.originX + (gx + 0.5) * g.cellSizeX, z: g.originZ + (gz + 0.5) * g.cellSizeZ }
         : { x: goalX, z: goalZ };
-      return {
-        found: true,
-        partial: false,
-        waypoints: [endPt],
-        cost: Math.hypot(gx - sx, gz - sz),
-        expandedNodes: 0,
-      };
+      if (
+        g.hasCellLineOfSight(sx, sz, gx, gz) &&
+        g.hasWorldLineOfSight(startX, startZ, endPt.x, endPt.z)
+      ) {
+        return {
+          found: true,
+          partial: false,
+          waypoints: [endPt],
+          cost: Math.hypot(gx - sx, gz - sz),
+          expandedNodes: 0,
+        };
+      }
     }
 
     // Increment generation stamp (O(1) reset without touching all cells)
@@ -290,15 +295,21 @@ export class NavPathfinder {
     for (let i = 1; i < outLen; i++) {
       const cell = this.smoothCellStack[i] ?? 0;
       const isLast = i === outLen - 1;
+      const cx = cell % w;
+      const cz = Math.floor(cell / w);
+      const cellX = g.originX + (cx + 0.5) * g.cellSizeX;
+      const cellZ = g.originZ + (cz + 0.5) * g.cellSizeZ;
       if (isLast && found && !snappedGoal) {
-        waypoints.push({ x: goalX, z: goalZ });
+        const prev = waypoints[waypoints.length - 1];
+        const prevX = prev ? prev.x : g.originX + (sx + 0.5) * g.cellSizeX;
+        const prevZ = prev ? prev.z : g.originZ + (sz + 0.5) * g.cellSizeZ;
+        if (g.hasWorldLineOfSight(prevX, prevZ, goalX, goalZ)) {
+          waypoints.push({ x: goalX, z: goalZ });
+        } else {
+          waypoints.push({ x: cellX, z: cellZ });
+        }
       } else {
-        const cx = cell % w;
-        const cz = Math.floor(cell / w);
-        waypoints.push({
-          x: g.originX + (cx + 0.5) * g.cellSizeX,
-          z: g.originZ + (cz + 0.5) * g.cellSizeZ,
-        });
+        waypoints.push({ x: cellX, z: cellZ });
       }
     }
 

@@ -11,10 +11,11 @@ import type { CompiledMap } from './map-compiler';
 import type { MinionWaveSystem } from './minion-wave-system';
 import type { ObjectiveSystem } from './objective-system';
 import { Fnv1aHasher } from './sim-geometry';
-import { type AbilityDef } from '../data/combat-defs';
+import { type AbilityDef, type AbilitySlot } from '../data/combat-defs';
 import { scaleAbilityAmount } from './ability-executor';
+import { deriveAbilityTargetingSpec, resolveAbilityAim } from './ability-spatial';
+import { getEffectiveAttackTimings, isUnitVisibleToTeam } from './attack-targeting';
 import type {
-  AbilityIndicatorKind,
   AbilitySlotSnapshot,
   AugmentDraftSnapshot,
   HeroDraftSnapshot,
@@ -22,10 +23,15 @@ import type {
   MatchState,
   SimDelayedAoe,
   SimDelayedAoeSnapshot,
+  SimPeriodicPulse,
   SimProjectile,
   SimProjectileSnapshot,
   SimUnit,
   SimUnitSnapshot,
+  SimVisionZone,
+  SimVisionZoneSnapshot,
+  SimVortex,
+  SimVortexSnapshot,
   SimWorldSnapshot,
   SimZone,
   SimZoneSnapshot,
@@ -35,25 +41,7 @@ import type { StructureSystem } from './structure-system';
 
 /** Extracted visibility evaluator, deterministic state hasher, and snapshot builder (Layer 2). */
 
-const BRUSH_REVEAL_PROXIMITY = 3.2;
-
-function deriveIndicator(ab: AbilityDef): {
-  kind: AbilityIndicatorKind;
-  radius: number;
-} {
-  for (const prim of ab.primitives) {
-    if (prim.kind === 'delayed-aoe' || prim.kind === 'zone' || prim.kind === 'reveal') {
-      return { kind: 'circle', radius: prim.radius };
-    }
-    if (prim.kind === 'dash' || prim.kind === 'blink') {
-      return { kind: 'dash', radius: 1.2 };
-    }
-    if (prim.kind === 'projectile' || prim.kind === 'pull' || prim.kind === 'knockback') {
-      return { kind: 'line', radius: prim.kind === 'projectile' ? prim.radius : prim.width * 0.5 };
-    }
-  }
-  return { kind: 'none', radius: 0 };
-}
+export { isUnitVisibleToTeam };
 
 function summarizeAbility(ab: AbilityDef, caster: SimUnit): string {
   const parts: string[] = [];
@@ -72,13 +60,28 @@ function summarizeAbility(ab: AbilityDef, caster: SimUnit): string {
     } else if (p.kind === 'pull') {
       const d = Math.round(scaleAbilityAmount(p.damage, caster, p.apRatio, p.bonusAdRatio));
       parts.push(`钩索 ${d} 牵引`);
+    } else if (p.kind === 'cone') {
+      const d = Math.round(scaleAbilityAmount(p.damage, caster, p.apRatio, p.bonusAdRatio));
+      const deg = Math.round((p.halfAngleRad * 360) / Math.PI);
+      parts.push(`锥形 ${d} (${deg}°)`);
     } else if (p.kind === 'delayed-aoe') {
       const d = Math.round(scaleAbilityAmount(p.damage, caster, p.apRatio, p.bonusAdRatio));
       parts.push(`范围 ${d} (${p.delaySec.toFixed(1)}s)`);
     } else if (p.kind === 'zone') {
       const d = Math.round(scaleAbilityAmount(p.damagePerTick, caster, p.apRatio, p.bonusAdRatio));
       const h = Math.round(scaleAbilityAmount(p.healPerTick ?? 0, caster, p.healApRatio));
-      parts.push(h > 0 ? `领域 ${d}/跳 · 疗 ${h}/跳` : `领域 ${d}/跳`);
+      const pct = p.maxHpPctPerTick ? `+${Math.round(p.maxHpPctPerTick * 1000) / 10}%最大生命` : '';
+      parts.push(h > 0 ? `领域 ${d}/跳 · 疗 ${h}/跳` : `领域 ${d}${pct}/跳`);
+    } else if (p.kind === 'periodic-pulse') {
+      const d = Math.round(scaleAbilityAmount(p.damagePerPulse, caster, p.apRatio, p.bonusAdRatio));
+      parts.push(`${p.debuffLabel} ${p.pulses}×${d} 晕眩`);
+    } else if (p.kind === 'summon') {
+      parts.push(`召唤 ${p.count} 虚灵 (${p.splitAfterAttacks ?? 6}攻分裂)`);
+    } else if (p.kind === 'vortex') {
+      const d = Math.round(scaleAbilityAmount(p.damagePerTick, caster, p.apRatio, p.bonusAdRatio));
+      parts.push(
+        `引导${p.durationSec.toFixed(1)}s 黑洞牵引 ${d}${p.damageType === 'true' ? '真' : '法'}伤/跳`,
+      );
     } else if (p.kind === 'shield' || p.kind === 'ally-shield') {
       const a = Math.round(scaleAbilityAmount(p.amount, caster, p.apRatio, p.bonusAdRatio));
       parts.push(`${p.kind === 'ally-shield' ? '友方' : ''}护盾 ${a}`);
@@ -98,29 +101,6 @@ function summarizeAbility(ab: AbilityDef, caster: SimUnit): string {
   return parts.join(' · ') || ab.label;
 }
 
-export function isUnitVisibleToTeam(
-  target: SimUnit,
-  activeTeam: TeamId,
-  units: readonly SimUnit[],
-  map: CompiledMap,
-): boolean {
-  if (target.team === activeTeam || target.isDummy) return true;
-  if (target.modifiers.hasFlag('revealed')) return true;
-  if (!map.viewshed.isVisible(target.x, target.z, 0.25)) return false;
-
-  const brush = map.getBrushAt(target.x, target.z);
-  if (!brush) return true;
-
-  for (let i = 0; i < units.length; i++) {
-    const u = units[i];
-    if (!u || !u.alive || u.team !== activeTeam) continue;
-    const allyBrush = map.getBrushAt(u.x, u.z);
-    if (allyBrush?.id === brush.id) return true;
-    if (Math.hypot(u.x - target.x, u.z - target.z) <= BRUSH_REVEAL_PROXIMITY) return true;
-  }
-  return false;
-}
-
 export function computeSimWorldHash(params: {
   tickCount: number;
   rng: SeededRandom;
@@ -131,6 +111,9 @@ export function computeSimWorldHash(params: {
   projectiles: readonly SimProjectile[];
   delayedAoes: readonly SimDelayedAoe[];
   zones: readonly SimZone[];
+  vortices: readonly SimVortex[];
+  periodicPulses: readonly SimPeriodicPulse[];
+  visionZones: readonly SimVisionZone[];
 }): number {
   const h = new Fnv1aHasher();
   h.pushInt(params.tickCount);
@@ -165,6 +148,19 @@ export function computeSimWorldHash(params: {
     h.pushInt(z.id);
     h.pushFloat(z.remainingSec);
   }
+  for (const v of params.vortices) {
+    h.pushInt(v.id);
+    h.pushFloat(v.remainingSec);
+  }
+  for (const pp of params.periodicPulses) {
+    h.pushInt(pp.id);
+    h.pushInt(pp.remainingPulses);
+    h.pushFloat(pp.timerSec);
+  }
+  for (const vz of params.visionZones) {
+    h.pushInt(vz.id);
+    h.pushFloat(vz.remainingSec);
+  }
   return h.digest();
 }
 
@@ -191,6 +187,10 @@ export interface BuildSnapshotParams {
   readonly projectiles: readonly SimProjectile[];
   readonly delayedAoes: readonly SimDelayedAoe[];
   readonly zones: readonly SimZone[];
+  readonly vortices: readonly SimVortex[];
+  readonly visionZones: readonly SimVisionZone[];
+  readonly heroVisionRadius: number;
+  readonly isNightVision: boolean;
   readonly pendingEvents: readonly CombatEvent[];
   readonly heroDraftOptions: readonly string[];
   readonly heroDraftRerolls: number;
@@ -230,6 +230,34 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
 
   const unitSnaps: SimUnitSnapshot[] = p.units.map((u) => {
     const heroDef = u.heroId ? HEROES_BY_ID.get(u.heroId) : undefined;
+    const timings = getEffectiveAttackTimings(u);
+    const ch = u.channelState;
+    const cs = u.castState;
+    let castPhase: 'none' | 'windup' | 'channel' = 'none';
+    let castAbilityId: string | null = null;
+    let castLabel: string | null = null;
+    let castSlot: AbilitySlot | null = null;
+    let castRemainingSec = 0;
+    let castDurationSec = 0;
+    if (ch) {
+      castPhase = 'channel';
+      castAbilityId = ch.abilityId;
+      castSlot = ch.slot;
+      castLabel = u.abilities.get(ch.slot)?.label ?? ch.abilityId;
+      castDurationSec = Math.max(0.01, ch.durationSec);
+      castRemainingSec = Math.max(0, Math.min(castDurationSec, ch.remainingSec));
+    } else if (cs) {
+      castPhase = 'windup';
+      castAbilityId = cs.ability.id;
+      castSlot = cs.ability.slot;
+      castLabel = cs.ability.label;
+      castDurationSec = Math.max(0.01, cs.ability.windupSec);
+      castRemainingSec = Math.max(0, Math.min(castDurationSec, cs.remainingSec));
+    }
+    const castProgress =
+      castPhase === 'none'
+        ? 0
+        : Math.max(0, Math.min(1, 1 - castRemainingSec / Math.max(0.01, castDurationSec)));
     return {
       id: u.id,
       archetypeId: u.archetype.id,
@@ -239,6 +267,16 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
       isHero: u.isHero,
       isAi: u.isAi,
       isDummy: u.isDummy,
+      isSummon: u.isSummon,
+      channeling: ch !== null,
+      channelProgress: ch ? castProgress : 0,
+      castPhase,
+      castAbilityId,
+      castLabel,
+      castSlot,
+      castRemainingSec,
+      castDurationSec,
+      castProgress,
       heroId: u.heroId,
       role: heroDef?.role ?? u.archetype.role ?? null,
       tintHex: heroDef?.tintHex ?? u.archetype.tintHex ?? (u.team === 'blue' ? 0x3b82f6 : 0xef4444),
@@ -259,6 +297,9 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
       shield: u.modifiers.getShieldTotal(),
       moveSpeed: u.stats.moveSpeed,
       attackPhase: u.attackPhase,
+      behaviorState: u.behaviorState,
+      attackWindupSec: timings.windupSec,
+      attackBackswingSec: timings.backswingSec,
       debuffFlags: u.modifiers.getActiveDebuffFlags(),
       stunned: u.modifiers.hasFlag('stun') || u.modifiers.hasFlag('airborne'),
       inStasis: u.modifiers.hasFlag('stasis'),
@@ -283,6 +324,8 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
     heightLayer: pr.heightLayer,
     damageType: pr.damageType,
     isAutoAttack: pr.isAutoAttack,
+    targetStructureId: pr.targetStructureId,
+    kind: pr.projectileKind,
   }));
 
   const aoeSnaps: SimDelayedAoeSnapshot[] = p.delayedAoes.map((a) => ({
@@ -310,35 +353,106 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
     remainingSec: z.remainingSec,
     durationSec: z.durationSec,
     isHealZone: z.healPerTick > 0,
+    visualStyle: z.visualStyle,
+  }));
+
+  const vortexSnaps: SimVortexSnapshot[] = p.vortices.map((v) => ({
+    id: v.id,
+    sourceId: v.sourceId,
+    team: v.team,
+    abilityId: v.abilityId,
+    x: v.x,
+    y: v.y,
+    z: v.z,
+    outerPullRadius: v.outerPullRadius,
+    controlRadius: v.controlRadius,
+    durationSec: v.durationSec,
+    remainingSec: v.remainingSec,
+    elapsedSec: Math.max(0, v.durationSec - v.remainingSec),
+    channeled: v.channeled,
+    visionRadius: v.visionRadius,
+  }));
+
+  const visionZoneSnaps: SimVisionZoneSnapshot[] = p.visionZones.map((vz) => ({
+    id: vz.id,
+    team: vz.team,
+    x: vz.x,
+    z: vz.z,
+    radius: vz.radius,
+    remainingSec: vz.remainingSec,
+    durationSec: vz.durationSec,
+    flying: vz.flying,
   }));
 
   const abilitySnaps: AbilitySlotSnapshot[] = [...p.hero.abilities.values()].map((ab) => {
-    const ind = deriveIndicator(ab);
+    const spec = deriveAbilityTargetingSpec(ab);
+    const heroChannel = p.hero.channelState;
+    const heroCast = p.hero.castState;
+    let castingPhase: 'none' | 'windup' | 'channel' = 'none';
+    let castRemainingSec = 0;
+    let castDurationSec = 0;
+    if (heroChannel && heroChannel.slot === ab.slot) {
+      castingPhase = 'channel';
+      castDurationSec = Math.max(0.01, heroChannel.durationSec);
+      castRemainingSec = Math.max(0, Math.min(castDurationSec, heroChannel.remainingSec));
+    } else if (heroCast && heroCast.ability.slot === ab.slot) {
+      castingPhase = 'windup';
+      castDurationSec = Math.max(0.01, ab.windupSec);
+      castRemainingSec = Math.max(0, Math.min(castDurationSec, heroCast.remainingSec));
+    }
+    const castProgress =
+      castingPhase === 'none'
+        ? 0
+        : Math.max(0, Math.min(1, 1 - castRemainingSec / Math.max(0.01, castDurationSec)));
     return {
       slot: ab.slot,
       id: ab.id,
       label: ab.label,
       cooldownRemaining: p.hero.abilityCooldowns.get(ab.slot) ?? 0,
       cooldownTotal: ab.cooldownSec * computeCooldownScale(p.hero.stats.cooldownHaste),
-      range: ab.range,
-      casting: p.hero.castState?.ability.slot === ab.slot,
-      indicatorKind: ind.kind,
-      indicatorRadius: ind.radius,
+      range: spec.range,
+      casting: castingPhase !== 'none',
+      castingPhase,
+      castRemainingSec,
+      castDurationSec,
+      castProgress,
+      indicatorKind: spec.kind,
+      indicatorRadius: spec.radius,
+      indicatorWidth: spec.width,
+      indicatorHalfAngleRad: spec.halfAngleRad,
+      secondaryRadius: spec.secondaryRadius,
+      selfCentered: spec.selfCentered,
+      targetFilter: spec.targetFilter,
+      blocksOnWall: spec.blocksOnWall,
+      canCrossCliff: spec.canCrossCliff,
+      castType: spec.castType,
+      windupSec: spec.windupSec,
       mechanicTags: [...ab.mechanicTags],
       summary: summarizeAbility(ab, p.hero),
     };
   });
 
   const cs = p.hero.castState;
-  const castInd = cs ? deriveIndicator(cs.ability) : null;
+  const castSpec = cs ? deriveAbilityTargetingSpec(cs.ability) : null;
+  const castAim =
+    cs && castSpec && castSpec.kind !== 'none'
+      ? resolveAbilityAim(p.map, p.hero.x, p.hero.z, p.hero.yaw, castSpec, cs.targetX, cs.targetZ)
+      : null;
   const castPreview =
-    cs && castInd && castInd.kind !== 'none'
+    cs && castSpec && castAim && castSpec.kind !== 'none'
       ? {
           slot: cs.ability.slot,
-          indicatorKind: castInd.kind,
-          radius: castInd.radius,
-          targetX: cs.targetX,
-          targetZ: cs.targetZ,
+          indicatorKind: castSpec.kind,
+          radius: castSpec.radius,
+          width: castSpec.width,
+          halfAngleRad: castSpec.halfAngleRad,
+          secondaryRadius: castSpec.secondaryRadius,
+          targetX: castAim.aoeCenterX,
+          targetZ: castAim.aoeCenterZ,
+          endX: castAim.endX,
+          endZ: castAim.endZ,
+          hitWall: castAim.hitWall,
+          targetUnitId: cs.targetId,
         }
       : null;
 
@@ -415,6 +529,10 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
     projectiles: projSnaps,
     delayedAoes: aoeSnaps,
     zones: zoneSnaps,
+    vortices: vortexSnaps,
+    visionZones: visionZoneSnaps,
+    heroVisionRadius: p.heroVisionRadius,
+    isNightVision: p.isNightVision,
     abilities: abilitySnaps,
     heroDraft,
     augmentDraft,

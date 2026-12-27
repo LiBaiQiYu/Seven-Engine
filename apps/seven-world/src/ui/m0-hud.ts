@@ -71,7 +71,7 @@ export class M0Hud {
   private lastDagSignature = '';
   private currentOverlay: DebugOverlayMode = 'vision';
   private currentPreset: CameraViewPreset = 'lol-45';
-  private currentShowRanges = true;
+  private currentShowRanges = false;
   private currentFollow = false;
   private readonly handleBtn: HTMLButtonElement;
   private readonly scoreLineEl: HTMLElement;
@@ -104,7 +104,7 @@ export class M0Hud {
       return b;
     };
     const toolDrawerBtn = makeTool('⚙', '展开/收起试玩控制台', () => setDrawer(!this.collapsed));
-    this.toolRangeBtn = makeTool('◎', '切换防御塔射程环 (T)', () => {
+    this.toolRangeBtn = makeTool('◎', '按住 Alt 显示防御塔射程环（T 固定开关）', () => {
       this.callbacks.onToggleTowerRanges(!this.currentShowRanges);
     });
     this.toolCamBtn = makeTool('◫', '切换 45° / 0° 视角 (V)', () => {
@@ -216,9 +216,13 @@ export class M0Hud {
 
     // Switches
     const swSec = this.makeSection('交互选项');
-    this.rangeCheck = this.makeCheckbox('显示防御塔射程环 (T)', true, (checked) => {
-      this.callbacks.onToggleTowerRanges(checked);
-    });
+    this.rangeCheck = this.makeCheckbox(
+      '固定显示防御塔射程环（按住 Alt 临时查看）',
+      false,
+      (checked) => {
+        this.callbacks.onToggleTowerRanges(checked);
+      },
+    );
     this.followCheck = this.makeCheckbox('镜头跟随英雄 (Space)', false, (checked) => {
       this.callbacks.onToggleFollow(checked);
     });
@@ -354,7 +358,14 @@ export class M0Hud {
     this.zoneEl.textContent = ZONE_LABELS[h.zone];
     this.brushEl.textContent = h.brushLabel ? `隐匿: ${h.brushLabel}` : '';
     this.shopEl.style.display = h.inShopZone ? 'inline-flex' : 'none';
-    this.teamEl.textContent = snapshot.activeTeam === 'blue' ? '天辉视野' : '夜魇视野';
+    if ('heroVisionRadius' in snapshot) {
+      const side = snapshot.activeTeam === 'blue' ? '天辉视野' : '夜魇视野';
+      const phase = snapshot.isNightVision ? '夜' : '昼';
+      this.teamEl.textContent = `${side} · ${phase} ${snapshot.heroVisionRadius.toFixed(1)}m`;
+      this.teamEl.title = '多数英雄夜间视野显著缩减（按 N 切换昼夜）';
+    } else {
+      this.teamEl.textContent = snapshot.activeTeam === 'blue' ? '天辉视野' : '夜魇视野';
+    }
     const activeGate = snapshot.gates.find((g) => g.def.team === snapshot.activeTeam);
     if (activeGate?.available && activeGate.activeDest) {
       this.gateBtn.disabled = false;

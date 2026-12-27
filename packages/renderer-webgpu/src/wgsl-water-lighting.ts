@@ -68,8 +68,13 @@ fn waterShadowVisibility(pos:vec3f,n:vec3f,nl:f32)->f32{
   return current;
 }
 
-fn evaluateWaterDynamicLights(pos:vec3f,N:vec3f,V:vec3f,specRough:f32,shallowRgb:vec3f,fresnel:f32,time:f32,scatterScale:f32)->vec3f{
+struct WaterDynamicLightResult{
+  total:vec3f,
+  specular:vec3f,
+}
+fn evaluateWaterDynamicLights(pos:vec3f,N:vec3f,V:vec3f,specRough:f32,f0:f32,shallowRgb:vec3f,fresnel:f32,time:f32,scatterScale:f32)->WaterDynamicLightResult{
   var acc=vec3f(0.0);
+  var specAcc=vec3f(0.0);
   let count=i32(lights.scene.x);
   for(var i=0;i<WATER_MAX_LIGHTS;i++){
     if(i>=count){break;}
@@ -91,15 +96,23 @@ fn evaluateWaterDynamicLights(pos:vec3f,N:vec3f,V:vec3f,specRough:f32,shallowRgb
     let atten=fade*fade*cone/(1.0+d2);
     let ci=lights.colors[i];
     let rad=ci.rgb*(ci.w*atten);
-    let glint=evaluateWaterSpecularGGX(N,V,l,clamp(specRough*1.6,0.05,0.22));
-    let broad=evaluateWaterSpecularGGX(N,V,l,clamp(specRough*3.8,0.14,0.42))*0.28;
-    let nearWater=exp(-max(abs(pr.y-pos.y)-0.45,0.0)*1.05);
-    let shimmer=0.72+0.56*sin(pos.x*2.4+time*2.8+cos(pos.z*2.3-time*2.2)*1.4)*0.5+0.28;
-    let tintMix=mix(vec3f(1.0),shallowRgb*2.6+vec3f(0.32),0.32);
-    let volHalo=tintMix*(0.58*nearWater*shimmer*scatterScale*(1.0-fresnel*0.65));
-    let surfScatter=shallowRgb*(0.32*(1.0-fresnel)*max(l.y,0.12));
-    acc+=rad*((glint+broad)*(0.38+0.62*fresnel)+surfScatter+volHalo);
+    // Physical dielectric specular: GGX weighted by Schlick Fresnel F(V·H), no ad-hoc reflectance lift.
+    // Raise the minimum lobe roughness so lamp reflections stay broad & liquid instead of foil-fine.
+    let glint=evaluateWaterSpecularFresnelGGX(N,V,l,clamp(specRough*1.8,0.16,0.28),f0)*0.85;
+    let broad=evaluateWaterSpecularFresnelGGX(N,V,l,clamp(specRough*3.8,0.16,0.42),f0)*0.24;
+    let spec=rad*(glint+broad);
+    specAcc+=spec;
+    // Underwater scatter / halo: weight by horizontal footprint and soft vertical falloff so
+    // near-water lights (e.g. runes) scatter strongly while elevated torches stay crisp & clear.
+    let horizDist=length(pr.xz-pos.xz);
+    let nearWater=exp(-max(horizDist-0.6,0.0)*0.16);
+    let vertFalloff=exp(-max(abs(pr.y-pos.y)-0.85,0.0)*0.45);
+    let shimmer=1.0+0.22*sin(pos.x*2.1+time*2.4+cos(pos.z*2.0-time*2.0)*1.2);
+    let tintMix=mix(vec3f(1.0),shallowRgb*2.2+vec3f(0.12),0.52);
+    let volHalo=rad*tintMix*(0.28*nearWater*vertFalloff*shimmer*scatterScale*(1.0-fresnel*0.8));
+    let surfScatter=rad*mix(shallowRgb,vec3f(1.0),0.18)*(0.065*vertFalloff*(1.0-fresnel)*max(l.y,0.12));
+    acc+=spec+volHalo+surfScatter;
   }
-  return acc;
+  return WaterDynamicLightResult(acc,specAcc);
 }
 `;

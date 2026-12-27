@@ -2,6 +2,12 @@
 
 > **用途**：长期记忆文档。新会话接手渲染、WebGPU 或工程质量任务时，先读本文 + [AGENTS.md](../../AGENTS.md) + [URE-TD-001](./URE-TD-001.md) + [URE-PLAN-001](./URE-PLAN-001.md)，避免重复调研。
 >
+> **2026-12-27 · Seven World 火焰与水体渲染升级（ADR-0137..0138，分支 `dev-7w`，未提交）**
+>
+> - **环境火焰（ADR-0137）**：`apps/seven-world/src/render/flame/` 7 模块落地 4 类 `FlameProfile`、单网格 300 三角形双壳程序化 GLSL/WGSL 火焰、6 分块实例化、192 火星 / 64 烟雾 SoA 池与 8 灯距离优先点光池（替代 28 火盆灯、修复 33 灯超限）；WebGL2 实例化 `MaterialShaderExtension` 补齐 `u_ext` / `extModel` 与缓存预热，与 WebGPU 对齐。交付 [seven-world-flame-system.md](../development/seven-world-flame-system.md) / [ADR-0137](../adr/0137-instanced-material-shader-extensions.md)。
+> - **介电水体修复（ADR-0138）**：实机 A/B 确认 Seven World 河面金黄金属箔主因为动态点光 GGX 未乘 Fresnel F0 反而乘 `(0.38 + 0.62 * fresnel)`（约 19× 抬升）+ `specularRoughness = 0.088` + 高频法线过强；双后端统一 `waterFresnelSchlick` / `evaluateWaterSpecularFresnelGGX`（Metallic=0、IOR 1.333、F0≈0.02），多尺度波法线斜率限幅/距离衰减、斜率/距离驱动 Roughness、动态灯水平近水足迹散射、有界 `nightScatterLift = clamp(0.28 / max(ambientLum, 0.02), 1.0, 2.2)`（仅放大环境项、非 Emissive）；新增公共 `WaterDebugView` / `WATER_DEBUG_VIEWS` / `parseWaterDebugView` 九视图（`?waterDebug=` / `setWaterDebugView`；WebGL2 `u_waterDebugView`，WebGPU 复用 `riverC.z` 下标 286，默认 `final`，零新增 Pass/Draw Call）。交付 [seven-world-water-rendering.md](../development/seven-world-water-rendering.md) / [ADR-0138](../adr/0138-dielectric-water-specular-and-local-debug-views.md)。
+> - **验证（2026-12-27）**：`check:arch` 0 error（`water-shader.ts` 447 行，诊断拆入 `water-debug-chunk.ts`）、`typecheck`、`lint`、`check:graphics` 59/59、`seven-world:build` 通过；新增 4 个水体测试文件，水体 6 文件 12 tests 与扩展回归 12 文件 44 tests 全通过；全量 `pnpm test` 219 文件通过 / 2 既有失败（657/2 tests：`phase7-terrain-materials-gtao` 33.75 与 `webgl2-backend` `lodFade`）；同条件无头 A/B 帧间隔中位 6.3 ms（P95 12.5–12.6 ms）、Draw Calls 白昼 130 / 月夜 107 不变；WebGL2/WebGPU 实机无新增 Shader 错误，23 张水体截图归档。
+>
 > **2026-12-23 · ADR-0126..0133 收口、官网 13 场景同步与 Seven World 专项启动（分支 `dev-7w`）**
 >
 > - **引擎收口与发布（`c9411c8..daf35ae`）**：ADR-0126..0133 已全部完成并通过全仓门禁（`203 files / 574 tests`、`check:graphics` 58 pass / 1 skip / 0 fail、`check:arch` / `typecheck` / `lint` 0 错误），并入 `codex/webgpu-iteration` 并推送远端；官网扩容至 13 个线上实时场景（`#12 羽毛蜂鸟`、`#13 NUC 13 机箱拆解`），`ure-nuc13-explorer` 已以官方写法 `MiniMax M4` 重部署。

@@ -213,7 +213,7 @@ export class DraftHud {
     }
     body.appendChild(grid);
 
-    // Dev quick-pick strip for all 6 heroes.
+    // Dev quick-pick strip for all heroes in roster.
     const devRow = document.createElement('div');
     devRow.className = 'sw-draft-dev-row';
     const devLabel = document.createElement('span');

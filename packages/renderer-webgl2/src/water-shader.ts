@@ -8,6 +8,7 @@ import {
 } from './shader-chunks';
 import { SKY_VOLUMETRIC_CLOUDS_CHUNK } from './sky-clouds-chunk';
 import { WATER_NOISE_AND_CAUSTICS_CHUNK } from './water-chunks';
+import { WATER_DEBUG_CHUNK } from './water-debug-chunk';
 import { WATER_LIGHTING_CHUNK } from './water-lighting-chunk';
 import { WATERFALL_SHADING_CHUNK } from './waterfall-chunk';
 
@@ -108,6 +109,7 @@ uniform vec4 u_flowParams;
 uniform vec4 u_canopyColorRough;
 uniform float u_submergedLightScatter;
 uniform vec2 u_sunGlitterTurbidity;
+uniform int u_waterDebugView;
 
 uniform int u_shadowEnabled;
 uniform float u_shadowBias;
@@ -132,25 +134,7 @@ ${WATER_LIGHTING_CHUNK}
 ${SKY_VOLUMETRIC_CLOUDS_CHUNK}
 ${WORLD_OVERLAY_CHUNK}
 ${OUTPUT_ENCODING_CHUNK}
-
-// Resolve nearest-depth ties in top-left framebuffer coordinates.
-float waterDepthAt(vec2 uv) {
-  vec2 size = vec2(textureSize(u_sceneDepthCopy, 0));
-  vec2 pixel = floor(vec2(uv.x, 1.0 - uv.y) * size * 256.0 + 0.5) / 256.0;
-  ivec2 coord = ivec2(clamp(pixel, vec2(0.0), size - 1.0));
-  return texelFetch(u_sceneDepthCopy, ivec2(coord.x, int(size.y) - 1 - coord.y), 0).r;
-}
-
-vec3 sampleSkyReflection(vec3 dir, vec3 sunDir, float sunHaloScale) {
-  vec3 rDir = normalize(vec3(dir.x, max(dir.y, 0.02), dir.z));
-  float h = clamp(rDir.y, 0.0, 1.0);
-  vec3 skyCol = mix(u_skyHorizon, u_skyZenith, pow(h, 0.58));
-  float sunCos = max(dot(rDir, sunDir), 0.0);
-  skyCol += u_sunColor * (pow(sunCos, 96.0) * 0.42 + pow(sunCos, 720.0) * 2.2) * u_sunIntensity * 0.3 * sunHaloScale;
-  vec4 clouds = evaluateVolumetricSkyClouds(rDir, sunDir, u_sunColor, u_skyZenith, u_skyHorizon);
-  skyCol = skyCol * (1.0 - clouds.a) + clouds.rgb;
-  return skyCol;
-}
+${WATER_DEBUG_CHUNK}
 ${WATERFALL_SHADING_CHUNK}
 
 void main() {
@@ -179,14 +163,16 @@ void main() {
   float flowRelief = flowSample.a;
   bool useFlow = u_hasFlowMap == 1 && u_flowParams.x > 0.001;
   float flowCycle = max(u_flowParams.y, 0.5);
+  float camDistM = camDist / max(u_unitsPerMeter, 1e-4);
   vec3 detailN = useFlow
-    ? evaluateDualPhaseFlowNormal(v_worldPos.xz, u_waterTime, flowVec, flowCycle, u_normalDetailScaleA, u_normalDetailScaleB, u_normalScrollA, u_normalScrollB, u_normalDetailStrength, camDist/u_unitsPerMeter)
-    : evaluateDetailWaveNormal(v_worldPos.xz, u_waterTime, u_normalDetailScaleA, u_normalDetailScaleB, u_normalScrollA, u_normalScrollB, u_normalDetailStrength, camDist/u_unitsPerMeter);
+    ? evaluateDualPhaseFlowNormal(v_worldPos.xz, u_waterTime, flowVec, flowCycle, u_normalDetailScaleA, u_normalDetailScaleB, u_normalScrollA, u_normalScrollB, u_normalDetailStrength, camDistM)
+    : evaluateDetailWaveNormal(v_worldPos.xz, u_waterTime, u_normalDetailScaleA, u_normalDetailScaleB, u_normalScrollA, u_normalScrollB, u_normalDetailStrength, camDistM);
   vec3 N = blendNormalsWhiteout(macroN, detailN);
 
   if (u_hasNormalMap == 1) {
     vec3 blended = sampleFlowAdvectedNormalMap(u_normalMap, v_worldPos.xz, u_normalDetailScaleA, u_normalScrollA, u_normalScrollB, u_waterTime, flowVec, flowCycle, useFlow);
-    N = perturbNormal(N, v_worldPos, v_worldPos.xz * (u_normalDetailScaleA * 0.35), blended, u_normalScale * 0.78);
+    float mapFade = 1.0 - smoothstep(20.0, 64.0, camDistM) * 0.45;
+    N = perturbNormal(N, v_worldPos, v_worldPos.xz * (u_normalDetailScaleA * 0.35), blended, u_normalScale * 0.78 * mapFade);
   }
 
   float splashFoam = 0.0;
@@ -258,19 +244,30 @@ void main() {
   vec3 reflectCol = mix(canopyTint, skyReflRaw * u_reflectionTint, 0.72) * u_reflectionIntensity;
   reflectCol = mix(reflectCol, u_canopyColorRough.rgb * (0.45 + 0.55 * u_ambientIntensity), bankMask);
   float waveTilt = clamp(length(N.xz - macroN.xz) * 1.65, 0.0, 1.0);
-  float effFresnel = clamp(fresnel * (1.0 - bankMask * 0.58) + waveTilt * 0.085 * (1.0 - bankMask * 0.45), 0.0, 1.0);
-  float specRough = clamp(u_canopyColorRough.w + smoothstep(6.0, 48.0, camDist) * 0.05 + (1.0 - NdotV) * 0.012, 0.015, 0.35);
-  float ggxTight = evaluateWaterSpecularGGX(N, V, L, specRough);
-  float ggxGlint = evaluateWaterSpecularGGX(N, V, L, clamp(specRough * 2.6, 0.055, 0.22)) * 0.18;
-  vec3 sunGlitter = u_sunColor * ((ggxTight + ggxGlint) * u_sunIntensity * sunShadow * u_sunGlitterTurbidity.x * (0.28 + 0.72 * effFresnel));
+  float effFresnel = clamp(fresnel * (1.0 - bankMask * 0.58) + waveTilt * 0.06 * (1.0 - bankMask * 0.45), 0.0, 1.0);
+  // Microfacet roughness varies with local wave slope, distance footprint and grazing angle.
+  float waveRough = clamp(length(N.xz - macroN.xz) * 0.9, 0.0, 0.35);
+  float specRough = clamp(
+    u_canopyColorRough.w + waveRough * 0.22 + smoothstep(6.0, 48.0, camDistM) * 0.04 + (1.0 - NdotV) * 0.015,
+    0.025, 0.36
+  );
+  // Dielectric GGX weighted by Schlick Fresnel F(V·H): F0≈0.02 rather than metal-like reflectance.
+  float ggxTight = evaluateWaterSpecularFresnelGGX(N, V, L, specRough, effF0);
+  float ggxGlint = evaluateWaterSpecularFresnelGGX(N, V, L, clamp(specRough * 2.2, 0.1, 0.3), effF0) * 0.25;
+  vec3 sunGlitter = u_sunColor * ((ggxTight + ggxGlint) * u_sunIntensity * sunShadow * u_sunGlitterTurbidity.x);
 
   // Subsurface emerald light strictly through thin backlit wave crests (zero flat-water jelly glow)
   float thinCrest = pow(clamp(v_crest, 0.0, 1.0), 1.5) * smoothstep(0.12, 0.68, v_shoreFactor);
   float backScatter = pow(clamp(dot(V, normalize(-L + N * 0.38)), 0.0, 1.0), 3.6);
   vec3 sssGlow = u_shallowColor * u_sunColor * (backScatter * thinCrest * u_sunIntensity * sunShadow * 0.56);
 
-  // Physically lit water volume irradiance (eliminates unlit glowing-jelly look)
-  vec3 waterIrradiance = u_ambientSky * (u_ambientIntensity * 0.78) + u_sunColor * ((0.24 + 0.76 * max(L.y, 0.0)) * u_sunIntensity * (0.2 + 0.8 * sunShadow) * 0.35);
+  // Physically lit water volume irradiance (eliminates unlit glowing-jelly look).
+  // Low-light readability: moonlit sky ambient still scatters through the water volume when the
+  // night LUT crushes deep shadows; bounded so daylight/dusk energy stays unchanged.
+  vec3 ambientIrr = u_ambientSky * (u_ambientIntensity * 0.92);
+  float ambientLum = dot(ambientIrr, vec3(0.2126, 0.7152, 0.0722));
+  float nightScatterLift = clamp(0.28 / max(ambientLum, 0.02), 1.0, 2.2);
+  vec3 waterIrradiance = ambientIrr * nightScatterLift + u_sunColor * ((0.24 + 0.76 * max(L.y, 0.0)) * u_sunIntensity * (0.26 + 0.74 * sunShadow) * 0.35);
 
   vec3 underwaterCol;
   vec3 rawBg = vec3(0.0);
@@ -278,6 +275,7 @@ void main() {
   vec3 refractedScene = vec3(0.0);
   float opticalDepth = 2.8;
   float shoreDepth = 2.8;
+  float debugVertDepth = 0.0;
   if (u_hasSceneColorCopy == 1) {
     vec2 screenUV = gl_FragCoord.xy / max(u_viewportSize, vec2(1.0));
     rawBg = texture(u_sceneColorCopy, screenUV).rgb;
@@ -343,6 +341,7 @@ void main() {
       opticalDepth = max(viewDelta * 0.72, vertDepth);
       shoreDepth = min(shoreDepth, vertDepth);
     }
+    debugVertDepth = hasSeabed ? vertDepth : shoreDepth;
 
     // SceneColorPyramid depth-dependent turbidity blur (ADR-0019 / ADR-0136)
     float turb = u_sunGlitterTurbidity.y;
@@ -389,9 +388,13 @@ void main() {
     bgTransWeight = transmittance * edgeDark;
   } else {
     underwaterCol = mix(u_deepColor, u_shallowColor, 0.45) * waterIrradiance;
+    debugVertDepth = 2.8;
   }
 
-  vec3 dynLights = evaluateWaterDynamicLights(v_worldPos, N, V, specRough, u_shallowColor, effFresnel, u_waterTime, u_submergedLightScatter);
+  vec3 dynSpecular = vec3(0.0);
+  vec3 dynLights = evaluateWaterDynamicLights(v_worldPos, N, V, specRough, effF0, u_shallowColor, effFresnel, u_waterTime, u_submergedLightScatter, dynSpecular);
+  vec3 dynScatter = max(dynLights - dynSpecular, vec3(0.0)) * (u_hasSceneColorCopy == 1 ? clamp(smoothstep(0.04, 0.55, opticalDepth), 0.15, 1.0) : 1.0);
+  dynLights = dynSpecular + dynScatter;
   vec3 waterRgb = mix(underwaterCol + sssGlow, reflectCol, effFresnel) + sunGlitter + dynLights;
 
   // 4. Porous Lacy Seafoam: Crest Whitecaps + Breaking Surf Lace + Interactive Ripples
@@ -420,6 +423,17 @@ void main() {
     vec3 fb = mix(waterRgb, foamLit, totalFoam);
     if (u_horizonFade > 0.0) fb = mix(u_skyHorizon, fb, smoothstep(0.0, u_horizonFade, 1.0 - v_uv.y));
     finalRgb = applyWorldOverlay(fb, v_worldPos);
+  }
+  if (u_waterDebugView > 0) {
+    vec3 directSpec = sunGlitter + dynSpecular;
+    vec3 dbgCol = applyWaterDebugView(
+      u_waterDebugView, finalRgb, opticalDepth, u_deepColor, u_shallowColor,
+      float(u_hasSceneColorCopy), N, specRough, effFresnel, reflectCol, directSpec, debugVertDepth
+    );
+    if (u_applyOutputEncoding == 1) dbgCol = applyToneMappingAndGamma(dbgCol, u_toneMappingMode, u_exposure, u_gamma);
+    outColor = vec4(dbgCol, 1.0);
+    outSurface = vec4(encodeOctNormal(N), specRough, 0.0);
+    return;
   }
   if (u_applyOutputEncoding == 1) {
     finalRgb = applyToneMappingAndGamma(finalRgb, u_toneMappingMode, u_exposure, u_gamma);

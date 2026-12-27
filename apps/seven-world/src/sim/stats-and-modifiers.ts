@@ -175,13 +175,15 @@ export class ModifierContainer {
       if (this.hasFlag('unstoppable') || this.hasFlag('stasis')) {
         return { applied: false, durationSec: 0, drMultiplier: 0 };
       }
-      this.pruneHardCcHistory(nowSec);
-      const count = this.hardCcHistory.length;
-      const idx = Math.min(count, DR_MULTIPLIERS.length - 1);
-      drMultiplier = DR_MULTIPLIERS[idx] ?? 0.4;
-      const clampedTenacity = Math.max(0, Math.min(0.75, tenacity));
-      duration = Math.min(HARD_CC_CAP_SEC, duration * (1 - clampedTenacity) * drMultiplier);
-      this.hardCcHistory.push(nowSec);
+      if (!def.isChannelAura) {
+        this.pruneHardCcHistory(nowSec);
+        const count = this.hardCcHistory.length;
+        const idx = Math.min(count, DR_MULTIPLIERS.length - 1);
+        drMultiplier = DR_MULTIPLIERS[idx] ?? 0.4;
+        const clampedTenacity = Math.max(0, Math.min(0.75, tenacity));
+        duration = Math.min(HARD_CC_CAP_SEC, duration * (1 - clampedTenacity) * drMultiplier);
+        this.hardCcHistory.push(nowSec);
+      }
     }
 
     if (duration <= 0) {
@@ -332,6 +334,13 @@ export class ModifierContainer {
       }
     }
     this.pruneHardCcHistory(nowSec);
+  }
+
+  public hasModifier(id: string): boolean {
+    for (let i = 0; i < this.modifiers.length; i++) {
+      if (this.modifiers[i]?.def.id === id) return true;
+    }
+    return false;
   }
 
   public hasFlag(flag: StatusFlag): boolean {

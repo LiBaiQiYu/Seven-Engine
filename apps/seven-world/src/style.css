@@ -236,9 +236,58 @@ body {
 
 .sw-cursor--attack {
   cursor:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Ccircle cx='13' cy='13' r='8' fill='none' stroke='%23ff3b30' stroke-width='2'/%3E%3Cpath d='M13 2v6M13 18v6M2 13h6M18 13h6' stroke='%23ff3b30' stroke-width='2'/%3E%3C/svg%3E")
-      13 13,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30' viewBox='0 0 30 30'%3E%3Ccircle cx='15' cy='15' r='8.5' fill='none' stroke='%230b0f17' stroke-width='4.2'/%3E%3Cpath d='M15 2v6M15 22v6M2 15h6M22 15h6' stroke='%230b0f17' stroke-width='4.2' stroke-linecap='round'/%3E%3Ccircle cx='15' cy='15' r='8.5' fill='none' stroke='%23ff4757' stroke-width='1.9'/%3E%3Cpath d='M15 2v6M15 22v6M2 15h6M22 15h6' stroke='%23ff4757' stroke-width='1.9' stroke-linecap='round'/%3E%3Cpath d='M15 12.2l2.8 2.8-2.8 2.8-2.8-2.8z' fill='%23ff4757' stroke='%230b0f17' stroke-width='0.9'/%3E%3C/svg%3E")
+      15 15,
     crosshair !important;
+}
+
+.sw-cursor--cast {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30' viewBox='0 0 30 30'%3E%3Cpath d='M15 4l11 11-11 11L4 15z' fill='none' stroke='%230b0f17' stroke-width='3.8'/%3E%3Cpath d='M15 4l11 11-11 11L4 15z' fill='none' stroke='%2367e8f9' stroke-width='1.8'/%3E%3Ccircle cx='15' cy='15' r='6.5' fill='none' stroke='%230b0f17' stroke-width='3'/%3E%3Ccircle cx='15' cy='15' r='6.5' fill='none' stroke='%2338bdf8' stroke-width='1.4'/%3E%3Ccircle cx='15' cy='15' r='2.2' fill='%23e0f2fe' stroke='%230b0f17' stroke-width='0.9'/%3E%3C/svg%3E")
+      15 15,
+    crosshair !important;
+}
+
+.sw-cursor--ally {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30' viewBox='0 0 30 30'%3E%3Ccircle cx='15' cy='15' r='9' fill='none' stroke='%230b0f17' stroke-width='4'/%3E%3Ccircle cx='15' cy='15' r='9' fill='none' stroke='%232dd4bf' stroke-width='1.9'/%3E%3Cpath d='M15 9.5v11M9.5 15h11' stroke='%230b0f17' stroke-width='4.2' stroke-linecap='round'/%3E%3Cpath d='M15 9.5v11M9.5 15h11' stroke='%235eead4' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E")
+      15 15,
+    pointer !important;
+}
+
+.sw-cursor--invalid {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Ccircle cx='14' cy='14' r='9' fill='none' stroke='%230b0f17' stroke-width='4'/%3E%3Cpath d='M9.5 9.5l9 9M18.5 9.5l-9 9' stroke='%230b0f17' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='14' r='9' fill='none' stroke='%23fbbf24' stroke-width='1.8'/%3E%3Cpath d='M9.5 9.5l9 9M18.5 9.5l-9 9' stroke='%23fbbf24' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E")
+      14 14,
+    not-allowed !important;
+}
+
+.sw-ability-slot--armed {
+  outline: 2px solid #67e8f9;
+  outline-offset: 1px;
+  box-shadow:
+    0 0 0 1px rgba(251, 191, 36, 0.55),
+    0 0 16px rgba(56, 189, 248, 0.68),
+    inset 0 0 10px rgba(103, 232, 249, 0.3);
+}
+
+.sw-cast-mode-btn {
+  pointer-events: auto;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  font-size: 10px;
+  cursor: pointer;
+  align-self: flex-end;
+  white-space: nowrap;
+}
+
+.sw-cast-mode-btn:hover {
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #f8fafc;
 }
 
 .sw-bottom-hint kbd {
@@ -307,6 +356,100 @@ body {
   background: rgba(250, 204, 21, 0.92);
   color: #1c1917;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+/* World-space cast/channel progress bar above unit HP bars with explicit remaining time. */
+.sw-unit-cast {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 104px;
+  padding: 2px 6px 3px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, rgba(10, 17, 28, 0.94), rgba(7, 11, 20, 0.92));
+  border: 1px solid rgba(125, 211, 252, 0.42);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.55),
+    0 0 10px rgba(56, 189, 248, 0.14);
+  pointer-events: none;
+}
+
+.sw-unit-bar--hero .sw-unit-cast {
+  width: 112px;
+}
+
+.sw-unit-bar--player .sw-unit-cast {
+  width: 132px;
+  padding: 3px 7px 4px;
+}
+
+.sw-unit-cast--channel {
+  border-color: rgba(196, 181, 253, 0.52);
+  background: linear-gradient(180deg, rgba(20, 14, 38, 0.95), rgba(9, 9, 22, 0.94));
+  box-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.58),
+    0 0 12px rgba(139, 92, 246, 0.22);
+}
+
+.sw-unit-cast-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px;
+  line-height: 1.15;
+}
+
+.sw-unit-cast-name {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #bae6fd;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sw-unit-cast--channel .sw-unit-cast-name {
+  color: #ddd6fe;
+}
+
+.sw-unit-cast-time {
+  flex: none;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #f8fafc;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+}
+
+.sw-unit-cast-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.95);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.2);
+}
+
+.sw-unit-cast-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0284c7, #7dd3fc, #e0f2fe);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+}
+
+.sw-unit-cast--channel .sw-unit-cast-track {
+  box-shadow: inset 0 0 0 1px rgba(139, 92, 246, 0.28);
+}
+
+.sw-unit-cast--channel .sw-unit-cast-fill {
+  background: linear-gradient(90deg, #6d28d9, #a78bfa, #ede9fe);
+  box-shadow: 0 0 9px rgba(167, 139, 250, 0.65);
 }
 
 .sw-unit-hp-label {
@@ -1110,10 +1253,113 @@ body {
 }
 
 .sw-dota-center {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 5px;
   min-width: 368px;
+}
+
+/* Player guided/channeled cast bar floating directly above the ability row. */
+.sw-channel-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px 7px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, rgba(20, 14, 38, 0.95), rgba(8, 10, 22, 0.94));
+  border: 1px solid rgba(196, 181, 253, 0.48);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.55),
+    0 0 16px rgba(139, 92, 246, 0.2);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.sw-channel-bar:not(.sw-channel-bar--channel) {
+  border-color: rgba(125, 211, 252, 0.45);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.5),
+    0 0 14px rgba(56, 189, 248, 0.18);
+}
+
+.sw-channel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  color: #ede9fe;
+  line-height: 1.2;
+}
+
+.sw-channel-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid rgba(196, 181, 253, 0.55);
+  background: rgba(76, 29, 149, 0.55);
+  color: #ede9fe;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.sw-channel-name {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f5f3ff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.sw-channel-phase {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #c4b5fd;
+  letter-spacing: 0.04em;
+}
+
+.sw-channel-bar:not(.sw-channel-bar--channel) .sw-channel-phase {
+  color: #7dd3fc;
+}
+
+.sw-channel-time {
+  margin-left: auto;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #faf5ff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+.sw-channel-track {
+  position: relative;
+  height: 5px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(30, 27, 75, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.25);
+}
+
+.sw-channel-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6d28d9, #a78bfa, #ede9fe);
+  box-shadow: 0 0 10px rgba(167, 139, 250, 0.7);
+}
+
+.sw-channel-bar:not(.sw-channel-bar--channel) .sw-channel-fill {
+  background: linear-gradient(90deg, #0369a1, #38bdf8, #e0f2fe);
+  box-shadow: 0 0 9px rgba(56, 189, 248, 0.65);
 }
 
 .sw-dota-abilities {
@@ -1650,6 +1896,46 @@ body {
 
 .sw-ability-slot--pulse {
   animation: swCastPulse 0.18s ease-out;
+}
+
+.sw-ability-cast-fill {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 0%;
+  border-radius: 0 2px 2px 0;
+  background: linear-gradient(90deg, #0284c7, #7dd3fc, #e0f2fe);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.65);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.sw-ability-slot--channeling {
+  border-color: rgba(196, 181, 253, 0.95) !important;
+  box-shadow:
+    0 0 0 1px rgba(167, 139, 250, 0.6),
+    0 0 18px rgba(139, 92, 246, 0.55),
+    inset 0 0 12px rgba(139, 92, 246, 0.28) !important;
+}
+
+.sw-ability-slot--channeling .sw-ability-cast-fill {
+  background: linear-gradient(90deg, #6d28d9, #a78bfa, #ede9fe);
+  box-shadow: 0 0 9px rgba(167, 139, 250, 0.75);
+}
+
+.sw-ability-slot--casting {
+  animation: swChannelSlotGlow 1.15s ease-in-out infinite;
+}
+
+@keyframes swChannelSlotGlow {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.16);
+  }
 }
 
 @keyframes swCastPulse {

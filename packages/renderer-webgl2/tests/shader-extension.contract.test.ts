@@ -11,9 +11,12 @@ import {
   GLSL_EXT_VS_HOOK_MARKER,
   GlShaderExtensionCache,
   patchGlslFragmentShader,
+  patchGlslInstancedVertexShader,
   patchGlslShadowVertexShader,
   patchGlslVertexShader,
 } from '../src/gl-shader-ext';
+import { selectBuiltInProgramKeysForPlan } from '../src/gl-prewarm-plan';
+import { INSTANCED_MESH_VERTEX_SHADER } from '../src/instanced-mesh-shader';
 import { PBR_FRAGMENT_SHADER, SHARED_VERTEX_SHADER, UNLIT_FRAGMENT_SHADER } from '../src/shaders';
 import {
   SHADOW_DEPTH_FRAGMENT_SHADER,
@@ -86,6 +89,7 @@ describe('WebGL2 MaterialShaderExtension contract (ADR-0112)', () => {
     const sh = patchGlslShadowVertexShader(SHADOW_DEPTH_VERTEX_SHADER, ext);
     expect(sh).not.toContain(GLSL_EXT_VS_HEADER_MARKER);
     expect(sh).not.toContain(GLSL_EXT_VS_HOOK_MARKER);
+    expect(sh).toContain('mat4 extModel = u_model;');
     expect(sh).toContain('float swayFn(float x)');
     expect(sh).toContain('worldPos.xyz = extWorldPos;');
 
@@ -178,6 +182,81 @@ describe('WebGL2 MaterialShaderExtension contract (ADR-0112)', () => {
     cache.getMeshProgram(gl, 'unlit', SHARED_VERTEX_SHADER, UNLIT_FRAGMENT_SHADER, swayExt);
     cache.dispose(gl);
     expect(deletedPrograms).toHaveLength(2);
+  });
+
+  it('patches and caches instanced unlit/PBR extension programs for GPU flame parity', () => {
+    const ext = createShaderExtension({
+      id: 'gl.flame-body',
+      affectsShadow: false,
+      glsl: {
+        vertexHeader: 'float flameBend(float h) { return h * h; }',
+        vertexTransform:
+          'extWorldPos = (extModel * vec4(extLocalPos + vec3(0.0, flameBend(extLocalPos.y), 0.0), 1.0)).xyz;',
+        fragmentHeader: 'float flameNoise(vec2 uv) { return fract(uv.x + uv.y); }',
+        fragmentSurface: 'extEmissive = vec3(flameNoise(extUv)); extAlpha = 0.5;',
+      },
+    });
+    const vs = patchGlslInstancedVertexShader(INSTANCED_MESH_VERTEX_SHADER, ext);
+    expect(vs).not.toContain(GLSL_EXT_VS_HEADER_MARKER);
+    expect(vs).not.toContain(GLSL_EXT_VS_HOOK_MARKER);
+    expect(vs).toContain('mat4 extModel = instModel;');
+    expect(vs).toContain('localNorm = extLocalNormal;');
+    expect(vs).toContain('worldPos.xyz = extWorldPos;');
+    expect(vs).toContain('float flameBend(float h)');
+
+    const { gl } = createFakeGl();
+    const cache = new GlShaderExtensionCache();
+    const p1 = cache.getInstancedMeshProgram(gl, 'unlit', ext);
+    const p2 = cache.getInstancedMeshProgram(gl, 'unlit', ext);
+    expect(p1).toBe(p2);
+    const p3 = cache.getInstancedMeshProgram(gl, 'pbr', ext);
+    expect(p3).not.toBe(p1);
+
+    const plan: BackendPrewarmPlan = {
+      meshes: [
+        {
+          mesh: { id: 'flame.outer', primitiveCount: 1, triangleCount: 300, vertexCount: 180 },
+          material: new Material({
+            id: 'flame.mat',
+            shadingModel: 'unlit',
+            alphaMode: 'blend',
+            blendMode: 'premultiplied',
+            depthWrite: false,
+            shaderExtension: ext,
+          }),
+          skinned: false,
+          instanced: true,
+          instancedEmissive: false,
+          castShadow: false,
+        },
+      ],
+      billboards: [],
+      hasGrass: false,
+      hasDecals: false,
+      environment: createDefaultEnvironment(),
+      useHdrSceneTarget: true,
+      useSurfaceMrt: true,
+      sampleCount: 1,
+      includeShadows: false,
+      includePostProcess: false,
+      includeSky: false,
+    };
+    expect(cache.prewarmPlan(gl, plan)).toBe(0); // cached instanced-unlit from above
+
+    const plainUnlitInstPlan: BackendPrewarmPlan = {
+      ...plan,
+      meshes: [
+        {
+          mesh: { id: 'plain.unlit', primitiveCount: 1, triangleCount: 12, vertexCount: 24 },
+          material: new Material({ id: 'plain.unlit.mat', shadingModel: 'unlit' }),
+          skinned: false,
+          instanced: true,
+          instancedEmissive: false,
+          castShadow: false,
+        },
+      ],
+    };
+    expect(selectBuiltInProgramKeysForPlan(plainUnlitInstPlan)).toContain('instancedPbrProgram');
   });
 
   it('binds SkinPalette UBO to binding point 1 with an 8192-byte buffer even for unskinned draws', () => {

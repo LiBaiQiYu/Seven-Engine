@@ -36,18 +36,19 @@ fn evaluateDetailWaveNormal(xz:vec2f,
   scrollB:vec2f,
   strength:f32,
   camDist:f32)->vec3f {
-  let fadeB = exp(-camDist * 0.012);
-  let fadeC = exp(-camDist * 0.032);
-  let nA = evaluateWaveLayerNormal(xz * scaleA + scrollA * time, time * 0.72, strength * 0.14);
+  // Large slow undulation -> medium ripples -> subtle capillary detail with distance AA.
+  let fadeB = exp(-camDist * 0.016);
+  let fadeC = exp(-camDist * 0.06);
+  let nA = evaluateWaveLayerNormal(xz * scaleA + scrollA * time, time * 0.72, strength * 0.125);
   let nB = evaluateWaveLayerNormal(
     xz * scaleB + scrollB * time,
     time * 1.16,
-    strength * 0.12 * (0.38 + 0.62 * fadeB)
+    strength * 0.08 * (0.28 + 0.72 * fadeB)
   );
   let nC = evaluateWaveLayerNormal(
     xz * (scaleB * 2.45) + (scrollA * 1.4 - scrollB * 0.9) * time,
     time * 1.72,
-    strength * 0.095 * fadeC
+    strength * 0.042 * fadeC
   );
   return blendNormalsWhiteout(blendNormalsWhiteout(nA, nB), nC);
 }
@@ -83,6 +84,20 @@ fn evaluateWaterSpecularGGX(N:vec3f, V:vec3f, L:vec3f, roughness:f32)->f32 {
   let gv = NdotV / (NdotV * (1.0 - k) + k);
   let gl = NdotL / (NdotL * (1.0 - k) + k);
   return min((D * gv * gl) / max(4.0 * NdotV * NdotL + 1e-4, 1e-4), 32.0) * NdotL;
+}
+
+// Schlick Fresnel for dielectric water: F0 ≈ 0.02 normal incidence, approaching 1 at grazing.
+fn waterFresnelSchlick(cosTheta:f32, f0:f32)->f32 {
+  let c = clamp(1.0 - cosTheta, 0.0, 1.0);
+  let c2 = c * c;
+  return f0 + (1.0 - f0) * c2 * c2 * c;
+}
+
+// Energy-conserving water specular lobe: Cook-Torrance GGX weighted by Fresnel F(V·H).
+fn evaluateWaterSpecularFresnelGGX(N:vec3f, V:vec3f, L:vec3f, roughness:f32, f0:f32)->f32 {
+  let H = normalize(V + L);
+  let voh = max(dot(V, H), 0.0);
+  return evaluateWaterSpecularGGX(N, V, L, roughness) * waterFresnelSchlick(voh, f0);
 }
 
 // Porous, aerated cellular seafoam lace (breaks up solid white bands into organic bubbles)

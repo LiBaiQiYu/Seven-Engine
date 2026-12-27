@@ -11,6 +11,7 @@ import {
   isGlProgramComplete,
   probeParallelShaderCompile,
 } from './gl-utils';
+import { INSTANCED_MESH_VERTEX_SHADER } from './instanced-mesh-shader';
 import { PBR_FRAGMENT_SHADER, SHARED_VERTEX_SHADER, UNLIT_FRAGMENT_SHADER } from './shaders';
 import { SHADOW_DEPTH_FRAGMENT_SHADER, SHADOW_DEPTH_VERTEX_SHADER } from './postprocess-shaders';
 
@@ -39,6 +40,33 @@ export function patchGlslVertexShader(baseSource: string, ext: MaterialShaderExt
           'vec3 extLocalPos = localPos.xyz;',
           'vec3 extLocalNormal = localNorm;',
           'vec3 extWorldPos = worldPos.xyz;',
+          'mat4 extModel = u_model;',
+          g.vertexTransform,
+          'localPos.xyz = extLocalPos;',
+          'localNorm = extLocalNormal;',
+          'worldPos.xyz = extWorldPos;',
+        ].join('\n')
+      : '',
+  );
+  return code;
+}
+
+/** Patch `INSTANCED_MESH_VERTEX_SHADER` with a user extension's GLSL vertex hooks (ADR-0112). */
+export function patchGlslInstancedVertexShader(
+  baseSource: string,
+  ext: MaterialShaderExtension,
+): string {
+  const g = ext.glsl;
+  let code = baseSource.replace(GLSL_EXT_VS_HEADER_MARKER, g?.vertexHeader ?? '');
+  code = code.replace(
+    GLSL_EXT_VS_HOOK_MARKER,
+    g?.vertexTransform
+      ? [
+          'vec2 extUv = a_texcoord * u_uvScale + u_uvOffset;',
+          'vec3 extLocalPos = localPos.xyz;',
+          'vec3 extLocalNormal = localNorm;',
+          'vec3 extWorldPos = worldPos.xyz;',
+          'mat4 extModel = instModel;',
           g.vertexTransform,
           'localPos.xyz = extLocalPos;',
           'localNorm = extLocalNormal;',
@@ -64,6 +92,7 @@ export function patchGlslShadowVertexShader(
           'vec3 extLocalPos = localPos.xyz;',
           'vec3 extLocalNormal = vec3(0.0, 1.0, 0.0);',
           'vec3 extWorldPos = worldPos.xyz;',
+          'mat4 extModel = u_model;',
           g.vertexTransform,
           'localPos.xyz = extLocalPos;',
           'worldPos.xyz = extWorldPos;',
@@ -155,32 +184,38 @@ function collectExtSpecs(plan: BackendPrewarmPlan): ExtPrewarmSpec[] {
     const mat = entry.material;
     const ext = mat.shaderExtension;
     if (!ext || !hasGlslExtensionChunks(ext)) continue;
+    const instanced = Boolean(entry.instanced);
     if (mat.shadingModel === 'unlit') {
-      const key = `unlit:${ext.id}`;
+      const key = `${instanced ? 'instanced-unlit' : 'unlit'}:${ext.id}`;
       if (!seen.has(key)) {
         seen.add(key);
         specs.push({
           key,
-          id: `ure.unlit.ext:${ext.id}`,
-          vert: patchGlslVertexShader(SHARED_VERTEX_SHADER, ext),
+          id: `ure.${instanced ? 'instanced-unlit' : 'unlit'}.ext:${ext.id}`,
+          vert: instanced
+            ? patchGlslInstancedVertexShader(INSTANCED_MESH_VERTEX_SHADER, ext)
+            : patchGlslVertexShader(SHARED_VERTEX_SHADER, ext),
           frag: patchGlslUnlitFragmentShader(UNLIT_FRAGMENT_SHADER, ext),
           bindLightsUbo: false,
         });
       }
     } else if (mat.shadingModel === 'pbr' && !mat.isTerrainSplat && !mat.isFeather) {
-      const key = `pbr:${ext.id}`;
+      const key = `${instanced ? 'instanced-pbr' : 'pbr'}:${ext.id}`;
       if (!seen.has(key)) {
         seen.add(key);
         specs.push({
           key,
-          id: `ure.pbr.ext:${ext.id}`,
-          vert: patchGlslVertexShader(SHARED_VERTEX_SHADER, ext),
+          id: `ure.${instanced ? 'instanced-pbr' : 'pbr'}.ext:${ext.id}`,
+          vert: instanced
+            ? patchGlslInstancedVertexShader(INSTANCED_MESH_VERTEX_SHADER, ext)
+            : patchGlslVertexShader(SHARED_VERTEX_SHADER, ext),
           frag: patchGlslFragmentShader(PBR_FRAGMENT_SHADER, ext),
           bindLightsUbo: true,
         });
       }
     }
     if (
+      !entry.instanced &&
       plan.includeShadows &&
       entry.castShadow &&
       ext.affectsShadow !== false &&
@@ -229,6 +264,25 @@ export class GlShaderExtensionCache {
         ? patchGlslFragmentShader(baseFrag, ext)
         : patchGlslUnlitFragmentShader(baseFrag, ext);
     const prog = compileGlProgram(gl, `ure.${kind}.ext:${ext.id}`, vert, frag);
+    if (kind === 'pbr') bindLightsUboBlock(gl, prog.program);
+    this.programs.set(key, prog);
+    return prog;
+  }
+
+  public getInstancedMeshProgram(
+    gl: WebGL2RenderingContext,
+    kind: 'pbr' | 'unlit',
+    ext: MaterialShaderExtension,
+  ): CompiledGlProgram {
+    const key = `instanced-${kind}:${ext.id}`;
+    const cached = this.finalizePending(gl, key) ?? this.programs.get(key);
+    if (cached) return cached;
+    const vert = patchGlslInstancedVertexShader(INSTANCED_MESH_VERTEX_SHADER, ext);
+    const frag =
+      kind === 'pbr'
+        ? patchGlslFragmentShader(PBR_FRAGMENT_SHADER, ext)
+        : patchGlslUnlitFragmentShader(UNLIT_FRAGMENT_SHADER, ext);
+    const prog = compileGlProgram(gl, `ure.instanced-${kind}.ext:${ext.id}`, vert, frag);
     if (kind === 'pbr') bindLightsUboBlock(gl, prog.program);
     this.programs.set(key, prog);
     return prog;

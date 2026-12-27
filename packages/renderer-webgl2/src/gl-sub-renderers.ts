@@ -16,6 +16,7 @@ import type { GlBuiltInResources } from './gl-programs';
 import type { GlStateAndResources } from './gl-state';
 import type { ViewportMetrics } from '@ure/core';
 import type {
+  DrawInstancedMeshCommand,
   DrawPrimitiveCommand,
   DrawShadowCasterCommand,
   FramebufferHandle,
@@ -98,6 +99,25 @@ export class GlSubRenderers {
       hasFloatColorBuffer,
       this.probeAtlas,
       this.lightsUbo,
+      this.extCache,
+    );
+  }
+
+  public drawInstancedMesh(
+    gl: WebGL2RenderingContext,
+    store: GlStateAndResources,
+    builtIn: GlBuiltInResources,
+    command: DrawInstancedMeshCommand,
+    scratch: UniformUploadScratch,
+  ): void {
+    this.instancedMeshes.drawMain(
+      gl,
+      store,
+      builtIn,
+      command,
+      scratch,
+      this.lightsUbo,
+      this.probeAtlas,
       this.extCache,
     );
   }

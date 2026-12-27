@@ -28,13 +28,16 @@ vec3 evaluateWaterDynamicLights(
   vec3 N,
   vec3 V,
   float specRough,
+  float f0,
   vec3 shallowRgb,
   float fresnel,
   float time,
-  float scatterScale
+  float scatterScale,
+  out vec3 outSpecular
 ) {
   int lightCount = int(u_lightMeta.x + 0.5);
   vec3 acc = vec3(0.0);
+  vec3 specAcc = vec3(0.0);
   for (int i = 0; i < MAX_FORWARD_LIGHTS; i++) {
     if (i >= lightCount) break;
     vec4 pr = u_lightPosRange[i];
@@ -55,15 +58,24 @@ vec3 evaluateWaterDynamicLights(
     float atten = fade * fade * cone / (1.0 + d2);
     vec4 ci = u_lightColorIntensity[i];
     vec3 rad = ci.rgb * (ci.a * atten);
-    float glint = evaluateWaterSpecularGGX(N, V, L, clamp(specRough * 1.6, 0.05, 0.22));
-    float broad = evaluateWaterSpecularGGX(N, V, L, clamp(specRough * 3.8, 0.14, 0.42)) * 0.28;
-    float nearWater = exp(-max(abs(pr.y - worldPos.y) - 0.45, 0.0) * 1.05);
-    float shimmer = 0.72 + 0.56 * sin(worldPos.x * 2.4 + time * 2.8 + cos(worldPos.z * 2.3 - time * 2.2) * 1.4) * 0.5 + 0.28;
-    vec3 tintMix = mix(vec3(1.0), shallowRgb * 2.6 + vec3(0.32), 0.32);
-    vec3 volHalo = tintMix * (0.58 * nearWater * shimmer * scatterScale * (1.0 - fresnel * 0.65));
-    vec3 surfScatter = shallowRgb * (0.32 * (1.0 - fresnel) * max(L.y, 0.12));
-    acc += rad * ((glint + broad) * (0.38 + 0.62 * fresnel) + surfScatter + volHalo);
+    // Physical dielectric specular: GGX weighted by Schlick Fresnel F(V·H), no ad-hoc reflectance lift.
+    // Raise the minimum lobe roughness so lamp reflections stay broad & liquid instead of foil-fine.
+    float glint = evaluateWaterSpecularFresnelGGX(N, V, L, clamp(specRough * 1.8, 0.16, 0.28), f0) * 0.85;
+    float broad = evaluateWaterSpecularFresnelGGX(N, V, L, clamp(specRough * 3.8, 0.16, 0.42), f0) * 0.24;
+    vec3 spec = rad * (glint + broad);
+    specAcc += spec;
+    // Underwater scatter / halo: weight by horizontal footprint and soft vertical falloff so
+    // near-water lights (e.g. runes) scatter strongly while elevated torches stay crisp & clear.
+    float horizDist = length(pr.xz - worldPos.xz);
+    float nearWater = exp(-max(horizDist - 0.6, 0.0) * 0.16);
+    float vertFalloff = exp(-max(abs(pr.y - worldPos.y) - 0.85, 0.0) * 0.45);
+    float shimmer = 1.0 + 0.22 * sin(worldPos.x * 2.1 + time * 2.4 + cos(worldPos.z * 2.0 - time * 2.0) * 1.2);
+    vec3 tintMix = mix(vec3(1.0), shallowRgb * 2.2 + vec3(0.12), 0.52);
+    vec3 volHalo = rad * tintMix * (0.28 * nearWater * vertFalloff * shimmer * scatterScale * (1.0 - fresnel * 0.8));
+    vec3 surfScatter = rad * mix(shallowRgb, vec3(1.0), 0.18) * (0.065 * vertFalloff * (1.0 - fresnel) * max(L.y, 0.12));
+    acc += spec + volHalo + surfScatter;
   }
+  outSpecular = specAcc;
   return acc;
 }
 `;

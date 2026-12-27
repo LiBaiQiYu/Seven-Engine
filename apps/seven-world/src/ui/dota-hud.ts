@@ -11,15 +11,19 @@ export interface DotaHudCallbacks {
   onSellItem(slotIndex: number): void;
   onToggleShop(): void;
   onToggleMute(): boolean;
+  onSetBusVolume?: (bus: 'master' | 'music' | 'combat' | 'sfx' | 'ambient', volume: number) => void;
+  onSetSpatialMode?: (mode: 'stereo' | 'hrtf') => void;
   onCycleDayNight?: () => void;
   onUseGate?: () => void;
   onHoverAbility?: (ability: AbilitySlotSnapshot | null) => void;
+  onCycleCastMode?: () => string;
 }
 
 interface AbilitySlotEls {
   btn: HTMLButtonElement;
   iconEl: HTMLElement;
   nameEl: HTMLElement;
+  castFill: HTMLElement;
   cdMask: HTMLElement;
   cdText: HTMLElement;
   lastIconSig: string;
@@ -79,6 +83,13 @@ export class DotaHud {
   private hoveredSlot: AbilitySlot | null = null;
   private readonly tooltipEl: HTMLElement;
   private readonly resetBtn: HTMLButtonElement;
+  private readonly channelBarEl: HTMLElement;
+  private readonly channelKeyEl: HTMLElement;
+  private readonly channelNameEl: HTMLElement;
+  private readonly channelPhaseEl: HTMLElement;
+  private readonly channelTimeEl: HTMLElement;
+  private readonly channelFillEl: HTMLElement;
+  private lastChannelSig = '';
 
   private readonly hpFillEl: HTMLElement;
   private readonly hpGhostEl: HTMLElement;
@@ -99,7 +110,9 @@ export class DotaHud {
   private readonly muteBtn: HTMLButtonElement;
 
   private readonly inspectCard: HTMLElement;
+  private readonly castModeBtn: HTMLButtonElement;
   private inspectedUnitId: number | null = null;
+  private inspectedStructureId: string | null = null;
   private lastInspectSig = '';
 
   private lastTopSig = '';
@@ -236,9 +249,36 @@ export class DotaHud {
       this.talentPopEl.style.display = this.talentPopOpen ? 'flex' : 'none';
     });
 
-    // Wing 2: Abilities row (top) + Full-width HP & MP bars (bottom)
+    // Wing 2: Guided cast bar (top) + Abilities row + Full-width HP & MP bars (bottom)
     const center = document.createElement('div');
     center.className = 'sw-dota-center';
+    this.channelBarEl = document.createElement('div');
+    this.channelBarEl.className = 'sw-channel-bar';
+    this.channelBarEl.style.display = 'none';
+    const channelHead = document.createElement('div');
+    channelHead.className = 'sw-channel-head';
+    this.channelKeyEl = document.createElement('span');
+    this.channelKeyEl.className = 'sw-channel-key';
+    this.channelNameEl = document.createElement('span');
+    this.channelNameEl.className = 'sw-channel-name';
+    this.channelPhaseEl = document.createElement('span');
+    this.channelPhaseEl.className = 'sw-channel-phase';
+    this.channelTimeEl = document.createElement('span');
+    this.channelTimeEl.className = 'sw-channel-time';
+    channelHead.append(
+      this.channelKeyEl,
+      this.channelNameEl,
+      this.channelPhaseEl,
+      this.channelTimeEl,
+    );
+    const channelTrack = document.createElement('div');
+    channelTrack.className = 'sw-channel-track';
+    this.channelFillEl = document.createElement('div');
+    this.channelFillEl.className = 'sw-channel-fill';
+    channelTrack.append(this.channelFillEl);
+    this.channelBarEl.append(channelHead, channelTrack);
+    center.append(this.channelBarEl);
+
     const abRow = document.createElement('div');
     abRow.className = 'sw-dota-abilities';
     for (const slot of SLOT_ORDER) {
@@ -267,22 +307,34 @@ export class DotaHud {
       const nameEl = document.createElement('span');
       nameEl.className = 'sw-ability-name';
       nameEl.textContent = slot.toUpperCase();
+      const castFill = document.createElement('div');
+      castFill.className = 'sw-ability-cast-fill';
+      castFill.style.display = 'none';
       const cdMask = document.createElement('div');
       cdMask.className = 'sw-ability-cd-mask';
       cdMask.style.display = 'none';
       const cdText = document.createElement('span');
       cdText.className = 'sw-ability-cd-text';
       cdText.style.display = 'none';
-      btn.append(iconEl, keyEl, nameEl, cdMask, cdText);
+      btn.append(iconEl, keyEl, nameEl, castFill, cdMask, cdText);
       abRow.append(btn);
-      this.slotEls.set(slot, { btn, iconEl, nameEl, cdMask, cdText, lastIconSig: '' });
+      this.slotEls.set(slot, { btn, iconEl, nameEl, castFill, cdMask, cdText, lastIconSig: '' });
     }
     this.resetBtn = document.createElement('button');
     this.resetBtn.type = 'button';
     this.resetBtn.className = 'sw-ability-reset';
     this.resetBtn.textContent = '重置靶桩';
     this.resetBtn.addEventListener('click', () => this.callbacks.onResetDummies());
-    abRow.append(this.resetBtn);
+    this.castModeBtn = document.createElement('button');
+    this.castModeBtn.type = 'button';
+    this.castModeBtn.className = 'sw-cast-mode-btn';
+    this.castModeBtn.textContent = '指示器';
+    this.castModeBtn.title = '切换施法模式：指示器(按住瞄准松开释放) / 常规(点击确认) / 快捷(瞬发)';
+    this.castModeBtn.addEventListener('click', () => {
+      const label = this.callbacks.onCycleCastMode?.();
+      if (label) this.castModeBtn.textContent = label;
+    });
+    abRow.append(this.castModeBtn, this.resetBtn);
 
     const barsWrap = document.createElement('div');
     barsWrap.className = 'sw-dota-bars-wrap';
@@ -322,6 +374,7 @@ export class DotaHud {
 
     barsWrap.append(hpTrack, mpTrack);
     center.append(abRow, barsWrap);
+    this.channelBarEl.classList.add('sw-channel-bar--dock');
 
     // Wing 3: Always-visible recessed 2x2 item slots + circular status orb
     const rightWing = document.createElement('div');
@@ -346,10 +399,67 @@ export class DotaHud {
     this.muteBtn.type = 'button';
     this.muteBtn.className = 'sw-corner-util';
     this.muteBtn.textContent = '♪';
-    this.muteBtn.title = '音效开关';
+    this.muteBtn.title = '左键静音 / 右键打开混音设置';
+    const mixerPop = document.createElement('div');
+    mixerPop.style.cssText =
+      'position:fixed;right:12px;bottom:56px;width:210px;padding:10px 12px;z-index:880;' +
+      'background:rgba(13,18,26,0.94);border:1px solid rgba(190,165,105,0.42);border-radius:6px;' +
+      'color:#dce6ec;font:11px/1.4 system-ui,sans-serif;display:none;flex-direction:column;gap:7px;' +
+      'box-shadow:0 8px 22px rgba(0,0,0,0.5);pointer-events:auto;';
+    const busDefs: readonly {
+      id: 'master' | 'music' | 'combat' | 'sfx' | 'ambient';
+      label: string;
+      def: number;
+    }[] = [
+      { id: 'master', label: '主音量', def: 0.85 },
+      { id: 'music', label: '音乐', def: 0.42 },
+      { id: 'combat', label: '战斗', def: 0.96 },
+      { id: 'sfx', label: '音效', def: 0.82 },
+      { id: 'ambient', label: '环境', def: 0.56 },
+    ];
+    for (const b of busDefs) {
+      const row = document.createElement('label');
+      row.style.cssText = 'display:flex;align-items:center;gap:8px;justify-content:space-between;';
+      const lbl = document.createElement('span');
+      lbl.textContent = b.label;
+      lbl.style.minWidth = '38px';
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = '0';
+      slider.max = '100';
+      slider.value = String(Math.round(b.def * 100));
+      slider.style.cssText = 'flex:1;accent-color:#46d4b2;cursor:pointer;';
+      slider.addEventListener('input', () => {
+        this.callbacks.onSetBusVolume?.(b.id, Number(slider.value) / 100);
+      });
+      row.append(lbl, slider);
+      mixerPop.append(row);
+    }
+    const spRow = document.createElement('div');
+    spRow.style.cssText =
+      'display:flex;align-items:center;justify-content:space-between;padding-top:3px;border-top:1px solid rgba(255,255,255,0.08);';
+    const spLbl = document.createElement('span');
+    spLbl.textContent = '空间化';
+    const spBtn = document.createElement('button');
+    spBtn.type = 'button';
+    spBtn.textContent = 'HRTF';
+    spBtn.style.cssText =
+      'background:#1e2b38;color:#72ecd0;border:1px solid rgba(114,236,208,0.4);border-radius:4px;padding:2px 8px;cursor:pointer;font-size:11px;';
+    let spatialMode: 'hrtf' | 'stereo' = 'hrtf';
+    spBtn.addEventListener('click', () => {
+      spatialMode = spatialMode === 'hrtf' ? 'stereo' : 'hrtf';
+      spBtn.textContent = spatialMode === 'hrtf' ? 'HRTF' : 'Stereo';
+      this.callbacks.onSetSpatialMode?.(spatialMode);
+    });
+    spRow.append(spLbl, spBtn);
+    mixerPop.append(spRow);
     this.muteBtn.addEventListener('click', () => {
       const muted = this.callbacks.onToggleMute();
       this.muteBtn.classList.toggle('sw-dota-mute--off', muted);
+    });
+    this.muteBtn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      mixerPop.style.display = mixerPop.style.display === 'none' ? 'flex' : 'none';
     });
     this.gateBtn = document.createElement('button');
     this.gateBtn.type = 'button';
@@ -383,7 +493,15 @@ export class DotaHud {
     this.tooltipEl.className = 'sw-dota-tooltip';
     this.tooltipEl.style.display = 'none';
 
-    root.append(topWrap, dock, cornerShop, this.talentPopEl, this.inspectCard, this.tooltipEl);
+    root.append(
+      topWrap,
+      dock,
+      cornerShop,
+      mixerPop,
+      this.talentPopEl,
+      this.inspectCard,
+      this.tooltipEl,
+    );
   }
 
   public triggerSlotPulse(slot: AbilitySlot): void {
@@ -396,10 +514,30 @@ export class DotaHud {
 
   public setInspectedUnit(unitId: number | null): void {
     this.inspectedUnitId = unitId;
-    if (unitId === null) {
+    if (unitId !== null) this.inspectedStructureId = null;
+    if (unitId === null && this.inspectedStructureId === null) {
       this.inspectCard.style.display = 'none';
       this.lastInspectSig = '';
     }
+  }
+
+  public setInspectedStructure(structureId: string | null): void {
+    this.inspectedStructureId = structureId;
+    if (structureId !== null) this.inspectedUnitId = null;
+    if (structureId === null && this.inspectedUnitId === null) {
+      this.inspectCard.style.display = 'none';
+      this.lastInspectSig = '';
+    }
+  }
+
+  public setArmedAbility(slot: AbilitySlot | null): void {
+    for (const [k, els] of this.slotEls) {
+      els.btn.classList.toggle('sw-ability-slot--armed', k === slot);
+    }
+  }
+
+  public setCastModeLabel(label: string): void {
+    this.castModeBtn.textContent = label;
   }
 
   public update(
@@ -534,6 +672,14 @@ export class DotaHud {
       }
       this.slotSnaps.set(ab.slot, ab);
       els.btn.classList.toggle('sw-ability-slot--casting', ab.casting);
+      els.btn.classList.toggle('sw-ability-slot--channeling', ab.castingPhase === 'channel');
+      els.btn.classList.toggle('sw-ability-slot--windup', ab.castingPhase === 'windup');
+      if (ab.castingPhase !== 'none') {
+        els.castFill.style.display = 'block';
+        els.castFill.style.width = `${Math.max(0, Math.min(100, ab.castProgress * 100)).toFixed(1)}%`;
+      } else {
+        els.castFill.style.display = 'none';
+      }
       if (ab.cooldownRemaining > 0.05) {
         const ratio = Math.min(1, ab.cooldownRemaining / Math.max(0.1, ab.cooldownTotal));
         readyFracSum += 1 - ratio;
@@ -549,6 +695,35 @@ export class DotaHud {
         els.cdText.style.display = 'none';
         els.btn.classList.remove('sw-ability-slot--cd');
       }
+    }
+
+    // 4.5 Guided cast bar above the player ability row (channels and long windups only).
+    const showPlayerCast =
+      !!player &&
+      player.castRemainingSec > 0.001 &&
+      (player.castPhase === 'channel' ||
+        (player.castPhase === 'windup' && player.castDurationSec >= 0.45));
+    if (player && showPlayerCast) {
+      this.channelBarEl.style.display = 'flex';
+      this.channelBarEl.classList.toggle('sw-channel-bar--channel', player.castPhase === 'channel');
+      const pctHalf = Math.round(Math.max(0, Math.min(1, player.castProgress)) * 200) / 2;
+      const remain = Math.max(0, player.castRemainingSec);
+      const sig = `${player.castPhase}|${player.castAbilityId ?? ''}|${pctHalf}|${remain.toFixed(1)}`;
+      if (sig !== this.lastChannelSig) {
+        this.lastChannelSig = sig;
+        this.channelKeyEl.textContent = player.castSlot?.toUpperCase() ?? '';
+        this.channelNameEl.textContent = player.castLabel ?? '施法';
+        this.channelPhaseEl.textContent = player.castPhase === 'channel' ? '引导中' : '施法中';
+        this.channelTimeEl.textContent = `${remain.toFixed(1)}s / ${player.castDurationSec.toFixed(1)}s`;
+        this.channelFillEl.style.width = `${pctHalf}%`;
+        this.channelBarEl.title =
+          player.castPhase === 'channel'
+            ? `${player.castLabel ?? '技能'} 引导中 · 受硬控或沉默会中断`
+            : `${player.castLabel ?? '技能'} 施法中`;
+      }
+    } else if (this.lastChannelSig !== '' || this.channelBarEl.style.display !== 'none') {
+      this.channelBarEl.style.display = 'none';
+      this.lastChannelSig = '';
     }
 
     // 5. Full-width HP & MP bars directly beneath ability row (exact Dota 2 layout)
@@ -707,6 +882,67 @@ export class DotaHud {
   }
 
   private updateInspectCard(snapshot: SimWorldSnapshot): void {
+    if (this.inspectedStructureId !== null) {
+      const st = snapshot.structures.find((s) => s.def.id === this.inspectedStructureId);
+      if (!st || !st.alive) {
+        this.inspectCard.style.display = 'none';
+        this.lastInspectSig = '';
+        this.inspectedStructureId = null;
+        return;
+      }
+      const sig = `st:${st.def.id}:${Math.round(st.hp)}:${st.vulnerable ? 1 : 0}:${st.backdoorActive ? 1 : 0}`;
+      if (sig === this.lastInspectSig) return;
+      this.lastInspectSig = sig;
+      this.inspectCard.style.display = 'flex';
+      this.inspectCard.replaceChildren();
+
+      const head = document.createElement('div');
+      head.className = 'sw-dota-inspect-head';
+      const name = document.createElement('span');
+      name.className = 'sw-title';
+      name.textContent = st.def.label;
+      const badge = document.createElement('span');
+      badge.className = st.vulnerable
+        ? st.def.team === 'red'
+          ? 'sw-badge sw-badge--red'
+          : 'sw-badge'
+        : 'sw-badge sw-badge--amber';
+      badge.textContent = st.vulnerable
+        ? st.def.team === 'red'
+          ? '可攻击'
+          : '友方建筑'
+        : '无敌锁';
+      head.append(name, badge);
+
+      const hpLine = document.createElement('div');
+      hpLine.className = 'sw-mono';
+      hpLine.textContent = `HP ${Math.round(st.hp)} / ${Math.round(st.maxHp)}`;
+
+      const metaLine = document.createElement('div');
+      metaLine.className = 'sw-mono';
+      const isCrystal = st.def.kind === 'crystal' || st.def.kind === 'nexus';
+      const atkText = isCrystal
+        ? '水晶 · 无攻击能力'
+        : st.def.attackRange > 0
+          ? `射程 ${st.def.attackRange}m`
+          : '无攻击';
+      metaLine.textContent = `${atkText}${st.backdoorActive && st.vulnerable ? ' · 偷塔减伤65%' : ''}`;
+
+      this.inspectCard.append(head, hpLine, metaLine);
+      if (!st.vulnerable && st.def.prerequisiteIds.length > 0) {
+        const alivePrereqs = snapshot.structures.filter(
+          (p) => p.alive && st.def.prerequisiteIds.includes(p.def.id),
+        );
+        if (alivePrereqs.length > 0) {
+          const reqLine = document.createElement('div');
+          reqLine.className = 'sw-mono';
+          reqLine.textContent = `需先摧毁：${alivePrereqs.map((p) => p.def.label).join('、')}`;
+          this.inspectCard.append(reqLine);
+        }
+      }
+      return;
+    }
+
     if (this.inspectedUnitId === null) return;
     const u = snapshot.units.find((x) => x.id === this.inspectedUnitId);
     if (!u || !u.alive || !u.visibleToActiveTeam || u.isPlayer) {

@@ -8,6 +8,7 @@ import { uploadFoliageWindUniforms } from './foliage-wind-chunk';
 import { type GlLightsUbo, bindLocalShadowSampler } from './gl-lights-ubo';
 import type { GlLightProbeAtlas } from './gl-probe-atlas';
 import type { GlBuiltInResources } from './gl-programs';
+import { type GlShaderExtensionCache, hasGlslExtensionChunks } from './gl-shader-ext';
 import type { GlStateAndResources } from './gl-state';
 import { bindVoxelTexture3D } from './gl-texture3d';
 import { type UniformUploadScratch, uploadDrawUniforms, uploadEnvIblUniforms } from './gl-uniforms';
@@ -51,6 +52,7 @@ export class GlInstancedMeshRenderer {
     scratch: UniformUploadScratch,
     lightsUbo: GlLightsUbo,
     probeAtlas?: GlLightProbeAtlas,
+    extCache?: GlShaderExtensionCache,
   ): void {
     const { batch } = command;
     if (batch.instanceCount <= 0) return;
@@ -61,9 +63,17 @@ export class GlInstancedMeshRenderer {
     const instBuf = this.ensureBatchBuffer(gl, batch);
     if (!instBuf) return;
 
-    lightsUbo.ensureUploaded(gl, command.environment, command.camera.worldPosition);
+    const ext = batch.material.shaderExtension;
+    const useExt = Boolean(extCache && ext && hasGlslExtensionChunks(ext));
+    const isUnlit = batch.material.shadingModel === 'unlit';
+    const useUnlitProg = useExt && isUnlit;
+    if (!useUnlitProg)
+      lightsUbo.ensureUploaded(gl, command.environment, command.camera.worldPosition);
 
-    const prog = builtIn.instancedPbrProgram;
+    const prog =
+      useExt && extCache && ext
+        ? extCache.getInstancedMeshProgram(gl, isUnlit ? 'unlit' : 'pbr', ext)
+        : builtIn.instancedPbrProgram;
     if (store.activeProgramId !== prog.id) {
       gl.useProgram(prog.program);
       store.activeProgramId = prog.id;
@@ -92,26 +102,31 @@ export class GlInstancedMeshRenderer {
       builtIn.fallbackWhiteTex,
       scratch,
     );
-    bindLocalShadowSampler(gl, prog, null, builtIn.fallbackWhiteTex);
-    const voxHandle = command.environment.iblShadows?.voxelTexture ?? null;
-    const voxRec = voxHandle ? (store.textures3d.get(voxHandle.id) ?? null) : null;
-    bindVoxelTexture3D(gl, prog, voxRec, builtIn.fallbackTexture3D);
-    uploadFoliageWindUniforms(gl, prog, command.environment, batch.material);
-    if (probeAtlas) {
-      probeAtlas.uploadUniforms(gl, prog, command.environment.gi, builtIn.fallbackWhiteTex);
+    if (useExt && extCache && ext) {
+      extCache.uploadUniforms(gl, prog, ext);
     }
-    uploadSurfaceFxUniforms(gl, prog, syntheticCmd);
-    uploadParallaxUniforms(gl, prog, syntheticCmd, store.textures, builtIn.fallbackWhiteTex);
-    uploadStylizedUniforms(gl, prog, syntheticCmd);
-    uploadEnvIblUniforms(
-      gl,
-      prog,
-      command.environment,
-      store.textures,
-      store.cubemaps,
-      builtIn.fallbackWhiteTex,
-      builtIn.fallbackCubemap,
-    );
+    uploadFoliageWindUniforms(gl, prog, command.environment, batch.material);
+    if (!useUnlitProg) {
+      bindLocalShadowSampler(gl, prog, null, builtIn.fallbackWhiteTex);
+      const voxHandle = command.environment.iblShadows?.voxelTexture ?? null;
+      const voxRec = voxHandle ? (store.textures3d.get(voxHandle.id) ?? null) : null;
+      bindVoxelTexture3D(gl, prog, voxRec, builtIn.fallbackTexture3D);
+      if (probeAtlas) {
+        probeAtlas.uploadUniforms(gl, prog, command.environment.gi, builtIn.fallbackWhiteTex);
+      }
+      uploadSurfaceFxUniforms(gl, prog, syntheticCmd);
+      uploadParallaxUniforms(gl, prog, syntheticCmd, store.textures, builtIn.fallbackWhiteTex);
+      uploadStylizedUniforms(gl, prog, syntheticCmd);
+      uploadEnvIblUniforms(
+        gl,
+        prog,
+        command.environment,
+        store.textures,
+        store.cubemaps,
+        builtIn.fallbackWhiteTex,
+        builtIn.fallbackCubemap,
+      );
+    }
 
     const emBuf = this.ensureEmissiveBuffer(gl, batch);
     const vatTex =
@@ -120,7 +135,9 @@ export class GlInstancedMeshRenderer {
         : null;
     const animBuf = vatTex ? this.ensureAnimBuffer(gl, batch) : null;
     const vatActive = Boolean(animBuf && vatTex);
-    gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasInstEmissive'), emBuf ? 1 : 0);
+    if (!useUnlitProg) {
+      gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasInstEmissive'), emBuf ? 1 : 0);
+    }
     gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasVatSkin'), vatActive ? 1 : 0);
     if (vatActive && vatTex) {
       gl.activeTexture(gl.TEXTURE0 + VAT_TEX_UNIT);

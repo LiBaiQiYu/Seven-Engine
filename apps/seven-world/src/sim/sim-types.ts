@@ -39,7 +39,26 @@ export interface InventorySlotSnapshot {
   readonly cooldownTotal: number;
 }
 
-export type AbilityIndicatorKind = 'none' | 'line' | 'circle' | 'dash';
+export type AbilityIndicatorKind =
+  'none' | 'direction' | 'line' | 'circle' | 'cone' | 'unit-target' | 'dash';
+
+export type AbilityTargetFilter = 'none' | 'ground' | 'enemy-unit' | 'ally-hero' | 'any-unit';
+
+export type CombatActionState =
+  | 'idle'
+  | 'moving'
+  | 'acquiring'
+  | 'approaching'
+  | 'attack-windup'
+  | 'attack-backswing'
+  | 'casting'
+  | 'dashing'
+  | 'knockback'
+  | 'traveling'
+  | 'dead';
+
+export type ProjectileVisualKind =
+  'skillshot' | 'unit-auto' | 'tower-shot' | 'structure-bolt' | 'siege-shell';
 
 export interface AbilitySlotSnapshot {
   readonly slot: AbilitySlot;
@@ -49,8 +68,22 @@ export interface AbilitySlotSnapshot {
   readonly cooldownTotal: number;
   readonly range: number;
   readonly casting: boolean;
+  /** Active cast phase for this slot: windup (cast-point) or channel (guided). */
+  readonly castingPhase: 'none' | 'windup' | 'channel';
+  readonly castRemainingSec: number;
+  readonly castDurationSec: number;
+  readonly castProgress: number;
   readonly indicatorKind: AbilityIndicatorKind;
   readonly indicatorRadius: number;
+  readonly indicatorWidth: number;
+  readonly indicatorHalfAngleRad: number;
+  readonly secondaryRadius: number;
+  readonly selfCentered: boolean;
+  readonly targetFilter: AbilityTargetFilter;
+  readonly blocksOnWall: boolean;
+  readonly canCrossCliff: boolean;
+  readonly castType: 'instant' | 'cast-point' | 'channel';
+  readonly windupSec: number;
   readonly mechanicTags: readonly string[];
   readonly summary: string;
 }
@@ -64,6 +97,17 @@ export interface SimUnitSnapshot {
   readonly isHero: boolean;
   readonly isAi: boolean;
   readonly isDummy: boolean;
+  readonly isSummon: boolean;
+  readonly channeling: boolean;
+  readonly channelProgress: number;
+  /** Unified active cast/channel indicator payload (none while idle). */
+  readonly castPhase: 'none' | 'windup' | 'channel';
+  readonly castAbilityId: string | null;
+  readonly castLabel: string | null;
+  readonly castSlot: AbilitySlot | null;
+  readonly castRemainingSec: number;
+  readonly castDurationSec: number;
+  readonly castProgress: number;
   readonly heroId: string | null;
   readonly role: HeroRole | null;
   readonly tintHex: number;
@@ -84,6 +128,9 @@ export interface SimUnitSnapshot {
   readonly shield: number;
   readonly moveSpeed: number;
   readonly attackPhase: 'idle' | 'windup' | 'backswing';
+  readonly behaviorState: CombatActionState;
+  readonly attackWindupSec: number;
+  readonly attackBackswingSec: number;
   readonly debuffFlags: readonly StatusFlag[];
   readonly stunned: boolean;
   readonly inStasis: boolean;
@@ -107,6 +154,8 @@ export interface SimProjectileSnapshot {
   readonly heightLayer: 'ground' | 'air';
   readonly damageType: DamageType;
   readonly isAutoAttack: boolean;
+  readonly targetStructureId: string | null;
+  readonly kind: ProjectileVisualKind;
 }
 
 export interface SimDelayedAoeSnapshot {
@@ -134,6 +183,35 @@ export interface SimZoneSnapshot {
   readonly remainingSec: number;
   readonly durationSec: number;
   readonly isHealZone: boolean;
+  readonly visualStyle: 'default' | 'heal' | 'void';
+}
+
+export interface SimVortexSnapshot {
+  readonly id: number;
+  readonly sourceId: number;
+  readonly team: TeamId;
+  readonly abilityId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly outerPullRadius: number;
+  readonly controlRadius: number;
+  readonly durationSec: number;
+  readonly remainingSec: number;
+  readonly elapsedSec: number;
+  readonly channeled: boolean;
+  readonly visionRadius: number;
+}
+
+export interface SimVisionZoneSnapshot {
+  readonly id: number;
+  readonly team: TeamId;
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+  readonly remainingSec: number;
+  readonly durationSec: number;
+  readonly flying: boolean;
 }
 
 export interface HeroDraftSnapshot {
@@ -174,6 +252,10 @@ export interface SimWorldSnapshot extends M0WorldSnapshot {
   readonly projectiles: readonly SimProjectileSnapshot[];
   readonly delayedAoes: readonly SimDelayedAoeSnapshot[];
   readonly zones: readonly SimZoneSnapshot[];
+  readonly vortices: readonly SimVortexSnapshot[];
+  readonly visionZones: readonly SimVisionZoneSnapshot[];
+  readonly heroVisionRadius: number;
+  readonly isNightVision: boolean;
   readonly abilities: readonly AbilitySlotSnapshot[];
   readonly heroDraft: HeroDraftSnapshot;
   readonly augmentDraft: AugmentDraftSnapshot | null;
@@ -184,8 +266,15 @@ export interface SimWorldSnapshot extends M0WorldSnapshot {
     readonly slot: AbilitySlot;
     readonly indicatorKind: AbilityIndicatorKind;
     readonly radius: number;
+    readonly width: number;
+    readonly halfAngleRad: number;
+    readonly secondaryRadius: number;
     readonly targetX: number;
     readonly targetZ: number;
+    readonly endX: number;
+    readonly endZ: number;
+    readonly hitWall: boolean;
+    readonly targetUnitId: number | null;
   } | null;
   readonly allHeroAugments: Readonly<Record<number, readonly string[]>>;
   readonly combatEvents: readonly CombatEvent[];
@@ -220,6 +309,16 @@ export interface ActiveCastState {
   readonly targetId: number | null;
 }
 
+export interface ActiveChannelState {
+  readonly abilityId: string;
+  readonly slot: AbilitySlot;
+  remainingSec: number;
+  readonly durationSec: number;
+  readonly targetX: number;
+  readonly targetZ: number;
+  readonly vortexId: number | null;
+}
+
 export interface SimUnit extends CombatUnitState {
   readonly id: number;
   archetype: UnitArchetypeDef;
@@ -230,6 +329,15 @@ export interface SimUnit extends CombatUnitState {
   heroId: string | null;
   readonly isDummy: boolean;
   readonly isMinion: boolean;
+  readonly isSummon: boolean;
+  readonly ownerUnitId: number | null;
+  summonRemainingSec: number;
+  summonDurationSec: number;
+  summonAttackCount: number;
+  summonSplitAfter: number;
+  summonSplitGen: number;
+  summonMaxSplitGen: number;
+  summonMaxPerCaster: number;
   readonly anchorX: number;
   readonly anchorZ: number;
   readonly autoShieldAmount: number;
@@ -239,6 +347,8 @@ export interface SimUnit extends CombatUnitState {
   prevZ: number;
   yaw: number;
   prevYaw: number;
+  vx: number;
+  vz: number;
   radius: number;
   stats: StatBlock;
   readonly modifiers: ModifierContainer;
@@ -249,14 +359,26 @@ export interface SimUnit extends CombatUnitState {
   waypointIndex: number;
   targetX: number | null;
   targetZ: number | null;
+  pathGoalX: number;
+  pathGoalZ: number;
+  pathNavVersion: number;
+  pendingRepath: boolean;
+  stuckTimer: number;
+  lastProgressX: number;
+  lastProgressZ: number;
+  attackSlotX: number;
+  attackSlotZ: number;
+  hasAttackSlot: boolean;
   attackTargetId: number | null;
   attackStructureId: string | null;
   attackMoveTarget: { x: number; z: number } | null;
+  behaviorState: CombatActionState;
   attackPhase: 'idle' | 'windup' | 'backswing';
   attackTimer: number;
   attackCooldown: number;
   attackFired: boolean;
   castState: ActiveCastState | null;
+  channelState: ActiveChannelState | null;
   dashState: ActiveDashState | null;
   knockbackState: ActiveKnockbackState | null;
   travelPhase: HeroTravelPhase;
@@ -264,20 +386,31 @@ export interface SimUnit extends CombatUnitState {
 }
 
 export interface SimProjectile {
-  readonly id: number;
-  readonly sourceId: number;
-  readonly team: TeamId;
-  readonly abilityId: string;
-  readonly isAutoAttack: boolean;
-  readonly speed: number;
-  readonly maxRange: number;
-  readonly radius: number;
-  readonly heightLayer: 'ground' | 'air';
-  readonly damage: number;
-  readonly damageType: DamageType;
-  readonly onHitModifier?: ModifierDef | undefined;
-  readonly bonusVsShieldMultiplier?: number | undefined;
-  readonly targetUnitId: number | null;
+  active: boolean;
+  id: number;
+  sourceId: number;
+  team: TeamId;
+  abilityId: string;
+  isAutoAttack: boolean;
+  projectileKind: ProjectileVisualKind;
+  speed: number;
+  maxRange: number;
+  radius: number;
+  heightLayer: 'ground' | 'air';
+  damage: number;
+  damageType: DamageType;
+  onHitModifier?: ModifierDef | undefined;
+  bonusVsShieldMultiplier?: number | undefined;
+  targetUnitId: number | null;
+  targetStructureId: string | null;
+  startX: number;
+  startY: number;
+  startZ: number;
+  endX: number;
+  endY: number;
+  endZ: number;
+  totalDist: number;
+  arcHeight: number;
   x: number;
   y: number;
   z: number;
@@ -321,4 +454,55 @@ export interface SimZone {
   readonly damageType: DamageType;
   readonly onTickModifier?: ModifierDef | undefined;
   readonly healPerTick: number;
+  readonly maxHpPctPerTick: number;
+  readonly maxHpNonHeroCap: number;
+  readonly visualStyle: 'default' | 'heal' | 'void';
+}
+
+export interface SimVortex {
+  readonly id: number;
+  readonly sourceId: number;
+  readonly team: TeamId;
+  readonly abilityId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly outerPullRadius: number;
+  readonly controlRadius: number;
+  readonly durationSec: number;
+  remainingSec: number;
+  readonly tickIntervalSec: number;
+  tickTimer: number;
+  readonly damagePerTick: number;
+  readonly damageType: DamageType;
+  readonly channeled: boolean;
+  readonly visionRadius: number;
+  readonly capturedUnitIds: Set<number>;
+}
+
+export interface SimPeriodicPulse {
+  readonly id: number;
+  readonly sourceId: number;
+  readonly targetId: number;
+  readonly team: TeamId;
+  readonly abilityId: string;
+  readonly debuffId: string;
+  remainingPulses: number;
+  pulseIndex: number;
+  readonly intervalSec: number;
+  timerSec: number;
+  readonly damagePerPulse: number;
+  readonly damageType: DamageType;
+  readonly pulseModifier?: ModifierDef | undefined;
+}
+
+export interface SimVisionZone {
+  readonly id: number;
+  readonly team: TeamId;
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+  remainingSec: number;
+  readonly durationSec: number;
+  readonly flying: boolean;
 }

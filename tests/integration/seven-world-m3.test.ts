@@ -12,9 +12,9 @@ import { compileMap } from '../../apps/seven-world/src/sim/map-compiler';
 import { SIM_HZ, SimWorld } from '../../apps/seven-world/src/sim/sim-world';
 import { ModifierContainer } from '../../apps/seven-world/src/sim/stats-and-modifiers';
 
-describe('Seven World M3 — 6 heroes, 24 augments, 3v3/5v5 tactical AI & batch runner', () => {
-  it('defines 6 differentiated prototype heroes across all 6 roles and executes every Q/W/E/R/D kit', () => {
-    expect(HERO_ROSTER.length).toBe(6);
+describe('Seven World M3 — 7 heroes, 24 augments, 3v3/5v5 tactical AI & batch runner', () => {
+  it('defines 7 differentiated prototype heroes across all 6 roles and executes every Q/W/E/R/D kit', () => {
+    expect(HERO_ROSTER.length).toBe(7);
     const roles = new Set<HeroRole>(HERO_ROSTER.map((h) => h.role));
     expect(roles.size).toBe(6);
 

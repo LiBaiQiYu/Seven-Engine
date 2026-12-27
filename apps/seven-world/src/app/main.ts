@@ -1,24 +1,18 @@
 import '../style.css';
-import type { AbilitySlot } from '../data/combat-defs';
+import { parseWaterDebugView } from '@ure/renderer-core';
 import { ARENA_V1_BLUEPRINT } from '../data/map-blueprint';
 import type { DebugOverlayMode } from '../render/debug-overlay';
 import { ArenaRenderer, type CameraViewPreset } from '../render/arena-renderer';
 import { compileMap } from '../sim/map-compiler';
-import { SIM_DT, SimWorld, type AbilitySlotSnapshot } from '../sim/sim-world';
+import { SIM_DT, SimWorld } from '../sim/sim-world';
 import { CombatHud } from '../ui/combat-hud';
 import { DotaHud } from '../ui/dota-hud';
 import { DraftHud } from '../ui/draft-hud';
 import { M0Hud } from '../ui/m0-hud';
 import { ShopHud } from '../ui/shop-hud';
-import { SoundFxEngine } from './sound-fx';
-
-const ABILITY_KEY_MAP: Readonly<Record<string, AbilitySlot>> = {
-  KeyQ: 'q',
-  KeyW: 'w',
-  KeyE: 'e',
-  KeyR: 'r',
-  KeyD: 'd',
-};
+import { AudioDebugPanel } from '../ui/audio-debug-panel';
+import { SevenWorldAudioDirector } from '../audio/audio-director';
+import { CAST_MODE_LABELS, MobaInputController } from './input-controller';
 
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('viewport-canvas') as HTMLCanvasElement | null;
@@ -42,6 +36,7 @@ async function bootstrap(): Promise<void> {
 
   const params = new URLSearchParams(window.location.search);
   const forceWebGL2 = params.get('backend') === 'webgl2';
+  const requestedHero = params.get('hero') ?? undefined;
 
   setProgress(15, '正在编译地图与导航网格...');
   await nextFrame();
@@ -50,75 +45,67 @@ async function bootstrap(): Promise<void> {
     matchLoop: true,
     aiHeroes: true,
     enableAugments: true,
+    ...(requestedHero ? { playerHeroId: requestedHero } : {}),
   });
   const renderer = await ArenaRenderer.create(canvas, compiledMap, forceWebGL2, setProgress);
+  renderer.setWaterDebugView(parseWaterDebugView(params.get('waterDebug')));
+  const dayNightParam = params.get('dayNight');
+  if (
+    dayNightParam === 'auto' ||
+    dayNightParam === 'day' ||
+    dayNightParam === 'dusk' ||
+    dayNightParam === 'night'
+  ) {
+    renderer.setDayNightMode(dayNightParam);
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'setDayNightMode',
+      payload: { mode: dayNightParam },
+    });
+  }
+  const cycleDayNight = (): void => {
+    const next = renderer.cycleDayNightMode();
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'setDayNightMode',
+      payload: { mode: next },
+    });
+  };
+  const audioDirector = new SevenWorldAudioDirector(compiledMap);
+  audioDirector.setAmbientAnchors({
+    braziers: renderer.getBrazierAnchors(),
+    waterfalls: renderer.getWaterfallAnchors(),
+    lava: renderer.getLavaAnchors(),
+    shrines: renderer.getShrineAnchors(),
+  });
+  const audioDebugPanel = new AudioDebugPanel(hudRoot);
+  if (params.get('audioDebug') === '1' || params.get('debug') === '1') {
+    audioDebugPanel.setVisible(params.get('audioDebug') === '1');
+  }
+  if (params.get('debug') === '1') {
+    (
+      window as Window & {
+        __sevenWorldDebug?: {
+          readonly renderer: ArenaRenderer;
+          readonly world: SimWorld;
+          readonly audio: SevenWorldAudioDirector;
+        };
+      }
+    ).__sevenWorldDebug = { renderer, world, audio: audioDirector };
+  }
 
-  let showTowerRanges = true;
+  // Tower ranges are hidden by default; hold Alt to reveal, T optionally pins them on.
+  let showTowerRanges = false;
+  let towerRangeHeld = false;
   let lockFollow = false;
   let zoomDelta = 0;
   let panDeltaX = 0;
   let panDeltaY = 0;
-  let middleDragging = false;
-  let rightDragging = false;
-  let lastPointerX = 0;
-  let lastPointerY = 0;
-  let cursorClientX = window.innerWidth * 0.5;
-  let cursorClientY = window.innerHeight * 0.5;
-  let lastMoveIssuedAt = 0;
-  let lastAlpha = 1;
-  let attackTargetMode = false;
-  let hoveredAbility: AbilitySlotSnapshot | null = null;
-  const pressedKeys = new Set<string>();
 
-  const setAttackMode = (active: boolean): void => {
-    attackTargetMode = active;
-    renderer.setAttackTargetMode(active);
-  };
-
-  const issueSmartAttackAt = (clientX: number, clientY: number): void => {
-    const snap = world.getSnapshot();
-    const picked = renderer.pickUnitAt(clientX, clientY, snap.units, 1, {
-      teamFilter: 'enemy',
-      activeTeam: snap.activeTeam,
-      alpha: lastAlpha,
-    });
-    if (picked) {
-      world.enqueueCommand({
-        tick: world.tick,
-        actorId: 0,
-        kind: 'attackUnit',
-        payload: { targetId: picked.id },
-      });
-      renderer.spawnOrderPing(picked.x, picked.z, 'attack');
-      return;
-    }
-    const pickedStructId = renderer.pickStructureAt(
-      clientX,
-      clientY,
-      snap.structures,
-      snap.activeTeam,
-    );
-    if (pickedStructId) {
-      const st = snap.structures.find((s) => s.def.id === pickedStructId);
-      world.enqueueCommand({
-        tick: world.tick,
-        actorId: 0,
-        kind: 'attackStructure',
-        payload: { structureId: pickedStructId },
-      });
-      if (st) renderer.spawnOrderPing(st.def.x, st.def.z, 'attack');
-      return;
-    }
-    const hit = renderer.pickGround(clientX, clientY);
-    if (hit) {
-      world.enqueueCommand({
-        tick: world.tick,
-        actorId: 0,
-        kind: 'attackMove',
-        payload: { x: hit.x, z: hit.z },
-      });
-      renderer.spawnOrderPing(hit.x, hit.z, 'attack');
-    }
+  const applyTowerRangeVisibility = (): void => {
+    renderer.setShowTowerRanges(showTowerRanges || towerRangeHeld);
   };
 
   const setOverlay = (mode: DebugOverlayMode): void => {
@@ -133,13 +120,19 @@ async function bootstrap(): Promise<void> {
 
   const setTowerRanges = (show: boolean): void => {
     showTowerRanges = show;
-    renderer.setShowTowerRanges(show);
+    applyTowerRangeVisibility();
     hud.syncControls(
       renderer.getOverlayMode(),
       renderer.getCameraPreset(),
       showTowerRanges,
       lockFollow,
     );
+  };
+
+  const setTowerRangeHeld = (held: boolean): void => {
+    if (towerRangeHeld === held) return;
+    towerRangeHeld = held;
+    applyTowerRangeVisibility();
   };
 
   const setFollow = (lock: boolean): void => {
@@ -150,103 +143,6 @@ async function bootstrap(): Promise<void> {
       showTowerRanges,
       lockFollow,
     );
-  };
-
-  const castAtCursor = (slot: AbilitySlot): void => {
-    dotaHud.triggerSlotPulse(slot);
-    const snap = world.getSnapshot();
-    const hit = renderer.pickGround(cursorClientX, cursorClientY);
-    const enemy = renderer.pickUnitAt(cursorClientX, cursorClientY, snap.units, 1, {
-      teamFilter: 'enemy',
-      activeTeam: snap.activeTeam,
-      alpha: lastAlpha,
-    });
-    world.enqueueCommand({
-      tick: world.tick,
-      actorId: 0,
-      kind: 'castAbility',
-      payload: {
-        slot,
-        ...(hit ? { targetX: hit.x, targetZ: hit.z } : {}),
-        ...(enemy ? { targetId: enemy.id } : {}),
-      },
-    });
-  };
-
-  const useActiveItemAtCursor = (activeIndex: number): void => {
-    const hit = renderer.pickGround(cursorClientX, cursorClientY);
-    world.enqueueCommand({
-      tick: world.tick,
-      actorId: 0,
-      kind: 'useItem',
-      payload: {
-        activeIndex,
-        ...(hit ? { targetX: hit.x, targetZ: hit.z } : {}),
-      },
-    });
-  };
-
-  const issueRightClickAt = (clientX: number, clientY: number, allowTargetUnit: boolean): void => {
-    if (attackTargetMode) setAttackMode(false);
-    const snap = world.getSnapshot();
-    if (allowTargetUnit) {
-      const picked = renderer.pickUnitAt(clientX, clientY, snap.units, 1, {
-        teamFilter: 'enemy',
-        activeTeam: snap.activeTeam,
-        alpha: lastAlpha,
-      });
-      if (picked) {
-        world.enqueueCommand({
-          tick: world.tick,
-          actorId: 0,
-          kind: 'attackUnit',
-          payload: { targetId: picked.id },
-        });
-        renderer.spawnOrderPing(picked.x, picked.z, 'attack');
-        return;
-      }
-      const pickedStructId = renderer.pickStructureAt(
-        clientX,
-        clientY,
-        snap.structures,
-        snap.activeTeam,
-      );
-      if (pickedStructId) {
-        const st = snap.structures.find((s) => s.def.id === pickedStructId);
-        world.enqueueCommand({
-          tick: world.tick,
-          actorId: 0,
-          kind: 'attackStructure',
-          payload: { structureId: pickedStructId },
-        });
-        if (st) renderer.spawnOrderPing(st.def.x, st.def.z, 'attack');
-        return;
-      }
-    }
-    const hit = renderer.pickGround(clientX, clientY);
-    if (!hit) return;
-
-    const activeGate = snap.gates.find((g) => g.def.team === snap.activeTeam && g.available);
-    if (
-      activeGate &&
-      Math.hypot(hit.x - activeGate.def.x, hit.z - activeGate.def.z) <=
-        activeGate.def.interactRadius + 0.6
-    ) {
-      world.enqueueCommand({
-        tick: world.tick,
-        actorId: 0,
-        kind: 'useGate',
-        payload: { gateId: activeGate.def.id },
-      });
-      return;
-    }
-    world.enqueueCommand({
-      tick: world.tick,
-      actorId: 0,
-      kind: 'move',
-      payload: { x: hit.x, z: hit.z },
-    });
-    if (allowTargetUnit) renderer.spawnOrderPing(hit.x, hit.z, 'move');
   };
 
   const hud = new M0Hud(hudRoot, renderer.backendLabel, compiledMap, {
@@ -278,6 +174,8 @@ async function bootstrap(): Promise<void> {
     },
     onMinimapMove(x, z) {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'move', payload: { x, z } });
+      renderer.spawnOrderPing(x, z, 'move');
+      audioDirector.playUiOrder('move');
     },
   });
   hud.syncControls(
@@ -292,21 +190,38 @@ async function bootstrap(): Promise<void> {
   const shopHud = new ShopHud(hudRoot, {
     onBuyItem(itemId) {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'buyItem', payload: { itemId } });
+      audioDirector.playUiShop('buy');
     },
     onRestartMatch() {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'restartMatch', payload: {} });
+      audioDirector.resetMatch();
       const sp = ARENA_V1_BLUEPRINT.spawnZones.find((z) => z.team === 'blue');
       const fx = (sp?.x ?? -137.0) + 1.5;
       renderer.cameraController.focusOn({ x: fx, y: compiledMap.getHeightAt(fx, 0), z: 0 });
     },
   });
 
+  let inputCtrl: MobaInputController | null = null;
   const dotaHud = new DotaHud(hudRoot, {
-    onCastAbility: castAtCursor,
+    onCastAbility(slot) {
+      inputCtrl?.handleHudAbilityClick(slot);
+    },
     onResetDummies() {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'resetDummies', payload: {} });
     },
-    onUseActiveItem: useActiveItemAtCursor,
+    onUseActiveItem(activeIndex) {
+      if (!inputCtrl) return;
+      const hit = renderer.pickGround(inputCtrl.cursorClientX, inputCtrl.cursorClientY);
+      world.enqueueCommand({
+        tick: world.tick,
+        actorId: 0,
+        kind: 'useItem',
+        payload: {
+          activeIndex,
+          ...(hit ? { targetX: hit.x, targetZ: hit.z } : {}),
+        },
+      });
+    },
     onSellItem(slotIndex) {
       world.enqueueCommand({
         tick: world.tick,
@@ -314,27 +229,37 @@ async function bootstrap(): Promise<void> {
         kind: 'sellItem',
         payload: { slotIndex },
       });
+      audioDirector.playUiShop('sell');
     },
     onToggleShop() {
       shopHud.toggleShop();
+      audioDirector.playUiClick();
     },
     onToggleMute() {
-      soundFx.unlock();
-      return soundFx.toggleMute();
+      audioDirector.unlock();
+      return audioDirector.toggleMute();
+    },
+    onSetBusVolume(bus, volume) {
+      audioDirector.unlock();
+      audioDirector.setBusVolume(bus, volume);
+    },
+    onSetSpatialMode(mode) {
+      audioDirector.unlock();
+      audioDirector.setSpatialMode(mode);
     },
     onCycleDayNight() {
-      renderer.cycleDayNightMode();
+      cycleDayNight();
     },
     onUseGate() {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'useGate', payload: {} });
     },
     onHoverAbility(ability) {
-      hoveredAbility = ability;
-      const cursorWorld = ability ? renderer.pickGround(cursorClientX, cursorClientY) : null;
-      renderer.setPreviewAbility(ability, cursorWorld);
+      inputCtrl?.setHudHoveredAbility(ability);
+    },
+    onCycleCastMode() {
+      return inputCtrl ? CAST_MODE_LABELS[inputCtrl.cycleCastMode()] : '';
     },
   });
-  const soundFx = new SoundFxEngine();
 
   const draftHud = new DraftHud(hudRoot, {
     onPickHero(heroId) {
@@ -352,7 +277,12 @@ async function bootstrap(): Promise<void> {
       });
     },
     onRerollAugment() {
-      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'rerollAugment', payload: {} });
+      world.enqueueCommand({
+        tick: world.tick,
+        actorId: 0,
+        kind: 'rerollAugment',
+        payload: {},
+      });
     },
     onSetTeamSize(teamSize) {
       world.enqueueCommand({
@@ -364,6 +294,35 @@ async function bootstrap(): Promise<void> {
     },
   });
 
+  inputCtrl = new MobaInputController({
+    canvas: renderer.canvas,
+    world,
+    renderer,
+    map: compiledMap,
+    isModalBlocking: () => draftHud.isModalOpen(),
+    onUnlockAudio: () => audioDirector.unlock(),
+    onInspectUnit: (id) => dotaHud.setInspectedUnit(id),
+    onInspectStructure: (id) => dotaHud.setInspectedStructure(id),
+    onArmedSlotChange: (slot) => dotaHud.setArmedAbility(slot),
+    onSlotPulse: (slot) => dotaHud.triggerSlotPulse(slot),
+    onCastModeChange: (mode) => dotaHud.setCastModeLabel(CAST_MODE_LABELS[mode]),
+    onToggleShop: () => shopHud.toggleShop(),
+    onCycleDayNight: cycleDayNight,
+    onToggleTowerRanges: () => setTowerRanges(!showTowerRanges),
+    onTowerRangeHold: setTowerRangeHeld,
+    onToggleCameraPreset: () =>
+      setCameraPreset(renderer.getCameraPreset() === 'lol-45' ? 'flat-0' : 'lol-45'),
+    onToggleFollow: () => setFollow(!lockFollow),
+    onSetOverlay: setOverlay,
+    onPanZoomDelta: (px, py, z) => {
+      panDeltaX += px;
+      panDeltaY += py;
+      zoomDelta += z;
+    },
+    onDisableFollowForPan: () => setFollow(false),
+  });
+  dotaHud.setCastModeLabel(CAST_MODE_LABELS[inputCtrl.getCastMode()]);
+
   const blueSpawn = ARENA_V1_BLUEPRINT.spawnZones.find((z) => z.team === 'blue');
   const startFocusX = (blueSpawn?.x ?? -137.0) + 1.5;
   renderer.cameraController.focusOn({
@@ -372,139 +331,17 @@ async function bootstrap(): Promise<void> {
     z: 0,
   });
 
-  const resetPointerDragState = (): void => {
-    middleDragging = false;
-    rightDragging = false;
-    pressedKeys.clear();
-  };
-
-  const activeCanvas = renderer.canvas;
-  activeCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  activeCanvas.addEventListener('auxclick', (e) => {
-    if (e.button === 1) e.preventDefault();
-  });
-  activeCanvas.addEventListener('mousedown', (e) => {
-    soundFx.unlock();
-    cursorClientX = e.clientX;
-    cursorClientY = e.clientY;
-    if (e.button === 0 && attackTargetMode) {
-      e.preventDefault();
-      issueSmartAttackAt(e.clientX, e.clientY);
-      setAttackMode(false);
-    } else if (e.button === 0) {
-      const snap = world.getSnapshot();
-      const picked = renderer.pickUnitAt(e.clientX, e.clientY, snap.units, 1, {
-        teamFilter: 'any',
-        activeTeam: snap.activeTeam,
-        alpha: lastAlpha,
-      });
-      dotaHud.setInspectedUnit(picked?.id ?? null);
-    } else if (e.button === 1) {
-      e.preventDefault();
-      middleDragging = true;
-      lastPointerX = e.clientX;
-      lastPointerY = e.clientY;
-      setFollow(false);
-    } else if (e.button === 2) {
-      e.preventDefault();
-      rightDragging = true;
-      issueRightClickAt(e.clientX, e.clientY, true);
-      lastMoveIssuedAt = performance.now();
-    }
-  });
-  window.addEventListener('mousemove', (e) => {
-    cursorClientX = e.clientX;
-    cursorClientY = e.clientY;
-    if (middleDragging && (e.buttons & 4) === 0) middleDragging = false;
-    if (rightDragging && (e.buttons & 2) === 0) rightDragging = false;
-    if (middleDragging) {
-      panDeltaX += e.clientX - lastPointerX;
-      panDeltaY -= e.clientY - lastPointerY;
-      lastPointerX = e.clientX;
-      lastPointerY = e.clientY;
-    }
-    if (rightDragging && !middleDragging) {
-      const now = performance.now();
-      if (now - lastMoveIssuedAt >= 90) {
-        issueRightClickAt(e.clientX, e.clientY, false);
-        lastMoveIssuedAt = now;
-      }
-    }
-  });
-  window.addEventListener('mouseup', (e) => {
-    if (e.button === 1 || (e.buttons & 4) === 0) middleDragging = false;
-    if (e.button === 2 || (e.buttons & 2) === 0) rightDragging = false;
-  });
-  window.addEventListener('blur', resetPointerDragState);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) resetPointerDragState();
-  });
-  activeCanvas.addEventListener(
-    'wheel',
-    (e) => {
-      e.preventDefault();
-      zoomDelta += -Math.sign(e.deltaY) * Math.min(2.5, Math.abs(e.deltaY) / 100);
-    },
-    { passive: false },
-  );
-
-  window.addEventListener('keydown', (e) => {
-    soundFx.unlock();
-    if (
-      e.repeat &&
-      (e.code === 'Space' || e.code === 'KeyT' || e.code === 'KeyB' || e.code.startsWith('Digit'))
-    ) {
-      return;
-    }
-    pressedKeys.add(e.code);
-
-    const abilitySlot = ABILITY_KEY_MAP[e.code];
-    if (abilitySlot) {
-      castAtCursor(abilitySlot);
-      return;
-    }
-    if (e.code === 'KeyB') {
-      shopHud.toggleShop();
-    } else if (e.code === 'KeyC') {
-      useActiveItemAtCursor(0);
-    } else if (e.code === 'KeyF') {
-      useActiveItemAtCursor(1);
-    } else if (e.code === 'KeyA') {
-      if (attackTargetMode) {
-        issueSmartAttackAt(cursorClientX, cursorClientY);
-        setAttackMode(false);
-      } else {
-        setAttackMode(true);
-      }
-    } else if (e.code === 'Escape') {
-      if (attackTargetMode) setAttackMode(false);
-    } else if (e.code === 'KeyS') {
-      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'stop', payload: {} });
-    } else if (e.code === 'KeyT') {
-      setTowerRanges(!showTowerRanges);
-    } else if (e.code === 'KeyG') {
-      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'useGate', payload: {} });
-    } else if (e.code === 'KeyN') {
-      renderer.cycleDayNightMode();
-    } else if (e.code === 'KeyV') {
-      setCameraPreset(renderer.getCameraPreset() === 'lol-45' ? 'flat-0' : 'lol-45');
-    } else if (e.code === 'Space') {
-      e.preventDefault();
-      setFollow(!lockFollow);
-    } else if (e.code === 'Digit1') {
-      setOverlay('vision');
-    } else if (e.code === 'Digit2') {
-      setOverlay('elevation');
-    } else if (e.code === 'Digit3') {
-      setOverlay('navgrid');
-    } else if (e.code === 'Digit4') {
-      setOverlay('brush');
-    } else if (e.code === 'Digit5') {
-      setOverlay('none');
-    }
-  });
-  window.addEventListener('keyup', (e) => pressedKeys.delete(e.code));
   window.addEventListener('resize', () => renderer.resize());
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'F8') {
+      e.preventDefault();
+      audioDebugPanel.toggle();
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) audioDirector.suspend();
+    else audioDirector.resume();
+  });
 
   let lastTime = performance.now();
   let accumulator = 0;
@@ -535,32 +372,12 @@ async function bootstrap(): Promise<void> {
       }
     }
     const alpha = Math.max(0, Math.min(1, accumulator / SIM_DT));
-    lastAlpha = alpha;
 
-    const hoveredEnemy = renderer.pickUnitAt(cursorClientX, cursorClientY, snapshot.units, 1, {
-      teamFilter: 'enemy',
-      activeTeam: snapshot.activeTeam,
-      alpha,
-    });
-    const hoveredStructId = hoveredEnemy
-      ? null
-      : renderer.pickStructureAt(
-          cursorClientX,
-          cursorClientY,
-          snapshot.structures,
-          snapshot.activeTeam,
-        );
-    renderer.setHoveredTarget(hoveredEnemy?.id ?? null, hoveredStructId);
-    if (hoveredAbility) {
-      renderer.setPreviewAbility(hoveredAbility, renderer.pickGround(cursorClientX, cursorClientY));
-    }
-    activeCanvas.classList.toggle(
-      'sw-cursor--attack',
-      attackTargetMode || hoveredEnemy !== null || hoveredStructId !== null,
-    );
+    inputCtrl.updateFrame(snapshot, alpha);
 
-    const moveX = (pressedKeys.has('ArrowRight') ? 1 : 0) - (pressedKeys.has('ArrowLeft') ? 1 : 0);
-    const moveZ = (pressedKeys.has('ArrowUp') ? 1 : 0) - (pressedKeys.has('ArrowDown') ? 1 : 0);
+    const keys = inputCtrl.pressedKeys;
+    const moveX = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
+    const moveZ = (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0);
     if ((moveX !== 0 || moveZ !== 0) && lockFollow) setFollow(false);
 
     const stats = renderer.render(
@@ -583,11 +400,15 @@ async function bootstrap(): Promise<void> {
     dotaHud.update(snapshot, dt, renderer.getDayNightState());
     shopHud.update(snapshot);
     draftHud.update(snapshot);
-    soundFx.processEvents(
+    audioDirector.update(
       snapshot,
-      renderer.cameraController.target.x,
-      renderer.cameraController.target.z,
+      dt,
+      renderer.getCameraAudioPose(),
+      renderer.getDayNightState().nightFactor,
     );
+    if (audioDebugPanel.isVisible()) {
+      audioDebugPanel.update(audioDirector.getDebugSnapshot(), now);
+    }
     dismissLoader();
 
     rafId = window.requestAnimationFrame(frame);
@@ -596,6 +417,7 @@ async function bootstrap(): Promise<void> {
   rafId = window.requestAnimationFrame(frame);
   window.addEventListener('beforeunload', () => {
     window.cancelAnimationFrame(rafId);
+    audioDirector.dispose();
     renderer.dispose();
   });
 }

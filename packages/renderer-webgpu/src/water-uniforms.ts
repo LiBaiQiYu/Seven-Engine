@@ -1,5 +1,6 @@
 import {
   toneMappingModeToInt,
+  waterDebugViewToInt,
   type DrawPrimitiveCommand,
   type PostProcessUnderwaterInput,
   type WaterMaterialParams,
@@ -124,7 +125,7 @@ export class WaterUniforms {
       w.bedReliefDepthScale,
     );
     color(d, 280, w.canopyColor, w.specularRoughness);
-    put(d, 284, w.sunGlitterIntensity, w.turbidity, 0, 0);
+    put(d, 284, w.sunGlitterIntensity, w.turbidity, waterDebugViewToInt(w.debugView), 0);
     return d;
   }
 }

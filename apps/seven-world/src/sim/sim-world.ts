@@ -19,7 +19,16 @@ import {
   type TeamId,
 } from '../data/game-mode';
 import { HEROES_BY_ID, HERO_ROSTER, type HeroDef } from '../data/heroes-defs';
-import { MINION_ARCHETYPES, TIDAL_BLESSING_BUFF, type MinionKind } from '../data/items-defs';
+import {
+  computeUnitVisionRadius,
+  computeVisionRadii,
+  isCasterChannelBroken,
+  tickPeriodicPulsesStep,
+  tickVisionZonesStep,
+  tickVorticesStep,
+  type VisionDayNightMode,
+} from './vortex-and-pulses';
+import { MINION_ARCHETYPES, SUMMON_ARCHETYPES, TIDAL_BLESSING_BUFF, type MinionKind } from '../data/items-defs';
 import type { FastTravelDestDef, FastTravelGateDef } from '../data/map-blueprint';
 import {
   type AbilityExecContext,
@@ -29,11 +38,26 @@ import {
   handlePostDamageEffects,
   tryCastUnitAbility,
 } from './ability-executor';
+import {
+  findStructureAttackSlot,
+  findUnitAttackSlot,
+} from './attack-positioning';
+import {
+  ATTACK_WINDUP_BREAK_BUFFER,
+  STRUCTURE_WINDUP_BREAK_BUFFER,
+  acquireAttackMoveTarget,
+  findClickAssistTarget,
+  getEffectiveAttackTimings,
+  getUnitAttackRangeToStructure,
+  getUnitAttackRangeToUnit,
+  isUnitCannotAttack,
+  isValidAttackTargetStructure,
+  isValidAttackTargetUnit,
+} from './attack-targeting';
 import { AugmentSystem } from './augment-system';
 import { type CombatEvent, resolveDamage } from './combat-resolver';
 import { EconomySystem } from './economy-system';
 import {
-  HERO_VISION_RADIUS,
   type HeroTravelPhase,
   SIM_DT,
   SIM_HZ,
@@ -41,7 +65,9 @@ import {
 } from './m0-sandbox';
 import type { CompiledMap } from './map-compiler';
 import { MINION_BOUNTY_GOLD, MINION_BOUNTY_XP, MinionWaveSystem } from './minion-wave-system';
+import { type NavTelemetry, NavigationSystem } from './navigation-system';
 import { ObjectiveSystem } from './objective-system';
+import { type ProjectilePoolStats, ProjectileSystem } from './projectile-system';
 import { wrapAngle } from './sim-geometry';
 import { buildSimWorldSnapshot, computeSimWorldHash } from './snapshot-builder';
 import type {
@@ -50,12 +76,16 @@ import type {
   HeroDraftSnapshot,
   M2StructureState,
   MatchState,
+  ProjectileVisualKind,
   SimDelayedAoe,
   SimDelayedAoeSnapshot,
+  SimPeriodicPulse,
   SimProjectile,
   SimProjectileSnapshot,
   SimUnit,
   SimUnitSnapshot,
+  SimVisionZone,
+  SimVortex,
   SimWorldSnapshot,
   SimZone,
   SimZoneSnapshot,
@@ -68,11 +98,8 @@ import {
 import { StructureSystem } from './structure-system';
 import { stepTacticalAi } from './tactical-ai';
 import {
-  clearUnitPath,
-  setUnitPathTo,
   tickDelayedAoesStep,
-  tickProjectilesStep,
-  tickUnitsMotion,
+  tickUnitDisplacements,
   tickZonesStep,
 } from './unit-motion';
 
@@ -117,8 +144,10 @@ export interface SpawnProjectileOptions {
   readonly team: TeamId;
   readonly abilityId: string;
   readonly isAutoAttack: boolean;
+  readonly projectileKind?: ProjectileVisualKind | undefined;
   readonly x: number;
   readonly z: number;
+  readonly startY?: number | undefined;
   readonly dirX: number;
   readonly dirZ: number;
   readonly speed: number;
@@ -130,6 +159,11 @@ export interface SpawnProjectileOptions {
   readonly onHitModifier?: ModifierDef | undefined;
   readonly bonusVsShieldMultiplier?: number | undefined;
   readonly targetUnitId?: number | null | undefined;
+  readonly targetStructureId?: string | null | undefined;
+  readonly endX?: number | undefined;
+  readonly endY?: number | undefined;
+  readonly endZ?: number | undefined;
+  readonly arcHeight?: number | undefined;
 }
 
 /** 30Hz deterministic Seven World simulation kernel (zero DOM / zero renderer deps). */
@@ -145,6 +179,8 @@ export class SimWorld {
   public readonly minions: MinionWaveSystem;
   public readonly objectives: ObjectiveSystem;
   public readonly augments: AugmentSystem;
+  public readonly navigation: NavigationSystem;
+  public readonly projectileSystem: ProjectileSystem;
   public economy: EconomySystem;
 
   private tickCount = 0;
@@ -159,15 +195,24 @@ export class SimWorld {
   private readonly observerScratch: ViewshedObserver[] = [];
   private readonly units: SimUnit[] = [];
   private readonly unitsById = new Map<number, SimUnit>();
-  private readonly projectiles: SimProjectile[] = [];
   private readonly delayedAoes: SimDelayedAoe[] = [];
   private readonly zones: SimZone[] = [];
+  private readonly vortices: SimVortex[] = [];
+  private readonly periodicPulses: SimPeriodicPulse[] = [];
+  private readonly visionZones: SimVisionZone[] = [];
   private readonly pendingEvents: CombatEvent[] = [];
-  private nextProjectileId = 1;
+  private readonly tickBudget = { astarUsed: 0 };
   private nextAoeId = 1;
   private nextZoneId = 1;
+  private nextVortexId = 1;
+  private nextPulseId = 1;
+  private nextVisionZoneId = 1;
   private nextMinionId = 1000;
+  private nextSummonId = 5000;
   private visionVersion = 1;
+  private lastVisionKey = '';
+  private dayNightOverride: VisionDayNightMode = 'auto';
+  private lastAppliedNightFactor = -1;
   private visionDirty = true;
   private visionForceNow = true;
   private selectedPlayerHeroId: string | null = null;
@@ -206,6 +251,8 @@ export class SimWorld {
     this.minions = new MinionWaveSystem(map);
     this.objectives = new ObjectiveSystem(map.blueprint.objectiveAnchors);
     this.augments = new AugmentSystem();
+    this.navigation = new NavigationSystem(map);
+    this.projectileSystem = new ProjectileSystem();
     this.economy = new EconomySystem(this.mode);
 
     this.rollHeroDraftOptions();
@@ -225,15 +272,23 @@ export class SimWorld {
       unitsById: this.unitsById,
       delayedAoes: this.delayedAoes,
       zones: this.zones,
+      vortices: this.vortices,
+      periodicPulses: this.periodicPulses,
+      visionZones: this.visionZones,
       pendingEvents: this.pendingEvents,
       augments: this.augments,
       structures: this.structures,
       nextAoeId: () => this.nextAoeId++,
       nextZoneId: () => this.nextZoneId++,
+      nextVortexId: () => this.nextVortexId++,
+      nextPulseId: () => this.nextPulseId++,
+      nextVisionZoneId: () => this.nextVisionZoneId++,
+      spawnSummon: (opts) => this.spawnSummon(opts),
       spawnProjectile: (opts) => this.spawnProjectile(opts),
       applyModifierToUnit: (tid, def, srcId) => this.applyModifierToUnit(tid, def, srcId),
       handleUnitKilled: (k, v) => this.handleUnitKilled(k, v),
-      clearUnitPath: (u) => clearUnitPath(u),
+      clearUnitPath: (u) => this.navigation.clearPath(u),
+      cancelUnitChannel: (u, interrupted = true) => this.cancelUnitChannel(u, interrupted),
       markVisionDirty: () => {
         this.visionDirty = true;
       },
@@ -278,14 +333,21 @@ export class SimWorld {
   private initEntities(team: TeamId): void {
     this.units.length = 0;
     this.unitsById.clear();
-    this.projectiles.length = 0;
+    this.projectileSystem.reset();
     this.delayedAoes.length = 0;
     this.zones.length = 0;
+    this.vortices.length = 0;
+    this.periodicPulses.length = 0;
+    this.visionZones.length = 0;
     this.pendingEvents.length = 0;
-    this.nextProjectileId = 1;
     this.nextAoeId = 1;
     this.nextZoneId = 1;
+    this.nextVortexId = 1;
+    this.nextPulseId = 1;
+    this.nextVisionZoneId = 1;
     this.nextMinionId = 1000;
+    this.nextSummonId = 5000;
+    this.lastVisionKey = '';
     this.nextAiHeroId = 2;
     this.runesCapturedCount = 0;
     this.blueKills = 0;
@@ -373,6 +435,8 @@ export class SimWorld {
     this.objectives.reset();
     this.augments.reset();
     this.economy.reset();
+    this.dayNightOverride = 'auto';
+    this.lastAppliedNightFactor = -1;
     this.heroDraftRerolls = 1;
     this.rollHeroDraftOptions();
     this.initEntities(this.activeTeam);
@@ -445,33 +509,19 @@ export class SimWorld {
   }
 
   public spawnProjectile(opts: SpawnProjectileOptions): SimProjectile {
-    const len = Math.hypot(opts.dirX, opts.dirZ) || 1;
-    const p: SimProjectile = {
-      id: this.nextProjectileId++,
-      sourceId: opts.sourceId,
-      team: opts.team,
-      abilityId: opts.abilityId,
-      isAutoAttack: opts.isAutoAttack,
-      speed: opts.speed,
-      maxRange: opts.maxRange,
-      radius: opts.radius,
-      heightLayer: opts.heightLayer,
-      damage: opts.damage,
-      damageType: opts.damageType,
-      onHitModifier: opts.onHitModifier,
-      bonusVsShieldMultiplier: opts.bonusVsShieldMultiplier,
-      targetUnitId: opts.targetUnitId ?? null,
-      x: opts.x,
-      y: this.map.getHeightAt(opts.x, opts.z) + (opts.heightLayer === 'air' ? 1.5 : 0.9),
-      z: opts.z,
-      prevX: opts.x,
-      prevZ: opts.z,
-      dirX: opts.dirX / len,
-      dirZ: opts.dirZ / len,
-      traveled: 0,
-    };
-    this.projectiles.push(p);
-    return p;
+    return this.projectileSystem.spawn(opts, this.map.getHeightAt(opts.x, opts.z));
+  }
+
+  public getNavTelemetry(): NavTelemetry {
+    return this.navigation.telemetry;
+  }
+
+  public resetNavTelemetry(): void {
+    this.navigation.resetTelemetry();
+  }
+
+  public getProjectileStats(): ProjectilePoolStats {
+    return this.projectileSystem.getStats();
   }
 
   public isStructureAlive(id: string): boolean {
@@ -505,6 +555,7 @@ export class SimWorld {
 
   public step(): SimWorldSnapshot {
     this.pendingEvents.length = 0;
+    this.tickBudget.astarUsed = 0;
 
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
@@ -540,15 +591,17 @@ export class SimWorld {
           }
         }
 
-        this.minions.tick(
+        this.minions.tickCombat(
           SIM_DT,
           this.simTimeSec,
           this.units,
+          this.unitsById,
           this.structures,
           {
             onAttackUnit: (att, tgt) => this.fireUnitAttack(att, tgt),
-            onAttackStructure: (att, stId) => this.hitStructure(att, stId, att.stats.attackDamage),
+            onAttackStructure: (att, stId) => this.fireStructureAttack(att, stId),
             onSpawnMinion: (team, kind, x, z) => this.spawnMinion(team, kind, x, z),
+            onSummonAttacked: (s) => this.trySplitSummon(s),
           },
           this.minionsEnabled,
           overloadActive,
@@ -631,15 +684,25 @@ export class SimWorld {
           onMove: (u: SimUnit, x: number, z: number) => {
             u.attackTargetId = null;
             u.attackStructureId = null;
-            setUnitPathTo(this.map, u, x, z);
+            u.hasAttackSlot = false;
+            this.navigation.requestPath(u, x, z, this.tickBudget, {
+              priority: 'normal',
+              repathThreshold: 1.0,
+            });
           },
           onAttackUnit: (u: SimUnit, target: SimUnit) => {
-            u.attackTargetId = target.id;
-            u.attackStructureId = null;
+            if (u.attackTargetId !== target.id) {
+              u.attackTargetId = target.id;
+              u.attackStructureId = null;
+              u.hasAttackSlot = false;
+            }
           },
           onAttackStructure: (u: SimUnit, structureId: string) => {
-            u.attackTargetId = null;
-            u.attackStructureId = structureId;
+            if (u.attackStructureId !== structureId) {
+              u.attackTargetId = null;
+              u.attackStructureId = structureId;
+              u.hasAttackSlot = false;
+            }
           },
           onCastAbility: (
             u: SimUnit,
@@ -660,7 +723,7 @@ export class SimWorld {
             if (!dest) return;
             if (Math.hypot(u.x - gate.x, u.z - gate.z) <= gate.interactRadius + 1.6) {
               const dist = Math.hypot(dest.x - u.x, dest.z - u.z);
-              clearUnitPath(u);
+              this.navigation.clearPath(u);
               u.dashState = {
                 startX: u.x,
                 startZ: u.z,
@@ -672,7 +735,10 @@ export class SimWorld {
               };
               this.visionDirty = true;
             } else {
-              setUnitPathTo(this.map, u, gate.x, gate.z);
+              this.navigation.requestPath(u, gate.x, gate.z, this.tickBudget, {
+                priority: 'normal',
+                repathThreshold: 1.0,
+              });
             }
           },
         };
@@ -685,25 +751,49 @@ export class SimWorld {
       // 3. Hero combat actions (all heroes)
       this.tickCombatActions(SIM_DT);
 
-      // 4. Motion, dashes, knockbacks & Hexgate travel
-      tickUnitsMotion(
-        execCtx,
+      // 4. Displacements (dash/knockback) + Unified Navigation & RVO crowd steering (heroes + minions)
+      tickUnitDisplacements(execCtx, SIM_DT);
+      this.navigation.stepSteering(
+        this.units,
         SIM_DT,
         this.travelPhase === 'channeling' || this.travelPhase === 'flying',
+        this.tickBudget,
+        (u, out) => this.fillUnitPreferredVelocity(u, out),
         (hero, dt) => this.integrateTravel(hero, dt),
         (hero) => this.checkPlayerGateArrival(hero),
+        () => {
+          this.visionDirty = true;
+        },
       );
 
-      // 5. Projectiles, delayed AOEs & persistent zones
-      tickProjectilesStep(execCtx, this.projectiles, SIM_DT);
+      // 5. Pooled projectiles (unit homing, building ballistic, linear skillshots), delayed AOEs & zones
+      this.projectileSystem.tick(
+        execCtx,
+        SIM_DT,
+        (src, _srcId, structureId, damage, hitX, hitY, hitZ) => {
+          this.applyStructureDamage(src, structureId, damage, true, hitX, hitY, hitZ);
+        },
+      );
       tickDelayedAoesStep(execCtx, SIM_DT);
       tickZonesStep(execCtx, SIM_DT);
+      tickVorticesStep(execCtx, this.vortices, SIM_DT);
+      tickPeriodicPulsesStep(execCtx, this.periodicPulses, SIM_DT);
+      if (tickVisionZonesStep(this.visionZones, SIM_DT)) {
+        this.visionDirty = true;
+      }
 
-      // 6. Cleanup dead minions & recompute stats (incl. augment statMods)
+      // 6. Cleanup dead minions / expired summons & recompute stats (incl. augment statMods)
       for (let i = this.units.length - 1; i >= 0; i--) {
         const u = this.units[i];
         if (!u) continue;
-        if (u.isMinion && !u.alive) {
+        if (u.isSummon && u.alive) {
+          u.summonRemainingSec -= SIM_DT;
+          if (u.summonRemainingSec <= 0) {
+            u.alive = false;
+            this.visionDirty = true;
+          }
+        }
+        if ((u.isMinion || u.isSummon) && !u.alive) {
           this.unitsById.delete(u.id);
           this.units.splice(i, 1);
           continue;
@@ -749,10 +839,18 @@ export class SimWorld {
       }
     }
 
-    // 7. Vision update (immediate for teleports/structures/mode changes; throttled 6Hz for routine motion)
+    // 7. Vision update (immediate for teleports/structures/mode/vortex; 15Hz for routine motion)
+    const curNightFactor = computeVisionRadii(
+      this.simTimeSec,
+      this.matchLoop,
+      this.dayNightOverride,
+    ).nightFactor;
+    if (Math.abs(curNightFactor - this.lastAppliedNightFactor) >= 0.01) {
+      this.visionDirty = true;
+    }
     if (
       this.visionForceNow ||
-      (this.visionDirty && !this.aiAllHeroes && this.tickCount % 5 === 0)
+      (this.visionDirty && !this.aiAllHeroes && this.tickCount % 2 === 0)
     ) {
       this.updateVision();
       this.visionForceNow = false;
@@ -790,7 +888,7 @@ export class SimWorld {
     return { map, cds };
   }
 
-  private spawnMinion(team: TeamId, kind: MinionKind, x: number, z: number): SimUnit {
+  public spawnMinion(team: TeamId, kind: MinionKind, x: number, z: number): SimUnit {
     const arch = MINION_ARCHETYPES[kind];
     const id = this.nextMinionId++;
     const y = this.map.getHeightAt(x, z);
@@ -804,6 +902,15 @@ export class SimWorld {
       heroId: null,
       isDummy: false,
       isMinion: true,
+      isSummon: false,
+      ownerUnitId: null,
+      summonRemainingSec: 0,
+      summonDurationSec: 0,
+      summonAttackCount: 0,
+      summonSplitAfter: 0,
+      summonSplitGen: 0,
+      summonMaxSplitGen: 0,
+      summonMaxPerCaster: 0,
       anchorX: x,
       anchorZ: z,
       autoShieldAmount: 0,
@@ -817,6 +924,8 @@ export class SimWorld {
       prevZ: z,
       yaw: team === 'blue' ? Math.PI * 0.5 : -Math.PI * 0.5,
       prevYaw: team === 'blue' ? Math.PI * 0.5 : -Math.PI * 0.5,
+      vx: 0,
+      vz: 0,
       radius: arch.radius,
       hp: arch.baseStats.maxHp,
       stats: { ...arch.baseStats },
@@ -828,14 +937,26 @@ export class SimWorld {
       waypointIndex: 0,
       targetX: null,
       targetZ: null,
+      pathGoalX: x,
+      pathGoalZ: z,
+      pathNavVersion: -1,
+      pendingRepath: false,
+      stuckTimer: 0,
+      lastProgressX: x,
+      lastProgressZ: z,
+      attackSlotX: x,
+      attackSlotZ: z,
+      hasAttackSlot: false,
       attackTargetId: null,
       attackStructureId: null,
       attackMoveTarget: null,
+      behaviorState: 'moving',
       attackPhase: 'idle',
       attackTimer: 0,
       attackCooldown: 0,
       attackFired: false,
       castState: null,
+      channelState: null,
       dashState: null,
       knockbackState: null,
       travelPhase: 'none',
@@ -846,39 +967,112 @@ export class SimWorld {
     return u;
   }
 
-  private hitStructure(attacker: SimUnit, structureId: string, rawDamage: number): void {
+  private fireStructureAttack(attacker: SimUnit, structureId: string): void {
+    const st = this.structures.getState(structureId);
+    if (!st || !st.alive || !st.vulnerable || st.def.team === attacker.team) return;
+    if (attacker.isHero) {
+      applyCombatExposureReveal(attacker, this.map, (tid, def, sid) =>
+        this.applyModifierToUnit(tid, def, sid),
+      );
+    }
+    const rx = st.def.x - attacker.x;
+    const rz = st.def.z - attacker.z;
+    const len = Math.hypot(rx, rz) || 1;
+    const dx = rx / len;
+    const dz = rz / len;
+    const stY = this.map.getHeightAt(st.def.x, st.def.z);
+    const impactX = st.def.x - dx * st.def.radius * 0.85;
+    const impactY = stY + Math.min(st.def.height * 0.52, 2.8);
+    const impactZ = st.def.z - dz * st.def.radius * 0.85;
+
+    // Ranged heroes, ranged minions & siege cannons launch ballistic projectiles onto building surface!
+    if (attacker.stats.attackRange > 3.5 && attacker.archetype.projectileSpeed > 0) {
+      const isSiege = attacker.archetype.id === 'minion_siege';
+      const launchX = attacker.x + dx * attacker.radius * 0.75;
+      const launchZ = attacker.z + dz * attacker.radius * 0.75;
+      const launchY = attacker.y + (isSiege ? 0.95 : attacker.isHero ? 1.25 : 0.95);
+      const flightDist = Math.hypot(impactX - launchX, impactZ - launchZ);
+      const arcHeight = isSiege
+        ? Math.max(0.7, Math.min(2.0, flightDist * 0.14))
+        : Math.max(0.22, Math.min(0.88, flightDist * 0.06));
+      this.spawnProjectile({
+        sourceId: attacker.id,
+        team: attacker.team,
+        abilityId: isSiege ? 'siege_structure_attack' : 'structure_attack',
+        isAutoAttack: true,
+        projectileKind: isSiege ? 'siege-shell' : 'structure-bolt',
+        x: launchX,
+        z: launchZ,
+        startY: launchY,
+        dirX: dx,
+        dirZ: dz,
+        speed: attacker.archetype.projectileSpeed,
+        maxRange: flightDist + 4,
+        radius: isSiege ? 0.42 : 0.3,
+        heightLayer: 'air',
+        damage: attacker.stats.attackDamage,
+        damageType: 'physical',
+        targetStructureId: st.def.id,
+        endX: impactX,
+        endY: impactY,
+        endZ: impactZ,
+        arcHeight,
+      });
+      return;
+    }
+
+    // Melee strike: crescent slash + immediate structure impact event.
+    const isSuper = attacker.archetype.id === 'minion_super';
+    this.pendingEvents.push({
+      kind: 'meleeSlash',
+      tick: this.tickCount,
+      sourceId: attacker.id,
+      x: attacker.x,
+      y: attacker.y + (attacker.isHero ? 1.08 : isSuper ? 0.96 : 0.78),
+      z: attacker.z,
+      yaw: Math.atan2(dx, dz),
+      radius: attacker.isHero
+        ? Math.max(2.35, attacker.stats.attackRange + 0.65)
+        : isSuper
+          ? 2.15
+          : 1.55,
+      team: attacker.team,
+      style: this.getMeleeSlashStyle(attacker),
+      targetX: impactX,
+      targetY: impactY,
+      targetZ: impactZ,
+    });
+    this.applyStructureDamage(attacker, structureId, attacker.stats.attackDamage, false, impactX, impactY, impactZ);
+  }
+
+  private applyStructureDamage(
+    attacker: SimUnit | null,
+    structureId: string,
+    rawDamage: number,
+    isRanged: boolean,
+    hitX?: number,
+    hitY?: number,
+    hitZ?: number,
+  ): void {
     const st = this.structures.getState(structureId);
     if (!st || !this.structures.isVulnerable(structureId)) return;
-    if (attacker.stats.attackRange <= 3.5) {
-      const rx = st.def.x - attacker.x;
-      const rz = st.def.z - attacker.z;
-      const len = Math.hypot(rx, rz) || 1;
-      const dx = rx / len;
-      const dz = rz / len;
-      const stY = this.map.getHeightAt(st.def.x, st.def.z);
-      const isSuper = attacker.archetype.id === 'minion_super';
-      this.pendingEvents.push({
-        kind: 'meleeSlash',
-        tick: this.tickCount,
-        sourceId: attacker.id,
-        x: attacker.x,
-        y: attacker.y + (attacker.isHero ? 1.08 : isSuper ? 0.96 : 0.78),
-        z: attacker.z,
-        yaw: Math.atan2(dx, dz),
-        radius: attacker.isHero
-          ? Math.max(2.35, attacker.stats.attackRange + 0.65)
-          : isSuper
-            ? 2.15
-            : 1.55,
-        team: attacker.team,
-        style: this.getMeleeSlashStyle(attacker),
-        targetX: st.def.x - dx * st.def.radius,
-        targetY: stY + 1.05,
-        targetZ: st.def.z - dz * st.def.radius,
-      });
-    }
     const overloadAmp = this.simTimeSec >= this.mode.overloadStartSec ? OVERLOAD_STRUCT_AMP : 1.0;
     const res = this.structures.applyDamage(structureId, rawDamage, this.units, overloadAmp);
+    const stY = this.map.getHeightAt(st.def.x, st.def.z);
+    if (res.applied > 0) {
+      this.pendingEvents.push({
+        kind: 'structureHit',
+        tick: this.tickCount,
+        sourceId: attacker?.id ?? 0,
+        structureId: st.def.id,
+        damage: Math.round(res.applied),
+        backdoorActive: res.backdoorActive,
+        isRanged,
+        x: hitX ?? st.def.x,
+        y: hitY ?? stY + Math.min(st.def.height * 0.52, 2.8),
+        z: hitZ ?? st.def.z,
+      });
+    }
     if (res.destroyed) {
       this.pendingEvents.push({
         kind: 'structureDestroyed',
@@ -887,11 +1081,12 @@ export class SimWorld {
         team: st.def.team,
         isNexus: res.isNexus,
         x: st.def.x,
-        y: this.map.getHeightAt(st.def.x, st.def.z),
+        y: stY,
         z: st.def.z,
       });
+      const creditTeam = attacker ? attacker.team : st.def.team === 'red' ? 'blue' : 'red';
       for (const u of this.units) {
-        if (u.isHero && u.team === attacker.team && u.economy) {
+        if (u.isHero && u.team === creditTeam && u.economy) {
           u.economy.gold += res.goldBounty;
           u.economy.openAirdropWindow();
         }
@@ -948,6 +1143,15 @@ export class SimWorld {
       team,
       ...flags,
       isMinion: false,
+      isSummon: false,
+      ownerUnitId: null,
+      summonRemainingSec: 0,
+      summonDurationSec: 0,
+      summonAttackCount: 0,
+      summonSplitAfter: 0,
+      summonSplitGen: 0,
+      summonMaxSplitGen: 0,
+      summonMaxPerCaster: 0,
       anchorX: x,
       anchorZ: z,
       autoShieldAmount,
@@ -961,6 +1165,8 @@ export class SimWorld {
       prevZ: z,
       yaw,
       prevYaw: yaw,
+      vx: 0,
+      vz: 0,
       radius: archetype.radius,
       hp: base.maxHp,
       stats: { ...base },
@@ -972,19 +1178,203 @@ export class SimWorld {
       waypointIndex: 0,
       targetX: null,
       targetZ: null,
+      pathGoalX: x,
+      pathGoalZ: z,
+      pathNavVersion: -1,
+      pendingRepath: false,
+      stuckTimer: 0,
+      lastProgressX: x,
+      lastProgressZ: z,
+      attackSlotX: x,
+      attackSlotZ: z,
+      hasAttackSlot: false,
       attackTargetId: null,
       attackStructureId: null,
       attackMoveTarget: null,
+      behaviorState: 'idle',
       attackPhase: 'idle',
       attackTimer: 0,
       attackCooldown: 0,
       attackFired: false,
       castState: null,
+      channelState: null,
       dashState: null,
       knockbackState: null,
       travelPhase: 'none',
       respawnTimer: 0,
     };
+  }
+
+  private cancelUnitChannel(u: SimUnit, interrupted = true): void {
+    const ch = u.channelState;
+    if (!ch) return;
+    u.channelState = null;
+    if (ch.vortexId !== null) {
+      const idx = this.vortices.findIndex((v) => v.id === ch.vortexId);
+      if (idx >= 0) {
+        const v = this.vortices[idx];
+        this.vortices.splice(idx, 1);
+        if (v) {
+          this.pendingEvents.push({
+            kind: 'vortexCollapse',
+            tick: this.tickCount,
+            vortexId: v.id,
+            sourceId: v.sourceId,
+            interrupted,
+            x: v.x,
+            y: v.y,
+            z: v.z,
+          });
+        }
+        this.visionDirty = true;
+      }
+    }
+  }
+
+  public spawnSummon(opts: {
+    owner: SimUnit;
+    archetypeId: 'summon_eidolon';
+    x: number;
+    z: number;
+    durationSec: number;
+    maxHpBonus: number;
+    attackDamageBonus: number;
+    splitAfterAttacks: number;
+    splitGen: number;
+    maxSplitGen: number;
+    maxPerCaster: number;
+    isSplit: boolean;
+  }): SimUnit | null {
+    const arch = SUMMON_ARCHETYPES.eidolon;
+    const id = this.nextSummonId++;
+    const y = this.map.getHeightAt(opts.x, opts.z);
+    const stats = {
+      ...arch.baseStats,
+      maxHp: Math.max(80, arch.baseStats.maxHp + opts.maxHpBonus),
+      attackDamage: Math.max(10, arch.baseStats.attackDamage + opts.attackDamageBonus),
+    };
+    const u: SimUnit = {
+      id,
+      archetype: arch,
+      team: opts.owner.team,
+      isPlayer: false,
+      isHero: false,
+      isAi: false,
+      heroId: null,
+      isDummy: false,
+      isMinion: false,
+      isSummon: true,
+      ownerUnitId: opts.owner.id,
+      summonRemainingSec: opts.durationSec,
+      summonDurationSec: opts.durationSec,
+      summonAttackCount: 0,
+      summonSplitAfter: opts.splitAfterAttacks,
+      summonSplitGen: opts.splitGen,
+      summonMaxSplitGen: opts.maxSplitGen,
+      summonMaxPerCaster: opts.maxPerCaster,
+      anchorX: opts.x,
+      anchorZ: opts.z,
+      autoShieldAmount: 0,
+      autoShieldTimer: 0,
+      alive: true,
+      x: opts.x,
+      y,
+      z: opts.z,
+      prevX: opts.x,
+      prevY: y,
+      prevZ: opts.z,
+      yaw: opts.owner.yaw,
+      prevYaw: opts.owner.yaw,
+      vx: 0,
+      vz: 0,
+      radius: arch.radius,
+      hp: stats.maxHp,
+      stats,
+      modifiers: new ModifierContainer(),
+      abilities: new Map(),
+      abilityCooldowns: new Map(),
+      economy: null,
+      waypoints: [],
+      waypointIndex: 0,
+      targetX: null,
+      targetZ: null,
+      pathGoalX: opts.x,
+      pathGoalZ: opts.z,
+      pathNavVersion: -1,
+      pendingRepath: false,
+      stuckTimer: 0,
+      lastProgressX: opts.x,
+      lastProgressZ: opts.z,
+      attackSlotX: opts.x,
+      attackSlotZ: opts.z,
+      hasAttackSlot: false,
+      attackTargetId: null,
+      attackStructureId: null,
+      attackMoveTarget: null,
+      behaviorState: 'idle',
+      attackPhase: 'idle',
+      attackTimer: 0,
+      attackCooldown: 0,
+      attackFired: false,
+      castState: null,
+      channelState: null,
+      dashState: null,
+      knockbackState: null,
+      travelPhase: 'none',
+      respawnTimer: 0,
+    };
+    this.units.push(u);
+    this.unitsById.set(id, u);
+    this.pendingEvents.push({
+      kind: 'summonSpawn',
+      tick: this.tickCount,
+      sourceId: opts.owner.id,
+      unitId: id,
+      isSplit: opts.isSplit,
+      x: opts.x,
+      y,
+      z: opts.z,
+    });
+    return u;
+  }
+
+  private trySplitSummon(summon: SimUnit): void {
+    if (!summon.isSummon || !summon.alive || summon.ownerUnitId === null) return;
+    if (summon.summonSplitAfter <= 0 || summon.summonSplitGen >= summon.summonMaxSplitGen) return;
+    summon.summonAttackCount++;
+    if (summon.summonAttackCount < summon.summonSplitAfter) return;
+    summon.summonAttackCount = 0;
+
+    const owner = this.unitsById.get(summon.ownerUnitId);
+    if (!owner) return;
+    const activeCount = this.units.filter(
+      (u) => u.alive && u.isSummon && u.ownerUnitId === owner.id,
+    ).length;
+    if (activeCount >= summon.summonMaxPerCaster) return;
+
+    summon.hp = summon.stats.maxHp;
+    summon.summonRemainingSec = summon.summonDurationSec;
+    summon.summonSplitGen++;
+    const sx = summon.x + (this.rng.nextFloat() - 0.5) * 2.0;
+    const sz = summon.z + (this.rng.nextFloat() - 0.5) * 2.0;
+    const safeX = this.map.isWalkable(sx, sz) ? sx : summon.x;
+    const safeZ = this.map.isWalkable(sx, sz) ? sz : summon.z;
+    const archBase = SUMMON_ARCHETYPES.eidolon.baseStats;
+    this.spawnSummon({
+      owner,
+      archetypeId: 'summon_eidolon',
+      x: safeX,
+      z: safeZ,
+      durationSec: summon.summonDurationSec,
+      maxHpBonus: summon.stats.maxHp - archBase.maxHp,
+      attackDamageBonus: summon.stats.attackDamage - archBase.attackDamage,
+      splitAfterAttacks: summon.summonSplitAfter,
+      splitGen: summon.summonSplitGen,
+      maxSplitGen: summon.summonMaxSplitGen,
+      maxPerCaster: summon.summonMaxPerCaster,
+      isSplit: true,
+    });
+    this.visionDirty = true;
   }
 
   private createPlayerUnit(team: TeamId, heroDef?: HeroDef): SimUnit {
@@ -1067,7 +1457,11 @@ export class SimWorld {
     u.prevZ = u.z;
     u.yaw = team === 'blue' ? Math.PI * 0.5 : -Math.PI * 0.5;
     u.prevYaw = u.yaw;
-    clearUnitPath(u);
+    u.vx = 0;
+    u.vz = 0;
+    u.hasAttackSlot = false;
+    u.behaviorState = 'idle';
+    this.navigation.clearPath(u);
     this.visionDirty = true;
   }
 
@@ -1214,6 +1608,15 @@ export class SimWorld {
         }
         continue;
       }
+      if (cmd.kind === 'setDayNightMode') {
+        const raw = cmd.payload.mode;
+        if (raw === 'auto' || raw === 'day' || raw === 'dusk' || raw === 'night') {
+          this.dayNightOverride = raw;
+          this.visionDirty = true;
+          this.visionForceNow = true;
+        }
+        continue;
+      }
       if (cmd.kind === 'useItem') {
         const activeIdx = typeof cmd.payload.activeIndex === 'number' ? cmd.payload.activeIndex : 0;
         const tx =
@@ -1231,77 +1634,109 @@ export class SimWorld {
         if (!hero.alive || this.travelPhase === 'flying' || hero.dashState || hero.knockbackState)
           continue;
         this.cancelPendingOrChannel();
+        if (hero.channelState) this.cancelUnitChannel(hero, true);
         hero.attackTargetId = null;
         hero.attackStructureId = null;
         hero.attackMoveTarget = null;
+        hero.hasAttackSlot = false;
         hero.castState = null;
-        if (hero.attackPhase === 'backswing') {
+        // Cancel windup (refunding cooldown since shot didn't fire) or backswing (orb-walking).
+        if (hero.attackPhase === 'windup') {
+          hero.attackPhase = 'idle';
+          hero.attackTimer = 0;
+          hero.attackCooldown = 0;
+          hero.attackFired = false;
+        } else if (hero.attackPhase === 'backswing') {
           hero.attackPhase = 'idle';
           hero.attackTimer = 0;
         }
         const tx = typeof cmd.payload.x === 'number' ? cmd.payload.x : hero.x;
         const tz = typeof cmd.payload.z === 'number' ? cmd.payload.z : hero.z;
-        setUnitPathTo(this.map, hero, tx, tz);
+        this.navigation.requestPath(hero, tx, tz, this.tickBudget, {
+          priority: 'player',
+          repathThreshold: 0.35,
+        });
       } else if (cmd.kind === 'stop') {
         if (this.travelPhase === 'flying') continue;
         this.cancelPendingOrChannel();
-        clearUnitPath(hero);
+        if (hero.channelState) this.cancelUnitChannel(hero, true);
+        this.navigation.clearPath(hero);
         hero.attackTargetId = null;
         hero.attackStructureId = null;
         hero.attackMoveTarget = null;
+        hero.hasAttackSlot = false;
+        if (hero.attackPhase === 'windup') {
+          hero.attackCooldown = 0;
+          hero.attackFired = false;
+        }
         hero.attackPhase = 'idle';
+        hero.attackTimer = 0;
         hero.castState = null;
+        hero.behaviorState = 'idle';
       } else if (cmd.kind === 'attackUnit') {
         if (!hero.alive || this.travelPhase === 'flying') continue;
         this.cancelPendingOrChannel();
+        if (hero.channelState) this.cancelUnitChannel(hero, true);
         const tid = typeof cmd.payload.targetId === 'number' ? cmd.payload.targetId : -1;
         const target = this.unitsById.get(tid);
-        if (target && target.alive && target.team !== hero.team) {
-          hero.attackTargetId = target.id;
-          hero.attackStructureId = null;
-          hero.attackMoveTarget = null;
+        if (isValidAttackTargetUnit(hero, target, this.map, this.units, false)) {
+          if (hero.attackTargetId !== target.id || hero.attackStructureId !== null) {
+            hero.attackTargetId = target.id;
+            hero.attackStructureId = null;
+            hero.attackMoveTarget = null;
+            hero.hasAttackSlot = false;
+          }
         }
       } else if (cmd.kind === 'attackStructure') {
         if (!hero.alive || this.travelPhase === 'flying') continue;
         this.cancelPendingOrChannel();
+        if (hero.channelState) this.cancelUnitChannel(hero, true);
         const sid = typeof cmd.payload.structureId === 'string' ? cmd.payload.structureId : '';
         const st = this.structures.getState(sid);
-        if (st && st.alive && st.def.team !== hero.team && st.vulnerable) {
-          hero.attackTargetId = null;
-          hero.attackStructureId = sid;
-          hero.attackMoveTarget = null;
+        if (isValidAttackTargetStructure(hero, st)) {
+          if (hero.attackStructureId !== sid || hero.attackTargetId !== null) {
+            hero.attackTargetId = null;
+            hero.attackStructureId = sid;
+            hero.attackMoveTarget = null;
+            hero.hasAttackSlot = false;
+          }
         }
       } else if (cmd.kind === 'attackMove') {
         if (!hero.alive || this.travelPhase === 'flying') continue;
         this.cancelPendingOrChannel();
+        if (hero.channelState) this.cancelUnitChannel(hero, true);
         const tx = typeof cmd.payload.x === 'number' ? cmd.payload.x : hero.x;
         const tz = typeof cmd.payload.z === 'number' ? cmd.payload.z : hero.z;
-        const nearClick = this.findNearestEnemyToPoint(hero.team, tx, tz, 4.8);
-        if (nearClick) {
-          hero.attackTargetId = nearClick.id;
+        const near = findClickAssistTarget(hero, this.units, this.structures, this.map, tx, tz);
+        if (near.unitId !== null) {
+          hero.attackTargetId = near.unitId;
           hero.attackStructureId = null;
           hero.attackMoveTarget = null;
+          hero.hasAttackSlot = false;
+        } else if (near.structureId !== null) {
+          hero.attackTargetId = null;
+          hero.attackStructureId = near.structureId;
+          hero.attackMoveTarget = null;
+          hero.hasAttackSlot = false;
         } else {
-          let nearStructId: string | null = null;
-          let nearStructDist = 5.0;
-          for (const st of this.structures.getAllStates()) {
-            if (!st.alive || !st.vulnerable || st.def.team === hero.team) continue;
-            const sd = Math.hypot(st.def.x - tx, st.def.z - tz) - st.def.radius;
-            if (sd <= nearStructDist) {
-              nearStructDist = sd;
-              nearStructId = st.def.id;
-            }
-          }
-          if (nearStructId) {
-            hero.attackTargetId = null;
-            hero.attackStructureId = nearStructId;
-            hero.attackMoveTarget = null;
-          } else {
-            hero.attackMoveTarget = { x: tx, z: tz };
-            hero.attackStructureId = null;
-            hero.attackTargetId =
-              this.findNearestEnemy(hero, hero.stats.attackRange + 8)?.id ?? null;
-            if (!hero.attackTargetId) setUnitPathTo(this.map, hero, tx, tz);
+          hero.attackMoveTarget = { x: tx, z: tz };
+          const acquired = acquireAttackMoveTarget(
+            hero,
+            this.units,
+            this.unitsById,
+            this.structures,
+            this.map,
+            null,
+            null,
+          );
+          hero.attackTargetId = acquired.unitId;
+          hero.attackStructureId = acquired.structureId;
+          hero.hasAttackSlot = false;
+          if (!hero.attackTargetId && !hero.attackStructureId) {
+            this.navigation.requestPath(hero, tx, tz, this.tickBudget, {
+              priority: 'player',
+              repathThreshold: 0.35,
+            });
           }
         }
       } else if (cmd.kind === 'castAbility') {
@@ -1338,6 +1773,7 @@ export class SimWorld {
         }
       } else if (cmd.kind === 'teleport') {
         this.cancelPendingOrChannel();
+        if (hero.channelState) this.cancelUnitChannel(hero, true);
         hero.dashState = null;
         hero.knockbackState = null;
         hero.castState = null;
@@ -1361,7 +1797,13 @@ export class SimWorld {
         hero.prevX = hero.x;
         hero.prevY = hero.y;
         hero.prevZ = hero.z;
-        clearUnitPath(hero);
+        hero.vx = 0;
+        hero.vz = 0;
+        hero.hasAttackSlot = false;
+        hero.attackPhase = 'idle';
+        hero.attackTimer = 0;
+        hero.behaviorState = 'idle';
+        this.navigation.clearPath(hero);
         this.visionDirty = true;
         this.visionForceNow = true;
       } else if (cmd.kind === 'useGate') {
@@ -1372,15 +1814,20 @@ export class SimWorld {
           : this.map.blueprint.fastTravelGates.find((g) => g.team === this.activeTeam);
         if (!gate || gate.team !== this.activeTeam || !this.resolveGateDestination(gate)) continue;
         this.cancelPendingOrChannel();
+        if (hero.channelState) this.cancelUnitChannel(hero, true);
         hero.attackTargetId = null;
         hero.attackStructureId = null;
         hero.attackMoveTarget = null;
+        hero.hasAttackSlot = false;
         hero.castState = null;
         if (Math.hypot(hero.x - gate.x, hero.z - gate.z) <= gate.interactRadius) {
           this.startGateChannel(gate);
         } else {
           this.pendingGateId = gate.id;
-          setUnitPathTo(this.map, hero, gate.x, gate.z);
+          this.navigation.requestPath(hero, gate.x, gate.z, this.tickBudget, {
+            priority: 'player',
+            repathThreshold: 0.35,
+          });
         }
       }
     }
@@ -1401,14 +1848,28 @@ export class SimWorld {
       victim.respawnTimer = Math.min(18, 4.5 + eco.level * 0.75);
       victim.attackTargetId = null;
       victim.attackStructureId = null;
+      victim.attackMoveTarget = null;
+      victim.hasAttackSlot = false;
       victim.castState = null;
+      if (victim.channelState) this.cancelUnitChannel(victim, true);
       victim.dashState = null;
       victim.knockbackState = null;
-      clearUnitPath(victim);
+      victim.attackPhase = 'idle';
+      victim.attackTimer = 0;
+      victim.vx = 0;
+      victim.vz = 0;
+      victim.behaviorState = 'dead';
+      this.navigation.clearPath(victim);
       if (this.matchLoop && killer && killer.team !== victim.team && killer.economy) {
         killer.economy.gold += 300;
         if (killer.economy.addXp(180)) this.emitLevelUp(killer);
       }
+      return;
+    }
+    if (victim.isSummon && this.matchLoop && killer && killer.team !== victim.team && killer.economy) {
+      killer.economy.gold += 12;
+      if (killer.economy.addXp(16)) this.emitLevelUp(killer);
+      this.visionDirty = true;
       return;
     }
     if (victim.isMinion && this.matchLoop) {
@@ -1494,122 +1955,296 @@ export class SimWorld {
     const execCtx = this.makeExecCtx();
     for (let i = 0; i < this.units.length; i++) {
       const hero = this.units[i];
-      if (!hero || !hero.isHero || !hero.alive) continue;
+      if (!hero || !hero.isHero) continue;
+      if (!hero.alive) {
+        hero.behaviorState = 'dead';
+        continue;
+      }
 
+      if (hero.knockbackState) {
+        hero.behaviorState = 'knockback';
+        continue;
+      }
+      if (hero.dashState) {
+        hero.behaviorState = 'dashing';
+        continue;
+      }
+      if (hero.isPlayer && (this.travelPhase === 'channeling' || this.travelPhase === 'flying')) {
+        hero.behaviorState = 'traveling';
+        continue;
+      }
+
+      // 0. Active channel (e.g. Enigma Black Hole): lock movement/actions until completed or interrupted.
+      if (hero.channelState) {
+        const ch = hero.channelState;
+        if (ch.vortexId !== null && isCasterChannelBroken(hero, ch.vortexId)) {
+          this.cancelUnitChannel(hero, true);
+          hero.behaviorState = 'idle';
+        } else {
+          hero.behaviorState = 'casting';
+          ch.remainingSec -= dt;
+          if (ch.remainingSec <= 0) {
+            hero.channelState = null;
+            hero.behaviorState = 'idle';
+          }
+          continue;
+        }
+      }
+
+      // 1. Cast-point windup with authentic CC/silence/stasis interruption (no cooldown consumed).
       if (hero.castState) {
+        const isStrongCleanse = hero.castState.ability.primitives.some(
+          (p) => p.kind === 'dispel' && p.tier === 'strong',
+        );
+        const interrupted =
+          !isStrongCleanse &&
+          (hero.modifiers.hasFlag('stun') ||
+            hero.modifiers.hasFlag('airborne') ||
+            hero.modifiers.hasFlag('silence') ||
+            hero.modifiers.hasFlag('stasis'));
+        if (interrupted) {
+          hero.castState = null;
+          hero.behaviorState = 'idle';
+          continue;
+        }
+        hero.behaviorState = 'casting';
         hero.castState.remainingSec -= dt;
         if (hero.castState.remainingSec <= 0) {
           const cs = hero.castState;
           hero.castState = null;
-          executeAbilityPrimitives(execCtx, hero, cs.ability, cs.targetX, cs.targetZ);
+          executeAbilityPrimitives(execCtx, hero, cs.ability, cs.targetX, cs.targetZ, cs.targetId);
           hero.abilityCooldowns.set(
             cs.ability.slot,
             cs.ability.cooldownSec * computeCooldownScale(hero.stats.cooldownHaste),
           );
+          hero.behaviorState = 'idle';
         }
         continue;
       }
 
+      const cannotAttack = isUnitCannotAttack(hero);
+      const timings = getEffectiveAttackTimings(hero);
+
+      // 2. Attack windup with interruption, target/range validation, and AS-scaled timing.
       if (hero.attackPhase === 'windup') {
+        hero.behaviorState = 'attack-windup';
+        if (cannotAttack) {
+          hero.attackPhase = 'idle';
+          hero.attackTimer = 0;
+          hero.attackCooldown = 0;
+          hero.attackFired = false;
+          continue;
+        }
+        const target =
+          hero.attackTargetId !== null ? this.unitsById.get(hero.attackTargetId) : undefined;
+        const st = hero.attackStructureId
+          ? this.structures.getState(hero.attackStructureId)
+          : undefined;
+        const unitValid =
+          target !== undefined &&
+          isValidAttackTargetUnit(hero, target, this.map, this.units, false) &&
+          Math.hypot(target.x - hero.x, target.z - hero.z) <=
+            getUnitAttackRangeToUnit(hero, target) + ATTACK_WINDUP_BREAK_BUFFER;
+        const structValid =
+          !unitValid &&
+          st !== undefined &&
+          isValidAttackTargetStructure(hero, st) &&
+          Math.hypot(st.def.x - hero.x, st.def.z - hero.z) <=
+            getUnitAttackRangeToStructure(hero, st.def) + STRUCTURE_WINDUP_BREAK_BUFFER;
+
+        if (!unitValid && !structValid) {
+          hero.attackPhase = 'idle';
+          hero.attackTimer = 0;
+          hero.attackCooldown = 0;
+          hero.attackFired = false;
+          continue;
+        }
         hero.attackTimer -= dt;
         if (hero.attackTimer <= 0) {
-          const target =
-            hero.attackTargetId !== null ? this.unitsById.get(hero.attackTargetId) : undefined;
-          if (target && target.alive && !hero.attackFired) {
+          if (unitValid && target && !hero.attackFired) {
             hero.attackFired = true;
             this.fireUnitAttack(hero, target);
-          } else if (hero.attackStructureId && !hero.attackFired) {
+          } else if (structValid && st && !hero.attackFired) {
             hero.attackFired = true;
-            this.hitStructure(hero, hero.attackStructureId, hero.stats.attackDamage);
+            this.fireStructureAttack(hero, st.def.id);
           }
           hero.attackPhase = 'backswing';
-          hero.attackTimer = hero.archetype.attackBackswingSec;
+          hero.attackTimer = timings.backswingSec;
+          hero.attackCooldown = Math.max(0, timings.intervalSec - timings.windupSec);
         }
         continue;
       }
 
       if (hero.attackPhase === 'backswing') {
+        hero.behaviorState = 'attack-backswing';
         hero.attackTimer -= dt;
         if (hero.attackTimer <= 0) hero.attackPhase = 'idle';
         else continue;
       }
 
-      if (
-        hero.attackMoveTarget &&
-        hero.attackTargetId === null &&
-        hero.attackStructureId === null
-      ) {
-        const near = this.findNearestEnemy(hero, hero.stats.attackRange + 8);
-        if (near) {
-          hero.attackTargetId = near.id;
-        } else {
-          for (const st of this.structures.getAllStates()) {
-            if (!st.alive || !st.vulnerable || st.def.team === hero.team) continue;
-            if (
-              Math.hypot(st.def.x - hero.x, st.def.z - hero.z) <=
-              hero.stats.attackRange + st.def.radius + 5
-            ) {
-              hero.attackStructureId = st.def.id;
-              break;
-            }
-          }
+      // 3. Attack-Move acquisition with hysteresis & visibility check.
+      if (hero.attackMoveTarget) {
+        const acq = acquireAttackMoveTarget(
+          hero,
+          this.units,
+          this.unitsById,
+          this.structures,
+          this.map,
+          hero.attackTargetId,
+          hero.attackStructureId,
+        );
+        if (acq.unitId !== hero.attackTargetId || acq.structureId !== hero.attackStructureId) {
+          hero.hasAttackSlot = false;
         }
+        hero.attackTargetId = acq.unitId;
+        hero.attackStructureId = acq.structureId;
       }
 
-      const cannotAttack =
-        hero.modifiers.hasFlag('stun') ||
-        hero.modifiers.hasFlag('disarm') ||
-        hero.modifiers.hasFlag('airborne') ||
-        hero.modifiers.hasFlag('stasis');
-
+      // 4. Structure attack approach & trigger (using valid perimeter slots, never center).
       if (hero.attackStructureId) {
         const st = this.structures.getState(hero.attackStructureId);
-        if (!st || !st.alive || !st.vulnerable) {
+        if (!isValidAttackTargetStructure(hero, st)) {
           hero.attackStructureId = null;
+          hero.hasAttackSlot = false;
+          if (hero.attackMoveTarget) {
+            this.navigation.requestPath(
+              hero,
+              hero.attackMoveTarget.x,
+              hero.attackMoveTarget.z,
+              this.tickBudget,
+              { priority: hero.isPlayer ? 'player' : 'normal' },
+            );
+          }
           continue;
         }
-        if (
-          Math.hypot(st.def.x - hero.x, st.def.z - hero.z) <=
-          hero.stats.attackRange + st.def.radius
-        ) {
-          clearUnitPath(hero);
-          hero.yaw = Math.atan2(st.def.x - hero.x, st.def.z - hero.z);
+        const effRange = getUnitAttackRangeToStructure(hero, st.def);
+        if (Math.hypot(st.def.x - hero.x, st.def.z - hero.z) <= effRange) {
+          this.navigation.clearPath(hero);
+          hero.behaviorState = 'idle';
           if (hero.attackCooldown <= 0 && !cannotAttack) {
             hero.attackPhase = 'windup';
-            hero.attackTimer = hero.archetype.attackWindupSec;
+            hero.attackTimer = timings.windupSec;
             hero.attackFired = false;
-            hero.attackCooldown = 1 / Math.max(0.25, hero.stats.attackSpeed);
+            hero.behaviorState = 'attack-windup';
           }
-        } else if (hero.waypoints.length === 0) {
-          setUnitPathTo(this.map, hero, st.def.x, st.def.z);
+        } else {
+          hero.behaviorState = 'approaching';
+          const slot = findStructureAttackSlot(this.map, hero, st.def, this.units);
+          this.navigation.requestPath(hero, slot.x, slot.z, this.tickBudget, {
+            priority: hero.isPlayer ? 'player' : 'normal',
+            repathThreshold: 1.0,
+          });
         }
         continue;
       }
 
+      // 5. Unit attack approach & trigger (with dynamic repath when target moves!).
       if (hero.attackTargetId !== null) {
         const target = this.unitsById.get(hero.attackTargetId);
-        if (!target || !target.alive || target.team === hero.team) {
+        if (!isValidAttackTargetUnit(hero, target, this.map, this.units, false)) {
           hero.attackTargetId = null;
-          if (hero.attackMoveTarget)
-            setUnitPathTo(this.map, hero, hero.attackMoveTarget.x, hero.attackMoveTarget.z);
+          hero.hasAttackSlot = false;
+          if (hero.attackMoveTarget) {
+            this.navigation.requestPath(
+              hero,
+              hero.attackMoveTarget.x,
+              hero.attackMoveTarget.z,
+              this.tickBudget,
+              { priority: hero.isPlayer ? 'player' : 'normal' },
+            );
+          }
           continue;
         }
-        if (
-          Math.hypot(target.x - hero.x, target.z - hero.z) <=
-          hero.stats.attackRange + target.radius
-        ) {
-          clearUnitPath(hero);
-          hero.yaw = Math.atan2(target.x - hero.x, target.z - hero.z);
+        const effRange = getUnitAttackRangeToUnit(hero, target);
+        if (Math.hypot(target.x - hero.x, target.z - hero.z) <= effRange) {
+          this.navigation.clearPath(hero);
+          hero.behaviorState = 'idle';
           if (hero.attackCooldown <= 0 && !cannotAttack) {
             hero.attackPhase = 'windup';
-            hero.attackTimer = hero.archetype.attackWindupSec;
+            hero.attackTimer = timings.windupSec;
             hero.attackFired = false;
-            hero.attackCooldown = 1 / Math.max(0.25, hero.stats.attackSpeed);
+            hero.behaviorState = 'attack-windup';
           }
-        } else if (hero.waypoints.length === 0) {
-          setUnitPathTo(this.map, hero, target.x, target.z);
+        } else {
+          hero.behaviorState = 'approaching';
+          const slot = findUnitAttackSlot(this.map, hero, target, this.units);
+          this.navigation.requestPath(hero, slot.x, slot.z, this.tickBudget, {
+            priority: hero.isPlayer ? 'player' : 'normal',
+            repathThreshold: 1.25,
+          });
         }
+        continue;
       }
+
+      hero.hasAttackSlot = false;
+      if (hero.attackMoveTarget && hero.waypointIndex >= hero.waypoints.length) {
+        if (Math.hypot(hero.attackMoveTarget.x - hero.x, hero.attackMoveTarget.z - hero.z) <= 0.65) {
+          hero.attackMoveTarget = null;
+          hero.behaviorState = 'idle';
+        } else {
+          this.navigation.requestPath(
+            hero,
+            hero.attackMoveTarget.x,
+            hero.attackMoveTarget.z,
+            this.tickBudget,
+            { priority: hero.isPlayer ? 'player' : 'normal' },
+          );
+          hero.behaviorState = 'moving';
+        }
+      } else {
+        hero.behaviorState = hero.waypointIndex < hero.waypoints.length ? 'moving' : 'idle';
+      }
+    }
+  }
+
+  private fillUnitPreferredVelocity(
+    u: SimUnit,
+    out: { vx: number; vz: number; desiredYaw: number | null },
+  ): void {
+    if (u.isMinion || u.isSummon) {
+      this.minions.fillPreferredVelocity(u, this.units, this.unitsById, this.structures, out);
+      return;
+    }
+
+    // Face locked combat target cleanly during windup/backswing/in-range hold.
+    if (u.attackTargetId !== null) {
+      const tgt = this.unitsById.get(u.attackTargetId);
+      if (tgt && tgt.alive) {
+        out.desiredYaw = Math.atan2(tgt.x - u.x, tgt.z - u.z);
+      }
+    } else if (u.attackStructureId) {
+      const st = this.structures.getState(u.attackStructureId);
+      if (st && st.alive) {
+        out.desiredYaw = Math.atan2(st.def.x - u.x, st.def.z - u.z);
+      }
+    }
+
+    if (u.attackPhase === 'windup' || u.attackPhase === 'backswing') {
+      return;
+    }
+
+    // Advance waypoints smoothly (corner tolerance 0.35m for intermediates, crisp 0.08m stop for goal).
+    while (u.waypointIndex < u.waypoints.length) {
+      const wp = u.waypoints[u.waypointIndex];
+      if (!wp) break;
+      const isLast = u.waypointIndex === u.waypoints.length - 1;
+      const d = Math.hypot(wp.x - u.x, wp.z - u.z);
+      const reachTol = isLast ? 0.08 : 0.35;
+      if (d <= reachTol) {
+        u.waypointIndex++;
+        continue;
+      }
+      let speed = u.stats.moveSpeed;
+      if (isLast && d < 0.45) {
+        speed = Math.max(0.8, speed * (d / 0.45));
+      }
+      out.vx = (wp.x - u.x) / d * speed;
+      out.vz = (wp.z - u.z) / d * speed;
+      out.desiredYaw = null; // follow movement heading while running!
+      return;
+    }
+    if (u.waypoints.length > 0) {
+      this.navigation.clearPath(u);
     }
   }
 
@@ -1690,47 +2325,12 @@ export class SimWorld {
     }
   }
 
-  private findNearestEnemyToPoint(
-    team: TeamId,
-    px: number,
-    pz: number,
-    maxRadius: number,
-  ): SimUnit | null {
-    let best: SimUnit | null = null;
-    let bestScore = maxRadius;
-    for (const u of this.units) {
-      if (!u.alive || u.team === team) continue;
-      const d = Math.hypot(u.x - px, u.z - pz);
-      if (d > maxRadius) continue;
-      const score = u.isHero ? d - 0.6 : d;
-      if (score < bestScore) {
-        bestScore = score;
-        best = u;
-      }
-    }
-    return best;
-  }
-
-  private findNearestEnemy(source: SimUnit, maxRange: number): SimUnit | null {
-    let best: SimUnit | null = null;
-    let bestDist = maxRange;
-    for (const u of this.units) {
-      if (!u.alive || u.team === source.team) continue;
-      const d = Math.hypot(u.x - source.x, u.z - source.z);
-      if (d <= bestDist) {
-        bestDist = d;
-        best = u;
-      }
-    }
-    return best;
-  }
-
   private checkPlayerGateArrival(hero: SimUnit): void {
     if (!this.pendingGateId) return;
     const gate = this.map.blueprint.fastTravelGates.find((g) => g.id === this.pendingGateId);
     if (gate && Math.hypot(hero.x - gate.x, hero.z - gate.z) <= gate.interactRadius + 0.25) {
       this.pendingGateId = null;
-      clearUnitPath(hero);
+      this.navigation.clearPath(hero);
       this.startGateChannel(gate);
     }
   }
@@ -1791,23 +2391,30 @@ export class SimWorld {
   }
 
   private updateVision(): void {
+    const radii = computeVisionRadii(this.simTimeSec, this.matchLoop, this.dayNightOverride);
+    this.lastAppliedNightFactor = radii.nightFactor;
+    let key = `${this.activeTeam}|${this.dayNightOverride}|${Math.round(radii.heroRadius * 4)}|${this.visionZones.length}|${this.vortices.length}`;
     this.observerScratch.length = 0;
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (!u || !u.alive || u.team !== this.activeTeam) continue;
+      const r = computeUnitVisionRadius(u, radii);
+      key += `|u${u.id}:${Math.round(u.x * 2)},${Math.round(u.z * 2)}:${Math.round(r * 4)}`;
       this.observerScratch.push({
         x: u.x,
         z: u.z,
-        radius: u.isHero ? HERO_VISION_RADIUS : 11.0,
+        radius: r,
         eyeHeight: u.isHero ? 1.2 : 0.9,
         targetHeight: 0.35,
         maxElevationGain: VISION_MAX_ELEVATION_GAIN,
-        elevationBlend: 0.25,
+        elevationBlend: 0.42,
+        softEdge: 2.0,
         tacticalDownhill: true,
       });
     }
     for (const st of this.structures.getAllStates()) {
       if (st.def.team !== this.activeTeam || !st.alive) continue;
+      key += `|s${st.def.id}`;
       this.observerScratch.push({
         x: st.def.x,
         z: st.def.z,
@@ -1815,10 +2422,44 @@ export class SimWorld {
         eyeHeight: 2.2,
         targetHeight: 0.35,
         maxElevationGain: VISION_MAX_ELEVATION_GAIN,
-        elevationBlend: 0.25,
+        elevationBlend: 0.42,
+        softEdge: 2.0,
         tacticalDownhill: true,
       });
     }
+    for (let i = 0; i < this.visionZones.length; i++) {
+      const vz = this.visionZones[i];
+      if (!vz || vz.team !== this.activeTeam) continue;
+      key += `|z${vz.id}:${Math.round(vz.x * 2)},${Math.round(vz.z * 2)}`;
+      this.observerScratch.push({
+        x: vz.x,
+        z: vz.z,
+        radius: vz.radius,
+        eyeHeight: 1.5,
+        targetHeight: 0.35,
+        softEdge: 2.0,
+        flying: vz.flying,
+      });
+    }
+    for (let i = 0; i < this.vortices.length; i++) {
+      const v = this.vortices[i];
+      if (!v || v.visionRadius <= 0) continue;
+      key += `|v${v.id}:${Math.round(v.x * 2)},${Math.round(v.z * 2)}`;
+      this.observerScratch.push({
+        x: v.x,
+        z: v.z,
+        radius: v.visionRadius,
+        eyeHeight: 2.5,
+        targetHeight: 0.35,
+        softEdge: 2.0,
+        flying: true,
+      });
+    }
+    if (!this.visionForceNow && key === this.lastVisionKey) {
+      this.visionDirty = false;
+      return;
+    }
+    this.lastVisionKey = key;
     this.map.viewshed.evaluate(this.observerScratch);
     this.visionVersion++;
     this.visionDirty = false;
@@ -1832,15 +2473,19 @@ export class SimWorld {
       minions: this.minions,
       units: this.units,
       structures: this.structures,
-      projectiles: this.projectiles,
+      projectiles: this.projectileSystem.active,
       delayedAoes: this.delayedAoes,
       zones: this.zones,
+      vortices: this.vortices,
+      periodicPulses: this.periodicPulses,
+      visionZones: this.visionZones,
     });
   }
 
   public getSnapshot(): SimWorldSnapshot {
     const hero = this.getPlayer();
     const inShopZone = this.isHeroInShopZone(hero);
+    const radii = computeVisionRadii(this.simTimeSec, this.matchLoop, this.dayNightOverride);
     return buildSimWorldSnapshot({
       tickCount: this.tickCount,
       simTimeSec: this.simTimeSec,
@@ -1861,9 +2506,13 @@ export class SimWorld {
       minionsEnabled: this.minionsEnabled,
       visionVersion: this.visionVersion,
       units: this.units,
-      projectiles: this.projectiles,
+      projectiles: this.projectileSystem.active,
       delayedAoes: this.delayedAoes,
       zones: this.zones,
+      vortices: this.vortices,
+      visionZones: this.visionZones,
+      heroVisionRadius: computeUnitVisionRadius(hero, radii),
+      isNightVision: radii.isNight,
       pendingEvents: this.pendingEvents,
       heroDraftOptions: this.heroDraftOptions,
       heroDraftRerolls: this.heroDraftRerolls,

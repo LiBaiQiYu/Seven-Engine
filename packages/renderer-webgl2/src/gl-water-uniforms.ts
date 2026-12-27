@@ -1,4 +1,4 @@
-import type { DrawPrimitiveCommand } from '@ure/renderer-core';
+import { waterDebugViewToInt, type DrawPrimitiveCommand } from '@ure/renderer-core';
 import type { GlTextureRecord } from './gl-resources';
 import type { GlShadowMapRecord, GlFramebufferRecord } from './gl-targets';
 import { invertColumnMajorMat4 } from './gl-underwater-uniforms';
@@ -313,6 +313,10 @@ export function uploadWaterUniforms(
     getCachedUniformLocation(gl, prog, 'u_sunGlitterTurbidity'),
     w.sunGlitterIntensity,
     w.turbidity,
+  );
+  gl.uniform1i(
+    getCachedUniformLocation(gl, prog, 'u_waterDebugView'),
+    waterDebugViewToInt(w.debugView),
   );
 
   const shadowActive = Boolean(

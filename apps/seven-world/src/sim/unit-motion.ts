@@ -5,12 +5,16 @@ import {
   dispatchHeroAugmentHook,
   handlePostDamageEffects,
 } from './ability-executor';
+import { isUnitHitByCircle } from './ability-spatial';
 import { resolveDamage } from './combat-resolver';
 import type { CompiledMap } from './map-compiler';
-import { distToSegmentSq } from './sim-geometry';
-import type { SimProjectile, SimUnit } from './sim-types';
+import type { SimUnit } from './sim-types';
 
-/** Extracted pathing, knockback/wall-slam, dash, projectile, AOE & zone steppers (Layer 2). */
+/**
+ * Legacy helper exports + knockback/wall-slam, dash, delayed AOE, and persistent zone steppers.
+ * Routine unit movement & crowd avoidance now live in `NavigationSystem`; projectile pooling &
+ * collision live in `ProjectileSystem`.
+ */
 
 export function setUnitPathTo(map: CompiledMap, u: SimUnit, tx: number, tz: number): void {
   const res = map.pathfinder.findPath(u.x, u.z, tx, tz, {
@@ -24,6 +28,10 @@ export function setUnitPathTo(map: CompiledMap, u: SimUnit, tx: number, tz: numb
     const last = res.waypoints[res.waypoints.length - 1];
     u.targetX = last?.x ?? tx;
     u.targetZ = last?.z ?? tz;
+    u.pathGoalX = tx;
+    u.pathGoalZ = tz;
+    u.pathNavVersion = map.navGrid.version;
+    u.pendingRepath = false;
   }
 }
 
@@ -32,15 +40,12 @@ export function clearUnitPath(u: SimUnit): void {
   u.waypointIndex = 0;
   u.targetX = null;
   u.targetZ = null;
+  u.pendingRepath = false;
+  u.stuckTimer = 0;
 }
 
-export function tickUnitsMotion(
-  ctx: AbilityExecContext,
-  dt: number,
-  travelActive: boolean,
-  onIntegratePlayerTravel: (hero: SimUnit, dt: number) => void,
-  onCheckPlayerGateArrival: (hero: SimUnit) => void,
-): void {
+/** Step knockbacks (with wall-slam detection) and dashes prior to routine steering. */
+export function tickUnitDisplacements(ctx: AbilityExecContext, dt: number): void {
   for (let idx = 0; idx < ctx.units.length; idx++) {
     const u = ctx.units[idx];
     if (!u || !u.alive) continue;
@@ -126,171 +131,6 @@ export function tickUnitsMotion(
       if (u.isPlayer || u.isHero) ctx.markVisionDirty();
     }
   }
-
-  for (let idx = 0; idx < ctx.units.length; idx++) {
-    const hero = ctx.units[idx];
-    if (!hero || !hero.isHero || !hero.alive) continue;
-    if (hero.isPlayer && travelActive) {
-      onIntegratePlayerTravel(hero, dt);
-      continue;
-    }
-    if (
-      hero.dashState ||
-      hero.knockbackState ||
-      hero.castState ||
-      hero.modifiers.hasFlag('stun') ||
-      hero.modifiers.hasFlag('root') ||
-      hero.modifiers.hasFlag('airborne') ||
-      hero.modifiers.hasFlag('stasis')
-    ) {
-      continue;
-    }
-
-    let budget = hero.stats.moveSpeed * dt;
-    while (budget > 1e-5 && hero.waypointIndex < hero.waypoints.length) {
-      const wp = hero.waypoints[hero.waypointIndex];
-      if (!wp) break;
-      const dx = wp.x - hero.x;
-      const dz = wp.z - hero.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist <= 1e-4) {
-        hero.waypointIndex++;
-        continue;
-      }
-      hero.yaw = Math.atan2(dx, dz);
-      if (dist <= budget) {
-        if (ctx.map.isWalkable(wp.x, wp.z)) {
-          hero.x = wp.x;
-          hero.z = wp.z;
-          ctx.markVisionDirty();
-        }
-        budget -= dist;
-        hero.waypointIndex++;
-      } else {
-        const nx = hero.x + (dx / dist) * budget;
-        const nz = hero.z + (dz / dist) * budget;
-        if (ctx.map.isWalkable(nx, nz)) {
-          hero.x = nx;
-          hero.z = nz;
-          ctx.markVisionDirty();
-        } else {
-          clearUnitPath(hero);
-        }
-        budget = 0;
-      }
-    }
-    if (hero.waypointIndex >= hero.waypoints.length && hero.waypoints.length > 0) {
-      clearUnitPath(hero);
-    }
-    hero.y = ctx.map.getHeightAt(hero.x, hero.z);
-
-    if (hero.isPlayer) {
-      onCheckPlayerGateArrival(hero);
-    }
-  }
-}
-
-export function tickProjectilesStep(
-  ctx: AbilityExecContext,
-  projectiles: SimProjectile[],
-  dt: number,
-): void {
-  for (let i = projectiles.length - 1; i >= 0; i--) {
-    const p = projectiles[i];
-    if (!p) continue;
-    p.prevX = p.x;
-    p.prevZ = p.z;
-    if (p.targetUnitId !== null) {
-      const target = ctx.unitsById.get(p.targetUnitId);
-      if (!target || !target.alive) {
-        projectiles.splice(i, 1);
-        continue;
-      }
-      const dx = target.x - p.x;
-      const dz = target.z - p.z;
-      const len = Math.hypot(dx, dz) || 1;
-      p.dirX = dx / len;
-      p.dirZ = dz / len;
-    }
-    const stepDist = p.speed * dt;
-    p.x += p.dirX * stepDist;
-    p.z += p.dirZ * stepDist;
-    p.y = ctx.map.getHeightAt(p.x, p.z) + (p.heightLayer === 'air' ? 1.5 : 0.9);
-    p.traveled += stepDist;
-
-    if (p.heightLayer === 'ground' && !ctx.map.isWalkable(p.x, p.z)) {
-      ctx.pendingEvents.push({
-        kind: 'projectileHit',
-        tick: ctx.tickCount,
-        projectileId: p.id,
-        abilityId: p.abilityId,
-        targetId: null,
-        hitWall: true,
-        x: p.x,
-        y: p.y,
-        z: p.z,
-      });
-      projectiles.splice(i, 1);
-      continue;
-    }
-
-    let hitTarget: SimUnit | null = null;
-    for (let j = 0; j < ctx.units.length; j++) {
-      const u = ctx.units[j];
-      if (!u || !u.alive || u.team === p.team) continue;
-      if (p.targetUnitId !== null && u.id !== p.targetUnitId) continue;
-      const hitR = u.radius + p.radius;
-      if (distToSegmentSq(u.x, u.z, p.prevX, p.prevZ, p.x, p.z) <= hitR * hitR) {
-        hitTarget = u;
-        break;
-      }
-    }
-    if (hitTarget) {
-      const src = p.sourceId > 0 ? (ctx.unitsById.get(p.sourceId) ?? null) : null;
-      const res = resolveDamage(
-        {
-          sourceUnitId: p.sourceId,
-          targetUnitId: hitTarget.id,
-          abilityOrItemId: p.abilityId,
-          damageType: p.damageType,
-          rawAmount: p.damage,
-          sourceFlags: {
-            isAutoAttack: p.isAutoAttack,
-            isDot: false,
-            isDerivedAugment: false,
-            bonusVsShieldMultiplier: p.bonusVsShieldMultiplier,
-          },
-        },
-        src,
-        hitTarget,
-        ctx.rng,
-        ctx.pendingEvents,
-        {
-          tick: ctx.tickCount,
-          onPostDamageHook: (ev, hpDealt) =>
-            handlePostDamageEffects(ctx, ev, hpDealt, src, hitTarget),
-        },
-      );
-      if (!res.missed && hitTarget.alive && p.onHitModifier) {
-        ctx.applyModifierToUnit(hitTarget.id, p.onHitModifier, p.sourceId);
-      }
-      if (res.killed) ctx.handleUnitKilled(src, hitTarget);
-      ctx.pendingEvents.push({
-        kind: 'projectileHit',
-        tick: ctx.tickCount,
-        projectileId: p.id,
-        abilityId: p.abilityId,
-        targetId: hitTarget.id,
-        hitWall: false,
-        x: hitTarget.x,
-        y: hitTarget.y + 1.0,
-        z: hitTarget.z,
-      });
-      projectiles.splice(i, 1);
-      continue;
-    }
-    if (p.traveled >= p.maxRange) projectiles.splice(i, 1);
-  }
 }
 
 export function tickDelayedAoesStep(ctx: AbilityExecContext, dt: number): void {
@@ -311,7 +151,7 @@ export function tickDelayedAoesStep(ctx: AbilityExecContext, dt: number): void {
       const src = ctx.unitsById.get(aoe.sourceId) ?? null;
       for (const u of ctx.units) {
         if (!u.alive || u.team === aoe.team) continue;
-        if (Math.hypot(u.x - aoe.x, u.z - aoe.z) <= aoe.radius + u.radius) {
+        if (isUnitHitByCircle(aoe.x, aoe.z, aoe.radius, u.x, u.z, u.radius)) {
           const res = resolveDamage(
             {
               sourceUnitId: aoe.sourceId,
@@ -353,15 +193,17 @@ export function tickZonesStep(ctx: AbilityExecContext, dt: number): void {
       for (let j = 0; j < ctx.units.length; j++) {
         const u = ctx.units[j];
         if (!u || !u.alive) continue;
-        if (Math.hypot(u.x - z.x, u.z - z.z) > z.radius + u.radius) continue;
-        if (u.team !== z.team && z.damagePerTick > 0) {
+        if (!isUnitHitByCircle(z.x, z.z, z.radius, u.x, u.z, u.radius)) continue;
+        if (u.team !== z.team && (z.damagePerTick > 0 || z.maxHpPctPerTick > 0)) {
+          const maxHpRef = u.isHero ? u.stats.maxHp : Math.min(u.stats.maxHp, z.maxHpNonHeroCap);
+          const pctBonus = z.maxHpPctPerTick > 0 ? maxHpRef * z.maxHpPctPerTick : 0;
           const res = resolveDamage(
             {
               sourceUnitId: z.sourceId,
               targetUnitId: u.id,
               abilityOrItemId: z.abilityId,
               damageType: z.damageType,
-              rawAmount: z.damagePerTick,
+              rawAmount: z.damagePerTick + pctBonus,
               sourceFlags: { isAutoAttack: false, isDot: true, isDerivedAugment: false },
             },
             src,

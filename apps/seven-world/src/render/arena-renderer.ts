@@ -9,14 +9,17 @@ import {
   type ViewportMetrics,
   computeViewportMetrics,
 } from '@ure/core';
+import { createPlaneGeometry } from '@ure/geometry';
 import { Color, Matrix4, Quaternion, Ray, Vector3 } from '@ure/math';
 import {
   ForwardRenderer,
   Material,
+  type InstancedBillboardBatch,
   type InstancedMeshBatch,
   type MeshHandle,
   type PointLightData,
   type RenderSubmissionItem,
+  type WaterDebugView,
   bakeHdrEnvironment,
   createDirectionalLight,
   createStudioHdr,
@@ -25,11 +28,20 @@ import {
 } from '@ure/renderer-core';
 import { raycastHeightmap } from '@ure/terrain';
 import { ARENA_V1_VISTA } from '../data/vista-blueprint';
-import type { M0WorldSnapshot } from '../sim/m0-sandbox';
+import type { AbilitySpatialPreview } from '../sim/ability-spatial';
+import type { M0GateState, M0WorldSnapshot } from '../sim/m0-sandbox';
 import type { CompiledMap } from '../sim/map-compiler';
-import type { AbilityIndicatorKind, SimUnitSnapshot, SimWorldSnapshot } from '../sim/sim-types';
+import type {
+  AbilityIndicatorKind,
+  M2StructureState,
+  SimUnitSnapshot,
+  SimWorldSnapshot,
+} from '../sim/sim-types';
+import { AbilityIndicatorLayer } from './ability-indicator';
+import { createIndicatorTextureAtlas, type IndicatorTextureAtlas } from './indicator-textures';
 import { AbyssVistaLayer } from './abyss-vista';
 import { createArenaBackend, type BackendHandle } from './backend';
+import { BlackHoleVisualsLayer } from './black-hole-visuals';
 import { CombatVisualsLayer } from './combat-visuals';
 import { DebugOverlayController, type DebugOverlayMode } from './debug-overlay';
 import { buildAbyssPierMeshes, buildFastTravelGateMeshes } from './graybox-props';
@@ -41,9 +53,11 @@ import {
   buildPathLineMesh,
   buildRingMesh,
 } from './graybox-mesh-builder';
-import { buildAimLineQuadMesh, buildStage1StoneTextures } from './stage1-materials';
+import { buildStage1StoneTextures } from './stage1-materials';
 import { buildStage1TerrainSplat } from './stage1-terrain-splat';
-import { Stage1BiomePropsLayer, type BrazierAnchor } from './stage1-biome-props';
+import { Stage1BiomePropsLayer } from './stage1-biome-props';
+import { FlameSystem, type FlameSystemStats } from './flame/flame-system';
+import type { FlameAnchorSpec } from './flame/flame-profile';
 import { Stage1FactionLandmarks } from './stage1-faction-landmarks';
 import { Stage1FoliageLayer } from './stage1-foliage';
 import { Stage1PbrTextureCache } from './stage1-pbr-cache';
@@ -62,6 +76,26 @@ import { Stage3CliffDetailsLayer } from './stage3-cliff-details';
 
 export type CameraViewPreset = 'lol-45' | 'flat-0';
 export type InitProgressCallback = (progress: number, label: string) => void;
+export type OrderPingKind = 'move' | 'attack' | 'attackMove' | 'invalid';
+
+export interface ScenePickResult {
+  readonly ground: { readonly x: number; readonly z: number } | null;
+  readonly unit: SimUnitSnapshot | null;
+  readonly enemyUnit: SimUnitSnapshot | null;
+  readonly allyUnit: SimUnitSnapshot | null;
+  readonly structure: M2StructureState | null;
+  readonly gate: M0GateState | null;
+}
+
+interface OrderPingSlot {
+  active: boolean;
+  x: number;
+  z: number;
+  kind: OrderPingKind;
+  elapsed: number;
+  readonly emblemMat: Material;
+  readonly rippleMat: Material;
+}
 
 function nextPaint(): Promise<void> {
   return new Promise((resolve) => {
@@ -82,8 +116,11 @@ export interface RenderStatsSummary {
 
 const MAX_PATH_SEGMENTS = 64;
 
-function colorLin(hex: number, a = 1): Color {
+function colorLin(hex: number, a = 1, lift = 1): Color {
   const c = new Color().fromHex(hex).convertSRGBToLinear();
+  c.r *= lift;
+  c.g *= lift;
+  c.b *= lift;
   c.a = a;
   return c;
 }
@@ -117,6 +154,7 @@ export class ArenaRenderer {
   private terrainBoundary!: TerrainBoundarySystem;
   private waterfallSystem!: WaterfallSystem;
   private readonly combatVisuals: CombatVisualsLayer;
+  private readonly blackHoleVisuals: BlackHoleVisualsLayer;
   private readonly gateFrameMesh: MeshHandle;
   private readonly gatePortalMesh: MeshHandle;
   private readonly gatePadMesh: MeshHandle;
@@ -134,17 +172,15 @@ export class ArenaRenderer {
   private structuresLayer!: Stage2StructuresLayer;
   private vfxLayer!: Stage2VfxLayer;
   private dayNight!: Stage2DayNightController;
+  private flameSystem!: FlameSystem;
+  private lastFlameSimTime = 0;
   private readonly allInstancedBatches: InstancedMeshBatch[] = [];
-  private readonly brazierLights: { anchor: BrazierAnchor; light: PointLightData }[] = [];
+  private readonly frameBillboardBatches: InstancedBillboardBatch[] = [];
   private readonly shrineLights: PointLightData[] = [];
   private readonly fissureLights: PointLightData[] = [];
   private readonly runeLight: PointLightData;
   private readonly brushMeshes: MeshHandle[] = [];
   private readonly brushMat: Material;
-  private readonly aimLineMesh: MeshHandle;
-  private readonly aimLineMat: Material;
-  private readonly aimCircleMat: Material;
-  private readonly aimIndicatorModel = new Matrix4();
   private readonly aimQuat = new Quaternion();
   private readonly aimScale = new Vector3(1, 1, 1);
   private readonly heroBodyMesh: MeshHandle;
@@ -173,26 +209,21 @@ export class ArenaRenderer {
   private readonly qualityTier: QualityTier = QUALITY_PRESETS.balanced.tier;
   private viewport: ViewportMetrics;
   private cameraPreset: CameraViewPreset = 'lol-45';
-  private showTowerRanges = true;
+  private showTowerRanges = false;
   private hoveredUnitId: number | null = null;
+  private hoveredAllyId: number | null = null;
   private hoveredStructureId: string | null = null;
   private attackTargetMode = false;
-  private previewRangeMeters: number | null = null;
-  private previewIndicatorKind: AbilityIndicatorKind = 'none';
-  private previewIndicatorRadius = 0;
-  private previewCursorWorld: { x: number; z: number } | null = null;
-  private readonly orderPingMesh: MeshHandle;
-  private readonly orderPingMoveMat: Material;
-  private readonly orderPingAttackMat: Material;
-  private readonly attackRangeMat: Material;
-  private readonly previewRangeMat: Material;
+  private abilitySpatialPreview: AbilitySpatialPreview | null = null;
+  private readonly indicatorAtlas: IndicatorTextureAtlas;
+  private readonly indicatorLayer: AbilityIndicatorLayer;
+  private readonly orderPingQuadMesh: MeshHandle;
+  private readonly orderPingRippleMesh: MeshHandle;
   private readonly orderPingModel = new Matrix4();
-  private readonly attackRangeModel = new Matrix4();
-  private orderPingActive = false;
-  private orderPingX = 0;
-  private orderPingZ = 0;
-  private orderPingKind: 'move' | 'attack' = 'move';
-  private orderPingElapsed = 0;
+  private readonly orderPingRippleModel = new Matrix4();
+  private readonly orderPings: OrderPingSlot[] = [];
+  private orderPingCursor = 0;
+  private raycastCount = 0;
   private fpsAccum = 0;
   private fpsFrames = 0;
   private fpsValue = 0;
@@ -370,7 +401,9 @@ export class ArenaRenderer {
       castShadow: false,
       receiveShadow: true,
     });
-    this.combatVisuals = new CombatVisualsLayer(this.renderer);
+    this.indicatorAtlas = createIndicatorTextureAtlas(this.renderer);
+    this.combatVisuals = new CombatVisualsLayer(this.renderer, map, this.indicatorAtlas);
+    this.blackHoleVisuals = new BlackHoleVisualsLayer(this.renderer, map);
     const gateMeshes = buildFastTravelGateMeshes();
     this.gateFrameMesh = this.renderer.uploadMesh(gateMeshes.frame);
     this.gatePortalMesh = this.renderer.uploadMesh(gateMeshes.portal);
@@ -442,25 +475,6 @@ export class ArenaRenderer {
       castShadow: false,
       receiveShadow: false,
     });
-    this.aimLineMesh = this.renderer.uploadMesh(buildAimLineQuadMesh());
-    this.aimLineMat = new Material({
-      id: 'sw.mat.aimLine',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0x38bdf8, 0.38),
-      alphaMode: 'blend',
-      depthWrite: false,
-      castShadow: false,
-      receiveShadow: false,
-    });
-    this.aimCircleMat = new Material({
-      id: 'sw.mat.aimCircle',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0x38bdf8, 0.44),
-      alphaMode: 'blend',
-      depthWrite: false,
-      castShadow: false,
-      receiveShadow: false,
-    });
     for (const brush of map.blueprint.brushPolygons) {
       this.brushMeshes.push(this.renderer.uploadMesh(buildBrushVolumeMesh(brush, map)));
     }
@@ -514,57 +528,66 @@ export class ArenaRenderer {
     this.pathMat = new Material({
       id: 'sw.mat.path',
       shadingModel: 'unlit',
-      baseColor: colorLin(0x38bdf8, 0.9),
+      baseColor: colorLin(0x7dd3fc, 0.68),
+      alphaMode: 'blend',
+      depthWrite: false,
       castShadow: false,
       receiveShadow: false,
     });
-    this.pingMesh = this.renderer.uploadMesh(buildRingMesh('sw.ping', 0.45, 0.72, 24));
+    this.pingMesh = this.renderer.uploadMesh(buildRingMesh('sw.ping', 0.36, 0.78, 32));
     this.pingMat = new Material({
       id: 'sw.mat.ping',
       shadingModel: 'unlit',
-      baseColor: colorLin(0x38bdf8, 0.9),
+      baseColor: colorLin(0x67e8f9, 0.88),
+      baseColorTexture: this.indicatorAtlas.reticleRing,
+      uvScale: [4, 1],
       alphaMode: 'blend',
       depthWrite: false,
+      doubleSided: true,
       castShadow: false,
       receiveShadow: false,
     });
-    this.orderPingMesh = this.renderer.uploadMesh(buildRingMesh('sw.orderPing', 0.72, 0.96, 28));
-    this.orderPingMoveMat = new Material({
-      id: 'sw.mat.orderPingMove',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0x4ade80, 0.92),
-      alphaMode: 'blend',
-      depthWrite: false,
-      castShadow: false,
-      receiveShadow: false,
-    });
-    this.orderPingAttackMat = new Material({
-      id: 'sw.mat.orderPingAttack',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0xff3b30, 0.96),
-      alphaMode: 'blend',
-      depthWrite: false,
-      castShadow: false,
-      receiveShadow: false,
-    });
-    this.attackRangeMat = new Material({
-      id: 'sw.mat.attackRangeRing',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0xef4444, 0.7),
-      alphaMode: 'blend',
-      depthWrite: false,
-      castShadow: false,
-      receiveShadow: false,
-    });
-    this.previewRangeMat = new Material({
-      id: 'sw.mat.previewRangeRing',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0x38bdf8, 0.52),
-      alphaMode: 'blend',
-      depthWrite: false,
-      castShadow: false,
-      receiveShadow: false,
-    });
+    this.orderPingQuadMesh = this.renderer.uploadMesh(
+      createPlaneGeometry({ width: 1.9, depth: 1.9, id: 'sw.orderPingQuad' }),
+    );
+    this.orderPingRippleMesh = this.renderer.uploadMesh(
+      buildRingMesh('sw.orderPingRipple', 0.62, 1.0, 36),
+    );
+    for (let i = 0; i < 4; i++) {
+      this.orderPings.push({
+        active: false,
+        x: 0,
+        z: 0,
+        kind: 'move',
+        elapsed: 0,
+        emblemMat: new Material({
+          id: `sw.mat.orderPingEmblem.${i}`,
+          shadingModel: 'unlit',
+          baseColor: colorLin(0x34d399, 0.92),
+          baseColorTexture: this.indicatorAtlas.orderPing,
+          alphaMode: 'blend',
+          blendMode: 'alpha',
+          depthWrite: false,
+          doubleSided: true,
+          castShadow: false,
+          receiveShadow: false,
+        }),
+        rippleMat: new Material({
+          id: `sw.mat.orderPingRipple.${i}`,
+          shadingModel: 'unlit',
+          baseColor: colorLin(0x34d399, 0.72),
+          baseColorTexture: this.indicatorAtlas.rangeBand,
+          uvScale: [10, 1],
+          alphaMode: 'blend',
+          blendMode: 'additive',
+          depthWrite: false,
+          doubleSided: true,
+          castShadow: false,
+          receiveShadow: false,
+        }),
+      });
+    }
+    this.indicatorLayer = new AbilityIndicatorLayer(this.renderer, map, this.indicatorAtlas);
 
     this.overlay = new DebugOverlayController(this.renderer, map);
     this.viewport = computeViewportMetrics(
@@ -776,21 +799,26 @@ export class ArenaRenderer {
       direMountainTex,
     );
     this.factionLandmarks = new Stage1FactionLandmarks(this.renderer, this.map, pbrCache);
-    this.structuresLayer = new Stage2StructuresLayer(this.renderer, this.map, pbrCache);
+    this.structuresLayer = new Stage2StructuresLayer(
+      this.renderer,
+      this.map,
+      pbrCache,
+      this.indicatorAtlas,
+    );
     this.vfxLayer = new Stage2VfxLayer(this.renderer);
     this.dayNight = new Stage2DayNightController(this.renderer);
     const env = this.renderer.environment;
+    const flameAnchors: FlameAnchorSpec[] = [];
     for (const anchor of this.biomeProps.getBrazierAnchors()) {
-      const light: PointLightData = {
-        position: new Vector3(anchor.x, anchor.y + 0.55, anchor.z),
-        color: { r: 1.0, g: 0.56, b: 0.18, a: 1 },
-        intensity: 6.6,
-        range: 14.5,
-        enabled: true,
-      };
-      this.brazierLights.push({ anchor, light });
-      env.pointLights.push(light);
+      flameAnchors.push({
+        x: anchor.x,
+        y: anchor.y - 0.14,
+        z: anchor.z,
+        phase: anchor.phase,
+        profile: 'large-brazier',
+      });
     }
+    this.flameSystem = new FlameSystem(this.renderer, flameAnchors);
     for (const anchor of this.factionLandmarks.getCyanShrineAnchors()) {
       const light: PointLightData = {
         position: new Vector3(anchor.x, anchor.y, anchor.z),
@@ -846,14 +874,39 @@ export class ArenaRenderer {
         ...this.terrainBoundary.getInstancedBatches(),
         ...this.foliageLayer.getSkirtInstancedBatches(),
         ...this.foliageLayer.getGroundCoverInstancedBatches(),
+        ...this.flameSystem.getPrewarmInstancedBatches(),
       ];
       prewarmItems.push(...this.structuresLayer.getPrewarmItems());
+      prewarmItems.push(...this.blackHoleVisuals.getPrewarmItems());
+      prewarmItems.push(...this.indicatorLayer.getPrewarmItems());
+      prewarmItems.push(...this.combatVisuals.getPrewarmItems());
+      const firstPing = this.orderPings[0];
+      if (firstPing) {
+        prewarmItems.push(
+          {
+            mesh: this.orderPingQuadMesh,
+            material: firstPing.emblemMat,
+            worldMatrix: this.identity,
+          },
+          {
+            mesh: this.orderPingRippleMesh,
+            material: firstPing.rippleMat,
+            worldMatrix: this.identity,
+          },
+        );
+      }
       const prewarmVfx = this.vfxLayer.getPrewarmBatches();
+      const prewarmFlameBillboards = this.flameSystem.getPrewarmBillboardBatches();
+      const prewarmBhBillboards = this.blackHoleVisuals.getPrewarmBillboardBatches();
       await this.renderer.prewarm({
         items: prewarmItems,
         instancedMeshBatches,
         grassBatches,
-        billboardBatches: prewarmVfx.billboardBatches,
+        billboardBatches: [
+          ...prewarmVfx.billboardBatches,
+          ...prewarmFlameBillboards,
+          ...prewarmBhBillboards,
+        ],
         ribbonBatches: prewarmVfx.ribbonBatches,
       });
     } catch {
@@ -904,6 +957,10 @@ export class ArenaRenderer {
     this.showTowerRanges = show;
   }
 
+  public getShowTowerRanges(): boolean {
+    return this.showTowerRanges;
+  }
+
   public getCameraPreset(): CameraViewPreset {
     return this.cameraPreset;
   }
@@ -922,6 +979,73 @@ export class ArenaRenderer {
 
   public getDayNightState(): DayNightState {
     return this.dayNight.getState();
+  }
+
+  public getFlameStats(): FlameSystemStats {
+    return this.flameSystem.getStats();
+  }
+
+  public getRenderStats(): RenderStatsSummary {
+    return this.lastStats;
+  }
+
+  public setWaterDebugView(view: WaterDebugView): void {
+    this.waterLayer.setDebugView(view);
+  }
+
+  public getWaterDebugView(): WaterDebugView {
+    return this.waterLayer.getDebugView();
+  }
+
+  public getCameraAudioPose(): {
+    readonly targetX: number;
+    readonly targetY: number;
+    readonly targetZ: number;
+    readonly yaw: number;
+    readonly distance: number;
+  } {
+    return {
+      targetX: this.cameraController.target.x,
+      targetY: this.cameraController.target.y,
+      targetZ: this.cameraController.target.z,
+      yaw: this.cameraController.yaw,
+      distance: this.cameraController.distance,
+    };
+  }
+
+  public getBrazierAnchors(): readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+  }[] {
+    return this.biomeProps.getBrazierAnchors();
+  }
+
+  public getWaterfallAnchors(): readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+  }[] {
+    return this.waterfallSystem.getSplashAnchors();
+  }
+
+  public getLavaAnchors(): readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+  }[] {
+    return this.volcanicLava.getVfxAnchors();
+  }
+
+  public getShrineAnchors(): readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+  }[] {
+    return [
+      ...this.factionLandmarks.getCyanShrineAnchors(),
+      ...this.factionLandmarks.getEmberFissureAnchors(),
+    ];
   }
 
   public setCameraPreset(preset: CameraViewPreset): void {
@@ -960,12 +1084,47 @@ export class ArenaRenderer {
     };
   }
 
-  public pickGround(screenX: number, screenY: number): { x: number; z: number } | null {
-    const vp = {
-      logicalWidth: Math.max(1, window.innerWidth),
-      logicalHeight: Math.max(1, window.innerHeight),
+  public getCanvasLocalCoords(
+    clientX: number,
+    clientY: number,
+  ): {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } {
+    const rect = this.canvas.getBoundingClientRect();
+    const width = Math.max(1, rect.width || this.viewport.logicalWidth || window.innerWidth);
+    const height = Math.max(1, rect.height || this.viewport.logicalHeight || window.innerHeight);
+    return {
+      x: clientX - rect.left,
+      y: clientY - rect.top,
+      width,
+      height,
     };
-    this.camera.screenToRay(screenX, screenY, vp, this.scratchRay);
+  }
+
+  public getRaycastCount(): number {
+    return this.raycastCount;
+  }
+
+  public resetRaycastCount(): void {
+    this.raycastCount = 0;
+  }
+
+  public pickGround(screenX: number, screenY: number): { x: number; z: number } | null {
+    const local = this.getCanvasLocalCoords(screenX, screenY);
+    this.camera.screenToRay(
+      local.x,
+      local.y,
+      { logicalWidth: local.width, logicalHeight: local.height },
+      this.scratchRay,
+    );
+    return this.pickGroundFromCurrentRay();
+  }
+
+  private pickGroundFromCurrentRay(): { x: number; z: number } | null {
+    this.raycastCount++;
     const hit = raycastHeightmap(this.map.heightmap, this.scratchRay, 260);
     if (hit) return { x: hit.point.x, z: hit.point.z };
     const dy = this.scratchRay.direction.y;
@@ -975,6 +1134,150 @@ export class ArenaRenderer {
     return {
       x: this.scratchRay.origin.x + this.scratchRay.direction.x * t,
       z: this.scratchRay.origin.z + this.scratchRay.direction.z * t,
+    };
+  }
+
+  /**
+   * Unified single-ray scene picker: computes `screenToRay` ONCE per query and tests units
+   * (enemy, ally, any), ALL alive structures (using real terrain height), Hexgates, and ground.
+   */
+  public pickSceneAt(
+    clientX: number,
+    clientY: number,
+    snapshot: SimWorldSnapshot,
+    alpha = 1,
+  ): ScenePickResult {
+    const local = this.getCanvasLocalCoords(clientX, clientY);
+    this.camera.screenToRay(
+      local.x,
+      local.y,
+      { logicalWidth: local.width, logicalHeight: local.height },
+      this.scratchRay,
+    );
+    const ground = this.pickGroundFromCurrentRay();
+    const ro = this.scratchRay.origin;
+    const rd = this.scratchRay.direction;
+
+    let bestAny: SimUnitSnapshot | null = null;
+    let bestAnyScore = Infinity;
+    let bestEnemy: SimUnitSnapshot | null = null;
+    let bestEnemyScore = Infinity;
+    let bestAlly: SimUnitSnapshot | null = null;
+    let bestAllyScore = Infinity;
+
+    for (let i = 0; i < snapshot.units.length; i++) {
+      const u = snapshot.units[i];
+      if (!u || !u.alive || !u.visibleToActiveTeam || u.inStasis) continue;
+      const ux = u.prevX + (u.x - u.prevX) * alpha;
+      const uy = u.prevY + (u.y - u.prevY) * alpha;
+      const uz = u.prevZ + (u.z - u.prevZ) * alpha;
+      const height = u.isHero ? 2.2 : u.archetypeId === 'minion_siege' ? 1.7 : 1.4;
+      const cylRadius = u.isHero ? 1.15 : u.archetypeId === 'minion_siege' ? 1.0 : 0.88;
+
+      const rayHit = this.rayToVerticalSegmentDist(
+        ro.x,
+        ro.y,
+        ro.z,
+        rd.x,
+        rd.y,
+        rd.z,
+        ux,
+        uy,
+        uy + height,
+        uz,
+      );
+      let hit = rayHit.dist <= cylRadius;
+      let normDist = rayHit.dist / cylRadius;
+      if (!hit) {
+        const foot = this.projectToScreen(ux, uy + 0.15, uz);
+        const head = this.projectToScreen(ux, uy + height, uz);
+        if (!foot.visible && !head.visible) continue;
+        const cx = (foot.x + head.x) * 0.5;
+        const cy = (foot.y + head.y) * 0.5;
+        const halfW = Math.max(u.isHero ? 30 : 22, Math.abs(foot.y - head.y) * 0.44);
+        const halfH = Math.max(u.isHero ? 40 : 30, Math.abs(foot.y - head.y) * 0.6);
+        const dx = Math.abs(local.x - cx);
+        const dy = Math.abs(local.y - cy);
+        if (dx > halfW || dy > halfH) continue;
+        hit = true;
+        normDist = Math.hypot(dx / halfW, dy / halfH) + 0.2;
+      }
+      if (!hit) continue;
+      const score = normDist + rayHit.depth * 0.004 + (u.isHero ? -0.18 : 0.12);
+      if (score < bestAnyScore) {
+        bestAnyScore = score;
+        bestAny = u;
+      }
+      if (u.team !== snapshot.activeTeam && !u.isPlayer && score < bestEnemyScore) {
+        bestEnemyScore = score;
+        bestEnemy = u;
+      }
+      if (u.team === snapshot.activeTeam && u.isHero && !u.isPlayer && score < bestAllyScore) {
+        bestAllyScore = score;
+        bestAlly = u;
+      }
+    }
+
+    let bestStruct: M2StructureState | null = null;
+    let bestStructScore = Infinity;
+    for (let i = 0; i < snapshot.structures.length; i++) {
+      const st = snapshot.structures[i];
+      if (!st || !st.alive) continue;
+      const baseY = this.map.getHeightAt(st.def.x, st.def.z);
+      const cylR = st.def.radius + 0.85;
+      const rayHit = this.rayToVerticalSegmentDist(
+        ro.x,
+        ro.y,
+        ro.z,
+        rd.x,
+        rd.y,
+        rd.z,
+        st.def.x,
+        baseY,
+        baseY + st.def.height,
+        st.def.z,
+      );
+      let hit = rayHit.dist <= cylR;
+      let score = rayHit.dist / cylR;
+      if (!hit) {
+        const bot = this.projectToScreen(st.def.x, baseY, st.def.z);
+        const top = this.projectToScreen(st.def.x, baseY + st.def.height, st.def.z);
+        if (!bot.visible && !top.visible) continue;
+        const cx = (bot.x + top.x) * 0.5;
+        const cy = (bot.y + top.y) * 0.5;
+        const halfW = Math.max(34, Math.abs(bot.y - top.y) * 0.4);
+        const halfH = Math.max(44, Math.abs(bot.y - top.y) * 0.58);
+        const dx = Math.abs(local.x - cx);
+        const dy = Math.abs(local.y - cy);
+        if (dx > halfW || dy > halfH) continue;
+        hit = true;
+        score = Math.hypot(dx / halfW, dy / halfH) + 0.25;
+      }
+      if (hit && score < bestStructScore) {
+        bestStructScore = score;
+        bestStruct = st;
+      }
+    }
+
+    let gate: M0GateState | null = null;
+    if (ground) {
+      for (let i = 0; i < snapshot.gates.length; i++) {
+        const g = snapshot.gates[i];
+        if (!g || g.def.team !== snapshot.activeTeam || !g.available) continue;
+        if (Math.hypot(ground.x - g.def.x, ground.z - g.def.z) <= g.def.interactRadius + 0.6) {
+          gate = g;
+          break;
+        }
+      }
+    }
+
+    return {
+      ground,
+      unit: bestAny,
+      enemyUnit: bestEnemy,
+      allyUnit: bestAlly,
+      structure: bestStruct,
+      gate,
     };
   }
 
@@ -999,46 +1302,55 @@ export class ArenaRenderer {
     };
   }
 
-  public setHoveredTarget(unitId: number | null, structureId: string | null): void {
+  public setHoveredTarget(
+    unitId: number | null,
+    structureId: string | null,
+    allyId: number | null = null,
+  ): void {
     this.hoveredUnitId = unitId;
     this.hoveredStructureId = structureId;
+    this.hoveredAllyId = allyId;
   }
 
   public setAttackTargetMode(active: boolean): void {
     this.attackTargetMode = active;
   }
 
-  public setPreviewRange(rangeMeters: number | null): void {
-    this.previewRangeMeters = rangeMeters && rangeMeters > 0 ? rangeMeters : null;
+  public setPreviewRange(_rangeMeters: number | null): void {
+    // Retained for backward compatibility; spatial preview now uses `setAbilityPreview`.
+  }
+
+  public setAbilityPreview(preview: AbilitySpatialPreview | null): void {
+    this.abilitySpatialPreview = preview;
   }
 
   public setPreviewAbility(
-    preview: {
+    _preview: {
       range: number;
       indicatorKind: AbilityIndicatorKind;
       indicatorRadius: number;
     } | null,
-    cursorWorld: { x: number; z: number } | null,
+    _cursorWorld: { x: number; z: number } | null,
   ): void {
-    if (!preview) {
-      this.previewRangeMeters = null;
-      this.previewIndicatorKind = 'none';
-      this.previewIndicatorRadius = 0;
-      this.previewCursorWorld = null;
-      return;
-    }
-    this.previewRangeMeters = preview.range > 0 ? preview.range : null;
-    this.previewIndicatorKind = preview.indicatorKind;
-    this.previewIndicatorRadius = preview.indicatorRadius;
-    this.previewCursorWorld = cursorWorld;
+    if (!_preview) this.abilitySpatialPreview = null;
   }
 
-  public spawnOrderPing(x: number, z: number, kind: 'move' | 'attack'): void {
-    this.orderPingActive = true;
-    this.orderPingX = x;
-    this.orderPingZ = z;
-    this.orderPingKind = kind;
-    this.orderPingElapsed = 0;
+  public spawnOrderPing(x: number, z: number, kind: OrderPingKind): void {
+    const slot = this.orderPings[this.orderPingCursor % this.orderPings.length];
+    this.orderPingCursor = (this.orderPingCursor + 1) % this.orderPings.length;
+    if (!slot) return;
+    slot.active = true;
+    slot.x = x;
+    slot.z = z;
+    slot.kind = kind;
+    slot.elapsed = 0;
+    const isAttack = kind === 'attack' || kind === 'attackMove';
+    const hex = isAttack ? 0xff4757 : kind === 'invalid' ? 0xfbbf24 : 0x34d399;
+    const lift = isAttack ? 1.2 : 1.1;
+    slot.emblemMat.baseColor.copy(colorLin(hex, 0.96, lift));
+    slot.emblemMat.baseColorTexture =
+      kind === 'invalid' ? this.indicatorAtlas.orderInvalid : this.indicatorAtlas.orderPing;
+    slot.rippleMat.baseColor.copy(colorLin(hex, 0.72, lift));
   }
 
   private rayToVerticalSegmentDist(
@@ -1100,11 +1412,13 @@ export class ArenaRenderer {
     const activeTeam = options.activeTeam;
     const alpha = options.alpha ?? 1;
 
-    const vp = {
-      logicalWidth: Math.max(1, window.innerWidth),
-      logicalHeight: Math.max(1, window.innerHeight),
-    };
-    this.camera.screenToRay(screenX, screenY, vp, this.scratchRay);
+    const local = this.getCanvasLocalCoords(screenX, screenY);
+    this.camera.screenToRay(
+      local.x,
+      local.y,
+      { logicalWidth: local.width, logicalHeight: local.height },
+      this.scratchRay,
+    );
     const ro = this.scratchRay.origin;
     const rd = this.scratchRay.direction;
 
@@ -1112,7 +1426,7 @@ export class ArenaRenderer {
     let bestScore = Infinity;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
-      if (!u || !u.alive || !u.visibleToActiveTeam || u.id === excludeId) continue;
+      if (!u || !u.alive || !u.visibleToActiveTeam || u.inStasis || u.id === excludeId) continue;
       if (activeTeam && teamFilter === 'enemy' && u.team === activeTeam) continue;
       if (activeTeam && teamFilter === 'ally' && u.team !== activeTeam) continue;
 
@@ -1180,11 +1494,13 @@ export class ArenaRenderer {
     }[],
     activeTeam: 'blue' | 'red',
   ): string | null {
-    const vp = {
-      logicalWidth: Math.max(1, window.innerWidth),
-      logicalHeight: Math.max(1, window.innerHeight),
-    };
-    this.camera.screenToRay(screenX, screenY, vp, this.scratchRay);
+    const local = this.getCanvasLocalCoords(screenX, screenY);
+    this.camera.screenToRay(
+      local.x,
+      local.y,
+      { logicalWidth: local.width, logicalHeight: local.height },
+      this.scratchRay,
+    );
     const ro = this.scratchRay.origin;
     const rd = this.scratchRay.direction;
 
@@ -1193,7 +1509,7 @@ export class ArenaRenderer {
     for (let i = 0; i < structures.length; i++) {
       const st = structures[i];
       if (!st || !st.alive || !st.vulnerable || st.def.team === activeTeam) continue;
-      const baseY = Math.abs(st.def.x) >= 92 ? 2.4 : 0;
+      const baseY = this.map.getHeightAt(st.def.x, st.def.z);
       const cylR = st.def.radius + 0.85;
       const rayHit = this.rayToVerticalSegmentDist(
         ro.x,
@@ -1251,7 +1567,13 @@ export class ArenaRenderer {
     this.cameraController.update(this.camera, camInput, dt, this.followTarget, lockFollow);
     this.applyImpactScreenShake(snapshot, dt);
     this.renderer.environment.shadows.target.copy(this.cameraController.target);
-    this.overlay.update(snapshot.visionVersion, snapshot.navVersion);
+    this.overlay.update(
+      snapshot.visionVersion,
+      snapshot.navVersion,
+      dt,
+      snapshot.activeTeam,
+      snapshot.tick,
+    );
 
     const subs = this.submissions;
     subs.length = 0;
@@ -1289,7 +1611,16 @@ export class ArenaRenderer {
     const simSnap = 'units' in snapshot ? snapshot : null;
     const simTime = simSnap ? simSnap.simTimeSec : snapshot.tick / 30;
     const dnState = this.dayNight.apply(this.renderer.environment, simTime);
-    const lightBoost = 1 + dnState.nightFactor * 0.85;
+    const flameDt =
+      simTime >= this.lastFlameSimTime ? Math.min(simTime - this.lastFlameSimTime, 0.05) : 0;
+    this.lastFlameSimTime = simTime;
+    this.flameSystem.update(
+      simTime,
+      flameDt,
+      this.camera.position,
+      this.cameraController.target,
+      dnState.nightFactor,
+    );
     this.vista.update(simTime, dnState.nightFactor, dnState.duskFactor, this.camera.position);
     this.vista.appendSubmissions(subs);
     this.volcanicLava.update(
@@ -1373,6 +1704,7 @@ export class ArenaRenderer {
       simTime,
       this.hoveredStructureId,
       this.showTowerRanges,
+      dt,
     );
 
     if ('units' in snapshot) {
@@ -1383,6 +1715,7 @@ export class ArenaRenderer {
         dt,
         this.hoveredUnitId,
         snapshot.playerAttackTargetId,
+        this.hoveredAllyId,
       );
     } else {
       this.heroQuat.fromAxisAngle(Vector3.UP, hyaw);
@@ -1410,116 +1743,68 @@ export class ArenaRenderer {
     }
 
     if ('units' in snapshot) {
+      this.indicatorLayer.update(dt);
+      const playerUnit = snapshot.units.find((u) => u.isPlayer);
+      const atkRange =
+        (playerUnit?.radius ?? 0.72) + Math.max(1.5, snapshot.playerStats.attackRange);
       if (this.attackTargetMode) {
-        const atkR = Math.max(1.5, snapshot.playerStats.attackRange);
-        this.attackRangeModel.compose(
-          { x: hx, y: hy + 0.14, z: hz },
-          new Quaternion(),
-          new Vector3(atkR, 1, atkR),
-        );
-        subs.push({
-          mesh: this.orderPingMesh,
-          material: this.attackRangeMat,
-          worldMatrix: this.attackRangeModel,
-          castShadow: false,
-        });
-      } else if (this.previewRangeMeters !== null) {
-        const pr = this.previewRangeMeters;
-        this.attackRangeModel.compose(
-          { x: hx, y: hy + 0.13, z: hz },
-          new Quaternion(),
-          new Vector3(pr, 1, pr),
-        );
-        subs.push({
-          mesh: this.orderPingMesh,
-          material: this.previewRangeMat,
-          worldMatrix: this.attackRangeModel,
-          castShadow: false,
-        });
+        this.indicatorLayer.appendAttackRangeRing(subs, hx, hz, atkRange);
       }
 
-      // 3D ground skill aiming indicator (hover preview OR active cast-point windup).
-      const activePreview = snapshot.castPreview
-        ? {
-            kind: snapshot.castPreview.indicatorKind,
-            radius: snapshot.castPreview.radius,
-            range:
-              snapshot.abilities.find((a) => a.slot === snapshot.castPreview?.slot)?.range ?? 0,
-            tx: snapshot.castPreview.targetX,
-            tz: snapshot.castPreview.targetZ,
-          }
-        : this.previewIndicatorKind !== 'none' && this.previewCursorWorld
-          ? {
-              kind: this.previewIndicatorKind,
-              radius: this.previewIndicatorRadius,
-              range: this.previewRangeMeters ?? 0,
-              tx: this.previewCursorWorld.x,
-              tz: this.previewCursorWorld.z,
-            }
-          : null;
-      if (activePreview) {
-        const dx = activePreview.tx - hx;
-        const dz = activePreview.tz - hz;
-        const d = Math.hypot(dx, dz);
-        const yaw = d > 0.05 ? Math.atan2(dx, dz) : hyaw;
-        if (activePreview.kind === 'line' || activePreview.kind === 'dash') {
-          const len = activePreview.range > 0 ? activePreview.range : Math.max(4, d);
-          const width =
-            activePreview.kind === 'dash' ? 1.15 : Math.max(1.1, activePreview.radius * 2);
-          this.aimQuat.fromAxisAngle(Vector3.UP, yaw);
-          this.aimScale.set(width, 1, len);
-          this.aimIndicatorModel.compose(
-            { x: hx, y: hy + 0.15, z: hz },
-            this.aimQuat,
-            this.aimScale,
-          );
-          subs.push({
-            mesh: this.aimLineMesh,
-            material: this.aimLineMat,
-            worldMatrix: this.aimIndicatorModel,
-            castShadow: false,
-          });
-        } else if (activePreview.kind === 'circle') {
-          const maxR = activePreview.range > 0 ? activePreview.range : 0;
-          const clamped = maxR > 0 && d > maxR ? maxR : d;
-          const cx = d > 0.05 ? hx + (dx / d) * clamped : hx;
-          const cz = d > 0.05 ? hz + (dz / d) * clamped : hz;
-          const cy = this.map.getHeightAt(cx, cz) + 0.15;
-          const rad = Math.max(1.2, activePreview.radius);
-          this.aimQuat.identity();
-          this.aimScale.set(rad, 1, rad);
-          this.aimIndicatorModel.compose({ x: cx, y: cy, z: cz }, this.aimQuat, this.aimScale);
-          subs.push({
-            mesh: this.orderPingMesh,
-            material: this.aimCircleMat,
-            worldMatrix: this.aimIndicatorModel,
-            castShadow: false,
-          });
-        }
+      // Terrain-conforming ability indicator (armed/hover preview OR active cast-point windup).
+      if (this.abilitySpatialPreview) {
+        this.indicatorLayer.appendAbilityPreview(subs, hx, hz, this.abilitySpatialPreview);
+      } else if (snapshot.castPreview && snapshot.castPreview.indicatorKind !== 'none') {
+        this.indicatorLayer.appendActiveCastPreview(subs, hx, hz, snapshot.castPreview);
       }
     }
 
-    if (this.orderPingActive) {
-      this.orderPingElapsed += dt;
-      if (this.orderPingElapsed >= 0.42) {
-        this.orderPingActive = false;
-      } else {
-        const t = this.orderPingElapsed / 0.42;
-        const sc = 0.5 + (1 - (1 - t) * (1 - t)) * 1.45;
-        const py = this.map.getHeightAt(this.orderPingX, this.orderPingZ) + 0.13;
-        this.orderPingModel.compose(
-          { x: this.orderPingX, y: py, z: this.orderPingZ },
-          new Quaternion(),
-          new Vector3(sc, 1, sc),
-        );
-        subs.push({
-          mesh: this.orderPingMesh,
-          material:
-            this.orderPingKind === 'attack' ? this.orderPingAttackMat : this.orderPingMoveMat,
-          worldMatrix: this.orderPingModel,
-          castShadow: false,
-        });
+    for (let i = 0; i < this.orderPings.length; i++) {
+      const ping = this.orderPings[i];
+      if (!ping || !ping.active) continue;
+      ping.elapsed += dt;
+      if (ping.elapsed >= 0.48) {
+        ping.active = false;
+        continue;
       }
+      const t = ping.elapsed / 0.48;
+      const easeOut = 1 - (1 - t) * (1 - t);
+      const emblemScale = t < 0.25 ? 1.24 - (t / 0.25) * 0.34 : 0.9 - (t - 0.25) * 0.06;
+      const emblemAlpha = t < 0.45 ? 0.96 : Math.max(0, 0.96 * (1 - (t - 0.45) / 0.55));
+      const rippleScale = 0.45 + easeOut * 1.2;
+      const rippleAlpha = Math.max(0, (1 - t) * 0.72);
+      const py = this.map.getHeightAt(ping.x, ping.z) + 0.14;
+
+      ping.emblemMat.baseColor.a = emblemAlpha;
+      ping.rippleMat.baseColor.a = rippleAlpha;
+
+      this.aimQuat.fromAxisAngle(Vector3.UP, easeOut * 0.35);
+      this.aimScale.set(emblemScale, 1, emblemScale);
+      this.orderPingModel.compose(
+        { x: ping.x, y: py + 0.01, z: ping.z },
+        this.aimQuat,
+        this.aimScale,
+      );
+      subs.push({
+        mesh: this.orderPingQuadMesh,
+        material: ping.emblemMat,
+        worldMatrix: this.orderPingModel,
+        castShadow: false,
+      });
+
+      this.aimQuat.fromAxisAngle(Vector3.UP, -t * 0.8);
+      this.aimScale.set(rippleScale, 1, rippleScale);
+      this.orderPingRippleModel.compose(
+        { x: ping.x, y: py, z: ping.z },
+        this.aimQuat,
+        this.aimScale,
+      );
+      subs.push({
+        mesh: this.orderPingRippleMesh,
+        material: ping.rippleMat,
+        worldMatrix: this.orderPingRippleModel,
+        castShadow: false,
+      });
     }
 
     if (h.waypoints.length > h.waypointIndex && h.targetX !== null && h.targetZ !== null) {
@@ -1560,8 +1845,11 @@ export class ArenaRenderer {
         worldMatrix: this.identity,
         castShadow: false,
       });
-      const ty = this.map.getHeightAt(h.targetX, h.targetZ) + 0.1;
-      this.pingModel.makeTranslation(h.targetX, ty, h.targetZ);
+      const ty = this.map.getHeightAt(h.targetX, h.targetZ) + 0.12;
+      const pScale = 0.94 + Math.sin(simTime * 5.2) * 0.08;
+      this.aimQuat.fromAxisAngle(Vector3.UP, simTime * 1.6);
+      this.aimScale.set(pScale, 1, pScale);
+      this.pingModel.compose({ x: h.targetX, y: ty, z: h.targetZ }, this.aimQuat, this.aimScale);
       subs.push({
         mesh: this.pingMesh,
         material: this.pingMat,
@@ -1612,13 +1900,10 @@ export class ArenaRenderer {
       const b = groundCoverBatches[i];
       if (b) allBatches.push(b);
     }
-    for (let i = 0; i < this.brazierLights.length; i++) {
-      const entry = this.brazierLights[i];
-      if (!entry) continue;
-      const p = entry.anchor.phase;
-      entry.light.intensity =
-        (6.6 + Math.sin(simTime * 11.2 + p) * 0.72 + Math.cos(simTime * 16.7 + p * 1.3) * 0.35) *
-        lightBoost;
+    const flameBatches = this.flameSystem.getInstancedBatches();
+    for (let i = 0; i < flameBatches.length; i++) {
+      const b = flameBatches[i];
+      if (b) allBatches.push(b);
     }
     for (let i = 0; i < this.shrineLights.length; i++) {
       const light = this.shrineLights[i];
@@ -1653,19 +1938,34 @@ export class ArenaRenderer {
       dt,
       dnState.nightFactor,
       this.structuresLayer.getCoreAnchors(),
-      this.biomeProps.getBrazierAnchors(),
       this.factionLandmarks.getCyanShrineAnchors(),
       this.factionLandmarks.getEmberFissureAnchors(),
       this.waterfallSystem.getSplashAnchors(),
       this.volcanicLava.getVfxAnchors(),
     );
+    const bhBillboards = this.blackHoleVisuals.updateAndAppend(subs, simSnap, dt, simTime);
+    const frameBillboards = this.frameBillboardBatches;
+    frameBillboards.length = 0;
+    for (let i = 0; i < vfxOut.billboardBatches.length; i++) {
+      const b = vfxOut.billboardBatches[i];
+      if (b) frameBillboards.push(b);
+    }
+    const flameBillboards = this.flameSystem.getBillboardBatches();
+    for (let i = 0; i < flameBillboards.length; i++) {
+      const b = flameBillboards[i];
+      if (b) frameBillboards.push(b);
+    }
+    for (let i = 0; i < bhBillboards.length; i++) {
+      const b = bhBillboards[i];
+      if (b) frameBillboards.push(b);
+    }
     const frameStats = this.renderer.renderFrame(
       this.camera.getViewSnapshot(),
       this.viewport,
       subs,
       undefined,
       0xffffffff,
-      vfxOut.billboardBatches,
+      frameBillboards,
       null,
       this.roadEdgeDetails.getEnvironmentDecals(),
       grassBatches,
@@ -1771,6 +2071,11 @@ export class ArenaRenderer {
           baseTrauma = 0.68;
           ex = ev.x;
           ez = ev.z;
+        } else if (ev.kind === 'vortexOpen' || ev.kind === 'vortexCollapse') {
+          baseTrauma = 0.42;
+          ex = ev.x;
+          ez = ev.z;
+          playerInvolved = ev.sourceId === 1;
         } else if (ev.kind === 'aoeDetonate') {
           baseTrauma = 0.26;
           ex = ev.x;
@@ -1807,6 +2112,20 @@ export class ArenaRenderer {
         this.cameraTrauma = Math.min(1, Math.max(this.cameraTrauma, cappedCc));
         if (triggeredHardCc) this.lastHardCcShakeSec = simTime;
         if (triggeredSoftCc) this.lastSoftCcShakeSec = simTime;
+      }
+    }
+
+    if (simSnap && simSnap.vortices.length > 0) {
+      const cx = this.cameraController.target.x;
+      const cz = this.cameraController.target.z;
+      for (let i = 0; i < simSnap.vortices.length; i++) {
+        const v = simSnap.vortices[i];
+        if (!v) continue;
+        const dist = Math.hypot(v.x - cx, v.z - cz);
+        if (dist <= 42) {
+          const rumble = 0.14 + 0.08 * (1 - dist / 42);
+          this.cameraTrauma = Math.max(this.cameraTrauma, rumble);
+        }
       }
     }
 

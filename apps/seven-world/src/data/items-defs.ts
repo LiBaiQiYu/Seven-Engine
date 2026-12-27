@@ -392,6 +392,31 @@ export const MINION_ARCHETYPES: Readonly<Record<MinionKind, UnitArchetypeDef>> =
   },
 };
 
+export type SummonKind = 'eidolon';
+
+export const SUMMON_ARCHETYPES: Readonly<Record<SummonKind, UnitArchetypeDef>> = {
+  eidolon: {
+    id: 'summon_eidolon',
+    label: '虚灵',
+    radius: 0.44,
+    attackWindupSec: 0.2,
+    attackBackswingSec: 0.22,
+    projectileSpeed: 22,
+    baseStats: {
+      maxHp: 210,
+      attackDamage: 24,
+      abilityPower: 0,
+      armor: 10,
+      magicResist: 14,
+      moveSpeed: 4.95,
+      attackSpeed: 1.05,
+      attackRange: 6.2,
+      cooldownHaste: 0,
+      tenacity: 0,
+    },
+  },
+};
+
 export const STRUCTURE_COMBAT_STATS: Readonly<Record<StructureKind, StructureCombatStats>> = {
   outer: {
     maxHp: 1800,

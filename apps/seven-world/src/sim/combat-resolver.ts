@@ -198,6 +198,18 @@ export type CombatEvent =
       readonly z: number;
     }
   | {
+      readonly kind: 'structureHit';
+      readonly tick: number;
+      readonly sourceId: number;
+      readonly structureId: string;
+      readonly damage: number;
+      readonly backdoorActive: boolean;
+      readonly isRanged: boolean;
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+    }
+  | {
       readonly kind: 'runeCaptured';
       readonly tick: number;
       readonly team: 'blue' | 'red';
@@ -211,6 +223,49 @@ export type CombatEvent =
       readonly tick: number;
       readonly unitId: number;
       readonly level: number;
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+    }
+  | {
+      readonly kind: 'vortexOpen';
+      readonly tick: number;
+      readonly vortexId: number;
+      readonly sourceId: number;
+      readonly team: 'blue' | 'red';
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+      readonly outerPullRadius: number;
+      readonly controlRadius: number;
+      readonly durationSec: number;
+    }
+  | {
+      readonly kind: 'vortexCollapse';
+      readonly tick: number;
+      readonly vortexId: number;
+      readonly sourceId: number;
+      readonly interrupted: boolean;
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+    }
+  | {
+      readonly kind: 'maleficePulse';
+      readonly tick: number;
+      readonly sourceId: number;
+      readonly targetId: number;
+      readonly pulseIndex: number;
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+    }
+  | {
+      readonly kind: 'summonSpawn';
+      readonly tick: number;
+      readonly sourceId: number;
+      readonly unitId: number;
+      readonly isSplit: boolean;
       readonly x: number;
       readonly y: number;
       readonly z: number;

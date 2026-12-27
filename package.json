@@ -102,6 +102,7 @@
     "seven-world:dev": "pnpm --filter @seven-world/v1 dev",
     "seven-world:build": "pnpm --filter @seven-world/v1 build",
     "seven-world:preview": "pnpm --filter @seven-world/v1 preview",
+    "seven-world:deploy": "pnpm seven-world:build && npx -y wrangler@4 pages deploy apps/seven-world/dist --project-name ure-seven-world --branch main --commit-dirty=true",
     "typecheck": "tsc -b && tsc -p tsconfig.tests.json --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",

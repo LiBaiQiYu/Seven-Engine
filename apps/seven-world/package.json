@@ -10,6 +10,7 @@
     "preview": "vite preview --host 127.0.0.1 --port 4190"
   },
   "dependencies": {
+    "@ure/audio": "workspace:*",
     "@ure/camera": "workspace:*",
     "@ure/core": "workspace:*",
     "@ure/dynamics": "workspace:*",

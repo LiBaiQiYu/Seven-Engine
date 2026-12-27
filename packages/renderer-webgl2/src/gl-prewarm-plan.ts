@@ -31,11 +31,11 @@ export function selectBuiltInProgramKeysForPlan(plan: BackendPrewarmPlan): GlBui
       keys.add('refractionProgram');
       if (mat.refractionDepthPrePass) keys.add('depthPrePassProgram');
     } else if (mat.shadingModel === 'unlit') {
-      if (!hasExt) keys.add('unlitProgram');
+      if (!hasExt) keys.add(entry.instanced ? 'instancedPbrProgram' : 'unlitProgram');
     } else if (mat.shadingModel === 'lit-basic') {
       keys.add('litProgram');
     } else if (entry.instanced) {
-      keys.add('instancedPbrProgram');
+      if (!hasExt) keys.add('instancedPbrProgram');
     } else if (!hasExt) {
       keys.add('pbrProgram');
     }

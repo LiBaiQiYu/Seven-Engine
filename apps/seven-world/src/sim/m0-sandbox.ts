@@ -10,7 +10,7 @@ export const SIM_HZ = 30;
 export const SIM_DT = 1 / SIM_HZ;
 export const HERO_BASE_SPEED = 5.8;
 export const HERO_RIVER_SPEED = 5.0;
-export const HERO_VISION_RADIUS = 18;
+export const HERO_VISION_RADIUS = 20;
 export const VISION_MAX_ELEVATION_GAIN = 0.85;
 
 export type HeroTravelPhase = 'none' | 'channeling' | 'flying';
@@ -431,8 +431,8 @@ export class M0SandboxWorld {
       eyeHeight: 1.2,
       targetHeight: 0.35,
       maxElevationGain: VISION_MAX_ELEVATION_GAIN,
-      elevationBlend: 0.25,
-      softEdge: 1.25,
+      elevationBlend: 0.42,
+      softEdge: 2.0,
       tacticalDownhill: true,
     });
     for (const s of this.map.blueprint.structures) {
@@ -444,8 +444,8 @@ export class M0SandboxWorld {
         eyeHeight: 2.2,
         targetHeight: 0.35,
         maxElevationGain: VISION_MAX_ELEVATION_GAIN,
-        elevationBlend: 0.25,
-        softEdge: 1.25,
+        elevationBlend: 0.42,
+        softEdge: 2.0,
         tacticalDownhill: true,
       });
     }

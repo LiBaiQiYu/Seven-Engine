@@ -161,11 +161,14 @@ describe('Seven World M2 — full match loop (waves, towers, runes, shop, victor
     const map = compileMap(ARENA_V1_BLUEPRINT);
     const world = new SimWorld(map, 'blue', 1234, { matchLoop: true });
 
-    // Unlock red_nexus via DAG toggles.
+    // Unlock red_nexus via DAG toggles (ARAM rule: BOTH twin base towers must fall).
     for (const id of ['red_outer_1', 'red_outer_2', 'red_inner_1', 'red_crystal', 'red_base_1']) {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id } });
       world.step();
     }
+    expect(world.isStructureVulnerable('red_nexus')).toBe(false);
+    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'red_base_2' } });
+    world.step();
     const nexus = world.structures.getState('red_nexus');
     expect(nexus?.vulnerable).toBe(true);
     if (!nexus) return;

@@ -8,7 +8,6 @@ import {
 } from '@ure/renderer-core';
 import type { SimWorldSnapshot } from '../sim/sim-types';
 import type { VolcanicVfxAnchor } from './env-assets/volcanic-lava-system';
-import type { BrazierAnchor } from './stage1-biome-props';
 import type { LandmarkLightAnchor } from './stage1-faction-landmarks';
 import type { StructureCoreAnchor } from './stage2-structures';
 
@@ -79,7 +78,7 @@ interface SlashRibbonSlot {
 const MAX_PARTICLES = 840;
 const MAX_RIBBON_VERTS = 3200;
 const MAX_SLASH_RIBBONS = 28;
-const MAX_TRAILS = 32;
+const MAX_TRAILS = 64;
 const TRAIL_POINTS = 8;
 const MAX_TETHERS = 8;
 
@@ -308,7 +307,6 @@ export class Stage2VfxLayer {
     dt: number,
     nightFactor: number,
     coreAnchors: readonly StructureCoreAnchor[],
-    brazierAnchors: readonly BrazierAnchor[],
     shrineAnchors: readonly LandmarkLightAnchor[],
     fissureAnchors: readonly LandmarkLightAnchor[],
     waterfallAnchors: readonly {
@@ -326,35 +324,11 @@ export class Stage2VfxLayer {
     this.outRibbons.length = 0;
     const boost = 1 + nightFactor * 0.72;
 
-    // 1. Ambient world emitters (braziers, crystal shrines, fissures, living ancient/inhibitor cores, tidal rune)
+    // 1. Ambient world emitters (crystal shrines, fissures, living ancient/inhibitor cores, tidal rune)
     this.ambientAccum += dt;
     const emitStep = 0.085;
     if (this.ambientAccum >= emitStep) {
       this.ambientAccum -= emitStep;
-      for (let i = 0; i < brazierAnchors.length; i++) {
-        const b = brazierAnchors[i];
-        if (!b || this.rand() > 0.58) continue;
-        this.spawnParticle(
-          b.x + (this.rand() - 0.5) * 0.34,
-          b.y + 0.12,
-          b.z + (this.rand() - 0.5) * 0.34,
-          (this.rand() - 0.5) * 0.45,
-          1.1 + this.rand() * 0.9,
-          (this.rand() - 0.5) * 0.45,
-          0.3,
-          -0.25,
-          0.65 + this.rand() * 0.45,
-          0.26 * (0.9 + nightFactor * 0.25),
-          0.05,
-          2.4 * boost,
-          1.15 * boost,
-          0.28,
-          0.95,
-          0,
-          0,
-          2,
-        );
-      }
       for (let i = 0; i < shrineAnchors.length; i++) {
         const sh = shrineAnchors[i];
         if (!sh || this.rand() > 0.55) continue;
@@ -580,6 +554,33 @@ export class Stage2VfxLayer {
             this.rand() > 0.4 ? 0 : 1,
           );
         }
+        // Midnight Pulse cosmic void motes
+        for (let zi = 0; zi < snapshot.zones.length; zi++) {
+          const z = snapshot.zones[zi];
+          if (!z || z.visualStyle !== 'void') continue;
+          const ang = this.rand() * Math.PI * 2;
+          const rad = Math.sqrt(this.rand()) * z.radius;
+          this.spawnParticle(
+            z.x + Math.cos(ang) * rad,
+            z.y + 0.2,
+            z.z + Math.sin(ang) * rad,
+            (this.rand() - 0.5) * 0.35,
+            0.9 + this.rand() * 1.1,
+            (this.rand() - 0.5) * 0.35,
+            0.25,
+            0,
+            0.75 + this.rand() * 0.45,
+            0.34,
+            0.08,
+            0.95 * boost,
+            0.28 * boost,
+            2.15 * boost,
+            0.78,
+            this.rand() * 6.28,
+            1.8,
+            this.rand() > 0.5 ? 0 : 1,
+          );
+        }
       }
     }
 
@@ -640,6 +641,34 @@ export class Stage2VfxLayer {
           this.spawnBurst(ev.x, ev.y + 0.95, ev.z, 5, cr, cg, cb, 0.9, 1);
         } else if (ev.kind === 'projectileHit' && !ev.hitWall) {
           this.spawnBurst(ev.x, ev.y, ev.z, 6, 1.6, 2.1, 2.6, 1.0, 1);
+        } else if (ev.kind === 'maleficePulse') {
+          this.spawnBurst(ev.x, ev.y + 1.0, ev.z, 10, 1.45, 0.48, 2.65, 1.15, 1);
+          this.spawnRing(ev.x, ev.y + 0.85, ev.z, 0.45, 2.35, 0.28, 1.65, 0.55, 2.8);
+        } else if (ev.kind === 'vortexOpen') {
+          this.spawnBurst(ev.x, ev.y + 1.8, ev.z, 24, 1.25, 0.52, 2.95, 1.75, 1);
+          this.spawnRing(ev.x, ev.y + 0.5, ev.z, 0.8, ev.outerPullRadius, 0.42, 1.35, 0.55, 2.85);
+        } else if (ev.kind === 'vortexCollapse') {
+          this.spawnBurst(ev.x, ev.y + 1.8, ev.z, 28, 1.95, 0.85, 3.0, 1.9, 1);
+          this.spawnRing(ev.x, ev.y + 0.5, ev.z, 0.7, 7.2, 0.48, 2.1, 0.9, 3.0);
+        } else if (ev.kind === 'summonSpawn') {
+          this.spawnBurst(ev.x, ev.y + 0.65, ev.z, ev.isSplit ? 8 : 12, 1.15, 0.42, 2.65, 1.05, 1);
+          this.spawnRing(ev.x, ev.y + 0.25, ev.z, 0.3, 1.85, 0.28, 1.35, 0.48, 2.75);
+        } else if (ev.kind === 'structureHit') {
+          const isHeavy = ev.damage >= 55;
+          this.spawnBurst(
+            ev.x,
+            ev.y,
+            ev.z,
+            isHeavy ? 11 : 6,
+            2.45,
+            ev.backdoorActive ? 1.85 : 1.35,
+            0.52,
+            isHeavy ? 1.15 : 0.78,
+            2,
+          );
+          if (isHeavy) {
+            this.spawnRing(ev.x, ev.y, ev.z, 0.3, 1.65, 0.2, 2.4, 1.5, 0.65);
+          }
         }
       }
     }

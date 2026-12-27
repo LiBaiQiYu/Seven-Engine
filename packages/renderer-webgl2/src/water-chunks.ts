@@ -51,18 +51,19 @@ vec3 evaluateDetailWaveNormal(
   float strength,
   float camDist
 ) {
-  float fadeB = exp(-camDist * 0.012);
-  float fadeC = exp(-camDist * 0.032);
-  vec3 nA = evaluateWaveLayerNormal(xz * scaleA + scrollA * time, time * 0.72, strength * 0.14);
+  // Large slow undulation -> medium ripples -> subtle capillary detail with distance AA.
+  float fadeB = exp(-camDist * 0.016);
+  float fadeC = exp(-camDist * 0.06);
+  vec3 nA = evaluateWaveLayerNormal(xz * scaleA + scrollA * time, time * 0.72, strength * 0.125);
   vec3 nB = evaluateWaveLayerNormal(
     xz * scaleB + scrollB * time,
     time * 1.16,
-    strength * 0.12 * (0.38 + 0.62 * fadeB)
+    strength * 0.08 * (0.28 + 0.72 * fadeB)
   );
   vec3 nC = evaluateWaveLayerNormal(
     xz * (scaleB * 2.45) + (scrollA * 1.4 - scrollB * 0.9) * time,
     time * 1.72,
-    strength * 0.095 * fadeC
+    strength * 0.042 * fadeC
   );
   return blendNormalsWhiteout(blendNormalsWhiteout(nA, nB), nC);
 }
@@ -105,11 +106,20 @@ vec3 sampleFlowAdvectedNormalMap(
     vec3 mapNA = mix(n1, n0, w0);
     vec3 mapNB = mix(nB1, nB0, w0);
     float invGain = inversesqrt(max(w0 * w0 + (1.0 - w0) * (1.0 - w0), 0.5));
-    return normalize(vec3((mapNA.xy + mapNB.xy) * invGain, max(mapNA.z * mapNB.z, 0.05))) * 0.5 + 0.5;
+    vec3 outN = normalize(vec3(
+      (mapNA.xy * 0.64 + mapNB.xy * 0.36) * invGain,
+      max(mapNA.z * mapNB.z, 0.05)
+    ));
+    outN.xy *= min(1.0, 0.82 / max(length(outN.xy), 1e-4));
+    outN = normalize(outN);
+    return outN * 0.5 + 0.5;
   }
   vec3 nA = texture(normalMap, baseUvA + scrollA * time * 0.25).xyz * 2.0 - 1.0;
   vec3 nB = texture(normalMap, baseUvB + scrollB * time * 0.32).xyz * 2.0 - 1.0;
-  return normalize(vec3(nA.xy + nB.xy, max(nA.z * nB.z, 0.05))) * 0.5 + 0.5;
+  vec3 outN = normalize(vec3(nA.xy * 0.64 + nB.xy * 0.36, max(nA.z * nB.z, 0.05)));
+  outN.xy *= min(1.0, 0.82 / max(length(outN.xy), 1e-4));
+  outN = normalize(outN);
+  return outN * 0.5 + 0.5;
 }
 
 // Physical isotropic GGX micro-facet solar sparkle (crisp liquid sun glints, zero broad jelly sheen)
@@ -126,6 +136,20 @@ float evaluateWaterSpecularGGX(vec3 N, vec3 V, vec3 L, float roughness) {
   float gv = NdotV / (NdotV * (1.0 - k) + k);
   float gl = NdotL / (NdotL * (1.0 - k) + k);
   return min((D * gv * gl) / max(4.0 * NdotV * NdotL + 1e-4, 1e-4), 32.0) * NdotL;
+}
+
+// Schlick Fresnel for dielectric water: F0 ≈ 0.02 normal incidence, approaching 1 at grazing.
+float waterFresnelSchlick(float cosTheta, float f0) {
+  float c = clamp(1.0 - cosTheta, 0.0, 1.0);
+  float c2 = c * c;
+  return f0 + (1.0 - f0) * c2 * c2 * c;
+}
+
+// Energy-conserving water specular lobe: Cook-Torrance GGX weighted by Fresnel F(V·H).
+float evaluateWaterSpecularFresnelGGX(vec3 N, vec3 V, vec3 L, float roughness, float f0) {
+  vec3 H = normalize(V + L);
+  float voh = max(dot(V, H), 0.0);
+  return evaluateWaterSpecularGGX(N, V, L, roughness) * waterFresnelSchlick(voh, f0);
 }
 
 // Crisp dual-interference sunlit caustic network (luminous ribbons with open clear troughs)

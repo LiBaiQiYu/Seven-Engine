@@ -62,6 +62,7 @@ export interface ModifierDef {
   readonly durationSec: number;
   readonly statusFlags?: readonly StatusFlag[];
   readonly statMods?: readonly StatModifierEntry[];
+  readonly isChannelAura?: boolean | undefined;
 }
 
 export type MechanicTag =
@@ -83,7 +84,10 @@ export type MechanicTag =
   | 'dispel:strong'
   | 'reveal'
   | 'dot'
-  | 'wall-slam';
+  | 'wall-slam'
+  | 'summon'
+  | 'vortex'
+  | 'channel';
 
 export type HeroRole =
   'vanguard' | 'bruiser' | 'controller' | 'marksman' | 'assassin' | 'enchanter';
@@ -168,6 +172,49 @@ export type AbilityPrimitiveDef =
       readonly onTickModifier?: ModifierDef;
       readonly healPerTick?: number;
       readonly healApRatio?: number;
+      readonly maxHpPctPerTick?: number | undefined;
+      readonly maxHpNonHeroCap?: number | undefined;
+      readonly visualStyle?: 'default' | 'heal' | 'void' | undefined;
+    }
+  | {
+      readonly kind: 'periodic-pulse';
+      readonly range: number;
+      readonly lockRadius: number;
+      readonly pulses: number;
+      readonly intervalSec: number;
+      readonly damagePerPulse: number;
+      readonly damageType: DamageType;
+      readonly apRatio?: number | undefined;
+      readonly bonusAdRatio?: number | undefined;
+      readonly pulseModifier?: ModifierDef | undefined;
+      readonly debuffId: string;
+      readonly debuffLabel: string;
+      readonly dispelTier: DispelTier;
+    }
+  | {
+      readonly kind: 'summon';
+      readonly archetypeId: 'summon_eidolon';
+      readonly count: number;
+      readonly maxActivePerCaster: number;
+      readonly durationSec: number;
+      readonly selfHpCostRatio?: number | undefined;
+      readonly hpApRatio?: number | undefined;
+      readonly adApRatio?: number | undefined;
+      readonly splitAfterAttacks?: number | undefined;
+      readonly maxSplitGenerations?: number | undefined;
+    }
+  | {
+      readonly kind: 'vortex';
+      readonly outerPullRadius: number;
+      readonly controlRadius: number;
+      readonly durationSec: number;
+      readonly tickIntervalSec: number;
+      readonly damagePerTick: number;
+      readonly damageType: DamageType;
+      readonly apRatio?: number | undefined;
+      readonly bonusAdRatio?: number | undefined;
+      readonly channeled: boolean;
+      readonly visionRadius?: number | undefined;
     }
   | {
       readonly kind: 'pull';
@@ -206,13 +253,23 @@ export type AbilityPrimitiveDef =
       readonly amount: number;
       readonly apRatio?: number;
       readonly bonusAdRatio?: number;
+    }
+  | {
+      readonly kind: 'cone';
+      readonly range: number;
+      readonly halfAngleRad: number;
+      readonly damage: number;
+      readonly damageType: DamageType;
+      readonly apRatio?: number;
+      readonly bonusAdRatio?: number;
+      readonly onHitModifier?: ModifierDef;
     };
 
 export interface AbilityDef {
   readonly id: string;
   readonly slot: AbilitySlot;
   readonly label: string;
-  readonly castType: 'instant' | 'cast-point';
+  readonly castType: 'instant' | 'cast-point' | 'channel';
   readonly windupSec: number;
   readonly cooldownSec: number;
   readonly range: number;
@@ -228,6 +285,8 @@ export interface UnitArchetypeDef {
   readonly attackWindupSec: number;
   readonly attackBackswingSec: number;
   readonly projectileSpeed: number;
+  readonly dayVisionRadius?: number | undefined;
+  readonly nightVisionRadius?: number | undefined;
   readonly role?: HeroRole;
   readonly tintHex?: number;
   readonly scale?: { readonly x: number; readonly y: number };
@@ -267,6 +326,18 @@ export const WALL_SLAM_STUN_DEBUFF: ModifierDef = {
   maxStacks: 1,
   durationSec: 0.85,
   statusFlags: ['stun'],
+};
+
+export const BLACK_HOLE_CAPTURE_DEBUFF: ModifierDef = {
+  id: 'debuff_blackhole_capture',
+  label: '黑洞牵引',
+  polarity: 'debuff',
+  dispelTier: 'undispellable',
+  stackRule: 'refresh',
+  maxStacks: 1,
+  durationSec: 0.25,
+  statusFlags: ['stun'],
+  isChannelAura: true,
 };
 
 export const DASH_HASTE_BUFF: ModifierDef = {

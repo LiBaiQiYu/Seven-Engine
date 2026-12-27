@@ -73,6 +73,20 @@ export class RvoCrowdSolver {
         continue;
       }
 
+      // Stationary units only apply a bounded separation impulse so hold-position units do not drift/oscillate.
+      if (prefSpeed <= 1e-4) {
+        const sepMag = Math.hypot(sepX, sepZ);
+        const cap = a.maxSpeed * 0.45;
+        if (sepMag > cap && sepMag > 1e-5) {
+          outVelocities[i * 2] = (sepX / sepMag) * cap;
+          outVelocities[i * 2 + 1] = (sepZ / sepMag) * cap;
+        } else {
+          outVelocities[i * 2] = sepX;
+          outVelocities[i * 2 + 1] = sepZ;
+        }
+        continue;
+      }
+
       // Evaluate preferred velocity + rotated/scaled RVO candidates and pick minimum-penalty velocity
       let bestVx = baseVx + sepX;
       let bestVz = baseVz + sepZ;
@@ -156,8 +170,11 @@ export class RvoCrowdSolver {
     neighborDistSq: number,
     horizon: number,
   ): number {
-    // Deviation from desired velocity
+    // Deviation from desired velocity + mild continuity damping to suppress 2-frame heading oscillation.
     let penalty = Math.hypot(cvx - prefVx, cvz - prefVz);
+    if (a.vx * a.vx + a.vz * a.vz > 0.01) {
+      penalty += 0.18 * Math.hypot(cvx - a.vx, cvz - a.vz);
+    }
     let minTtc = Infinity;
 
     for (let j = 0; j < agents.length; j++) {

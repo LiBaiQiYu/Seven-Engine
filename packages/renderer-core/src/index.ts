@@ -302,10 +302,14 @@ export { RefractionRenderPass } from './refraction-pass';
 export { WaterRenderPass } from './water-pass';
 export { type SsrConfig, type SsrDebugView, createDefaultSsrConfig } from './ssr-config';
 export {
+  WATER_DEBUG_VIEWS,
   type UnderwaterConfig,
+  type WaterDebugView,
   type WaterMaterialParams,
   createDefaultUnderwaterConfig,
   createDefaultWaterMaterialParams,
+  parseWaterDebugView,
+  waterDebugViewToInt,
 } from './water-params';
 
 export {

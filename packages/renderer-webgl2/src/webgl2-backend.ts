@@ -281,15 +281,7 @@ export class WebGL2Backend implements IRenderBackend {
 
   public drawInstancedMesh(command: DrawInstancedMeshCommand): void {
     if (!this.gl || this._contextLost || !this.builtIn) return;
-    this.subs.instancedMeshes.drawMain(
-      this.gl,
-      this.store,
-      this.builtIn,
-      command,
-      this.scratch,
-      this.subs.lightsUbo,
-      this.subs.probeAtlas,
-    );
+    this.subs.drawInstancedMesh(this.gl, this.store, this.builtIn, command, this.scratch);
   }
 
   public drawInstancedBillboards(command: DrawInstancedBillboardsCommand): void {

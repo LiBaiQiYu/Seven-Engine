@@ -26,6 +26,11 @@ export class ArenaMinimap {
   private readonly fogLayer: HTMLCanvasElement;
   private readonly fogCtx: CanvasRenderingContext2D;
   private lastVisionVersion = -1;
+  private lastTeam: 'blue' | 'red' = 'blue';
+  private lastTick = -1;
+  private readonly fogCols = Math.ceil(WIDTH / 4);
+  private readonly fogRows = Math.ceil(HEIGHT / 4);
+  private readonly exploredGrid: Uint8Array;
   private preset: CameraViewPreset = 'lol-45';
   private dragging = false;
   private scale = 1;
@@ -65,6 +70,7 @@ export class ArenaMinimap {
     const fCtx = this.fogLayer.getContext('2d');
     if (!fCtx) throw new Error('Failed to create fog minimap context');
     this.fogCtx = fCtx;
+    this.exploredGrid = new Uint8Array(this.fogCols * this.fogRows);
 
     this.element.append(label, this.canvas);
 
@@ -121,6 +127,7 @@ export class ArenaMinimap {
     const pad = 10;
     this.scale = Math.min((WIDTH * 0.5 - pad) / maxU, (HEIGHT * 0.5 - pad) / maxV);
     this.lastVisionVersion = -1;
+    this.exploredGrid.fill(0);
     this.bakeStaticLayer();
   }
 
@@ -195,26 +202,56 @@ export class ArenaMinimap {
     const ctx = this.ctx;
     ctx.drawImage(this.staticLayer, 0, 0);
 
-    // Cached low-cost fog-of-war dim overlay keyed by visionVersion (4x4px cells).
+    if (snapshot.activeTeam !== this.lastTeam || snapshot.tick < this.lastTick) {
+      this.lastTeam = snapshot.activeTeam;
+      this.exploredGrid.fill(0);
+      this.lastVisionVersion = -1;
+    }
+    this.lastTick = snapshot.tick;
+
+    // 3-state Fog of War overlay: clear = live, medium = explored memory, dark = unexplored shroud.
     if (snapshot.visionVersion !== this.lastVisionVersion) {
       this.lastVisionVersion = snapshot.visionVersion;
       const fCtx = this.fogCtx;
       fCtx.clearRect(0, 0, WIDTH, HEIGHT);
-      fCtx.fillStyle = 'rgba(7, 11, 18, 0.46)';
       const step = 4;
-      for (let py = 0; py < HEIGHT; py += step) {
+      for (let row = 0; row < this.fogRows; row++) {
+        const py = row * step;
         const vUp = -(py + step * 0.5 - HEIGHT * 0.5) / this.scale;
-        for (let px = 0; px < WIDTH; px += step) {
+        for (let col = 0; col < this.fogCols; col++) {
+          const px = col * step;
           const u = (px + step * 0.5 - WIDTH * 0.5) / this.scale;
           const wx = u * this.cosY - vUp * this.sinY;
           const wz = -u * this.sinY - vUp * this.cosY;
-          if (!this.map.viewshed.isVisible(wx, wz, 0.25)) {
+          const idx = row * this.fogCols + col;
+          if (this.map.viewshed.isVisible(wx, wz, 0.25)) {
+            this.exploredGrid[idx] = 1;
+          } else if (this.exploredGrid[idx] === 1) {
+            fCtx.fillStyle = 'rgba(7, 11, 18, 0.42)';
+            fCtx.fillRect(px, py, step, step);
+          } else {
+            fCtx.fillStyle = 'rgba(5, 8, 15, 0.72)';
             fCtx.fillRect(px, py, step, step);
           }
         }
       }
     }
     ctx.drawImage(this.fogLayer, 0, 0);
+
+    // Active temporary flying vision zones (e.g. Starlight Scanner / Marksman Flare)
+    if ('visionZones' in snapshot) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+      ctx.lineWidth = 1.0;
+      for (const vz of snapshot.visionZones) {
+        if (vz.team !== snapshot.activeTeam) continue;
+        const [vx, vy] = this.worldToCanvas(vz.x, vz.z);
+        ctx.beginPath();
+        ctx.arc(vx, vy, vz.radius * this.scale, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // Objective tidal rune markers
     ctx.fillStyle = '#facc15';
@@ -289,6 +326,11 @@ export class ArenaMinimap {
           ctx.arc(ux, uy, 3.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
+        } else if (u.isSummon) {
+          ctx.fillStyle = '#a855f7';
+          ctx.beginPath();
+          ctx.arc(ux, uy, 1.9, 0, Math.PI * 2);
+          ctx.fill();
         } else {
           ctx.fillStyle = u.team === 'blue' ? '#60a5fa' : '#f87171';
           ctx.beginPath();

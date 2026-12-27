@@ -28,7 +28,13 @@ export function getAbilitySvg(
   className = 'sw-svg-ability',
 ): string {
   let body = '';
-  if (tags.includes('pull')) {
+  if (tags.includes('vortex')) {
+    body =
+      '<circle cx="12" cy="12" r="3.4" fill="currentColor"/><path d="M12 4.5a7.5 7.5 0 0 1 7.2 5.4M19.5 12a7.5 7.5 0 0 1-5.4 7.2M12 19.5a7.5 7.5 0 0 1-7.2-5.4M4.5 12a7.5 7.5 0 0 1 5.4-7.2" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round"/><circle cx="12" cy="12" r="1.4" fill="#0b0816"/>';
+  } else if (tags.includes('summon')) {
+    body =
+      '<circle cx="12" cy="6.5" r="2.7" fill="currentColor"/><circle cx="6.5" cy="15.5" r="2.5" fill="currentColor" fill-opacity="0.88"/><circle cx="17.5" cy="15.5" r="2.5" fill="currentColor" fill-opacity="0.88"/><path d="M12 9.5v3m-4 1.5l3-1.5m5 1.5l-3-1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+  } else if (tags.includes('pull')) {
     body =
       '<path d="M4 20l6-6m2-2l4.5-4.5c1.5-1.5 3.8-.3 3.5 1.8l-.6 4-2-2-4 4-3.4-3.3z" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17.5" cy="6.5" r="2.1" fill="currentColor"/>';
   } else if (tags.includes('knockback') || tags.includes('wall-slam')) {

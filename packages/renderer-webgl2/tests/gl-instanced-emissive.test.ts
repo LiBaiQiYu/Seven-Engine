@@ -10,23 +10,45 @@ import {
 import { GlInstancedMeshRenderer } from '../src/gl-instanced-mesh';
 import type { GlBuiltInResources } from '../src/gl-programs';
 import type { GlStateAndResources } from '../src/gl-state';
+import type * as GlLightsUboModule from '../src/gl-lights-ubo';
 import type { GlLightsUbo } from '../src/gl-lights-ubo';
+import type * as GlTexture3dModule from '../src/gl-texture3d';
+import type * as FoliageWindChunkModule from '../src/foliage-wind-chunk';
+import type * as SurfaceFxChunkModule from '../src/surface-fx-chunk';
+import type * as ParallaxChunkModule from '../src/parallax-chunk';
+import type * as StylizedPbrChunkModule from '../src/stylized-pbr-chunk';
 import type { UniformUploadScratch } from '../src/gl-uniforms';
 
 vi.mock('../src/gl-uniforms', () => ({
   uploadDrawUniforms: vi.fn(),
   uploadEnvIblUniforms: vi.fn(),
 }));
-vi.mock('../src/gl-lights-ubo', () => ({ bindLocalShadowSampler: vi.fn() }));
-vi.mock('../src/gl-texture3d', () => ({ bindVoxelTexture3D: vi.fn() }));
-vi.mock('../src/foliage-wind-chunk', () => ({ uploadFoliageWindUniforms: vi.fn() }));
-vi.mock('../src/surface-fx-chunk', () => ({
+vi.mock('../src/gl-lights-ubo', async (importOriginal) => ({
+  ...(await importOriginal<typeof GlLightsUboModule>()),
+  bindLocalShadowSampler: vi.fn(),
+}));
+vi.mock('../src/gl-texture3d', async (importOriginal) => ({
+  ...(await importOriginal<typeof GlTexture3dModule>()),
+  bindVoxelTexture3D: vi.fn(),
+}));
+vi.mock('../src/foliage-wind-chunk', async (importOriginal) => ({
+  ...(await importOriginal<typeof FoliageWindChunkModule>()),
+  uploadFoliageWindUniforms: vi.fn(),
+}));
+vi.mock('../src/surface-fx-chunk', async (importOriginal) => ({
+  ...(await importOriginal<typeof SurfaceFxChunkModule>()),
   uploadShadowDissolveUniforms: vi.fn(),
   uploadShadowMaskUniforms: vi.fn(),
   uploadSurfaceFxUniforms: vi.fn(),
 }));
-vi.mock('../src/parallax-chunk', () => ({ uploadParallaxUniforms: vi.fn() }));
-vi.mock('../src/stylized-pbr-chunk', () => ({ uploadStylizedUniforms: vi.fn() }));
+vi.mock('../src/parallax-chunk', async (importOriginal) => ({
+  ...(await importOriginal<typeof ParallaxChunkModule>()),
+  uploadParallaxUniforms: vi.fn(),
+}));
+vi.mock('../src/stylized-pbr-chunk', async (importOriginal) => ({
+  ...(await importOriginal<typeof StylizedPbrChunkModule>()),
+  uploadStylizedUniforms: vi.fn(),
+}));
 
 describe('WebGL2 GlInstancedMeshRenderer per-instance emissive (ADR-0104 / URE-0039)', () => {
   it('binds location 13 (divisor 1) and u_hasInstEmissive = 1 when emissiveData is present, 0 otherwise', () => {
@@ -169,8 +191,36 @@ describe('WebGL2 GlInstancedMeshRenderer per-instance emissive (ADR-0104 / URE-0
     expect(uniform1i).toHaveBeenCalledWith({ name: 'u_hasInstEmissive' }, 0);
     expect(enableVertexAttribArray).not.toHaveBeenCalledWith(13);
 
+    // Unlit instanced fallback without shaderExtension still runs instancedPbrProgram, so it must upload PBR/vertex flags.
+    uniform1i.mockClear();
+    const unlitMat = new Material({ id: 'unlit-inst-mat', shadingModel: 'unlit' });
+    renderer.drawMain(
+      gl,
+      store,
+      builtIn,
+      {
+        batch: {
+          id: 'rocks-unlit',
+          mesh: { id: 'rock', primitiveCount: 1, triangleCount: 12, vertexCount: 24 },
+          material: unlitMat,
+          instanceData,
+          instanceCount: 2,
+          version: 1,
+        },
+        camera,
+        environment: env,
+        shadowMap: null,
+        lightViewProjection: null,
+        applyOutputEncoding: false,
+      },
+      scratch,
+      lightsUbo,
+    );
+    expect(uniform1i).toHaveBeenCalledWith({ name: 'u_hasInstEmissive' }, 0);
+    expect(uniform1i).toHaveBeenCalledWith({ name: 'u_hasVatSkin' }, 0);
+
     renderer.dispose(gl);
-    // 2 instance VBOs + 1 emissive VBO
-    expect(deleteBuffer).toHaveBeenCalledTimes(3);
+    // 3 instance VBOs + 1 emissive VBO
+    expect(deleteBuffer).toHaveBeenCalledTimes(4);
   });
 });

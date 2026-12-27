@@ -232,4 +232,163 @@ describe('@ure/audio WebAudioBackend', () => {
 
     audio.dispose();
   });
+
+  it('syncs native listener pose, HRTF panner direction, and non-spatial stereo routing', () => {
+    const param = () => {
+      const p = {
+        value: 0,
+        cancelScheduledValues: () => {},
+        setValueAtTime: (v: number) => {
+          p.value = v;
+        },
+        setTargetAtTime: (v: number) => {
+          p.value = v;
+        },
+      };
+      return p;
+    };
+    const listener = {
+      positionX: param(),
+      positionY: param(),
+      positionZ: param(),
+      forwardX: param(),
+      forwardY: param(),
+      forwardZ: param(),
+      upX: param(),
+      upY: param(),
+      upZ: param(),
+    };
+    const panNodes: { connected: boolean }[] = [];
+    const panners: {
+      panningModel: string;
+      connected: boolean;
+      positionX: { value: number };
+      positionY: { value: number };
+      positionZ: { value: number };
+    }[] = [];
+    const ctx: WebAudioContextLike = {
+      sampleRate: 22050,
+      currentTime: 0.5,
+      state: 'running',
+      destination: { connect: () => {} },
+      listener,
+      createGain: () => ({
+        gain: {
+          value: 1,
+          setTargetAtTime(v: number) {
+            this.value = v;
+          },
+        },
+        connect: () => {},
+        disconnect: () => {},
+      }),
+      createStereoPanner: (): WebAudioStereoPannerLike => {
+        const node = {
+          connected: false,
+          pan: { value: 0 },
+          connect: () => {
+            node.connected = true;
+          },
+          disconnect: () => {
+            node.connected = false;
+          },
+        };
+        panNodes.push(node);
+        return node;
+      },
+      createPanner: () => {
+        const node = {
+          panningModel: 'HRTF',
+          distanceModel: 'linear',
+          refDistance: 1,
+          maxDistance: 1000,
+          rolloffFactor: 0,
+          connected: false,
+          positionX: param(),
+          positionY: param(),
+          positionZ: param(),
+          connect: () => {
+            node.connected = true;
+          },
+          disconnect: () => {
+            node.connected = false;
+          },
+        };
+        panners.push(node);
+        return node;
+      },
+      createBuffer: (ch: number, len: number, sr: number): WebAudioBufferLike => {
+        const bufs = Array.from({ length: ch }, () => new Float32Array(len));
+        return {
+          duration: len / sr,
+          sampleRate: sr,
+          getChannelData: (i) => bufs[i] ?? new Float32Array(len),
+        };
+      },
+      createBufferSource: (): WebAudioBufferSourceLike => ({
+        buffer: null,
+        loop: false,
+        playbackRate: { value: 1 },
+        onended: null,
+        connect: () => {},
+        disconnect: () => {},
+        start: () => {},
+        stop: () => {},
+      }),
+    };
+    const backend = new WebAudioBackend({
+      createContext: () => ctx,
+      initialSpatialMode: 'hrtf',
+    });
+    backend.registerProceduralGenerator('tone', (sr) => new Float32Array(Math.round(sr * 0.05)));
+
+    // Pose set before context creation must be pushed immediately when unlocked.
+    backend.setListenerPose({ x: 10, y: 2, z: -4 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1, z: 0 });
+    backend.unlock();
+    expect(listener.positionX.value).toBe(10);
+    expect(listener.positionY.value).toBe(2);
+    expect(listener.positionZ.value).toBe(-4);
+    expect(listener.forwardZ.value).toBe(-1);
+    expect(listener.upY.value).toBe(1);
+
+    // Spatial voice: panner must sit one unit from the native listener (correct relative direction).
+    backend.startVoice('right-src', 'tone', {
+      gain: 0.5,
+      pan: 1,
+      pitch: 1,
+      loop: false,
+      position: { x: 16, y: 2, z: -4 },
+    });
+    const p0 = panners[0];
+    expect(p0).toBeDefined();
+    if (!p0) return;
+    expect(p0.connected).toBe(true);
+    expect(panNodes[0]?.connected).toBe(false);
+    expect(p0.positionX.value).toBeCloseTo(11, 5);
+    expect(p0.positionY.value).toBeCloseTo(2, 5);
+    expect(p0.positionZ.value).toBeCloseTo(-4, 5);
+
+    // Non-spatial voice must bypass HRTF panner and stay centered in stereo.
+    backend.startVoice('ui-src', 'tone', {
+      gain: 0.5,
+      pan: 0,
+      pitch: 1,
+      loop: false,
+    });
+    const p1 = panners[1];
+    expect(p1).toBeDefined();
+    if (!p1) return;
+    expect(p1.connected).toBe(false);
+    expect(panNodes[1]?.connected).toBe(true);
+
+    // Switching spatial mode re-routes active voices without restarting them.
+    backend.setSpatialMode('stereo');
+    expect(p0.connected).toBe(false);
+    expect(panNodes[0]?.connected).toBe(true);
+    backend.setSpatialMode('hrtf');
+    expect(p0.connected).toBe(true);
+    expect(panNodes[0]?.connected).toBe(false);
+    expect(p1.connected).toBe(false);
+    backend.dispose();
+  });
 });

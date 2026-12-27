@@ -7,10 +7,22 @@ import {
   GRIEVOUS_WOUNDS_DEBUFF,
 } from '../data/items-defs';
 import type { AugmentSystem } from './augment-system';
+import {
+  isUnitHitByCircle,
+  isUnitHitByCone,
+  isUnitHitByLine,
+} from './ability-spatial';
 import { type CombatEvent, type DamageEvent, resolveDamage } from './combat-resolver';
 import type { CompiledMap } from './map-compiler';
 import { resolveDashEndpoint } from './sim-geometry';
-import type { SimDelayedAoe, SimUnit, SimZone } from './sim-types';
+import type {
+  SimDelayedAoe,
+  SimPeriodicPulse,
+  SimUnit,
+  SimVisionZone,
+  SimVortex,
+  SimZone,
+} from './sim-types';
 import { computeCooldownScale } from './stats-and-modifiers';
 import type { StructureSystem } from './structure-system';
 
@@ -38,11 +50,32 @@ export interface AbilityExecContext {
   readonly unitsById: ReadonlyMap<number, SimUnit>;
   readonly delayedAoes: SimDelayedAoe[];
   readonly zones: SimZone[];
+  readonly vortices: SimVortex[];
+  readonly periodicPulses: SimPeriodicPulse[];
+  readonly visionZones: SimVisionZone[];
   readonly pendingEvents: CombatEvent[];
   readonly augments: AugmentSystem;
   readonly structures: StructureSystem;
   readonly nextAoeId: () => number;
   readonly nextZoneId: () => number;
+  readonly nextVortexId: () => number;
+  readonly nextPulseId: () => number;
+  readonly nextVisionZoneId: () => number;
+  readonly spawnSummon: (opts: {
+    owner: SimUnit;
+    archetypeId: 'summon_eidolon';
+    x: number;
+    z: number;
+    durationSec: number;
+    maxHpBonus: number;
+    attackDamageBonus: number;
+    splitAfterAttacks: number;
+    splitGen: number;
+    maxSplitGen: number;
+    maxPerCaster: number;
+    isSplit: boolean;
+  }) => SimUnit | null;
+  readonly cancelUnitChannel: (u: SimUnit, interrupted?: boolean) => void;
   readonly spawnProjectile: (opts: {
     sourceId: number;
     team: 'blue' | 'red';
@@ -203,6 +236,31 @@ function findLowestHpAlly(
   return best;
 }
 
+function findAllyTarget(
+  units: readonly SimUnit[],
+  caster: SimUnit,
+  range: number,
+  explicitTargetId: number | null,
+): SimUnit | null {
+  if (explicitTargetId !== null) {
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.id !== explicitTargetId) continue;
+      if (
+        u.alive &&
+        u.isHero &&
+        u.team === caster.team &&
+        !u.modifiers.hasFlag('stasis') &&
+        Math.hypot(u.x - caster.x, u.z - caster.z) <= range + u.radius
+      ) {
+        return u;
+      }
+      break;
+    }
+  }
+  return findLowestHpAlly(units, caster, range);
+}
+
 export function tryCastUnitAbility(
   ctx: AbilityExecContext,
   caster: SimUnit,
@@ -228,18 +286,42 @@ export function tryCastUnitAbility(
     return;
   }
 
-  if (caster.attackPhase === 'backswing') {
+  // Cancel attack windup (refunding cooldown since shot never fired) or backswing cleanly.
+  if (caster.attackPhase === 'windup') {
+    caster.attackPhase = 'idle';
+    caster.attackTimer = 0;
+    caster.attackCooldown = 0;
+    caster.attackFired = false;
+  } else if (caster.attackPhase === 'backswing') {
     caster.attackPhase = 'idle';
     caster.attackTimer = 0;
   }
+  if (caster.channelState) {
+    ctx.cancelUnitChannel(caster, true);
+  }
   if (caster.isPlayer) ctx.cancelPendingOrChannel();
+
+  // Single-primitive targeted pulse validation: avoid wasting cooldown when no enemy is near cursor.
+  if (ability.primitives.length === 1 && ability.primitives[0]?.kind === 'periodic-pulse') {
+    const prim = ability.primitives[0];
+    const resolved = resolvePulseTarget(
+      ctx,
+      caster,
+      targetX,
+      targetZ,
+      targetId,
+      prim.range,
+      prim.lockRadius,
+    );
+    if (!resolved) return;
+  }
 
   const dx = targetX - caster.x;
   const dz = targetZ - caster.z;
   if (Math.hypot(dx, dz) > 1e-3) caster.yaw = Math.atan2(dx, dz);
 
   if (ability.castType === 'instant' || ability.windupSec <= 0) {
-    executeAbilityPrimitives(ctx, caster, ability, targetX, targetZ);
+    executeAbilityPrimitives(ctx, caster, ability, targetX, targetZ, targetId);
     caster.abilityCooldowns.set(
       slot,
       ability.cooldownSec * computeCooldownScale(caster.stats.cooldownHaste),
@@ -252,12 +334,61 @@ export function tryCastUnitAbility(
   }
 }
 
+function resolvePulseTarget(
+  ctx: AbilityExecContext,
+  caster: SimUnit,
+  targetX: number,
+  targetZ: number,
+  targetId: number | null,
+  range: number,
+  lockRadius: number,
+): SimUnit | null {
+  if (targetId !== null) {
+    const direct = ctx.unitsById.get(targetId);
+    if (
+      direct &&
+      direct.alive &&
+      direct.team !== caster.team &&
+      Math.hypot(direct.x - caster.x, direct.z - caster.z) <= range + direct.radius
+    ) {
+      return direct;
+    }
+  }
+  let best: SimUnit | null = null;
+  let bestDist = lockRadius;
+  for (let i = 0; i < ctx.units.length; i++) {
+    const u = ctx.units[i];
+    if (!u || !u.alive || u.team === caster.team) continue;
+    if (Math.hypot(u.x - caster.x, u.z - caster.z) > range + u.radius) continue;
+    const dCursor = Math.hypot(u.x - targetX, u.z - targetZ);
+    const score = u.isHero ? dCursor - 0.5 : dCursor;
+    if (dCursor <= lockRadius + u.radius && score < bestDist) {
+      bestDist = score;
+      best = u;
+    }
+  }
+  return best;
+}
+
+function snapWalkable(map: CompiledMap, x: number, z: number): { x: number; z: number } {
+  if (map.isWalkable(x, z)) return { x, z };
+  const g = map.navGrid;
+  const cell = g.findNearestWalkableCell(g.worldToCellX(x), g.worldToCellZ(z), 16);
+  if (cell >= 0) {
+    const pt = { x: 0, z: 0 };
+    g.cellToWorld(cell % g.width, Math.floor(cell / g.width), pt);
+    return pt;
+  }
+  return { x, z };
+}
+
 export function executeAbilityPrimitives(
   ctx: AbilityExecContext,
   caster: SimUnit,
   ability: AbilityDef,
   targetX: number,
   targetZ: number,
+  targetId: number | null = null,
 ): void {
   let dirX = targetX - caster.x;
   let dirZ = targetZ - caster.z;
@@ -275,8 +406,11 @@ export function executeAbilityPrimitives(
       p.kind === 'projectile' ||
       p.kind === 'knockback' ||
       p.kind === 'pull' ||
+      p.kind === 'cone' ||
       p.kind === 'delayed-aoe' ||
-      p.kind === 'zone',
+      p.kind === 'zone' ||
+      p.kind === 'periodic-pulse' ||
+      p.kind === 'vortex',
   );
   if (hasOffensive) {
     applyCombatExposureReveal(caster, ctx.map, ctx.applyModifierToUnit);
@@ -284,6 +418,11 @@ export function executeAbilityPrimitives(
 
   const shieldMult =
     ctx.matchLoop && caster.economy ? caster.economy.getBonusVsShieldMultiplier() : 1.0;
+
+  // Track resolved landing point for compound dash/blink + delayed-aoe skills.
+  let landX = caster.x;
+  let landZ = caster.z;
+  let hasDisplacement = false;
 
   for (const prim of ability.primitives) {
     if (prim.kind === 'projectile') {
@@ -305,6 +444,54 @@ export function executeAbilityPrimitives(
         onHitModifier: prim.onHitModifier,
         bonusVsShieldMultiplier: Math.max(prim.bonusVsShieldMultiplier ?? 1.0, shieldMult),
       });
+    } else if (prim.kind === 'cone') {
+      ctx.pendingEvents.push({
+        kind: 'meleeSlash',
+        tick: ctx.tickCount,
+        sourceId: caster.id,
+        x: caster.x,
+        y: caster.y + 1.05,
+        z: caster.z,
+        yaw: Math.atan2(dirX, dirZ),
+        radius: prim.range,
+        team: caster.team,
+        style: 'ability',
+      });
+      const dmgAmt = scaleAbilityAmount(prim.damage, caster, prim.apRatio, prim.bonusAdRatio);
+      for (const u of ctx.units) {
+        if (!u.alive || u.team === caster.team) continue;
+        if (!isUnitHitByCone(caster.x, caster.z, dirX, dirZ, prim.range, prim.halfAngleRad, u.x, u.z, u.radius)) {
+          continue;
+        }
+        const res = resolveDamage(
+          {
+            sourceUnitId: caster.id,
+            targetUnitId: u.id,
+            abilityOrItemId: ability.id,
+            damageType: prim.damageType,
+            rawAmount: dmgAmt,
+            sourceFlags: {
+              isAutoAttack: false,
+              isDot: false,
+              isDerivedAugment: false,
+              bonusVsShieldMultiplier: shieldMult,
+            },
+          },
+          caster,
+          u,
+          ctx.rng,
+          ctx.pendingEvents,
+          {
+            tick: ctx.tickCount,
+            onPostDamageHook: (ev, hpDealt) =>
+              handlePostDamageEffects(ctx, ev, hpDealt, caster, u),
+          },
+        );
+        if (u.alive && prim.onHitModifier) {
+          ctx.applyModifierToUnit(u.id, prim.onHitModifier, caster.id);
+        }
+        if (res.killed) ctx.handleUnitKilled(caster, u);
+      }
     } else if (prim.kind === 'knockback') {
       ctx.pendingEvents.push({
         kind: 'meleeSlash',
@@ -328,15 +515,7 @@ export function executeAbilityPrimitives(
       );
       for (const u of ctx.units) {
         if (!u.alive || u.team === caster.team) continue;
-        const rx = u.x - caster.x;
-        const rz = u.z - caster.z;
-        const projAlong = rx * dirX + rz * dirZ;
-        const projPerp = Math.abs(rx * -dirZ + rz * dirX);
-        if (
-          projAlong >= -0.4 &&
-          projAlong <= prim.range + u.radius &&
-          projPerp <= halfW + u.radius
-        ) {
+        if (isUnitHitByLine(caster.x, caster.z, dirX, dirZ, prim.range, halfW, -0.4, u.x, u.z, u.radius)) {
           const res = resolveDamage(
             {
               sourceUnitId: caster.id,
@@ -392,8 +571,16 @@ export function executeAbilityPrimitives(
       }
     } else if (prim.kind === 'delayed-aoe') {
       const clamped = Math.min(dist, ability.range);
-      const ax = ability.range > 0 ? caster.x + dirX * clamped : caster.x;
-      const az = ability.range > 0 ? caster.z + dirZ * clamped : caster.z;
+      const ax = hasDisplacement
+        ? landX
+        : ability.range > 0
+          ? caster.x + dirX * clamped
+          : caster.x;
+      const az = hasDisplacement
+        ? landZ
+        : ability.range > 0
+          ? caster.z + dirZ * clamped
+          : caster.z;
       ctx.delayedAoes.push({
         id: ctx.nextAoeId(),
         sourceId: caster.id,
@@ -420,6 +607,9 @@ export function executeAbilityPrimitives(
         desired,
         prim.canCrossCliff,
       );
+      landX = end.x;
+      landZ = end.z;
+      hasDisplacement = true;
       if (end.dist > 0.2) {
         ctx.clearUnitPath(caster);
         caster.dashState = {
@@ -453,6 +643,9 @@ export function executeAbilityPrimitives(
         desired,
         prim.canCrossCliff,
       );
+      landX = end.x;
+      landZ = end.z;
+      hasDisplacement = true;
       if (end.dist > 0.2) {
         ctx.clearUnitPath(caster);
         const fromX = caster.x;
@@ -536,63 +729,253 @@ export function executeAbilityPrimitives(
         damageType: prim.damageType,
         onTickModifier: prim.onTickModifier,
         healPerTick: scaleAbilityAmount(prim.healPerTick ?? 0, caster, prim.healApRatio),
+        maxHpPctPerTick: prim.maxHpPctPerTick ?? 0,
+        maxHpNonHeroCap: prim.maxHpNonHeroCap ?? 500,
+        visualStyle: prim.visualStyle ?? (prim.healPerTick ? 'heal' : 'default'),
       });
+    } else if (prim.kind === 'periodic-pulse') {
+      const tgt = resolvePulseTarget(
+        ctx,
+        caster,
+        targetX,
+        targetZ,
+        targetId,
+        prim.range,
+        prim.lockRadius,
+      );
+      if (tgt && tgt.alive) {
+        const carrierDuration = Math.max(0.3, (prim.pulses - 1) * prim.intervalSec + 0.25);
+        ctx.applyModifierToUnit(
+          tgt.id,
+          {
+            id: prim.debuffId,
+            label: prim.debuffLabel,
+            polarity: 'debuff',
+            dispelTier: prim.dispelTier,
+            stackRule: 'refresh',
+            maxStacks: 1,
+            durationSec: carrierDuration,
+          },
+          caster.id,
+        );
+        const pulseDmg = scaleAbilityAmount(
+          prim.damagePerPulse,
+          caster,
+          prim.apRatio,
+          prim.bonusAdRatio,
+        );
+        const res = resolveDamage(
+          {
+            sourceUnitId: caster.id,
+            targetUnitId: tgt.id,
+            abilityOrItemId: ability.id,
+            damageType: prim.damageType,
+            rawAmount: pulseDmg,
+            sourceFlags: { isAutoAttack: false, isDot: true, isDerivedAugment: false },
+          },
+          caster,
+          tgt,
+          ctx.rng,
+          ctx.pendingEvents,
+          {
+            tick: ctx.tickCount,
+            onPostDamageHook: (ev, hpDealt) =>
+              handlePostDamageEffects(ctx, ev, hpDealt, caster, tgt),
+          },
+        );
+        if (tgt.alive && prim.pulseModifier) {
+          ctx.applyModifierToUnit(tgt.id, prim.pulseModifier, caster.id);
+        }
+        ctx.pendingEvents.push({
+          kind: 'maleficePulse',
+          tick: ctx.tickCount,
+          sourceId: caster.id,
+          targetId: tgt.id,
+          pulseIndex: 0,
+          x: tgt.x,
+          y: tgt.y,
+          z: tgt.z,
+        });
+        if (res.killed) {
+          ctx.handleUnitKilled(caster, tgt);
+        } else if (prim.pulses > 1) {
+          ctx.periodicPulses.push({
+            id: ctx.nextPulseId(),
+            sourceId: caster.id,
+            targetId: tgt.id,
+            team: caster.team,
+            abilityId: ability.id,
+            debuffId: prim.debuffId,
+            remainingPulses: prim.pulses - 1,
+            pulseIndex: 1,
+            intervalSec: prim.intervalSec,
+            timerSec: prim.intervalSec,
+            damagePerPulse: pulseDmg,
+            damageType: prim.damageType,
+            pulseModifier: prim.pulseModifier,
+          });
+        }
+      }
+    } else if (prim.kind === 'summon') {
+      if (prim.selfHpCostRatio && prim.selfHpCostRatio > 0 && caster.hp > 1) {
+        const hpCost = caster.stats.maxHp * prim.selfHpCostRatio;
+        caster.hp = Math.max(1, caster.hp - hpCost);
+      }
+      const clamped = Math.min(dist, ability.range);
+      const rawX =
+        ability.range > 0 && dist > 0.5 ? caster.x + dirX * clamped : caster.x + dirX * 2.2;
+      const rawZ =
+        ability.range > 0 && dist > 0.5 ? caster.z + dirZ * clamped : caster.z + dirZ * 2.2;
+      const anchor = snapWalkable(ctx.map, rawX, rawZ);
+
+      const activeMine = ctx.units
+        .filter((u) => u.alive && u.isSummon && u.ownerUnitId === caster.id)
+        .sort((a, b) => a.summonRemainingSec - b.summonRemainingSec);
+      const overflow = activeMine.length + prim.count - prim.maxActivePerCaster;
+      for (let k = 0; k < overflow; k++) {
+        const old = activeMine[k];
+        if (old) old.alive = false;
+      }
+
+      const ap = Math.max(0, caster.stats.abilityPower);
+      const maxHpBonus = Math.round(ap * (prim.hpApRatio ?? 0));
+      const adBonus = Math.round(ap * (prim.adApRatio ?? 0));
+      const baseAngle = Math.atan2(dirZ, dirX);
+      for (let i = 0; i < prim.count; i++) {
+        const ang = baseAngle + (i - (prim.count - 1) * 0.5) * 1.15;
+        const safe = snapWalkable(
+          ctx.map,
+          anchor.x + Math.cos(ang) * 1.45,
+          anchor.z + Math.sin(ang) * 1.45,
+        );
+        ctx.spawnSummon({
+          owner: caster,
+          archetypeId: prim.archetypeId,
+          x: safe.x,
+          z: safe.z,
+          durationSec: prim.durationSec,
+          maxHpBonus,
+          attackDamageBonus: adBonus,
+          splitAfterAttacks: prim.splitAfterAttacks ?? 6,
+          splitGen: 0,
+          maxSplitGen: prim.maxSplitGenerations ?? 1,
+          maxPerCaster: prim.maxActivePerCaster,
+          isSplit: false,
+        });
+      }
+      ctx.markVisionDirty();
+    } else if (prim.kind === 'vortex') {
+      const clamped = Math.min(dist, ability.range);
+      const rawX = ability.range > 0 ? caster.x + dirX * clamped : caster.x;
+      const rawZ = ability.range > 0 ? caster.z + dirZ * clamped : caster.z;
+      const center = snapWalkable(ctx.map, rawX, rawZ);
+      const vy = ctx.map.getHeightAt(center.x, center.z);
+      const vortexId = ctx.nextVortexId();
+      ctx.vortices.push({
+        id: vortexId,
+        sourceId: caster.id,
+        team: caster.team,
+        abilityId: ability.id,
+        x: center.x,
+        y: vy,
+        z: center.z,
+        outerPullRadius: prim.outerPullRadius,
+        controlRadius: prim.controlRadius,
+        durationSec: prim.durationSec,
+        remainingSec: prim.durationSec,
+        tickIntervalSec: prim.tickIntervalSec,
+        tickTimer: 0.12,
+        damagePerTick: scaleAbilityAmount(
+          prim.damagePerTick,
+          caster,
+          prim.apRatio,
+          prim.bonusAdRatio,
+        ),
+        damageType: prim.damageType,
+        channeled: prim.channeled,
+        visionRadius: prim.visionRadius ?? 8.5,
+        capturedUnitIds: new Set<number>(),
+      });
+      ctx.pendingEvents.push({
+        kind: 'vortexOpen',
+        tick: ctx.tickCount,
+        vortexId,
+        sourceId: caster.id,
+        team: caster.team,
+        x: center.x,
+        y: vy,
+        z: center.z,
+        outerPullRadius: prim.outerPullRadius,
+        controlRadius: prim.controlRadius,
+        durationSec: prim.durationSec,
+      });
+      if (prim.channeled) {
+        ctx.clearUnitPath(caster);
+        caster.attackTargetId = null;
+        caster.attackStructureId = null;
+        caster.channelState = {
+          abilityId: ability.id,
+          slot: ability.slot,
+          remainingSec: prim.durationSec,
+          durationSec: prim.durationSec,
+          targetX: center.x,
+          targetZ: center.z,
+          vortexId,
+        };
+      }
+      ctx.markVisionDirty();
     } else if (prim.kind === 'pull') {
       const halfW = prim.width * 0.5;
       const dmgAmt = scaleAbilityAmount(prim.damage, caster, prim.apRatio, prim.bonusAdRatio);
       let firstHit: SimUnit | null = null;
       for (const u of ctx.units) {
         if (!u.alive || u.team === caster.team) continue;
+        if (!isUnitHitByLine(caster.x, caster.z, dirX, dirZ, prim.range, halfW, 0.4, u.x, u.z, u.radius)) {
+          continue;
+        }
         const rx = u.x - caster.x;
         const rz = u.z - caster.z;
         const projAlong = rx * dirX + rz * dirZ;
-        const projPerp = Math.abs(rx * -dirZ + rz * dirX);
-        if (
-          projAlong >= 0.4 &&
-          projAlong <= prim.range + u.radius &&
-          projPerp <= halfW + u.radius
-        ) {
-          if (!firstHit) firstHit = u;
-          const res = resolveDamage(
-            {
-              sourceUnitId: caster.id,
-              targetUnitId: u.id,
-              abilityOrItemId: ability.id,
-              damageType: prim.damageType,
-              rawAmount: dmgAmt,
-              sourceFlags: {
-                isAutoAttack: false,
-                isDot: false,
-                isDerivedAugment: false,
-                bonusVsShieldMultiplier: shieldMult,
-              },
+        if (!firstHit) firstHit = u;
+        const res = resolveDamage(
+          {
+            sourceUnitId: caster.id,
+            targetUnitId: u.id,
+            abilityOrItemId: ability.id,
+            damageType: prim.damageType,
+            rawAmount: dmgAmt,
+            sourceFlags: {
+              isAutoAttack: false,
+              isDot: false,
+              isDerivedAugment: false,
+              bonusVsShieldMultiplier: shieldMult,
             },
-            caster,
-            u,
-            ctx.rng,
-            ctx.pendingEvents,
-            {
-              tick: ctx.tickCount,
-              onPostDamageHook: (ev, hpDealt) =>
-                handlePostDamageEffects(ctx, ev, hpDealt, caster, u),
-            },
-          );
-          if (u.alive && prim.onHitModifier) {
-            ctx.applyModifierToUnit(u.id, prim.onHitModifier, caster.id);
-          }
-          if (res.killed) ctx.handleUnitKilled(caster, u);
-          if (u.alive && !u.modifiers.hasFlag('stasis')) {
-            u.knockbackState = {
-              sourceId: caster.id,
-              abilityId: ability.id,
-              dirX: -dirX,
-              dirZ: -dirZ,
-              remainingDist: Math.min(prim.pullDistance, Math.max(0.5, projAlong - 1.5)),
-              speed: prim.pullSpeed,
-              wallSlamDamage: 0,
-              wallSlamStunSec: 0,
-            };
-          }
+          },
+          caster,
+          u,
+          ctx.rng,
+          ctx.pendingEvents,
+          {
+            tick: ctx.tickCount,
+            onPostDamageHook: (ev, hpDealt) =>
+              handlePostDamageEffects(ctx, ev, hpDealt, caster, u),
+          },
+        );
+        if (u.alive && prim.onHitModifier) {
+          ctx.applyModifierToUnit(u.id, prim.onHitModifier, caster.id);
+        }
+        if (res.killed) ctx.handleUnitKilled(caster, u);
+        if (u.alive && !u.modifiers.hasFlag('stasis')) {
+          u.knockbackState = {
+            sourceId: caster.id,
+            abilityId: ability.id,
+            dirX: -dirX,
+            dirZ: -dirZ,
+            remainingDist: Math.min(prim.pullDistance, Math.max(0.5, projAlong - 1.5)),
+            speed: prim.pullSpeed,
+            wallSlamDamage: 0,
+            wallSlamStunSec: 0,
+          };
         }
       }
       ctx.pendingEvents.push({
@@ -621,12 +1004,23 @@ export function executeAbilityPrimitives(
       };
       for (const u of ctx.units) {
         if (!u.alive || u.team === caster.team) continue;
-        if (Math.hypot(u.x - rx, u.z - rz) <= prim.radius) {
+        if (isUnitHitByCircle(rx, rz, prim.radius, u.x, u.z, 0)) {
           ctx.applyModifierToUnit(u.id, revealDef, caster.id);
         }
       }
+      ctx.visionZones.push({
+        id: ctx.nextVisionZoneId(),
+        team: caster.team,
+        x: rx,
+        z: rz,
+        radius: prim.radius,
+        remainingSec: prim.durationSec,
+        durationSec: prim.durationSec,
+        flying: true,
+      });
+      ctx.markVisionDirty();
     } else if (prim.kind === 'ally-shield') {
-      const ally = findLowestHpAlly(ctx.units, caster, prim.range);
+      const ally = findAllyTarget(ctx.units, caster, prim.range, targetId);
       if (ally) {
         const shieldAmt = Math.round(
           scaleAbilityAmount(prim.amount, caster, prim.apRatio, prim.bonusAdRatio),
@@ -645,7 +1039,7 @@ export function executeAbilityPrimitives(
         dispatchHeroAugmentHook(ctx, 'onShieldOrHeal', caster, ally);
       }
     } else if (prim.kind === 'ally-heal') {
-      const ally = findLowestHpAlly(ctx.units, caster, prim.range);
+      const ally = findAllyTarget(ctx.units, caster, prim.range, targetId);
       if (ally) {
         applyUnitHeal(
           ally,

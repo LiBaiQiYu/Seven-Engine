@@ -72,6 +72,11 @@ export class SoundFxEngine {
         if (!sp) continue;
         this.playTone(523, 784, 0.22, 'sine', 0.11 * sp.atten, 0, sp.pan);
         this.playTone(784, 1046, 0.28, 'sine', 0.09 * sp.atten, 0.1, sp.pan);
+      } else if (ev.kind === 'structureHit') {
+        const sp = this.computeSpatial(ev.x, ev.z, camX, camZ);
+        if (!sp) continue;
+        this.playNoiseBurst('bandpass', 680, 1.4, 0.055, 0.052 * sp.atten, sp.pan, 0);
+        this.playTone(135, 58, 0.08, 'triangle', 0.045 * sp.atten, 0, sp.pan);
       } else if (ev.kind === 'structureDestroyed') {
         const sp = this.computeSpatial(ev.x, ev.z, camX, camZ);
         if (!sp) continue;
@@ -88,6 +93,27 @@ export class SoundFxEngine {
         if (!sp) continue;
         this.playTone(520, 180, 0.18, 'sawtooth', 0.08 * sp.atten, 0, sp.pan);
         this.playNoiseBurst('highpass', 1800, 1.2, 0.08, 0.06 * sp.atten, sp.pan, 0);
+      } else if (ev.kind === 'vortexOpen') {
+        const sp = this.computeSpatial(ev.x, ev.z, camX, camZ);
+        if (!sp) continue;
+        this.playTone(140, 32, 0.65, 'sawtooth', 0.16 * sp.atten, 0, sp.pan);
+        this.playTone(88, 28, 0.95, 'sine', 0.22 * sp.atten, 0, sp.pan);
+        this.playNoiseBurst('bandpass', 420, 1.1, 0.48, 0.14 * sp.atten, sp.pan, 0);
+      } else if (ev.kind === 'vortexCollapse') {
+        const sp = this.computeSpatial(ev.x, ev.z, camX, camZ);
+        if (!sp) continue;
+        this.playTone(110, 26, 0.42, 'sine', 0.2 * sp.atten, 0, sp.pan);
+        this.playNoiseBurst('lowpass', 760, 1.2, 0.28, 0.16 * sp.atten, sp.pan, 0);
+      } else if (ev.kind === 'maleficePulse') {
+        const sp = this.computeSpatial(ev.x, ev.z, camX, camZ);
+        if (!sp) continue;
+        this.playTone(340, 96, 0.16, 'sawtooth', 0.085 * sp.atten, 0, sp.pan);
+        this.playNoiseBurst('bandpass', 1200, 1.4, 0.09, 0.06 * sp.atten, sp.pan, 0);
+      } else if (ev.kind === 'summonSpawn') {
+        const sp = this.computeSpatial(ev.x, ev.z, camX, camZ);
+        if (!sp) continue;
+        this.playTone(320, 640, 0.18, 'triangle', 0.07 * sp.atten, 0, sp.pan);
+        this.playTone(480, 920, 0.22, 'sine', 0.055 * sp.atten, 0.04, sp.pan);
       } else if (ev.kind === 'dash') {
         const sp = this.computeSpatial(ev.toX, ev.toZ, camX, camZ);
         if (!sp) continue;

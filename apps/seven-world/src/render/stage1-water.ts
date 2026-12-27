@@ -6,6 +6,7 @@ import {
   type MeshHandle,
   type RenderSubmissionItem,
   type TextureHandle,
+  type WaterDebugView,
 } from '@ure/renderer-core';
 import {
   WATER_WAVE_PRESETS,
@@ -185,31 +186,31 @@ export class Stage1WaterLayer {
         size: 256,
         style: 'river',
         anisotropy: 2.6,
-        strength: 2.25,
+        strength: 1.5,
       }),
     );
     this.waterMat = new Material({
       id: 'sw.stage1.mat.water',
       shadingModel: 'water',
       normalTexture: waterNormal,
-      normalScale: 1.45,
+      normalScale: 1.0,
       castShadow: false,
       receiveShadow: true,
       water: {
         time: 0,
         gerstnerWaves: this.gerstnerWaves,
         gerstnerParams: this.gerstnerParams,
-        shallowColor: { r: 0.044, g: 0.146, b: 0.138, a: 1 },
-        deepColor: { r: 0.012, g: 0.048, b: 0.054, a: 1 },
-        absorptionRgb: [1.62, 0.88, 0.96],
+        shallowColor: { r: 0.058, g: 0.2, b: 0.185, a: 1 },
+        deepColor: { r: 0.02, g: 0.085, b: 0.095, a: 1 },
+        absorptionRgb: [1.38, 0.78, 0.85],
         ior: 1.333,
         fresnelF0: 0.02,
-        fresnelPower: 4.6,
+        fresnelPower: 5.0,
         refractionStrength: 0.44,
         chromaticDispersion: 0.005,
         normalDetailScaleA: 0.68,
-        normalDetailScaleB: 1.56,
-        normalDetailStrength: 0.72,
+        normalDetailScaleB: 1.4,
+        normalDetailStrength: 0.58,
         normalScrollA: [0.03, 0.16],
         normalScrollB: [-0.04, 0.13],
         causticsScale: 0.58,
@@ -223,22 +224,23 @@ export class Stage1WaterLayer {
         foamShoreIntensity: 0.085,
         foamNoiseScale: 1.2,
         shoreWaveDamping: 0.88,
-        reflectionTint: { r: 0.4, g: 0.6, b: 0.58, a: 1 },
-        reflectionIntensity: 0.54,
-        shoreEdgeDarken: 0.34,
-        shoreDarkenWidth: 0.68,
-        canopyColor: { r: 0.012, g: 0.036, b: 0.034, a: 1 },
-        canopyReflectionOcclusion: 0.82,
-        specularRoughness: 0.088,
+        reflectionTint: { r: 0.58, g: 0.74, b: 0.7, a: 1 },
+        reflectionIntensity: 0.64,
+        shoreEdgeDarken: 0.16,
+        shoreDarkenWidth: 0.62,
+        canopyColor: { r: 0.014, g: 0.04, b: 0.038, a: 1 },
+        canopyReflectionOcclusion: 0.62,
+        specularRoughness: 0.15,
         flowTexture: this.flowTex,
         flowStrength: 0.58,
         flowCyclePeriod: 3.4,
         bedReliefDepthScale: 0.58,
         submergedLightScatter: 0.6,
-        sunGlitterIntensity: 0.032,
-        turbidity: 0.56,
+        sunGlitterIntensity: 0.55,
+        turbidity: 0.48,
         interactionTexture: this.interactionTex,
         interactionBounds: [-this.halfWidth, -this.halfDepth, sizeX, sizeZ],
+        debugView: 'final',
       },
     });
     this.waterModel.makeTranslation(0, bp.waterLevel, 0);
@@ -246,6 +248,15 @@ export class Stage1WaterLayer {
 
   public sampleFlow(worldX: number, worldZ: number, out: WaterFlowSample): WaterFlowSample {
     return this.flowField.sampleFlow(worldX, worldZ, out);
+  }
+
+  /** Switch a local diagnostic layer view (default `'final'`; no gameplay/HUD change). */
+  public setDebugView(view: WaterDebugView): void {
+    if (this.waterMat.water) this.waterMat.water.debugView = view;
+  }
+
+  public getDebugView(): WaterDebugView {
+    return this.waterMat.water?.debugView ?? 'final';
   }
 
   public appendSubmissions(

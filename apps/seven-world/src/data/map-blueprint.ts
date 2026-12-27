@@ -175,7 +175,7 @@ function buildTeamStructures(team: TeamId): StructurePlacementDef[] {
       radius: 2.2,
       height: 7.2,
       attackRange: 14,
-      visionRadius: 15,
+      visionRadius: 16,
       prerequisiteIds: [],
     },
     {
@@ -188,7 +188,7 @@ function buildTeamStructures(team: TeamId): StructurePlacementDef[] {
       radius: 2.3,
       height: 7.5,
       attackRange: 14,
-      visionRadius: 15,
+      visionRadius: 16,
       prerequisiteIds: [p('outer_1')],
     },
     {
@@ -201,7 +201,7 @@ function buildTeamStructures(team: TeamId): StructurePlacementDef[] {
       radius: 2.4,
       height: 7.8,
       attackRange: 14,
-      visionRadius: 15,
+      visionRadius: 16,
       prerequisiteIds: [p('outer_2')],
     },
     {
@@ -214,7 +214,7 @@ function buildTeamStructures(team: TeamId): StructurePlacementDef[] {
       radius: 2.2,
       height: 4.4,
       attackRange: 0,
-      visionRadius: 14,
+      visionRadius: 15,
       prerequisiteIds: [p('inner_1')],
     },
     {
@@ -227,7 +227,7 @@ function buildTeamStructures(team: TeamId): StructurePlacementDef[] {
       radius: 2.0,
       height: 6.8,
       attackRange: 13,
-      visionRadius: 15,
+      visionRadius: 16,
       prerequisiteIds: [p('crystal')],
     },
     {
@@ -240,7 +240,7 @@ function buildTeamStructures(team: TeamId): StructurePlacementDef[] {
       radius: 2.0,
       height: 6.8,
       attackRange: 13,
-      visionRadius: 15,
+      visionRadius: 16,
       prerequisiteIds: [p('crystal')],
     },
     {
@@ -253,9 +253,9 @@ function buildTeamStructures(team: TeamId): StructurePlacementDef[] {
       radius: 3.2,
       height: 6.4,
       attackRange: 0,
-      visionRadius: 18,
+      visionRadius: 20,
       prerequisiteIds: [p('base_1'), p('base_2')],
-      prerequisiteMode: 'any',
+      prerequisiteMode: 'all',
     },
   ];
 }

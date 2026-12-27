@@ -68,6 +68,7 @@ describe('WebGPU MaterialShaderExtension contract (ADR-0112)', () => {
     const shadow = patchWgslShadowShader(WGSL_SHADOW_DEPTH_SHADER, shellExt);
     expect(shadow).not.toContain(WGSL_EXT_VS_HEADER_MARKER);
     expect(shadow).not.toContain(WGSL_EXT_VS_HOOK_MARKER);
+    expect(shadow).toContain('let extModel=model;');
     expect(shadow).toContain('fn shellLayer(');
     expect(shadow).toContain('extOut=extWorldPos;');
 

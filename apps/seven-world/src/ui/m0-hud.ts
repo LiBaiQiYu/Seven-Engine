@@ -75,6 +75,7 @@ export class M0Hud {
   private currentFollow = false;
   private readonly handleBtn: HTMLButtonElement;
   private readonly scoreLineEl: HTMLElement;
+  private readonly versionEl: HTMLElement;
   private readonly toolRangeBtn: HTMLButtonElement;
   private readonly toolCamBtn: HTMLButtonElement;
   private readonly toolFollowBtn: HTMLButtonElement;
@@ -143,7 +144,17 @@ export class M0Hud {
     this.travelEl.style.display = 'none';
     this.backendEl = document.createElement('span');
     this.backendEl.style.display = 'none';
-    rightGroup.append(this.statsEl, this.zoneEl, this.brushEl, this.shopEl, this.travelEl);
+    this.versionEl = document.createElement('div');
+    this.versionEl.className = 'sw-corner-meta sw-version-tag';
+    this.versionEl.textContent = 'Seven World v0.1.0 Alpha';
+    rightGroup.append(
+      this.statsEl,
+      this.zoneEl,
+      this.brushEl,
+      this.shopEl,
+      this.travelEl,
+      this.versionEl,
+    );
     top.append(leftGroup, rightGroup);
 
     // Left-edge Dota 2 demo drawer (collapsed to slim '>' tab by default)

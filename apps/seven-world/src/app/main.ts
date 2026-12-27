@@ -23,13 +23,63 @@ async function bootstrap(): Promise<void> {
 
   const loaderEl = document.getElementById('sw-loader');
   const loaderBar = document.getElementById('sw-loader-bar');
+  const loaderRing = document.getElementById('sw-loader-ring');
   const loaderText = document.getElementById('sw-loader-text');
   const loaderPct = document.getElementById('sw-loader-pct');
+  const loaderStages = loaderEl
+    ? Array.from(loaderEl.querySelectorAll<HTMLElement>('.swl-stage'))
+    : [];
+  let loaderShownPct = 6;
+  let loaderTargetPct = 6;
+  let loaderRaf = 0;
+  const paintLoaderProgress = (value: number): void => {
+    const p = Math.max(0, Math.min(100, value));
+    if (loaderBar) loaderBar.style.width = `${p.toFixed(2)}%`;
+    if (loaderRing) loaderRing.style.strokeDashoffset = `${(100 - p).toFixed(2)}`;
+    if (loaderPct) loaderPct.textContent = `${String(Math.round(p)).padStart(2, '0')}%`;
+    loaderEl?.style.setProperty('--sw-progress', `${p.toFixed(1)}%`);
+  };
+  const animateLoaderProgress = (): void => {
+    const diff = loaderTargetPct - loaderShownPct;
+    if (Math.abs(diff) < 0.08) {
+      loaderShownPct = loaderTargetPct;
+      paintLoaderProgress(loaderShownPct);
+      syncLoaderStages(loaderShownPct);
+      loaderRaf = 0;
+      return;
+    }
+    loaderShownPct += diff * 0.22;
+    paintLoaderProgress(loaderShownPct);
+    syncLoaderStages(loaderShownPct);
+    loaderRaf = window.requestAnimationFrame(animateLoaderProgress);
+  };
+  const syncLoaderStages = (pct: number): void => {
+    if (loaderStages.length === 0) return;
+    let activeIndex = -1;
+    for (let i = 0; i < loaderStages.length; i++) {
+      const threshold = Number(loaderStages[i]?.dataset.threshold ?? 100);
+      if (pct < threshold) {
+        activeIndex = i;
+        break;
+      }
+    }
+    for (let i = 0; i < loaderStages.length; i++) {
+      const stage = loaderStages[i];
+      if (!stage) continue;
+      const done = activeIndex === -1 || i < activeIndex;
+      const active = i === activeIndex;
+      stage.classList.toggle('is-done', done);
+      stage.classList.toggle('is-active', active);
+      const stateEl = stage.querySelector<HTMLElement>('.swl-stage-state');
+      if (stateEl) stateEl.textContent = done ? 'LOCKED' : active ? 'ACTIVE' : 'WAIT';
+    }
+  };
   const setProgress = (pct: number, label: string): void => {
     const clamped = Math.max(0, Math.min(100, Math.round(pct)));
-    if (loaderBar) loaderBar.style.width = `${clamped}%`;
+    loaderTargetPct = Math.max(loaderTargetPct, clamped);
     if (loaderText) loaderText.textContent = label;
-    if (loaderPct) loaderPct.textContent = `${clamped}%`;
+    if (clamped >= 100) loaderEl?.classList.add('swl-loader--ready');
+    if (!loaderRaf) loaderRaf = window.requestAnimationFrame(animateLoaderProgress);
   };
   const nextFrame = (): Promise<void> =>
     new Promise((resolve) => window.requestAnimationFrame(() => resolve()));
@@ -348,14 +398,21 @@ async function bootstrap(): Promise<void> {
   let snapshot = world.getSnapshot();
   let rafId = 0;
   let loaderDismissed = false;
+  let loaderReady = false;
+  const loaderStartedAt = performance.now();
 
   const dismissLoader = (): void => {
     if (loaderDismissed) return;
+    if (!loaderReady) {
+      loaderReady = true;
+      setProgress(100, '准备就绪');
+    }
+    // Keep the futuristic boot sequence visible briefly even on warm caches.
+    if (performance.now() - loaderStartedAt < 950) return;
     loaderDismissed = true;
-    setProgress(100, '准备就绪');
     if (!loaderEl) return;
-    loaderEl.classList.add('sw-loader--hidden');
-    window.setTimeout(() => loaderEl.remove(), 420);
+    loaderEl.classList.add('swl-loader--hidden');
+    window.setTimeout(() => loaderEl.remove(), 720);
   };
 
   const frame = (now: number): void => {

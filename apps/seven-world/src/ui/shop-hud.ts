@@ -1,10 +1,13 @@
 import { M2_ITEMS, SELL_REFUND_RATIO } from '../data/items-defs';
 import type { SimWorldSnapshot } from '../sim/sim-types';
+import { getItemSvg } from './hud-icons';
 
 export interface ShopHudCallbacks {
   onBuyItem(itemId: string): void;
   onRestartMatch(): void;
 }
+
+type ShopCategory = 'all' | 't1' | 't2';
 
 function formatClock(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -14,13 +17,13 @@ function formatClock(sec: number): string {
 }
 
 /**
- * Shop Drawer (B) and Victory / Defeat overlay.
- * Clock, wave/rune telemetry, gold button, and 4-slot inventory are now rendered in DotaHud.
+ * Right-side docked Dota 2 Shop Drawer (B) with category tabs + Victory / Defeat overlay.
  */
 export class ShopHud {
   private readonly shopDrawer: HTMLElement;
   private readonly shopStatusEl: HTMLElement;
-  private readonly shopItemBtns = new Map<string, HTMLButtonElement>();
+  private readonly shopItemBtns = new Map<string, { btn: HTMLButtonElement; tier: 1 | 2 }>();
+  private readonly tabBtns = new Map<ShopCategory, HTMLButtonElement>();
   private readonly endOverlay: HTMLElement;
   private readonly endTitleEl: HTMLElement;
   private readonly endSubEl: HTMLElement;
@@ -30,21 +33,39 @@ export class ShopHud {
     root: HTMLElement,
     private readonly callbacks: ShopHudCallbacks,
   ) {
-    // Shop drawer
-    this.shopDrawer = document.createElement('div');
+    this.shopDrawer = document.createElement('aside');
     this.shopDrawer.className = 'sw-shop-drawer';
     this.shopDrawer.style.display = 'none';
+
     const shopHead = document.createElement('div');
     shopHead.className = 'sw-panel-head';
     const shopTitle = document.createElement('span');
     shopTitle.className = 'sw-title';
-    shopTitle.textContent = '战术装备商店 (B) · 最多4格 / 2主动';
+    shopTitle.textContent = '战术商店 (B)';
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'sw-btn';
-    closeBtn.textContent = '关闭';
+    closeBtn.textContent = '收起 »';
     closeBtn.addEventListener('click', () => this.toggleShop(false));
     shopHead.append(shopTitle, closeBtn);
+
+    const tabs = document.createElement('div');
+    tabs.className = 'sw-shop-tabs';
+    const tabDefs: readonly { key: ShopCategory; label: string }[] = [
+      { key: 'all', label: '全部物品' },
+      { key: 't1', label: '基础物品' },
+      { key: 't2', label: '升级物品' },
+    ];
+    for (const td of tabDefs) {
+      const tb = document.createElement('button');
+      tb.type = 'button';
+      tb.className = `sw-shop-tab${td.key === 'all' ? ' sw-shop-tab--active' : ''}`;
+      tb.textContent = td.label;
+      tb.addEventListener('click', () => this.setCategory(td.key));
+      tabs.append(tb);
+      this.tabBtns.set(td.key, tb);
+    }
+
     this.shopStatusEl = document.createElement('div');
     this.shopStatusEl.className = 'sw-shop-status';
 
@@ -53,24 +74,30 @@ export class ShopHud {
     for (const item of M2_ITEMS) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'sw-shop-item';
+      btn.className = `sw-shop-item${item.tier === 2 ? ' sw-shop-item--t2' : ''}`;
       btn.addEventListener('click', () => this.callbacks.onBuyItem(item.id));
       const rowTop = document.createElement('div');
       rowTop.className = 'sw-shop-item-top';
-      const name = document.createElement('span');
-      name.textContent = `${item.tier === 2 ? '◆ ' : ''}${item.label}`;
+      const left = document.createElement('span');
+      left.className = 'sw-shop-item-name';
+      const ic = document.createElement('span');
+      ic.className = 'sw-shop-item-ic';
+      ic.innerHTML = getItemSvg(item.id, 'sw-svg-shop-item');
+      const txt = document.createElement('span');
+      txt.textContent = item.label;
+      left.append(ic, txt);
       const price = document.createElement('span');
       price.className = 'sw-shop-price';
-      price.textContent = `${item.cost}g`;
-      rowTop.append(name, price);
+      price.textContent = `${item.cost}`;
+      rowTop.append(left, price);
       const desc = document.createElement('div');
       desc.className = 'sw-shop-desc';
       desc.textContent = item.description;
       btn.append(rowTop, desc);
       list.append(btn);
-      this.shopItemBtns.set(item.id, btn);
+      this.shopItemBtns.set(item.id, { btn, tier: item.tier });
     }
-    this.shopDrawer.append(shopHead, this.shopStatusEl, list);
+    this.shopDrawer.append(shopHead, tabs, this.shopStatusEl, list);
 
     // End-of-match overlay
     this.endOverlay = document.createElement('div');
@@ -93,6 +120,16 @@ export class ShopHud {
     root.append(this.shopDrawer, this.endOverlay);
   }
 
+  private setCategory(cat: ShopCategory): void {
+    for (const [k, btn] of this.tabBtns) {
+      btn.classList.toggle('sw-shop-tab--active', k === cat);
+    }
+    for (const { btn, tier } of this.shopItemBtns.values()) {
+      btn.style.display =
+        cat === 'all' || (cat === 't1' ? tier === 1 : tier === 2) ? 'block' : 'none';
+    }
+  }
+
   public toggleShop(force?: boolean): void {
     this.shopOpen = force !== undefined ? force : !this.shopOpen;
     this.shopDrawer.style.display = this.shopOpen ? 'flex' : 'none';
@@ -101,17 +138,18 @@ export class ShopHud {
   public update(snapshot: SimWorldSnapshot): void {
     if (this.shopOpen) {
       this.shopStatusEl.textContent = snapshot.canShopNow
-        ? `当前可购买（${snapshot.inventory.length}/4 格 · 右键物品栏出售 ${Math.round(SELL_REFUND_RATIO * 100)}%）`
-        : '不可购买：需在泉水商店区、阵亡期间或战场空投窗口内';
+        ? `可购买 · ${snapshot.inventory.length}/4 格 · 右键出售返 ${Math.round(SELL_REFUND_RATIO * 100)}%`
+        : '需在泉水商店区、阵亡期间或空投窗口内购买';
       this.shopStatusEl.classList.toggle('sw-shop-status--open', snapshot.canShopNow);
 
       const activeCount = snapshot.inventory.filter((s) => s.hasActive).length;
       for (const item of M2_ITEMS) {
-        const btn = this.shopItemBtns.get(item.id);
-        if (!btn) continue;
+        const entry = this.shopItemBtns.get(item.id);
+        if (!entry) continue;
         const full = snapshot.inventory.length >= 4;
         const activeFull = Boolean(item.active) && activeCount >= 2;
-        btn.disabled = !snapshot.canShopNow || snapshot.gold < item.cost || full || activeFull;
+        entry.btn.disabled =
+          !snapshot.canShopNow || snapshot.gold < item.cost || full || activeFull;
       }
     }
 

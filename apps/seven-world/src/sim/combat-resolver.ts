@@ -85,9 +85,11 @@ export type CombatEvent =
   | {
       readonly kind: 'ccApplied';
       readonly tick: number;
+      readonly sourceId?: number | undefined;
       readonly targetId: number;
       readonly modifierId: string;
       readonly label: string;
+      readonly ccCategory?: 'hard' | 'soft' | 'none' | undefined;
       readonly durationSec: number;
       readonly drMultiplier: number;
       readonly x: number;
@@ -141,6 +143,32 @@ export type CombatEvent =
       readonly fromZ: number;
       readonly toX: number;
       readonly toZ: number;
+    }
+  | {
+      readonly kind: 'pullTether';
+      readonly tick: number;
+      readonly sourceId: number;
+      readonly targetId: number | null;
+      readonly fromX: number;
+      readonly fromZ: number;
+      readonly toX: number;
+      readonly toZ: number;
+    }
+  | {
+      readonly kind: 'meleeSlash';
+      readonly tick: number;
+      readonly sourceId: number;
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+      readonly yaw: number;
+      readonly radius: number;
+      readonly team: 'blue' | 'red';
+      readonly style?:
+        'vanguard' | 'bruiser' | 'assassin' | 'minion' | 'super' | 'ability' | undefined;
+      readonly targetX?: number | undefined;
+      readonly targetY?: number | undefined;
+      readonly targetZ?: number | undefined;
     }
   | {
       readonly kind: 'death';
@@ -288,7 +316,8 @@ export function resolveDamage(
   target.hp = Math.max(0, prevHp - hpDealt);
 
   if (hpDealt > 0 && source && source.alive && event.sourceFlags.lifestealRatio) {
-    const healAmt = hpDealt * event.sourceFlags.lifestealRatio;
+    const grievousMult = source.modifiers.hasFlag('grievous') ? 0.6 : 1.0;
+    const healAmt = hpDealt * event.sourceFlags.lifestealRatio * grievousMult;
     if (healAmt > 0) {
       const gained = Math.min(source.stats.maxHp - source.hp, healAmt);
       source.hp += gained;

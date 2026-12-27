@@ -4,6 +4,7 @@ import { WGSL_WATERFALL } from './wgsl-waterfall';
 import { WGSL_CLOUDS } from './wgsl-clouds';
 import { WGSL_CAUSTICS } from './wgsl-caustics';
 import { WGSL_WATER_DETAIL } from './wgsl-water-detail';
+import { WGSL_WATER_LIGHTING } from './wgsl-water-lighting';
 import { WGSL_DEPTH, WGSL_ENCODING, WGSL_FRAME } from './wgsl-common';
 export const WGSL_WATER = /* wgsl */ `
 struct Water{
@@ -13,6 +14,7 @@ struct Water{
  encoding:vec4f,camera:vec4f,flags:vec4f,shallow:vec4f,deep:vec4f,foam:vec4f,absorption:vec4f,
  detail:vec4f,scroll:vec4f,caustic:vec4f,surf:vec4f,bounds:vec4f,viewport:vec4f,
   ${OVERLAY_FIELDS}
+  lightVP:array<mat4x4f,4>,shadow:vec4f,splits:vec4f,viewRow:vec4f,riverA:vec4f,reflectionTint:vec4f,riverB:vec4f,canopy:vec4f,riverC:vec4f,
 }
 @group(0) @binding(0) var<uniform> u:Water;
 @group(0) @binding(1) var scene:texture_2d<f32>;
@@ -22,6 +24,8 @@ struct Water{
 @group(0) @binding(5) var normalSampler:sampler;
 @group(0) @binding(6) var field:texture_2d<f32>;
 @group(0) @binding(7) var fieldSampler:sampler;
+@group(0) @binding(11) var flowMap:texture_2d<f32>;
+@group(0) @binding(12) var flowSampler:sampler;
 // Resolve subpixel boundary ties towards the same world ray on both backends.
 fn depthAt(uv:vec2f)->f32{
  let size=vec2f(textureDimensions(sceneDepth));
@@ -34,6 +38,7 @@ ${WGSL_FRAME}
 ${WGSL_ENCODING}
 ${WGSL_CLOUDS}
 ${WGSL_WATER_DETAIL}
+${WGSL_WATER_LIGHTING}
 ${wgslOverlay('u.unseen.w')}
 ${WGSL_SURFACE}
 ${surfaceEntries('main', 'Out')}
@@ -76,11 +81,11 @@ struct Out {
  let world=pos+disp;
  return Out(u.vp*vec4f(world,1),world,normalize(cross(b,t)),saturate(crest*1.85),shore,tex);
 }
-fn sampleSkyReflection(dir:vec3f,l:vec3f)->vec3f{
+fn sampleSkyReflection(dir:vec3f,l:vec3f,sunHaloScale:f32)->vec3f{
  let r=normalize(vec3f(dir.x,max(dir.y,0.02),dir.z));
  let c=max(dot(r,l),0.0);
  let sky=mix(u.horizon.rgb,u.zenith.rgb,pow(saturate(r.y),0.58))
-     +u.light.rgb*(pow(c,96.0)*0.42+pow(c,720.0)*2.2)*u.sun.w*0.3;
+     +u.light.rgb*(pow(c,96.0)*0.42+pow(c,720.0)*2.2)*u.sun.w*0.3*sunHaloScale;
  let cloud=clouds(r,l,c);
  return sky*(1.0-cloud.a)+cloud.rgb;
 }
@@ -93,16 +98,51 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
   let camDist=length(toCam);
   let V=toCam/max(camDist,1e-4);
   if(u.detail.w>0.5){return waterfall(i,V,L);}
-  // Macro waves, capillary ripples and wake field.
+  // Macro waves, capillary ripples, obstacle-deflected flow & wake field.
   let macroN = normalize(i.normal);
-  let detailN = evaluateDetailWaveNormal(i.world.xz, u.eye.w, u.detail.x, u.detail.y, u.scroll.xy, u.scroll.zw, u.detail.z, camDist/u.params[2].w);
+  let flowUv = (i.world.xz - u.bounds.xy) * u.bounds.zw;
+  let inFlow = u.riverA.w > 0.5 && all(flowUv >= vec2f(0.005)) && all(flowUv <= vec2f(0.995));
+  let flowSample = select(vec4f(0.5, 0.5, 1.0, 0.5), textureSampleLevel(flowMap, flowSampler, flowUv, 0), inFlow);
+  let flowVec = (flowSample.rg * 2.0 - 1.0) * (u.riverB.x * (0.25 + 0.75 * flowSample.b));
+  let flowRelief = flowSample.a;
+  let useFlow = u.riverA.w > 0.5 && u.riverB.x > 0.001;
+  let flowCycle = max(u.riverB.y, 0.5);
+  let detailN = select(
+    evaluateDetailWaveNormal(i.world.xz, u.eye.w, u.detail.x, u.detail.y, u.scroll.xy, u.scroll.zw, u.detail.z, camDist/u.params[2].w),
+    evaluateDualPhaseFlowNormal(i.world.xz, u.eye.w, flowVec, flowCycle, u.detail.x, u.detail.y, u.scroll.xy, u.scroll.zw, u.detail.z, camDist/u.params[2].w),
+    useFlow
+  );
   var N = blendNormalsWhiteout(macroN, detailN);
 
   if (u.flags.z == 1) {
-    let uvA = i.world.xz * (u.detail.x * 0.35) + u.scroll.xy * u.eye.w * 0.25;
-    let mapN=textureSample(normalMap,normalSampler,uvA).xyz*2.0-1.0;
-    let frame=cotangentFrame(N,dpdx(i.world),-dpdy(i.world),dpdx(uvA),-dpdy(uvA));
-    N=normalize(frame*vec3f(mapN.xy*u.light.w*0.5,mapN.z));
+    let baseUvA = i.world.xz * (u.detail.x * 0.35);
+    let rot = mat2x2f(0.883, -0.469, 0.469, 0.883);
+    let baseUvB = (rot * i.world.xz) * (u.detail.x * 0.54) + vec2f(0.37, 0.61);
+    var blendedMap = vec3f(0.0, 0.0, 1.0);
+    if (useFlow) {
+      let jitter = latticeNoise(i.world.xz * 0.2) * 0.26;
+      let p0 = fract(u.eye.w / flowCycle + jitter);
+      let p1 = fract(u.eye.w / flowCycle + 0.5 + jitter);
+      let w0 = abs(1.0 - 2.0 * p0);
+      let adv0 = flowVec * (u.detail.x * 0.35) * ((p0 - 0.5) * flowCycle);
+      let adv1 = flowVec * (u.detail.x * 0.35) * ((p1 - 0.5) * flowCycle);
+      let n0 = textureSample(normalMap, normalSampler, baseUvA - adv0).xyz * 2.0 - 1.0;
+      let n1 = textureSample(normalMap, normalSampler, baseUvA - adv1 + vec2f(0.41, 0.63)).xyz * 2.0 - 1.0;
+      let nB0 = textureSample(normalMap, normalSampler, baseUvB - (rot * adv0) * 1.15).xyz * 2.0 - 1.0;
+      let nB1 = textureSample(normalMap, normalSampler, baseUvB - (rot * adv1) * 1.15 + vec2f(0.29, 0.71)).xyz * 2.0 - 1.0;
+      let mapNA = mix(n1, n0, w0);
+      let mapNB = mix(nB1, nB0, w0);
+      let invGain = inverseSqrt(max(w0 * w0 + (1.0 - w0) * (1.0 - w0), 0.5));
+      blendedMap = normalize(vec3f((mapNA.xy + mapNB.xy) * invGain, max(mapNA.z * mapNB.z, 0.05)));
+    } else {
+      let uvA = baseUvA + u.scroll.xy * u.eye.w * 0.25;
+      let uvB = baseUvB + u.scroll.zw * u.eye.w * 0.32;
+      let mapNA = textureSample(normalMap, normalSampler, uvA).xyz * 2.0 - 1.0;
+      let mapNB = textureSample(normalMap, normalSampler, uvB).xyz * 2.0 - 1.0;
+      blendedMap = normalize(vec3f(mapNA.xy + mapNB.xy, max(mapNA.z * mapNB.z, 0.05)));
+    }
+    let frame = cotangentFrame(N, dpdx(i.world), -dpdy(i.world), dpdx(baseUvA), -dpdy(baseUvA));
+    N = normalize(frame * vec3f(blendedMap.xy * u.light.w * 0.78, blendedMap.z));
   }
 
   var splashFoam = 0.0;
@@ -128,7 +168,7 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
     let snellMask = smoothstep(max(cosCrit - 0.10, 0.0), min(cosCrit + 0.09, 0.999), cosTheta);
     let air = refract(-V, Nu, waterIor);
     let refractedAirDir=normalize(select(air,vec3f(V.x*0.3,1,V.z*0.3),length(air)<0.01));
-    var windowSky = sampleSkyReflection(vec3f(refractedAirDir.x, abs(refractedAirDir.y), refractedAirDir.z), L);
+    var windowSky = sampleSkyReflection(vec3f(refractedAirDir.x, abs(refractedAirDir.y), refractedAirDir.z), L, 1.0);
     windowSky *= vec3f(0.76, 0.96, 1.05);
 
     let Runder = reflect(-V, Nu);
@@ -148,23 +188,32 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
   let effF0 = mix(u.deep.w, iorF0, 0.85);
   let fresnel = clamp(effF0 + (1.0 - effF0) * pow(1.0 - NdotV, max(u.foam.w, 1.0)), 0.0, 1.0);
 
-  // Sky + volumetric cloud reflection & crisp GGX micro-facet diamond sun glitter
-  let reflectCol = sampleSkyReflection(reflect(-V, N), L);
-  let specRough = clamp(0.022 + smoothstep(6.0, 48.0, camDist) * 0.055 + (1.0 - NdotV) * 0.012, 0.022, 0.13);
+  // Sky + volumetric cloud reflection occluded by overhanging forest canopy near banks
+  let sunShadow = waterShadowVisibility(i.world, i.normal, NdotL);
+  let bankMask = (1.0 - smoothstep(0.06, 0.86, i.shore)) * saturate(u.riverB.z);
+  let skyReflRaw = sampleSkyReflection(reflect(-V, N), L, u.riverC.x);
+  let canopyTint = mix(u.ambient.rgb * u.ambient.w, skyReflRaw, saturate(dot(u.reflectionTint.rgb, vec3f(0.333))));
+  var reflectCol = mix(canopyTint, skyReflRaw * u.reflectionTint.rgb, 0.72) * u.riverA.y;
+  reflectCol = mix(reflectCol, u.canopy.rgb * (0.45 + 0.55 * u.ambient.w), bankMask);
+  let waveTilt = saturate(length(N.xz - macroN.xz) * 1.65);
+  let effFresnel = clamp(fresnel * (1.0 - bankMask * 0.58) + waveTilt * 0.085 * (1.0 - bankMask * 0.45), 0.0, 1.0);
+  let specRough = clamp(u.canopy.w + smoothstep(6.0, 48.0, camDist) * 0.05 + (1.0 - NdotV) * 0.012, 0.015, 0.35);
   let ggxTight = evaluateWaterSpecularGGX(N, V, L, specRough);
   let ggxGlint = evaluateWaterSpecularGGX(N, V, L, clamp(specRough * 2.6, 0.055, 0.22)) * 0.18;
-  let sunGlitter = u.light.rgb * ((ggxTight + ggxGlint) * u.sun.w * (0.28 + 0.72 * fresnel));
+  let sunGlitter = u.light.rgb * ((ggxTight + ggxGlint) * u.sun.w * sunShadow * u.riverC.x * (0.28 + 0.72 * effFresnel));
 
   // Backlit crests.
   let thinCrest = pow(clamp(i.crest, 0.0, 1.0), 1.5) * smoothstep(0.12, 0.68, i.shore);
   let backScatter = pow(clamp(dot(V, normalize(-L + N * 0.38)), 0.0, 1.0), 3.6);
-  let sssGlow = u.shallow.rgb * u.light.rgb * (backScatter * thinCrest * u.sun.w * 0.56);
+  let sssGlow = u.shallow.rgb * u.light.rgb * (backScatter * thinCrest * u.sun.w * sunShadow * 0.56);
 
   // Volume irradiance.
-  let waterIrradiance = u.ambient.rgb * (u.ambient.w * 0.78) + u.light.rgb * ((0.24 + 0.76 * max(L.y, 0.0)) * u.sun.w * 0.35);
+  let waterIrradiance = u.ambient.rgb * (u.ambient.w * 0.78) + u.light.rgb * ((0.24 + 0.76 * max(L.y, 0.0)) * u.sun.w * (0.2 + 0.8 * sunShadow) * 0.35);
 
   var underwaterCol:vec3f;
   var rawBg = vec3f(0.0);
+  var bgTransWeight = vec3f(0.0);
+  var refractedScene = vec3f(0.0);
   var opticalDepth = 2.8;
   var shoreDepth = 2.8;
   if (u.flags.x == 1) {
@@ -184,9 +233,9 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
     let depthScale = smoothstep(0.02, 0.28, rawVertDepth) * clamp(rawVertDepth / 1.15, 0.0, 1.35);
     let distAtten = clamp(10.5 / max(fragLinear, 3.0), 0.28, 1.25);
     let refractN = normalize(vec3f(
-      macroN.x * 0.45 + detailN.x * 0.78 + rippleSlope.x * 0.48,
-      1.0,
-      macroN.z * 0.45 + detailN.z * 0.78 + rippleSlope.y * 0.48
+      N.x * 0.88 + detailN.x * 0.32 + rippleSlope.x * 0.48,
+      max(N.y, 0.25),
+      N.z * 0.88 + detailN.z * 0.32 + rippleSlope.y * 0.48
     ));
     let snellRay = refract(-V, refractN, 1.0 / waterIor);
     let rayDeflection = snellRay + V;
@@ -229,10 +278,15 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
       shoreDepth = min(shoreDepth, vertDepth);
     }
 
-    // SceneColorPyramid depth-dependent turbidity blur (ADR-0019): crystal clear shallows, soft depths
-    let turbidityLod = clamp(smoothstep(0.65, 5.2, opticalDepth) * min(u.camera.w, 1.85), 0.0, 1.85);
+    // SceneColorPyramid depth-dependent turbidity blur (ADR-0019 / ADR-0136)
+    let turb = u.riverC.y;
+    let turbidityLod = clamp(
+      (smoothstep(max(0.06, 0.65 - turb * 0.5), max(1.2, 5.2 - turb * 2.2), opticalDepth)
+        + turb * 0.36 * smoothstep(0.05, 0.35, shoreDepth)) * min(u.camera.w, 1.85),
+      0.0,
+      1.85
+    );
 
-    var refractedScene:vec3f;
     if (u.encoding.w > 0.001) {
       let disp = refractOffset * (u.encoding.w * 0.36);
       var uvR = clamp(uvG + disp, vec2f(0.002), vec2f(0.998));
@@ -257,18 +311,27 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
       let shallowIn = smoothstep(0.03, 0.28, vertDepth);
       let deepOut = exp(-vertDepth * u.caustic.w);
       let sunFade = smoothstep(0.06, 0.30, L.y);
-      refractedScene += caustics * u.light.rgb * (u.caustic.y * shallowIn * deepOut * sunFade * 0.98);
+      refractedScene += caustics * u.light.rgb * (u.caustic.y * shallowIn * deepOut * sunFade * sunShadow * 0.98);
     }
 
-    // Wavelength-dependent RGB Beer-Lambert absorption + physically lit water scatter
-    let transmittance = exp(-opticalDepth * u.absorption.rgb);
-    let volumeColor = mix(u.deep.rgb, u.shallow.rgb, exp(-opticalDepth * 0.46)) * waterIrradiance;
-    underwaterCol = refractedScene * transmittance + volumeColor * (1.0 - transmittance);
+    // Wavelength-dependent RGB Beer-Lambert absorption modulated by boulder-vs-channel relief & turbidity
+    let effOptDepth = max(0.03, opticalDepth + (0.5 - flowRelief) * u.riverB.w * smoothstep(0.05, 0.45, shoreDepth));
+    let transmittance = exp(-effOptDepth * (u.absorption.rgb + vec3f(turb * 0.75)));
+    let volumeColor = mix(u.deep.rgb, u.shallow.rgb, exp(-effOptDepth * 0.46)) * waterIrradiance;
+    var edgeDark = 1.0;
+    if (u.riverA.z > 0.001) {
+      edgeDark = 1.0 - (1.0 - smoothstep(0.0, max(u.reflectionTint.w, 0.05), shoreDepth)) * clamp(u.riverA.z, 0.0, 0.85);
+    }
+    let bgUnderwater = refractedScene * transmittance * edgeDark;
+    let volUnderwater = volumeColor * (1.0 - transmittance) * edgeDark;
+    underwaterCol = bgUnderwater + volUnderwater;
+    bgTransWeight = transmittance * edgeDark;
   } else {
     underwaterCol = mix(u.deep.rgb, u.shallow.rgb, 0.45) * waterIrradiance;
   }
 
-  let waterRgb = mix(underwaterCol + sssGlow, reflectCol, fresnel) + sunGlitter;
+  let dynLights = evaluateWaterDynamicLights(i.world, N, V, specRough, u.shallow.rgb, effFresnel, u.eye.w, u.params[3].w);
+  let waterRgb = mix(underwaterCol + sssGlow, reflectCol, effFresnel) + sunGlitter + dynLights;
 
   // 4. Porous Lacy Seafoam: Crest Whitecaps + Breaking Surf Lace + Interactive Ripples
   let foamNoise = evaluateSeafoamNoise(i.world.xz, u.horizon.w, u.eye.w);
@@ -281,16 +344,28 @@ fn shade_main(i:Out,front:bool)->SurfaceOut{
   let interactFoam = clamp(splashFoam * smoothstep(0.18, 0.76, foamNoise) * 0.55, 0.0, 0.68);
   let totalFoam = clamp(crestFoam + shoreFoam + interactFoam, 0.0, 0.92);
 
-  let foamLit = u.foam.rgb * (u.ambient.rgb * u.ambient.w + u.light.rgb * (0.35 + 0.65 * NdotL) * u.sun.w * 0.48);
-  var finalRgb = mix(waterRgb, foamLit, totalFoam);
+  let foamLit = u.foam.rgb * (u.ambient.rgb * u.ambient.w + u.light.rgb * (0.35 + 0.65 * NdotL) * u.sun.w * sunShadow * 0.48);
+  var shadedFinal: vec3f;
   if (u.flags.x == 1) {
-    finalRgb = mix(rawBg, finalRgb, smoothstep(0.0, 0.11, shoreDepth));
+    let shoreBlend = smoothstep(0.0, 0.11, shoreDepth);
+    let kWater = (1.0 - effFresnel) * (1.0 - totalFoam);
+    let bgPart = mix(rawBg, refractedScene * bgTransWeight * kWater, shoreBlend);
+    let bgWeight = mix(vec3f(1.0), bgTransWeight * kWater, shoreBlend);
+    let ownWater = ((underwaterCol - refractedScene * bgTransWeight) + sssGlow) * (1.0 - effFresnel) + reflectCol * effFresnel + sunGlitter + dynLights;
+    let ownPart = mix(vec3f(0.0), mix(ownWater, foamLit, totalFoam), shoreBlend);
+    shadedFinal = bgPart + applyWorldOverlay(ownPart, i.world) - applyWorldOverlay(vec3f(0.0), i.world) * bgWeight;
+    if (u.params[1].w > 0.0) {
+      shadedFinal = mix(applyWorldOverlay(u.horizon.rgb, i.world), shadedFinal, smoothstep(0.0, u.params[1].w, 1.0 - i.uv.y));
+    }
+  } else {
+    var fb = mix(waterRgb, foamLit, totalFoam);
+    if (u.params[1].w > 0.0) { fb = mix(u.horizon.rgb, fb, smoothstep(0.0, u.params[1].w, 1.0 - i.uv.y)); }
+    shadedFinal = applyWorldOverlay(fb, i.world);
   }
-  if(u.params[1].w>0.0){finalRgb=mix(u.horizon.rgb,finalRgb,smoothstep(0.0,u.params[1].w,1.0-i.uv.y));}
   let alpha=select(saturate(0.68+fresnel*0.3+totalFoam*0.3),1.0,u.flags.x==1);
   let rough=clamp(0.062+u.detail.z*0.13+totalFoam*0.34,0.062,0.38);
   let strength=u.params[0].w;
   let mask=select(clamp(0.24*min(strength,1.5)*(1.0-totalFoam*0.92)*smoothstep(0.02,0.24,shoreDepth),0.0,0.82),0.0,strength<=0.001);
-  return SurfaceOut(vec4f(encode(applyWorldOverlay(finalRgb,i.world)),alpha),packSurface(N,rough,mask));
+  return SurfaceOut(vec4f(encode(shadedFinal),alpha),packSurface(N,rough,mask));
 }
 `;

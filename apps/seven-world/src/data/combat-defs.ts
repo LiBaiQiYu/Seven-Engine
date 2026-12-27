@@ -99,6 +99,8 @@ export type AbilityPrimitiveDef =
       readonly projectileHeight: 'ground' | 'air';
       readonly damage: number;
       readonly damageType: DamageType;
+      readonly apRatio?: number;
+      readonly bonusAdRatio?: number;
       readonly onHitModifier?: ModifierDef;
       readonly bonusVsShieldMultiplier?: number;
     }
@@ -112,6 +114,9 @@ export type AbilityPrimitiveDef =
       readonly damageType: DamageType;
       readonly wallSlamDamage: number;
       readonly wallSlamStunSec: number;
+      readonly apRatio?: number;
+      readonly bonusAdRatio?: number;
+      readonly wallSlamBonusAdRatio?: number;
     }
   | {
       readonly kind: 'delayed-aoe';
@@ -119,6 +124,8 @@ export type AbilityPrimitiveDef =
       readonly delaySec: number;
       readonly damage: number;
       readonly damageType: DamageType;
+      readonly apRatio?: number;
+      readonly bonusAdRatio?: number;
       readonly onHitModifier?: ModifierDef;
     }
   | {
@@ -132,10 +139,14 @@ export type AbilityPrimitiveDef =
       readonly id: string;
       readonly amount: number;
       readonly durationSec: number;
+      readonly apRatio?: number;
+      readonly bonusAdRatio?: number;
     }
   | {
       readonly kind: 'heal';
       readonly amount: number;
+      readonly apRatio?: number;
+      readonly bonusAdRatio?: number;
     }
   | {
       readonly kind: 'dispel';
@@ -152,8 +163,11 @@ export type AbilityPrimitiveDef =
       readonly tickIntervalSec: number;
       readonly damagePerTick: number;
       readonly damageType: DamageType;
+      readonly apRatio?: number;
+      readonly bonusAdRatio?: number;
       readonly onTickModifier?: ModifierDef;
       readonly healPerTick?: number;
+      readonly healApRatio?: number;
     }
   | {
       readonly kind: 'pull';
@@ -163,6 +177,8 @@ export type AbilityPrimitiveDef =
       readonly pullSpeed: number;
       readonly damage: number;
       readonly damageType: DamageType;
+      readonly apRatio?: number;
+      readonly bonusAdRatio?: number;
       readonly onHitModifier?: ModifierDef;
     }
   | {
@@ -181,11 +197,15 @@ export type AbilityPrimitiveDef =
       readonly id: string;
       readonly amount: number;
       readonly durationSec: number;
+      readonly apRatio?: number;
+      readonly bonusAdRatio?: number;
     }
   | {
       readonly kind: 'ally-heal';
       readonly range: number;
       readonly amount: number;
+      readonly apRatio?: number;
+      readonly bonusAdRatio?: number;
     };
 
 export interface AbilityDef {

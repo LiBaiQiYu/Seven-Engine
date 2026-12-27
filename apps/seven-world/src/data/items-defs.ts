@@ -1,9 +1,4 @@
-import type {
-  AbilityDef,
-  ModifierDef,
-  StatModifierEntry,
-  UnitArchetypeDef,
-} from './combat-defs';
+import type { AbilityDef, ModifierDef, StatModifierEntry, UnitArchetypeDef } from './combat-defs';
 import { SLOW_BOLT_DEBUFF } from './combat-defs';
 import type { StructureKind } from './map-blueprint';
 
@@ -17,6 +12,8 @@ export interface ItemDef {
   readonly description: string;
   readonly stats: readonly StatModifierEntry[];
   readonly bonusVsShieldMultiplier?: number | undefined;
+  readonly damageCooldownSec?: number | undefined;
+  readonly applyGrievousOnHit?: boolean | undefined;
   readonly active?: AbilityDef | undefined;
 }
 
@@ -32,6 +29,40 @@ export interface StructureCombatStats {
 export const MAX_INVENTORY_SLOTS = 4;
 export const MAX_ACTIVE_ITEM_SLOTS = 2;
 export const SELL_REFUND_RATIO = 0.7;
+export const GRIEVOUS_HEAL_MULTIPLIER = 0.6;
+
+export const STASIS_HOURGLASS_BUFF: ModifierDef = {
+  id: 'buff_stasis_hourglass',
+  label: '金身凝滞',
+  polarity: 'buff',
+  dispelTier: 'undispellable',
+  stackRule: 'refresh',
+  maxStacks: 1,
+  durationSec: 2.0,
+  statusFlags: ['stasis', 'invulnerable', 'untargetable'],
+};
+
+export const GRIEVOUS_WOUNDS_DEBUFF: ModifierDef = {
+  id: 'debuff_grievous_wounds',
+  label: '重伤',
+  polarity: 'debuff',
+  dispelTier: 'basic',
+  stackRule: 'refresh',
+  maxStacks: 1,
+  durationSec: 3.0,
+  statusFlags: ['grievous'],
+};
+
+export const ATTACK_EXPOSURE_DEBUFF: ModifierDef = {
+  id: 'debuff_attack_exposure',
+  label: '开火暴露',
+  polarity: 'debuff',
+  dispelTier: 'undispellable',
+  stackRule: 'refresh',
+  maxStacks: 1,
+  durationSec: 1.5,
+  statusFlags: ['revealed'],
+};
 
 export const TIDAL_BLESSING_BUFF: ModifierDef = {
   id: 'buff_tidal_blessing',
@@ -40,10 +71,12 @@ export const TIDAL_BLESSING_BUFF: ModifierDef = {
   dispelTier: 'undispellable',
   stackRule: 'refresh',
   maxStacks: 1,
-  durationSec: 18.0,
+  durationSec: 20.0,
   statMods: [
     { stat: 'moveSpeed', op: 'mul', value: 0.22 },
-    { stat: 'attackDamage', op: 'add', value: 18 },
+    { stat: 'attackDamage', op: 'add', value: 20 },
+    { stat: 'abilityPower', op: 'add', value: 26 },
+    { stat: 'cooldownHaste', op: 'add', value: 15 },
   ],
 };
 
@@ -181,13 +214,100 @@ export const M2_ITEMS: readonly ItemDef[] = [
       { stat: 'cooldownHaste', op: 'add', value: 15 },
     ],
   },
+  {
+    id: 'item_amplifying_tome',
+    label: '增幅典籍',
+    tier: 1,
+    cost: 400,
+    description: '+20 法强',
+    stats: [{ stat: 'abilityPower', op: 'add', value: 20 }],
+  },
+  {
+    id: 'item_blink_dagger',
+    label: '闪烁短匕',
+    tier: 2,
+    cost: 1250,
+    description: '+0.35 移速 +10 急速 · 主动：跨崖闪烁 (15s · 受击锁 3s)',
+    stats: [
+      { stat: 'moveSpeed', op: 'add', value: 0.35 },
+      { stat: 'cooldownHaste', op: 'add', value: 10 },
+    ],
+    damageCooldownSec: 3.0,
+    active: {
+      id: 'active_blink_dagger',
+      slot: 'd',
+      label: '闪烁短匕',
+      castType: 'instant',
+      windupSec: 0,
+      cooldownSec: 15.0,
+      range: 11.0,
+      mechanicTags: ['blink'],
+      primitives: [{ kind: 'blink', maxDistance: 11.0, canCrossCliff: true }],
+    },
+  },
+  {
+    id: 'item_stasis_hourglass',
+    label: '金身沙漏',
+    tier: 2,
+    cost: 1300,
+    description: '+32 法强 +22 护甲 · 主动：2s 金身无敌凝滞 (28s)',
+    stats: [
+      { stat: 'abilityPower', op: 'add', value: 32 },
+      { stat: 'armor', op: 'add', value: 22 },
+    ],
+    active: {
+      id: 'active_stasis_hourglass',
+      slot: 'd',
+      label: '金身沙漏',
+      castType: 'instant',
+      windupSec: 0,
+      cooldownSec: 28.0,
+      range: 0,
+      mechanicTags: ['shield'],
+      primitives: [{ kind: 'apply-self-modifier', modifier: STASIS_HOURGLASS_BUFF }],
+    },
+  },
+  {
+    id: 'item_starlight_scanner',
+    label: '星光侦测仪',
+    tier: 2,
+    cost: 950,
+    description: '+180 生命 +15 急速 · 主动：显形照亮草丛与高地 (20s)',
+    stats: [
+      { stat: 'maxHp', op: 'add', value: 180 },
+      { stat: 'cooldownHaste', op: 'add', value: 15 },
+    ],
+    active: {
+      id: 'active_starlight_scanner',
+      slot: 'e',
+      label: '星光侦测仪',
+      castType: 'instant',
+      windupSec: 0,
+      cooldownSec: 20.0,
+      range: 24.0,
+      mechanicTags: ['reveal'],
+      primitives: [{ kind: 'reveal', radius: 13.0, durationSec: 5.0 }],
+    },
+  },
+  {
+    id: 'item_mortal_fang',
+    label: '重伤毒牙',
+    tier: 2,
+    cost: 1150,
+    description: '+26 攻击力 +18% 攻速 · 被动：命中施加 3s 重伤 (-40% 治疗)',
+    stats: [
+      { stat: 'attackDamage', op: 'add', value: 26 },
+      { stat: 'attackSpeed', op: 'mul', value: 0.18 },
+    ],
+    applyGrievousOnHit: true,
+  },
 ];
 
 export const ITEMS_BY_ID: ReadonlyMap<string, ItemDef> = new Map(
   M2_ITEMS.map((item) => [item.id, item]),
 );
 
-export type MinionKind = 'melee' | 'ranged' | 'siege';
+export type MinionKind = 'melee' | 'ranged' | 'siege' | 'super';
 
 export const MINION_ARCHETYPES: Readonly<Record<MinionKind, UnitArchetypeDef>> = {
   melee: {
@@ -248,6 +368,26 @@ export const MINION_ARCHETYPES: Readonly<Record<MinionKind, UnitArchetypeDef>> =
       attackRange: 7.2,
       cooldownHaste: 0,
       tenacity: 0,
+    },
+  },
+  super: {
+    id: 'minion_super',
+    label: '超级兵',
+    radius: 0.82,
+    attackWindupSec: 0.22,
+    attackBackswingSec: 0.24,
+    projectileSpeed: 0,
+    baseStats: {
+      maxHp: 1150,
+      attackDamage: 78,
+      abilityPower: 0,
+      armor: 38,
+      magicResist: 22,
+      moveSpeed: 4.15,
+      attackSpeed: 0.95,
+      attackRange: 2.2,
+      cooldownHaste: 0,
+      tenacity: 0.2,
     },
   },
 };

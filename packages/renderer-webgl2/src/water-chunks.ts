@@ -67,6 +67,51 @@ vec3 evaluateDetailWaveNormal(
   return blendNormalsWhiteout(blendNormalsWhiteout(nA, nB), nC);
 }
 
+// Vlachos dual-phase flow-map advection for river ripples & normal-map streamlines (ADR-0136).
+vec3 evaluateDualPhaseFlowNormal(
+  vec2 xz, float time, vec2 flowVec, float cycle,
+  float scaleA, float scaleB, vec2 scrollA, vec2 scrollB, float strength, float camDist
+) {
+  float jitter = latticeNoise(xz * 0.22) * 0.28;
+  float invC = 1.0 / max(cycle, 0.5);
+  float p0 = fract(time * invC + jitter);
+  float p1 = fract(time * invC + 0.5 + jitter);
+  float w0 = abs(1.0 - 2.0 * p0);
+  vec3 n0 = evaluateDetailWaveNormal(xz - flowVec * ((p0 - 0.5) * cycle), time, scaleA, scaleB, scrollA * 0.35, scrollB * 0.35, strength, camDist);
+  vec3 n1 = evaluateDetailWaveNormal(xz - flowVec * ((p1 - 0.5) * cycle) + vec2(1.37, 2.61), time, scaleA, scaleB, scrollA * 0.35, scrollB * 0.35, strength, camDist);
+  float invGain = inversesqrt(max(w0 * w0 + (1.0 - w0) * (1.0 - w0), 0.5));
+  vec2 bxz = mix(n1.xz, n0.xz, w0) * invGain;
+  return normalize(vec3(bxz.x, max(mix(n1.y, n0.y, w0), 0.25), bxz.y));
+}
+
+vec3 sampleFlowAdvectedNormalMap(
+  sampler2D normalMap, vec2 xz, float scaleA, vec2 scrollA, vec2 scrollB,
+  float time, vec2 flowVec, float cycle, bool useFlow
+) {
+  vec2 baseUvA = xz * (scaleA * 0.35);
+  mat2 rot = mat2(0.883, 0.469, -0.469, 0.883);
+  vec2 baseUvB = (rot * xz) * (scaleA * 0.54) + vec2(0.37, 0.61);
+  if (useFlow) {
+    float jitter = latticeNoise(xz * 0.2) * 0.26;
+    float p0 = fract(time / cycle + jitter);
+    float p1 = fract(time / cycle + 0.5 + jitter);
+    float w0 = abs(1.0 - 2.0 * p0);
+    vec2 adv0 = flowVec * (scaleA * 0.35) * ((p0 - 0.5) * cycle);
+    vec2 adv1 = flowVec * (scaleA * 0.35) * ((p1 - 0.5) * cycle);
+    vec3 n0 = texture(normalMap, baseUvA - adv0).xyz * 2.0 - 1.0;
+    vec3 n1 = texture(normalMap, baseUvA - adv1 + vec2(0.41, 0.63)).xyz * 2.0 - 1.0;
+    vec3 nB0 = texture(normalMap, baseUvB - (rot * adv0) * 1.15).xyz * 2.0 - 1.0;
+    vec3 nB1 = texture(normalMap, baseUvB - (rot * adv1) * 1.15 + vec2(0.29, 0.71)).xyz * 2.0 - 1.0;
+    vec3 mapNA = mix(n1, n0, w0);
+    vec3 mapNB = mix(nB1, nB0, w0);
+    float invGain = inversesqrt(max(w0 * w0 + (1.0 - w0) * (1.0 - w0), 0.5));
+    return normalize(vec3((mapNA.xy + mapNB.xy) * invGain, max(mapNA.z * mapNB.z, 0.05))) * 0.5 + 0.5;
+  }
+  vec3 nA = texture(normalMap, baseUvA + scrollA * time * 0.25).xyz * 2.0 - 1.0;
+  vec3 nB = texture(normalMap, baseUvB + scrollB * time * 0.32).xyz * 2.0 - 1.0;
+  return normalize(vec3(nA.xy + nB.xy, max(nA.z * nB.z, 0.05))) * 0.5 + 0.5;
+}
+
 // Physical isotropic GGX micro-facet solar sparkle (crisp liquid sun glints, zero broad jelly sheen)
 float evaluateWaterSpecularGGX(vec3 N, vec3 V, vec3 L, float roughness) {
   vec3 H = normalize(V + L);

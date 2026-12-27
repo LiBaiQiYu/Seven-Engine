@@ -39,6 +39,7 @@ export function uploadTerrainSplatUniforms(
     ts.layerTileScales[2],
     ts.layerTileScales[3],
   );
+  gl.uniform2f(loc('u_layerTileAspect'), ts.layerTileAspect[0], ts.layerTileAspect[1]);
   gl.uniform4f(
     loc('u_layerPomWeights'),
     ts.layerPomWeights[0],
@@ -64,4 +65,11 @@ export function uploadTerrainSplatUniforms(
   gl.uniform1i(loc('u_terrainPomSteps'), ts.pomSteps);
   gl.uniform1f(loc('u_terrainPomSelfShadow'), ts.pomSelfShadow);
   gl.uniform1f(loc('u_terrainPomCavity'), ts.pomCavity);
+  gl.uniform3f(
+    loc('u_shoreWetParams'),
+    ts.shoreWetLevel,
+    ts.shoreWetBandHeight,
+    ts.shoreWetStrength,
+  );
+  gl.uniform1i(loc('u_dualBiomeAtlas'), ts.dualBiome ? 1 : 0);
 }

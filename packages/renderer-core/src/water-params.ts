@@ -74,6 +74,34 @@ export interface WaterMaterialParams {
   interactionTexture: TextureHandle | null;
   /** World XZ coverage `[minX, minZ, sizeX, sizeZ]` for `interactionTexture`. */
   interactionBounds: [number, number, number, number];
+  /** Tint applied to reflected sky/canopy environment (default white `{1,1,1,1}`). */
+  readonly reflectionTint: { r: number; g: number; b: number; a: number };
+  /** Scalar multiplier for sky/environment reflection strength (default `1.0`). */
+  reflectionIntensity: number;
+  /** Calm river shoreline absorption darkening `[0, 1]` (default `0.0`). */
+  shoreEdgeDarken: number;
+  /** World depth/distance band over which `shoreEdgeDarken` fades out (default `0.65`). */
+  shoreDarkenWidth: number;
+  /** Optional 2D river flow map (`R=vx, G=vz, B=speedMask, A=bedRelief`, ADR-0136). */
+  flowTexture: TextureHandle | null;
+  /** Dual-phase Vlachos advection strength in world meters/cycle (default `0.0`). */
+  flowStrength: number;
+  /** Dual-phase flow-map reset period in seconds (`>= 0.5`, default `3.2`). */
+  flowCyclePeriod: number;
+  /** Dark forest-canopy reflection tint along shaded shallow riverbanks. */
+  readonly canopyColor: { r: number; g: number; b: number; a: number };
+  /** Strength `[0, 1]` of overhanging canopy reflection occlusion near banks (default `0.0`). */
+  canopyReflectionOcclusion: number;
+  /** Optical depth modulation `[0, 2]` driven by `flowTexture.a` boulder-vs-channel relief. */
+  bedReliefDepthScale: number;
+  /** Base GGX micro-facet specular roughness (`[0.015, 0.35]`, default `0.024`). */
+  specularRoughness: number;
+  /** Isotropic underwater volumetric + caustic halo scattering for dynamic lights (`[0, 3]`, default `1.0`). */
+  submergedLightScatter: number;
+  /** Multiplier for direct solar GGX glitter & reflected sun-disc halo (`[0, 2]`, default `1.0`). */
+  sunGlitterIntensity: number;
+  /** Suspended-sediment shallow-water blur & extinction (`[0, 2]`, default `0.0`). */
+  turbidity: number;
 }
 
 export interface UnderwaterConfig {
@@ -172,6 +200,23 @@ export function createDefaultWaterMaterialParams(
           overrides.interactionBounds[3],
         ]
       : [-24, -24, 48, 48],
+    reflectionTint: copyRgb(overrides?.reflectionTint ?? { r: 1, g: 1, b: 1, a: 1 }),
+    reflectionIntensity: Math.max(0, overrides?.reflectionIntensity ?? 1.0),
+    shoreEdgeDarken: Math.max(0, Math.min(1, overrides?.shoreEdgeDarken ?? 0.0)),
+    shoreDarkenWidth: Math.max(0.05, overrides?.shoreDarkenWidth ?? 0.65),
+    flowTexture: overrides?.flowTexture ?? null,
+    flowStrength: Math.max(0, overrides?.flowStrength ?? 0.0),
+    flowCyclePeriod: Math.max(0.5, overrides?.flowCyclePeriod ?? 3.2),
+    canopyColor: copyRgb(overrides?.canopyColor ?? { r: 0.03, g: 0.075, b: 0.07, a: 1 }),
+    canopyReflectionOcclusion: Math.max(
+      0,
+      Math.min(1, overrides?.canopyReflectionOcclusion ?? 0.0),
+    ),
+    bedReliefDepthScale: Math.max(0, Math.min(2, overrides?.bedReliefDepthScale ?? 0.0)),
+    specularRoughness: Math.max(0.015, Math.min(0.35, overrides?.specularRoughness ?? 0.024)),
+    submergedLightScatter: Math.max(0, Math.min(3, overrides?.submergedLightScatter ?? 1.0)),
+    sunGlitterIntensity: Math.max(0, Math.min(2, overrides?.sunGlitterIntensity ?? 1.0)),
+    turbidity: Math.max(0, Math.min(2, overrides?.turbidity ?? 0.0)),
   };
 }
 

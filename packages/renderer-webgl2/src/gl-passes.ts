@@ -56,7 +56,28 @@ export function executeDrawMeshPrimitive(
     const sceneCopy = command.sceneColorCopy
       ? (store.framebuffers.get(command.sceneColorCopy.id) ?? null)
       : null;
-    uploadWaterUniforms(gl, prog, command, store.textures, sceneCopy, builtIn.fallbackWhiteTex);
+    const shadowRec =
+      command.shadowMap &&
+      command.material.receiveShadow &&
+      command.environment.shadows.enabled &&
+      (command.lightViewProjection || command.csm)
+        ? (store.shadowMaps.get(command.shadowMap.id) ?? null)
+        : null;
+    lightsUbo?.ensureUploaded(
+      gl,
+      command.environment,
+      command.camera.worldPosition,
+      command.localShadows,
+    );
+    uploadWaterUniforms(
+      gl,
+      prog,
+      command,
+      store.textures,
+      sceneCopy,
+      builtIn.fallbackWhiteTex,
+      shadowRec,
+    );
     gl.bindVertexArray(prim.vao);
     if (prim.ibo && prim.indexCount > 0) {
       gl.drawElements(prim.mode, prim.indexCount, prim.indexType, 0);
@@ -69,6 +90,8 @@ export function executeDrawMeshPrimitive(
     gl.activeTexture(gl.TEXTURE0 + 8);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0 + 9);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0 + 10);
     gl.bindTexture(gl.TEXTURE_2D, null);
     return;
   }

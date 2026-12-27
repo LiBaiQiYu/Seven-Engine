@@ -7,7 +7,7 @@ import type { SimUnit } from './sim-types';
 
 export const RUNE_FIRST_SPAWN_SEC = 45.0;
 export const RUNE_TELEGRAPH_SEC = 10.0;
-export const RUNE_RESPAWN_SEC = 75.0;
+export const RUNE_RESPAWN_SEC = 62.0;
 export const RUNE_CAPTURE_SEC = 2.5;
 export const RUNE_GOLD_REWARD = 200;
 export const RUNE_XP_REWARD = 120;
@@ -60,6 +60,7 @@ export class ObjectiveSystem {
     dt: number,
     rng: SeededRandom,
     units: readonly SimUnit[],
+    overloadActive = false,
   ): TidalRuneCapturedResult | null {
     if (this.anchors.length === 0) return null;
 
@@ -128,7 +129,8 @@ export class ObjectiveSystem {
       };
       this.state = 'cooldown';
       this.activeAnchor = null;
-      this.timerSec = Math.max(10, RUNE_RESPAWN_SEC - RUNE_TELEGRAPH_SEC);
+      const respawnSec = overloadActive ? 46.0 : RUNE_RESPAWN_SEC;
+      this.timerSec = Math.max(10, respawnSec - RUNE_TELEGRAPH_SEC);
       this.captureElapsed = 0;
       this.capturingTeam = null;
       return result;

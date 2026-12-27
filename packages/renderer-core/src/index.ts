@@ -319,19 +319,9 @@ export {
   createStylizedMaterialParams,
   createTerrainSplatParams,
 } from './material-stylized';
-export {
-  type ProceduralMaterialPreset,
-  type ProceduralPbrTextureSet,
-  type ProceduralSurfaceSample,
-  createProceduralPbrTextures,
-  evaluateProceduralMaterialSample,
-  getPresetNormalStrength,
-} from './procedural-materials';
-export {
-  type TerrainAtlasTextureSet,
-  createTerrainAtlasTextures,
-} from './procedural-terrain-atlases';
-export { createBevelNormalMapDesc, createCheckerTextureDesc } from './procedural-textures';
+export * from './procedural-materials';
+export * from './procedural-terrain-atlases';
+export * from './procedural-textures';
 export {
   type FoliageWindParams,
   GRASS_INSTANCE_FLOATS,

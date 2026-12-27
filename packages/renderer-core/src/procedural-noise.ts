@@ -23,8 +23,10 @@ export function hash2Periodic(
 ): number {
   const x = ((ix % periodX) + periodX) % periodX;
   const y = ((iy % periodY) + periodY) % periodY;
-  const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
-  return n - Math.floor(n);
+  const s = Math.round(seed * 1000) | 0;
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 /** Smooth 2D value noise strictly periodic over `[0, periodX) × [0, periodY)`. */
@@ -92,4 +94,95 @@ export function voronoiPeriodic(
     }
   }
   return { d1, d2, id: bestId };
+}
+
+/** 3-octave strictly periodic ridged multifractal noise returning `[0, 1]` (sharp cracks/strata). */
+export function ridgedFbmPeriodic(u: number, v: number, baseFreq: number, seed: number): number {
+  const r1 = 1 - Math.abs(valueNoisePeriodic(u, v, baseFreq, baseFreq, seed) * 2 - 1);
+  const r2 =
+    1 - Math.abs(valueNoisePeriodic(u, v, baseFreq * 2, baseFreq * 2, seed + 17.3) * 2 - 1);
+  const r3 =
+    1 - Math.abs(valueNoisePeriodic(u, v, baseFreq * 4, baseFreq * 4, seed + 37.9) * 2 - 1);
+  return r1 * r1 * 0.56 + r2 * r2 * 0.3 + r3 * r3 * 0.14;
+}
+
+/**
+ * Seamless Voronoi returning true Euclidean distance (`edge`) to the nearest cell bisector,
+ * producing uniform-width polygonal stone joints instead of pinched `d2 - d1` corners.
+ */
+export function voronoiCellPeriodic(
+  u: number,
+  v: number,
+  cells: number,
+  jitter: number,
+  seed: number,
+): {
+  readonly d1: number;
+  readonly d2: number;
+  readonly edge: number;
+  readonly id: number;
+  readonly id2: number;
+} {
+  const gx = (((u % 1) + 1) % 1) * cells;
+  const gy = (((v % 1) + 1) % 1) * cells;
+  const ix = Math.floor(gx);
+  const iy = Math.floor(gy);
+  const j = Math.max(0, Math.min(0.95, jitter));
+  const halfOffset = (1 - j) * 0.5;
+
+  let d1 = 9;
+  let d2 = 9;
+  let bx1 = 0;
+  let by1 = 0;
+  let cx1 = 0;
+  let cy1 = 0;
+  let id1 = 0;
+  let id2 = 0;
+
+  for (let oy = -1; oy <= 1; oy++) {
+    for (let ox = -1; ox <= 1; ox++) {
+      const cx = ix + ox;
+      const cy = iy + oy;
+      const rx = hash2Periodic(cx, cy, cells, cells, seed);
+      const ry = hash2Periodic(cx, cy, cells, cells, seed + 41.1);
+      const vx = cx + halfOffset + rx * j - gx;
+      const vy = cy + halfOffset + ry * j - gy;
+      const d = Math.hypot(vx, vy);
+      if (d < d1) {
+        d2 = d1;
+        id2 = id1;
+        d1 = d;
+        bx1 = vx;
+        by1 = vy;
+        cx1 = cx;
+        cy1 = cy;
+        id1 = hash2Periodic(cx, cy, cells, cells, seed + 97.3);
+      } else if (d < d2) {
+        d2 = d;
+        id2 = hash2Periodic(cx, cy, cells, cells, seed + 97.3);
+      }
+    }
+  }
+
+  let edge = 9;
+  for (let oy = -1; oy <= 1; oy++) {
+    for (let ox = -1; ox <= 1; ox++) {
+      if (ox === 0 && oy === 0) continue;
+      const cx = cx1 + ox;
+      const cy = cy1 + oy;
+      const rx = hash2Periodic(cx, cy, cells, cells, seed);
+      const ry = hash2Periodic(cx, cy, cells, cells, seed + 41.1);
+      const vx = cx + halfOffset + rx * j - gx;
+      const vy = cy + halfOffset + ry * j - gy;
+      const dx = vx - bx1;
+      const dy = vy - by1;
+      const len = Math.hypot(dx, dy);
+      if (len > 1e-5) {
+        const dist = (0.5 * (bx1 + vx) * dx + 0.5 * (by1 + vy) * dy) / len;
+        if (dist < edge) edge = dist;
+      }
+    }
+  }
+
+  return { d1, d2, edge: Math.max(0, edge), id: id1, id2 };
 }

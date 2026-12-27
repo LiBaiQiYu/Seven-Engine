@@ -68,13 +68,15 @@ export class MinionWaveSystem {
     structures: StructureSystem,
     handlers: MinionAttackHandlers,
     spawnEnabled: boolean,
+    overloadActive = false,
   ): void {
     this.ensureFlowFields();
 
     if (spawnEnabled && simTimeSec >= this.nextWaveAtSec) {
       this.waveCount++;
-      this.spawnWave(this.waveCount, handlers);
-      this.nextWaveAtSec = simTimeSec + WAVE_INTERVAL_SEC;
+      this.spawnWave(this.waveCount, structures, handlers);
+      const interval = overloadActive ? WAVE_INTERVAL_SEC * 0.78 : WAVE_INTERVAL_SEC;
+      this.nextWaveAtSec = simTimeSec + interval;
     }
 
     const minions: SimUnit[] = [];
@@ -94,6 +96,10 @@ export class MinionWaveSystem {
       const m = minions[i];
       if (!m) continue;
       if (m.attackCooldown > 0) m.attackCooldown = Math.max(0, m.attackCooldown - dt);
+      if (m.attackTimer > 0) {
+        m.attackTimer = Math.max(0, m.attackTimer - dt);
+        if (m.attackTimer <= 0) m.attackPhase = 'idle';
+      }
 
       const flow = m.team === 'blue' ? this.blueToRedFlow : this.redToBlueFlow;
       let targetUnit: SimUnit | null = null;
@@ -128,7 +134,10 @@ export class MinionWaveSystem {
 
       let prefVx = 0;
       let prefVz = 0;
-      const locked = m.modifiers.hasFlag('stun') || m.modifiers.hasFlag('airborne') || m.modifiers.hasFlag('root');
+      const locked =
+        m.modifiers.hasFlag('stun') ||
+        m.modifiers.hasFlag('airborne') ||
+        m.modifiers.hasFlag('root');
 
       if (!locked) {
         if (targetUnit) {
@@ -194,30 +203,50 @@ export class MinionWaveSystem {
 
       const targetUnit = pendingUnitTargets.get(m.id) ?? null;
       const targetStructId = pendingStructTargets.get(m.id) ?? null;
-      if (m.attackCooldown <= 0 && !m.modifiers.hasFlag('stun') && !m.modifiers.hasFlag('disarm')) {
+      if (!m.modifiers.hasFlag('stun') && !m.modifiers.hasFlag('disarm')) {
+        let inRange = false;
         if (targetUnit && targetUnit.alive) {
           const dist = Math.hypot(targetUnit.x - m.x, targetUnit.z - m.z);
-          if (dist <= m.stats.attackRange + targetUnit.radius + 0.15) {
+          inRange = dist <= m.stats.attackRange + targetUnit.radius + 0.15;
+          if (inRange && m.attackCooldown <= 0) {
             m.yaw = Math.atan2(targetUnit.x - m.x, targetUnit.z - m.z);
             m.attackCooldown = 1 / Math.max(0.25, m.stats.attackSpeed);
+            m.attackPhase = 'backswing';
+            m.attackTimer = 0.24;
             handlers.onAttackUnit(m, targetUnit);
           }
         } else if (targetStructId) {
           const st = structures.getState(targetStructId);
           if (st && st.alive && st.vulnerable) {
             const dist = Math.hypot(st.def.x - m.x, st.def.z - m.z);
-            if (dist <= m.stats.attackRange + st.def.radius + 0.25) {
+            inRange = dist <= m.stats.attackRange + st.def.radius + 0.25;
+            if (inRange && m.attackCooldown <= 0) {
               m.yaw = Math.atan2(st.def.x - m.x, st.def.z - m.z);
               m.attackCooldown = 1 / Math.max(0.25, m.stats.attackSpeed);
+              m.attackPhase = 'backswing';
+              m.attackTimer = 0.24;
               handlers.onAttackStructure(m, targetStructId);
             }
           }
+        }
+        if (
+          inRange &&
+          m.attackCooldown > 0 &&
+          m.attackCooldown <= 0.16 &&
+          m.attackPhase === 'idle'
+        ) {
+          m.attackPhase = 'windup';
+          m.attackTimer = 0.16;
         }
       }
     }
   }
 
-  private spawnWave(waveIndex: number, handlers: MinionAttackHandlers): void {
+  private spawnWave(
+    waveIndex: number,
+    structures: StructureSystem,
+    handlers: MinionAttackHandlers,
+  ): void {
     const includeSiege = waveIndex % 3 === 0;
     const teams: readonly TeamId[] = ['blue', 'red'];
     for (const team of teams) {
@@ -232,6 +261,10 @@ export class MinionWaveSystem {
       handlers.onSpawnMinion(team, 'ranged', rangedX, 1.3);
       if (includeSiege) {
         handlers.onSpawnMinion(team, 'siege', rangedX + sign * 1.8, 0);
+      }
+      const enemyCrystalId = team === 'blue' ? 'red_crystal' : 'blue_crystal';
+      if (!structures.isAlive(enemyCrystalId)) {
+        handlers.onSpawnMinion(team, 'super', meleeX - sign * 1.6, 0);
       }
     }
   }

@@ -4,6 +4,9 @@ export const WGSL_TERRAIN = /* wgsl */ `
 ${WGSL_TERRAIN_POM}
 ${WGSL_NOISE}
 
+struct BiomeSample {
+  albedo:vec3f, rough:f32, tn:vec2f, peakH:f32,
+}
 fn heightWeights(raw:vec4f,heights:vec4f)->vec4f{
   let mask=step(vec4f(0.002),raw);
   let score=mix(vec4f(-2),raw+heights,mask);
@@ -12,6 +15,53 @@ fn heightWeights(raw:vec4f,heights:vec4f)->vec4f{
   let sum=dot(w,vec4f(1));
   if(sum>1e-5){return w/sum;}
   return raw;
+}
+fn evalBiomePlanar(baseLayer:u32,raw:vec4f,uv:vec2f,shift:vec2f,dx:vec2f,dy:vec2f,aspect:vec2f)->BiomeSample{
+  var colors:array<vec3f,4>;
+  var nh:array<vec4f,4>;
+  var heights:vec4f;
+  for(var i=0u;i<4u;i++){
+    nh[i]=vec4f(0.5,0.5,0.85,0);
+    if(raw[i]>0.002){
+      let t=tile(baseLayer+i,uv+shift*u.relief[i],dx,dy,vec2f(u.tiles[i])*aspect);
+      colors[i]=pigment(t);
+      nh[i]=detail(t);
+      heights[i]=nh[i].a;
+    }
+  }
+  let w=heightWeights(raw,heights);
+  var albedo=vec3f(0);
+  var rough=0.0;
+  var tn=vec2f(0);
+  var peakH=0.0;
+  for(var i=0u;i<4u;i++){
+    albedo+=colors[i]*w[i];
+    rough+=nh[i].b*w[i];
+    tn+=(nh[i].rg*2.0-1.0)*u.normalScale[i]*w[i];
+    peakH+=heights[i]*w[i];
+  }
+  return BiomeSample(albedo,rough,tn,peakH);
+}
+fn evalCliffSample(layerIdx:u32,geom:vec3f,world:vec3f,wx:vec3f,wy:vec3f)->vec4f{
+  let axis=pow(abs(geom.xz),vec2f(4));
+  let k=axis/max(axis.x+axis.y,0.0001);
+  let tx=tile(layerIdx,world.zy,wx.zy,wy.zy,vec2f(u.blend.z));
+  let tz=tile(layerIdx,world.xy,wx.xy,wy.xy,vec2f(u.blend.z));
+  let a=detail(tx);
+  let b=detail(tz);
+  return vec4f(pigment(tx)*k.x+pigment(tz)*k.y,a.a*k.x+b.a*k.y);
+}
+fn evalCliffNR(layerIdx:u32,geom:vec3f,world:vec3f,wx:vec3f,wy:vec3f)->vec4f{
+  let axis=pow(abs(geom.xz),vec2f(4));
+  let k=axis/max(axis.x+axis.y,0.0001);
+  let tx=tile(layerIdx,world.zy,wx.zy,wy.zy,vec2f(u.blend.z));
+  let tz=tile(layerIdx,world.xy,wx.xy,wy.xy,vec2f(u.blend.z));
+  let a=detail(tx);
+  let b=detail(tz);
+  let ax=(a.rg*2.0-1.0)*u.normalScale.a;
+  let az=(b.rg*2.0-1.0)*u.normalScale.a;
+  let rock=normalize((geom+vec3f(0,ax.yx))*k.x+(geom+vec3f(az,0))*k.y);
+  return vec4f(rock,a.b*k.x+b.b*k.y);
 }
 fn shade_terrain(input:VertexOut,front:bool)->SurfaceOut{
   let geom=normalize(select(-input.normal,input.normal,front));
@@ -24,54 +74,71 @@ fn shade_terrain(input:VertexOut,front:bool)->SurfaceOut{
   let x=dpdx(input.world);
   let y=-dpdy(input.world);
   let frame=cotangentFrame(geom,x,y,dx,dy);
+  // Always sample baseMap unconditionally so bindings 13 & 14 stay statically active.
+  let tintTex=textureSampleGrad(baseMap,baseSampler,input.uv,dx,dy);
+  let dual=u.detail.w>0.5;
+  let biomeMix=select(0.0,saturate(tintTex.a),dual);
   let weights=textureSample(mrMap,mrSampler,input.uv);
   let sum=dot(weights,vec4f(1));
   let raw=select(vec4f(1,0,0,0),weights/max(sum,0.0001),sum>0.0001);
+  let aspect=max(u.parallax.xy,vec2f(0.05));
+  let puddleWet=puddleMask(input.world,geom.y,u.parallax.z,u.parallax.w);
+  var shoreWet=0.0;
+  var shoreSheen=0.0;
+  if(u.detail.y>0.001&&u.detail.z>0.001){
+    let sn=(latticeNoise(input.world.xz*0.65)-0.5)*0.24;
+    let band=1.0-smoothstep(u.detail.x-0.14,u.detail.x+u.detail.y,input.world.y+sn*u.detail.y);
+    shoreWet=saturate(band*u.detail.z);
+    shoreSheen=shoreWet*smoothstep(u.detail.x-0.18,u.detail.x+0.04,input.world.y);
+  }
+  let effWet=max(puddleWet,shoreWet);
+  let specWet=max(puddleWet,shoreSheen);
   let cliff=1.0-smoothstep(u.slope.x,u.slope.y,geom.y);
-  let mask=select(0.0,saturate(dot(raw,u.relief)*(1.0-cliff)),any(frame[0]!=vec3f(0))||any(frame[1]!=vec3f(0)));
-  let pom=traceTerrain(raw,input.uv,dx,dy,frame,v,mask);
-  var colors:array<vec3f,4>;
-  var nh:array<vec4f,4>;
-  var heights:vec4f;
-  for(var i=0u;i<4u;i++){
-    nh[i]=vec4f(0.5,0.5,0.85,0);
-    if(raw[i]>0.002){
-      let t=tile(i,input.uv+pom.shift*u.relief[i],dx,dy,u.tiles[i]);
-      colors[i]=pigment(t);
-      nh[i]=detail(t);
-      heights[i]=nh[i].a;
-    }
+  let puddleFill=mix(1.0,0.22,smoothstep(0.35,0.85,puddleWet));
+  let mask=select(0.0,saturate(dot(raw,u.relief)*(1.0-cliff)*puddleFill),any(frame[0]!=vec3f(0))||any(frame[1]!=vec3f(0)));
+  let pom=traceTerrain(raw,input.uv,dx,dy,frame,v,mask,aspect,biomeMix);
+  var bs:BiomeSample;
+  if(biomeMix<=0.004){
+    bs=evalBiomePlanar(0u,raw,input.uv,pom.shift,dx,dy,aspect);
+  }else if(biomeMix>=0.996){
+    bs=evalBiomePlanar(4u,raw,input.uv,pom.shift,dx,dy,aspect);
+  }else{
+    let ba=evalBiomePlanar(0u,raw,input.uv,pom.shift,dx,dy,aspect);
+    let bb=evalBiomePlanar(4u,raw,input.uv,pom.shift,dx,dy,aspect);
+    let span=max(u.blend.x,0.04);
+    let bf=smoothstep(0.5-span,0.5+span,biomeMix+(bb.peakH-ba.peakH)*0.28);
+    bs=BiomeSample(mix(ba.albedo,bb.albedo,bf),mix(ba.rough,bb.rough,bf),mix(ba.tn,bb.tn,bf),mix(ba.peakH,bb.peakH,bf));
   }
-  let w=heightWeights(raw,heights);
+  var albedo=bs.albedo;
+  var rough=bs.rough;
+  var n=normalize(frame*vec3f(bs.tn,sqrt(max(1.0-dot(bs.tn,bs.tn),0.05))));
   if(isClipped(input.world)){discard;}
-  var albedo=vec3f(0);
-  var rough=0.0;
-  var tn=vec2f(0);
-  for(var i=0u;i<4u;i++){
-    albedo+=colors[i]*w[i];
-    rough+=nh[i].b*w[i];
-    tn+=(nh[i].rg*2.0-1.0)*u.normalScale[i]*w[i];
-  }
-  var n=normalize(frame*vec3f(tn,sqrt(max(1.0-dot(tn,tn),0.05))));
   if(cliff>0.002){
-    let axis=pow(abs(geom.xz),vec2f(4));
-    let k=axis/max(axis.x+axis.y,0.0001);
-    let tx=tile(u32(u.blend.y),input.world.zy,x.zy,y.zy,u.blend.z);
-    let tz=tile(u32(u.blend.y),input.world.xy,x.xy,y.xy,u.blend.z);
-    let a=detail(tx);
-    let b=detail(tz);
-    let ax=(a.rg*2.0-1.0)*u.normalScale.a;
-    let az=(b.rg*2.0-1.0)*u.normalScale.a;
-    let rock=normalize((geom+vec3f(0,ax.yx))*k.x+(geom+vec3f(az,0))*k.y);
-    let h=a.a*k.x+b.a*k.y;
-    let f=smoothstep(0.08,0.88,cliff+(h-0.5)*0.28*cliff);
-    albedo=mix(albedo,pigment(tx)*k.x+pigment(tz)*k.y,f);
-    rough=mix(rough,a.b*k.x+b.b*k.y,f);
-    n=normalize(mix(n,rock,f));
+    let cLayer=u32(u.blend.y);
+    var cAlb=vec3f(0);
+    var cH=0.0;
+    var cNR=vec4f(geom,0.85);
+    if(biomeMix<=0.004){
+      let ca=evalCliffSample(cLayer,geom,input.world,x,y);
+      cAlb=ca.rgb;cH=ca.a;cNR=evalCliffNR(cLayer,geom,input.world,x,y);
+    }else if(biomeMix>=0.996){
+      let cb=evalCliffSample(cLayer+4u,geom,input.world,x,y);
+      cAlb=cb.rgb;cH=cb.a;cNR=evalCliffNR(cLayer+4u,geom,input.world,x,y);
+    }else{
+      let ca=evalCliffSample(cLayer,geom,input.world,x,y);
+      let cb=evalCliffSample(cLayer+4u,geom,input.world,x,y);
+      let na=evalCliffNR(cLayer,geom,input.world,x,y);
+      let nb=evalCliffNR(cLayer+4u,geom,input.world,x,y);
+      let bf=smoothstep(0.34,0.66,biomeMix+(cb.a-ca.a)*0.28);
+      cAlb=mix(ca.rgb,cb.rgb,bf);cH=mix(ca.a,cb.a,bf);cNR=vec4f(normalize(mix(na.xyz,nb.xyz,bf)),mix(na.w,nb.w,bf));
+    }
+    let f=smoothstep(0.08,0.88,cliff+(cH-0.5)*0.28*cliff);
+    albedo=mix(albedo,cAlb,f);
+    rough=mix(rough,cNR.w,f);
+    n=normalize(mix(n,cNR.xyz,f));
   }
   if(u.slope.w>0.001){
-    let tint=textureSampleGrad(baseMap,baseSampler,input.uv,dx,dy).rgb;
-    albedo*=mix(vec3f(1),clamp(tint*2.0,vec3f(0.25),vec3f(1.75)),u.slope.w);
+    albedo*=mix(vec3f(1),clamp(tintTex.rgb*2.0,vec3f(0.25),vec3f(1.75)),u.slope.w);
   }
   if(u.blend.w>0.001){
     let p=input.world.xz*u.slope.z;
@@ -89,9 +156,20 @@ fn shade_terrain(input:VertexOut,front:bool)->SurfaceOut{
     let z=saturate(length(view)/max(u.camera.w,1.0));
     return SurfaceOut(vec4f(vec3f(1.0-log(1.0+z*24.0)/log(25.0)),1),neutralSurface);
   }
+  let metallic=saturate(u.params.x);
   rough=clamp(rough*(0.45+u.params.y*0.65),0.06,1.0);
-  let color=shade(input.world,input.normal,n,v,albedo*u.base.rgb,saturate(u.params.x),rough,pom.ao,geom,pom.shadow,0.0,alphaFloor);
-  let reflectivity=select(saturate(mix(0.05,0.92,saturate(u.params.x))*min(u.transition.z,1.5)),0.0,u.transition.z<=0.001);
+  if(effWet>0.001){
+    albedo*=mix(1.0,0.54,effWet*(1.0-metallic));
+    rough=mix(rough,max(rough*0.78,0.52),shoreWet*(1.0-shoreSheen));
+    rough=mix(rough,0.14,shoreSheen);
+    rough=mix(rough,0.045,smoothstep(0.18,0.88,puddleWet));
+    let puddleFlat=smoothstep(0.5,0.9,puddleWet);
+    n=normalize(mix(n,vec3f(0.0,1.0,0.0),puddleFlat*0.85));
+  }
+  let color=shade(input.world,input.normal,n,v,albedo*u.base.rgb,metallic,rough,pom.ao,geom,pom.shadow,specWet,alphaFloor);
+  let baseRefl=mix(0.05,0.92,metallic);
+  let wetRefl=max(baseRefl,specWet*0.44);
+  let reflectivity=select(saturate(wetRefl*min(u.transition.z,1.5)),0.0,u.transition.z<=0.001);
   return SurfaceOut(vec4f(min(encode(applyWorldOverlay(color+u.emission.rgb,input.world)),vec3f(65504.0)),u.base.a),packSurface(n,rough,reflectivity));
 }
 `;

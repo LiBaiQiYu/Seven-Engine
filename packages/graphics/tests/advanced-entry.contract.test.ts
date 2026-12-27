@@ -8,10 +8,20 @@ import {
   ForwardRenderer,
   Material,
   SceneOverlayRenderPass,
+  WaterRenderPass,
   countMeshLineSegments,
   createClippingPlane,
+  createDefaultWaterMaterialParams,
+  createPointLight,
+  createTerrainSplatParams,
   createWireframeMesh,
+  packMeshInstanceTRS,
 } from '../src/advanced';
+import {
+  createDualBiomeTerrainAtlasTextures,
+  createProceduralPbrTextures,
+  createWaterNormalMapDesc,
+} from '../src/textures';
 
 describe('@ure/graphics/advanced entry point contract (ADR-0120)', () => {
   it('re-exports full-pipeline rendering, material, geometry, and asset APIs', async () => {
@@ -55,6 +65,18 @@ describe('@ure/graphics/advanced entry point contract (ADR-0120)', () => {
 
     const parser = new AsyncAssetParser();
     expect(ASSET_WORKER_TASKS.PARSE_GLB).toBe('ure.assets.parseGlb');
+    expect(createDefaultWaterMaterialParams().flowCyclePeriod).toBe(3.2);
+    expect(createTerrainSplatParams().dualBiome).toBe(false);
+    expect(typeof WaterRenderPass).toBe('function');
+    expect(
+      createPointLight({ x: 0, y: 1, z: 0 }, { r: 1, g: 1, b: 1, a: 1 }).range,
+    ).toBeGreaterThan(0);
+    expect(typeof packMeshInstanceTRS).toBe('function');
+    expect(createProceduralPbrTextures('t', 'spring-meadow-turf', 16).albedo.width).toBe(16);
+    expect(
+      createDualBiomeTerrainAtlasTextures('d', undefined, undefined, 16).albedoAtlas.width,
+    ).toBe(64);
+    expect(createWaterNormalMapDesc('wn', { size: 16, style: 'river' }).colorSpace).toBe('linear');
     parser.dispose();
     renderer.dispose();
   });

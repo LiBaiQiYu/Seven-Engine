@@ -12,13 +12,15 @@
   "dependencies": {
     "@ure/camera": "workspace:*",
     "@ure/core": "workspace:*",
+    "@ure/dynamics": "workspace:*",
     "@ure/geometry": "workspace:*",
     "@ure/math": "workspace:*",
     "@ure/nav": "workspace:*",
     "@ure/renderer-core": "workspace:*",
     "@ure/renderer-webgl2": "workspace:*",
     "@ure/renderer-webgpu": "workspace:*",
-    "@ure/terrain": "workspace:*"
+    "@ure/terrain": "workspace:*",
+    "@ure/water": "workspace:*"
   },
   "devDependencies": {
     "vite": "^6.3.5"

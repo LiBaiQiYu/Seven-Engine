@@ -1,6 +1,6 @@
 import type { DrawPrimitiveCommand } from '@ure/renderer-core';
 import type { GlTextureRecord } from './gl-resources';
-import type { GlFramebufferRecord } from './gl-targets';
+import type { GlShadowMapRecord, GlFramebufferRecord } from './gl-targets';
 import { invertColumnMajorMat4 } from './gl-underwater-uniforms';
 import { toneMappingToInt } from './gl-uniforms';
 import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
@@ -15,6 +15,7 @@ export function uploadWaterUniforms(
   textures: ReadonlyMap<string, GlTextureRecord>,
   sceneCopy: GlFramebufferRecord | null,
   fallbackWhite: GlTextureRecord,
+  shadowRec: GlShadowMapRecord | null = null,
 ): void {
   const mat = cmd.material;
   const w = mat.water;
@@ -275,4 +276,87 @@ export function uploadWaterUniforms(
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_exposure'), env.postProcess.exposure);
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_gamma'), env.postProcess.gamma);
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_ssrIntensity'), mat.ssrIntensity);
+  gl.uniform3f(
+    getCachedUniformLocation(gl, prog, 'u_reflectionTint'),
+    w.reflectionTint.r,
+    w.reflectionTint.g,
+    w.reflectionTint.b,
+  );
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_reflectionIntensity'), w.reflectionIntensity);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_shoreEdgeDarken'), w.shoreEdgeDarken);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_shoreDarkenWidth'), w.shoreDarkenWidth);
+
+  const flowTex = w.flowTexture ? (textures.get(w.flowTexture.id) ?? null) : null;
+  gl.activeTexture(gl.TEXTURE0 + 2);
+  gl.bindTexture(gl.TEXTURE_2D, flowTex?.texture ?? fallbackWhite.texture);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_flowMap'), 2);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasFlowMap'), flowTex ? 1 : 0);
+  gl.uniform4f(
+    getCachedUniformLocation(gl, prog, 'u_flowParams'),
+    w.flowStrength,
+    Math.max(0.5, w.flowCyclePeriod),
+    w.canopyReflectionOcclusion,
+    w.bedReliefDepthScale,
+  );
+  gl.uniform4f(
+    getCachedUniformLocation(gl, prog, 'u_canopyColorRough'),
+    w.canopyColor.r,
+    w.canopyColor.g,
+    w.canopyColor.b,
+    w.specularRoughness,
+  );
+  gl.uniform1f(
+    getCachedUniformLocation(gl, prog, 'u_submergedLightScatter'),
+    w.submergedLightScatter,
+  );
+  gl.uniform2f(
+    getCachedUniformLocation(gl, prog, 'u_sunGlitterTurbidity'),
+    w.sunGlitterIntensity,
+    w.turbidity,
+  );
+
+  const shadowActive = Boolean(
+    shadowRec && mat.receiveShadow && env.shadows.enabled && (cmd.lightViewProjection || cmd.csm),
+  );
+  gl.activeTexture(gl.TEXTURE0 + 10);
+  gl.bindTexture(
+    gl.TEXTURE_2D,
+    shadowActive && shadowRec ? shadowRec.depthTexture : fallbackWhite.texture,
+  );
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_shadowMap'), 10);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_shadowEnabled'), shadowActive ? 1 : 0);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_shadowBias'), env.shadows.bias);
+  gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_shadowNormalBias'), env.shadows.normalBias);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_shadowPcf'), env.shadows.pcfEnabled ? 1 : 0);
+  const csm = shadowActive && cmd.csm && cmd.csm.cascadeCount > 1 ? cmd.csm : null;
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_csmCascadeCount'), csm ? csm.cascadeCount : 1);
+  if (csm) {
+    gl.uniformMatrix4fv(
+      getCachedUniformLocation(gl, prog, 'u_csmMatrices[0]'),
+      false,
+      csm.matrices,
+    );
+    gl.uniform4f(
+      getCachedUniformLocation(gl, prog, 'u_csmSplits'),
+      csm.splitDepths[0] ?? 10,
+      csm.splitDepths[1] ?? 25,
+      csm.splitDepths[2] ?? 65,
+      csm.splitDepths[3] ?? 120,
+    );
+    gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_csmBlendFraction'), csm.blendFraction);
+    const ve = cmd.camera.viewMatrix.elements;
+    gl.uniform4f(
+      getCachedUniformLocation(gl, prog, 'u_viewRow2'),
+      ve[2] ?? 0,
+      ve[6] ?? 0,
+      ve[10] ?? -1,
+      ve[14] ?? 0,
+    );
+  } else if (shadowActive && cmd.lightViewProjection) {
+    gl.uniformMatrix4fv(
+      getCachedUniformLocation(gl, prog, 'u_lightViewProjection'),
+      false,
+      cmd.lightViewProjection.elements,
+    );
+  }
 }

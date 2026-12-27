@@ -1,6 +1,11 @@
 import { NavGrid, NavPathfinder } from '@ure/nav';
 import { Heightmap, HeightmapViewshedSolver } from '@ure/terrain';
-import type { BrushZoneDef, MapBlueprint, Point2D, StructurePlacementDef } from '../data/map-blueprint';
+import type { BrushZoneDef, MapBlueprint, StructurePlacementDef } from '../data/map-blueprint';
+import {
+  createGameplayBrushVolumes,
+  findBrushVolumeAt,
+  type GameplayBrushVolume,
+} from './gameplay-brush-volume';
 
 /** Pure headless single-source-of-truth map compiler (Layer 2: zero DOM / zero renderer deps). */
 
@@ -30,10 +35,12 @@ export interface CompiledMap {
   readonly pathfinder: NavPathfinder;
   readonly viewshed: HeightmapViewshedSolver;
   readonly structuresById: ReadonlyMap<string, StructurePlacementDef>;
+  readonly brushVolumes: readonly GameplayBrushVolume[];
   readonly stats: CompiledMapStats;
   sampleAt(x: number, z: number): BlueprintSample;
   getHeightAt(x: number, z: number): number;
   getZoneAt(x: number, z: number): ZoneKind;
+  getBrushVolumeAt(x: number, z: number): GameplayBrushVolume | null;
   getBrushAt(x: number, z: number): BrushZoneDef | null;
   isWalkable(x: number, z: number): boolean;
 }
@@ -55,9 +62,23 @@ export function sampleBlueprintAt(bp: MapBlueprint, x: number, z: number): Bluep
   const parapetOuterZ = bridge?.parapetOuterZ ?? bp.riverInnerZ;
   const deckHeight = bridge?.deckHeight ?? laneHeight;
 
-  // 1. Base highground plateau.
+  // 1. Base highground plateau with smooth rounded fortress corners (mirror-X symmetric).
+  const baseFrontR = 5.5;
+  const baseRearR = 4.2;
   if (ax >= bp.baseStartX && ax <= bp.baseEndX && az <= bp.baseHalfWidth) {
-    return { height: hgHeight, zone: 'highground', walkable: true, navCost: 1.0 };
+    let insideBase = true;
+    if (ax < bp.baseStartX + baseFrontR && az > bp.baseHalfWidth - baseFrontR) {
+      const dx = bp.baseStartX + baseFrontR - ax;
+      const dz = az - (bp.baseHalfWidth - baseFrontR);
+      if (Math.hypot(dx, dz) > baseFrontR) insideBase = false;
+    } else if (ax > bp.baseEndX - baseRearR && az > bp.baseHalfWidth - baseRearR) {
+      const dx = ax - (bp.baseEndX - baseRearR);
+      const dz = az - (bp.baseHalfWidth - baseRearR);
+      if (Math.hypot(dx, dz) > baseRearR) insideBase = false;
+    }
+    if (insideBase) {
+      return { height: hgHeight, zone: 'highground', walkable: true, navCost: 1.0 };
+    }
   }
 
   // 2. Base ramp connecting main lane (0.0) to base highground (+2.4).
@@ -92,40 +113,46 @@ export function sampleBlueprintAt(bp: MapBlueprint, x: number, z: number): Bluep
     };
   }
 
-  // 6. River-to-bridgehead ramps (keep gentle <= 18 deg slope).
+  // 6. River-to-bridgehead ramps (keep gentle <= 18 deg slope, gently rounded outer corner).
   if (
     ax > bp.riverHalfLengthX &&
     ax <= bp.riverRampEndX &&
     az >= bp.riverRampInnerZ &&
     az <= bp.riverRampOuterZ
   ) {
-    const span = Math.max(1e-3, bp.riverRampEndX - bp.riverHalfLengthX);
-    const t = Math.max(0, Math.min(1, (ax - bp.riverHalfLengthX) / span));
-    const cost = bp.riverNavCostMultiplier * (1 - t * 0.5) + 1.0 * (t * 0.5);
-    return {
-      height: riverHeight + (laneHeight - riverHeight) * t,
-      zone: 'ramp',
-      walkable: true,
-      navCost: cost,
-    };
+    const insideCorner =
+      ax <= 15.2 || az <= 14.6 || Math.hypot((ax - 15.2) / 2.8, (az - 14.6) / 2.4) <= 1.0;
+    if (insideCorner) {
+      const span = Math.max(1e-3, bp.riverRampEndX - bp.riverHalfLengthX);
+      const t = Math.max(0, Math.min(1, (ax - bp.riverHalfLengthX) / span));
+      const cost = bp.riverNavCostMultiplier * (1 - t * 0.5) + 1.0 * (t * 0.5);
+      return {
+        height: riverHeight + (laneHeight - riverHeight) * t,
+        zone: 'ramp',
+        walkable: true,
+        navCost: cost,
+      };
+    }
   }
 
-  // 7. Main lane & widened bridgehead plaza.
+  // 7. Main lane & widened bridgehead plaza (smooth cubic curve, shoulder taper & organic meander).
   if (ax > bp.laneStartX && ax < bp.laneEndX) {
-    let halfW = bp.laneHalfWidth;
-    if (ax < bp.plazaStartX) {
-      const plazaT = (bp.plazaStartX - ax) / Math.max(1e-3, bp.plazaStartX - bp.laneStartX);
-      halfW = bp.laneHalfWidth + (bp.plazaHalfWidth - bp.laneHalfWidth) * plazaT;
-    }
+    const halfW = computeLaneHalfWidth(bp, ax);
     if (az <= halfW) {
       return { height: laneHeight, zone: 'lane', walkable: true, navCost: 1.0 };
     }
   }
 
-  // 8. Surrounding stepped abyssal cliff escarpment & chasm (strict mirror-X symmetry).
+  // 8. Surrounding rounded earthen brow -> rock escarpment & chasm (strict mirror-X symmetry).
   const edgeDist = computePlayableEdgeDistance(bp, ax, az);
   const crag = sampleMirroredCliffNoise(ax, az);
-  const cliffH = evaluateAbyssCliffHeight(edgeDist, crag);
+  const rimY =
+    ax >= bp.baseStartX
+      ? hgHeight
+      : ax <= bp.riverRampEndX && az >= bp.riverRampInnerZ
+        ? riverHeight
+        : laneHeight;
+  const cliffH = evaluateAbyssCliffHeight(edgeDist, crag, rimY);
   return { height: cliffH, zone: 'void', walkable: false, navCost: 0 };
 }
 
@@ -154,24 +181,75 @@ function sampleMirroredCliffNoise(ax: number, az: number): number {
   return valueNoise2D(ax * 0.16, az * 0.16) * 0.65 + valueNoise2D(ax * 0.34, az * 0.34) * 0.35;
 }
 
+function computeLaneHalfWidth(bp: MapBlueprint, ax: number): number {
+  let halfW = bp.laneHalfWidth;
+  if (ax < bp.plazaStartX) {
+    const plazaT = smooth(bp.plazaStartX, bp.laneStartX, ax);
+    halfW = bp.laneHalfWidth + (bp.plazaHalfWidth - bp.laneHalfWidth) * plazaT;
+  }
+  // Gentle organic edge meander (preserves >= 10.88m clearance for all brush polygons at z=±10.8).
+  const meanderEnv = smooth(16, 22, ax) * (1 - smooth(68, 76, ax));
+  const meander = (valueNoise2D(ax * 0.14, 2.7) - 0.5) * 1.35 * meanderEnv;
+  halfW += meander;
+  if (ax >= 22 && ax <= 64) {
+    halfW = Math.max(10.88, halfW);
+  }
+  // Smooth rounded shoulder taper into the 7.0m base ramp (eliminates 90 deg notch at x=82).
+  if (ax > 74) {
+    halfW -= (halfW - 8.2) * smooth(74, 82, ax);
+  }
+  return halfW;
+}
+
 function envelopeHalfZ(bp: MapBlueprint, ax: number): number {
-  if (ax >= bp.baseStartX) return bp.baseHalfWidth;
+  if (ax >= bp.baseStartX) {
+    const frontR = 5.5;
+    const rearR = 4.2;
+    if (ax < bp.baseStartX + frontR) {
+      const dx = bp.baseStartX + frontR - ax;
+      return bp.baseHalfWidth - frontR + Math.sqrt(Math.max(0, frontR * frontR - dx * dx));
+    }
+    if (ax > bp.baseEndX - rearR) {
+      const dx = ax - (bp.baseEndX - rearR);
+      return bp.baseHalfWidth - rearR + Math.sqrt(Math.max(0, rearR * rearR - dx * dx));
+    }
+    return bp.baseHalfWidth;
+  }
   if (ax >= bp.laneEndX) return 7.0;
-  if (ax >= bp.plazaStartX) return bp.laneHalfWidth;
-  if (ax > bp.riverRampEndX) {
-    const t = (bp.plazaStartX - ax) / Math.max(1e-3, bp.plazaStartX - bp.laneStartX);
-    return bp.laneHalfWidth + (bp.plazaHalfWidth - bp.laneHalfWidth) * t;
+  if (ax > bp.riverRampEndX) return computeLaneHalfWidth(bp, ax);
+  if (ax > 15.2) {
+    const t = Math.min(1, (ax - 15.2) / 2.8);
+    return 14.6 + Math.sqrt(Math.max(0, 1 - t * t)) * 2.4;
   }
   return bp.riverOuterZ;
 }
 
 function computePlayableEdgeDistance(bp: MapBlueprint, ax: number, az: number): number {
+  const baseRearR = 4.2;
+  if (ax > bp.baseEndX - baseRearR && az > bp.baseHalfWidth - baseRearR) {
+    const dx = ax - (bp.baseEndX - baseRearR);
+    const dz = az - (bp.baseHalfWidth - baseRearR);
+    return Math.max(0, Math.hypot(dx, dz) - baseRearR);
+  }
+  const baseFrontR = 5.5;
+  if (
+    ax >= bp.baseStartX &&
+    ax < bp.baseStartX + baseFrontR &&
+    az > bp.baseHalfWidth - baseFrontR
+  ) {
+    const dx = bp.baseStartX + baseFrontR - ax;
+    const dz = az - (bp.baseHalfWidth - baseFrontR);
+    return Math.max(0, Math.hypot(dx, dz) - baseFrontR);
+  }
   const dxOuter = Math.max(0, ax - bp.baseEndX);
   const clampedAx = Math.min(ax, bp.baseEndX);
   const dzOuter = Math.max(0, az - envelopeHalfZ(bp, clampedAx));
-  // Smooth corner chamfer distance outside base ramps (ax in [46,56], az > 7)
+  // Smooth rounded corner distance outside base ramps (ax in [82, 92], az > 7).
   if (ax >= bp.laneEndX && ax < bp.baseStartX && az > 7.0) {
-    return Math.min(dzOuter, Math.min(ax - bp.laneEndX, bp.baseStartX - ax) + Math.max(0, az - bp.baseHalfWidth));
+    return Math.min(
+      dzOuter,
+      Math.hypot(Math.min(ax - bp.laneEndX, bp.baseStartX - ax), Math.max(0, az - 10.5)),
+    );
   }
   return Math.hypot(dxOuter, dzOuter);
 }
@@ -181,17 +259,22 @@ function smooth(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-function evaluateAbyssCliffHeight(edgeDist: number, crag: number): number {
-  // Stepped rim -> craggy buttresses -> deep abyss chasm (-4.2m down to -20.5m).
-  const dropRim = smooth(0, 2.2, edgeDist);
+function evaluateAbyssCliffHeight(edgeDist: number, crag: number, rimY: number): number {
+  // Convex rounded earthen brow rolling smoothly over into stepped rock strata & deep chasm.
+  const browDrop = smooth(0, 2.6, edgeDist) * 3.4;
   const dropMid = smooth(2.0, 6.8, edgeDist);
   const dropAbyss = smooth(6.5, 13.5, edgeDist);
-  const ledge = Math.round((1 - dropMid) * 3) * 0.45 * (0.4 + crag * 0.6);
-  const buttress = (crag - 0.5) * 5.2 * (1 - dropAbyss * 0.55);
-  return -3.2 - dropRim * 2.2 - dropMid * 8.4 - dropAbyss * 6.8 + ledge + buttress * smooth(0.4, 2.5, edgeDist);
+  const ledge =
+    Math.round((1 - dropMid) * 3) * 0.42 * (0.4 + crag * 0.6) * smooth(1.6, 3.2, edgeDist);
+  const buttress = (crag - 0.5) * 5.0 * (1 - dropAbyss * 0.55) * smooth(1.2, 3.2, edgeDist);
+  return rimY - 0.15 - browDrop - dropMid * 9.5 - dropAbyss * 8.2 + ledge + buttress;
 }
 
-export function isPointInPolygon(x: number, z: number, polygon: readonly Point2D[]): boolean {
+export function isPointInPolygon(
+  x: number,
+  z: number,
+  polygon: readonly (readonly [number, number])[],
+): boolean {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const pi = polygon[i];
@@ -285,11 +368,16 @@ export function compileMap(blueprint: MapBlueprint): CompiledMap {
     bias: 0.08,
   });
 
+  const brushVolumes = createGameplayBrushVolumes(blueprint);
+  const brushById = new Map<string, BrushZoneDef>();
+  for (const brush of blueprint.brushPolygons) {
+    brushById.set(brush.id, brush);
+  }
+  const getBrushVolumeAt = (x: number, z: number): GameplayBrushVolume | null =>
+    findBrushVolumeAt(brushVolumes, x, z);
   const getBrushAt = (x: number, z: number): BrushZoneDef | null => {
-    for (const brush of blueprint.brushPolygons) {
-      if (isPointInPolygon(x, z, brush.polygon)) return brush;
-    }
-    return null;
+    const vol = getBrushVolumeAt(x, z);
+    return vol ? (brushById.get(vol.id) ?? null) : null;
   };
 
   return {
@@ -299,6 +387,7 @@ export function compileMap(blueprint: MapBlueprint): CompiledMap {
     pathfinder,
     viewshed,
     structuresById,
+    brushVolumes,
     stats: {
       widthSamples,
       depthSamples,
@@ -311,6 +400,7 @@ export function compileMap(blueprint: MapBlueprint): CompiledMap {
     sampleAt: (x, z) => sampleBlueprintAt(blueprint, x, z),
     getHeightAt: (x, z) => heightmap.getHeightAt(x, z),
     getZoneAt: (x, z) => sampleBlueprintAt(blueprint, x, z).zone,
+    getBrushVolumeAt,
     getBrushAt,
     isWalkable: (x, z) => navGrid.isWorldWalkable(x, z),
   };

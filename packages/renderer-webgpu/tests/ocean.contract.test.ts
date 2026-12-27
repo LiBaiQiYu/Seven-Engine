@@ -42,12 +42,39 @@ it('shares the seabed snapshot, reuses draw slots and resolves underwater before
   };
 
   const mesh = renderer.uploadMesh(createPlaneGeometry({ widthSegments: 8, depthSegments: 8 }));
+  const flowTex = renderer.uploadTexture({
+    id: 'flow',
+    width: 1,
+    height: 1,
+    format: 'rgba8',
+    colorSpace: 'linear',
+    data: new Uint8Array([128, 200, 255, 128]),
+    generateMipmaps: false,
+  });
   const items = [0, 1].map((i) => ({
     mesh,
     material: new Material({
       id: 'water' + i,
       shadingModel: 'water',
-      water: { waterfallMode: i === 1, waterfallFlowSpeed: 3.5, waterfallFoamIntensity: 0.75 },
+      water: {
+        waterfallMode: i === 1,
+        waterfallFlowSpeed: 3.5,
+        waterfallFoamIntensity: 0.75,
+        reflectionIntensity: 0.82,
+        reflectionTint: { r: 0.56, g: 0.74, b: 0.8, a: 1 },
+        shoreEdgeDarken: 0.42,
+        shoreDarkenWidth: 0.72,
+        flowTexture: flowTex,
+        flowStrength: 0.34,
+        flowCyclePeriod: 3.4,
+        canopyReflectionOcclusion: 0.74,
+        bedReliefDepthScale: 0.56,
+        canopyColor: { r: 0.024, g: 0.056, b: 0.054, a: 1 },
+        specularRoughness: 0.086,
+        submergedLightScatter: 1.38,
+        sunGlitterIntensity: 0.035,
+        turbidity: 0.78,
+      },
     }),
     worldMatrix: new Matrix4().makeTranslation(i, -1, -4),
   }));
@@ -56,11 +83,30 @@ it('shares the seabed snapshot, reuses draw slots and resolves underwater before
   const draw = () => renderer.renderFrame(camera, viewport, items);
   expect(spy.shaderModules).not.toContain('ure.wgsl.water');
   const modes: number[] = [];
+  let expectHasFlow = 1;
   device.queue.writeBuffer = (_buffer, _offset, data) => {
-    if (data instanceof Float32Array && data.length === 192) {
+    if (data instanceof Float32Array && data.length === 288) {
       modes.push(data[155] ?? -1);
+      expect(data[95]).toBeCloseTo(1.38, 5);
       expect(data[174]).toBe(3.5);
       expect(data[175]).toBe(0.75);
+      expect(data[269]).toBeCloseTo(0.82, 5);
+      expect(data[270]).toBeCloseTo(0.42, 5);
+      expect(data[271]).toBe(expectHasFlow);
+      expect(data[272]).toBeCloseTo(0.56, 5);
+      expect(data[273]).toBeCloseTo(0.74, 5);
+      expect(data[274]).toBeCloseTo(0.8, 5);
+      expect(data[275]).toBeCloseTo(0.72, 5);
+      expect(data[276]).toBeCloseTo(0.34, 5);
+      expect(data[277]).toBeCloseTo(3.4, 5);
+      expect(data[278]).toBeCloseTo(0.74, 5);
+      expect(data[279]).toBeCloseTo(0.56, 5);
+      expect(data[280]).toBeCloseTo(0.024, 5);
+      expect(data[281]).toBeCloseTo(0.056, 5);
+      expect(data[282]).toBeCloseTo(0.054, 5);
+      expect(data[283]).toBeCloseTo(0.086, 5);
+      expect(data[284]).toBeCloseTo(0.035, 5);
+      expect(data[285]).toBeCloseTo(0.78, 5);
     }
   };
   const stats = draw();
@@ -96,9 +142,16 @@ it('shares the seabed snapshot, reuses draw slots and resolves underwater before
   expect([...spy.liveBuffers]).toEqual(buffers);
   env.worldOverlay.enabled = false;
   renderer.destroyTexture(mask.id);
+  const flowBefore = groups;
+  if (items[0]?.material.water) items[0].material.water.flowTexture = null;
+  if (items[1]?.material.water) items[1].material.water.flowTexture = null;
+  expectHasFlow = 0;
+  draw();
+  expect(groups).toBe(flowBefore + 2);
+  renderer.destroyTexture(flowTex.id);
   env.underwater.submersion = 0;
   draw();
-  expect(spy.liveTextures.size).toBe(textures.length - 1);
+  expect(spy.liveTextures.size).toBe(textures.length - 2);
   env.refraction.quality = 'fallback';
   expect(draw().waterCalls).toBe(2);
   renderer.dispose();

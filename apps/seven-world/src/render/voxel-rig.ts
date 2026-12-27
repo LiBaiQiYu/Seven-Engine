@@ -1,4 +1,11 @@
-import { type Mesh, createBoxGeometry, mergeMeshes } from '@ure/geometry';
+import {
+  type Mesh,
+  createBoxGeometry,
+  createConeGeometry,
+  createCylinderGeometry,
+  createTorusGeometry,
+  mergeMeshes,
+} from '@ure/geometry';
 import { Color, Matrix4, Quaternion, Vector3 } from '@ure/math';
 import {
   Material,
@@ -8,6 +15,7 @@ import {
 } from '@ure/renderer-core';
 import type { HeroRole } from '../data/combat-defs';
 import type { SimUnitSnapshot } from '../sim/sim-types';
+import type { UnitImpactReaction } from './impact-fx';
 
 /**
  * Procedural articulated voxel/pixel skeleton rig renderer for Seven World:
@@ -51,6 +59,7 @@ export class VoxelRigRenderer {
   private readonly shoulderTrimMesh: MeshHandle;
   private readonly armMesh: MeshHandle;
   private readonly legMesh: MeshHandle;
+  private readonly capeMesh: MeshHandle;
 
   // Role headgear & weapon meshes
   private readonly helmHornMesh: MeshHandle;
@@ -76,11 +85,19 @@ export class VoxelRigRenderer {
   private readonly eyeMat: Material;
   private readonly glowCyanMat: Material;
   private readonly glowGoldMat: Material;
+  private readonly glowAmberMat: Material;
+  private readonly glowSteelMat: Material;
   private readonly glowVioletMat: Material;
   private readonly glowPinkMat: Material;
+  private readonly hitFlashMat: Material;
   private readonly armorMatCache = new Map<number, Material>();
+  private readonly stealthMatCache = new Map<number, Material>();
 
   private readonly walkPhaseById = new Map<number, number>();
+  private readonly attackAnimById = new Map<
+    number,
+    { lastPhase: 'idle' | 'windup' | 'backswing'; phaseElapsed: number; swingParity: number }
+  >();
   private readonly matPool: Matrix4[] = [];
   private matCursor = 0;
 
@@ -94,6 +111,7 @@ export class VoxelRigRenderer {
   private readonly mLocal = new Matrix4();
   private readonly mArmL = new Matrix4();
   private readonly mArmR = new Matrix4();
+  private readonly mCape = new Matrix4();
 
   public constructor(renderer: ForwardRenderer) {
     // Core humanoid voxel bones (pivoted at anatomical joints)
@@ -130,20 +148,46 @@ export class VoxelRigRenderer {
       ]),
     );
 
-    // Headgear
-    this.helmHornMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.horn', [
-        { w: 0.5, h: 0.12, d: 0.48, x: 0, y: 0.44, z: 0 },
-        { w: 0.08, h: 0.22, d: 0.08, x: -0.26, y: 0.52, z: 0.04 },
-        { w: 0.08, h: 0.22, d: 0.08, x: 0.26, y: 0.52, z: 0.04 },
+    // Sculpted hero back cloak pivoted at upper torso (y=0, z=0)
+    this.capeMesh = renderer.uploadMesh(
+      buildCompositeBoxes('sw.vx.cape', [
+        { w: 0.44, h: 0.28, d: 0.05, x: 0, y: -0.14, z: -0.02 },
+        { w: 0.52, h: 0.34, d: 0.045, x: 0, y: -0.44, z: -0.05 },
+        { w: 0.58, h: 0.22, d: 0.04, x: 0, y: -0.7, z: -0.08 },
       ]),
     );
-    this.wizardHatMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.wizhat', [
-        { w: 0.68, h: 0.08, d: 0.68, x: 0, y: 0.44, z: 0 },
-        { w: 0.38, h: 0.22, d: 0.38, x: 0, y: 0.58, z: 0 },
-        { w: 0.2, h: 0.22, d: 0.2, x: 0, y: 0.78, z: -0.04 },
+    // Headgear (sculpted fantasy silhouettes using cones & torus rings)
+    this.helmHornMesh = renderer.uploadMesh(
+      buildCompositeBoxes('sw.vx.horn', [
+        { w: 0.52, h: 0.14, d: 0.5, x: 0, y: 0.44, z: 0 },
+        { w: 0.14, h: 0.18, d: 0.34, x: 0, y: 0.56, z: -0.02 },
+        { w: 0.08, h: 0.26, d: 0.08, x: -0.28, y: 0.55, z: 0.04 },
+        { w: 0.08, h: 0.26, d: 0.08, x: 0.28, y: 0.55, z: 0.04 },
       ]),
+    );
+    const wizBrim = createCylinderGeometry({
+      radiusTop: 0.4,
+      radiusBottom: 0.44,
+      height: 0.06,
+      radialSegments: 10,
+    });
+    const wizCone = createConeGeometry({ radius: 0.25, height: 0.48, radialSegments: 10 });
+    const wizBrimP = wizBrim.primitives[0];
+    const wizConeP = wizCone.primitives[0];
+    this.wizardHatMesh = renderer.uploadMesh(
+      wizBrimP && wizConeP
+        ? mergeMeshes('sw.vx.wizhat', 'sw.vx.wizhat', [
+            { primitive: wizBrimP, matrix: new Matrix4().makeTranslation(0, 0.45, 0) },
+            {
+              primitive: wizConeP,
+              matrix: new Matrix4().compose(
+                new Vector3(0, 0.7, -0.04),
+                new Quaternion().fromAxisAngle(Vector3.RIGHT, -0.18),
+                new Vector3(1, 1, 1),
+              ),
+            },
+          ])
+        : wizBrim,
     );
     this.hoodMesh = renderer.uploadMesh(
       buildCompositeBoxes('sw.vx.hood', [
@@ -151,12 +195,15 @@ export class VoxelRigRenderer {
         { w: 0.5, h: 0.44, d: 0.12, x: 0, y: 0.22, z: -0.2 },
       ]),
     );
+    const haloTorus = createTorusGeometry({
+      radius: 0.25,
+      tubeRadius: 0.036,
+      radialSegments: 8,
+      tubularSegments: 20,
+    });
     this.haloMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.halo', [
-        { w: 0.42, h: 0.06, d: 0.06, x: 0, y: 0.66, z: 0.18 },
-        { w: 0.42, h: 0.06, d: 0.06, x: 0, y: 0.66, z: -0.18 },
-        { w: 0.06, h: 0.06, d: 0.3, x: -0.18, y: 0.66, z: 0 },
-        { w: 0.06, h: 0.06, d: 0.3, x: 0.18, y: 0.66, z: 0 },
+      mergeMeshes('sw.vx.halo', 'sw.vx.halo', [
+        { primitive: haloTorus, matrix: new Matrix4().makeTranslation(0, 0.68, 0) },
       ]),
     );
 
@@ -211,16 +258,36 @@ export class VoxelRigRenderer {
       ]),
     );
 
-    // Non-humanoid voxel models
+    // Non-humanoid stylized siege cannon cart (tapered cylindrical barrel)
+    const cartBase = buildCompositeBoxes('sw.vx.siegeBase', [
+      { w: 0.92, h: 0.36, d: 1.18, x: 0, y: 0.42, z: 0 },
+      { w: 0.2, h: 0.44, d: 0.44, x: -0.52, y: 0.22, z: 0.34 },
+      { w: 0.2, h: 0.44, d: 0.44, x: 0.52, y: 0.22, z: 0.34 },
+      { w: 0.2, h: 0.44, d: 0.44, x: -0.52, y: 0.22, z: -0.34 },
+      { w: 0.2, h: 0.44, d: 0.44, x: 0.52, y: 0.22, z: -0.34 },
+    ]);
+    const barrel = createCylinderGeometry({
+      radiusTop: 0.16,
+      radiusBottom: 0.24,
+      height: 1.05,
+      radialSegments: 10,
+    });
+    const cartP = cartBase.primitives[0];
+    const barrelP = barrel.primitives[0];
     this.siegeMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.siege', [
-        { w: 0.9, h: 0.36, d: 1.15, x: 0, y: 0.42, z: 0 },
-        { w: 0.2, h: 0.42, d: 0.42, x: -0.52, y: 0.21, z: 0.32 },
-        { w: 0.2, h: 0.42, d: 0.42, x: 0.52, y: 0.21, z: 0.32 },
-        { w: 0.2, h: 0.42, d: 0.42, x: -0.52, y: 0.21, z: -0.32 },
-        { w: 0.2, h: 0.42, d: 0.42, x: 0.52, y: 0.21, z: -0.32 },
-        { w: 0.36, h: 0.36, d: 0.95, x: 0, y: 0.72, z: 0.32 },
-      ]),
+      cartP && barrelP
+        ? mergeMeshes('sw.vx.siege', 'sw.vx.siege', [
+            { primitive: cartP, matrix: new Matrix4() },
+            {
+              primitive: barrelP,
+              matrix: new Matrix4().compose(
+                new Vector3(0, 0.78, 0.36),
+                new Quaternion().fromAxisAngle(Vector3.RIGHT, Math.PI * 0.44),
+                new Vector3(1, 1, 1),
+              ),
+            },
+          ])
+        : cartBase,
     );
     this.dummyMesh = renderer.uploadMesh(
       buildCompositeBoxes('sw.vx.dummy', [
@@ -277,29 +344,68 @@ export class VoxelRigRenderer {
     });
     this.glowCyanMat = new Material({
       id: 'sw.vx.mat.glowCyan',
-      shadingModel: 'unlit',
+      shadingModel: 'pbr',
       baseColor: colorLin(0x38bdf8),
+      emissiveColor: { r: 0.38, g: 1.45, b: 2.1, a: 1 },
+      roughness: 0.22,
+      metallic: 0.1,
       castShadow: false,
       receiveShadow: false,
     });
     this.glowGoldMat = new Material({
       id: 'sw.vx.mat.glowGold',
-      shadingModel: 'unlit',
+      shadingModel: 'pbr',
       baseColor: colorLin(0xfde047),
+      emissiveColor: { r: 1.85, g: 1.4, b: 0.32, a: 1 },
+      roughness: 0.22,
+      metallic: 0.3,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    this.glowAmberMat = new Material({
+      id: 'sw.vx.mat.glowAmber',
+      shadingModel: 'pbr',
+      baseColor: colorLin(0xfb923c),
+      emissiveColor: { r: 2.35, g: 1.05, b: 0.24, a: 1 },
+      roughness: 0.2,
+      metallic: 0.25,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    this.glowSteelMat = new Material({
+      id: 'sw.vx.mat.glowSteel',
+      shadingModel: 'pbr',
+      baseColor: colorLin(0xf1f5f9),
+      emissiveColor: { r: 1.45, g: 1.65, b: 1.95, a: 1 },
+      roughness: 0.18,
+      metallic: 0.55,
       castShadow: false,
       receiveShadow: false,
     });
     this.glowVioletMat = new Material({
       id: 'sw.vx.mat.glowViolet',
-      shadingModel: 'unlit',
+      shadingModel: 'pbr',
       baseColor: colorLin(0xc084fc),
+      emissiveColor: { r: 1.25, g: 0.45, b: 2.0, a: 1 },
+      roughness: 0.25,
+      metallic: 0.1,
       castShadow: false,
       receiveShadow: false,
     });
     this.glowPinkMat = new Material({
       id: 'sw.vx.mat.glowPink',
-      shadingModel: 'unlit',
+      shadingModel: 'pbr',
       baseColor: colorLin(0xf472b6),
+      emissiveColor: { r: 2.1, g: 0.55, b: 1.15, a: 1 },
+      roughness: 0.2,
+      metallic: 0.2,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    this.hitFlashMat = new Material({
+      id: 'sw.vx.mat.hitFlash',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0xffffff),
       castShadow: false,
       receiveShadow: false,
     });
@@ -322,23 +428,37 @@ export class VoxelRigRenderer {
     uyaw: number,
     simTimeSec: number,
     dt: number,
+    reaction?: UnitImpactReaction,
   ): void {
+    const hitFlashing = reaction?.hitFlashing ?? false;
+    const squashY = reaction?.squashY ?? 1;
+    const stretchXZ = reaction?.stretchXZ ?? 1;
+    const tiltBack = reaction?.localTiltBack ?? 0;
+    const tiltSide = reaction?.localTiltSide ?? 0;
+
     // Non-humanoid quick paths
     if (u.isDummy) {
-      this.qYaw.fromAxisAngle(Vector3.UP, uyaw);
-      this.vScale.set(1.05, 1.05, 1.05);
+      this.qYaw.fromEuler(tiltBack, uyaw, tiltSide);
+      this.vScale.set(1.05 * stretchXZ, 1.05 * squashY, 1.05 * stretchXZ);
       const m = this.allocMatrix().compose({ x: ux, y: uy, z: uz }, this.qYaw, this.vScale);
-      out.push({ mesh: this.dummyMesh, material: this.woodMat, worldMatrix: m, castShadow: true });
+      out.push({
+        mesh: this.dummyMesh,
+        material: hitFlashing ? this.hitFlashMat : this.woodMat,
+        worldMatrix: m,
+        castShadow: true,
+      });
       return;
     }
 
     if (u.archetypeId === 'minion_siege') {
-      this.qYaw.fromAxisAngle(Vector3.UP, uyaw);
-      this.vScale.set(0.95, 0.95, 0.95);
+      this.qYaw.fromEuler(tiltBack * 0.5, uyaw, tiltSide * 0.5);
+      this.vScale.set(0.95 * stretchXZ, 0.95 * squashY, 0.95 * stretchXZ);
       const m = this.allocMatrix().compose({ x: ux, y: uy, z: uz }, this.qYaw, this.vScale);
       out.push({
         mesh: this.siegeMesh,
-        material: this.getArmorMat(u.team === 'blue' ? 0x2563eb : 0xdc2626),
+        material: hitFlashing
+          ? this.hitFlashMat
+          : this.getArmorMat(u.team === 'blue' ? 0x2563eb : 0xdc2626),
         worldMatrix: m,
         castShadow: true,
       });
@@ -360,16 +480,97 @@ export class VoxelRigRenderer {
     const legSwing = Math.sin(phase) * walkAmp;
     const armSwing = -Math.sin(phase) * (moving ? 0.52 : 0.05);
     const bobY = moving ? Math.abs(Math.sin(phase)) * 0.07 : Math.sin(phase) * 0.025;
-    const torsoLean = moving ? 0.08 : 0;
+    let torsoLean = moving ? 0.08 : 0;
+    let torsoYaw = 0;
+    let lungeZ = 0;
+
+    let anim = this.attackAnimById.get(u.id);
+    if (!anim) {
+      anim = { lastPhase: 'idle', phaseElapsed: 0, swingParity: 1 };
+      this.attackAnimById.set(u.id, anim);
+    }
+    if (anim.lastPhase !== u.attackPhase) {
+      anim.lastPhase = u.attackPhase;
+      anim.phaseElapsed = 0;
+      if (u.attackPhase === 'backswing') anim.swingParity = -anim.swingParity;
+    } else {
+      anim.phaseElapsed += dt;
+    }
+    const parity = anim.swingParity;
+    const isSuper = u.archetypeId === 'minion_super';
+    const isMeleeHero =
+      u.isHero && (u.role === 'vanguard' || u.role === 'bruiser' || u.role === 'assassin');
+    const isMeleeMinion = u.archetypeId === 'minion_melee' || isSuper;
+    const isMelee = isMeleeHero || isMeleeMinion;
+    const strikeFlash = isMelee && u.attackPhase === 'backswing' && anim.phaseElapsed < 0.14;
 
     let armRAngle = -armSwing;
     let armLAngle = armSwing;
     if (u.attackPhase === 'windup') {
-      armRAngle = -1.55;
-      armLAngle = 0.35;
+      const tw = Math.min(1, anim.phaseElapsed / 0.16);
+      const e = 1 - (1 - tw) * (1 - tw);
+      if (u.role === 'vanguard') {
+        armRAngle = -2.15 * e;
+        armLAngle = -0.62 * e;
+        torsoLean = -0.18 * e;
+        torsoYaw = -0.32 * parity * e;
+        lungeZ = -0.06 * e;
+      } else if (u.role === 'bruiser') {
+        armRAngle = -1.9 * e;
+        armLAngle = 0.54 * e;
+        torsoLean = -0.16 * e;
+        torsoYaw = -0.52 * parity * e;
+        lungeZ = -0.08 * e;
+      } else if (u.role === 'assassin') {
+        armRAngle = -1.65 * e;
+        armLAngle = 1.15 * e;
+        torsoLean = -0.14 * e;
+        torsoYaw = -0.44 * parity * e;
+        lungeZ = -0.06 * e;
+      } else if (isMeleeMinion) {
+        armRAngle = -1.7 * e;
+        armLAngle = -0.52 * e;
+        torsoLean = -0.14 * e;
+        torsoYaw = -0.3 * parity * e;
+        lungeZ = -0.05 * e;
+      } else {
+        armRAngle = -1.7;
+        armLAngle = 0.42;
+        torsoLean = -0.16;
+      }
     } else if (u.attackPhase === 'backswing') {
-      armRAngle = 1.05;
-      armLAngle = -0.3;
+      const tb = Math.min(1, anim.phaseElapsed / 0.22);
+      const e = 1 - (1 - tb) * (1 - tb);
+      const settle = 1 - tb;
+      if (u.role === 'vanguard') {
+        armRAngle = -2.15 + 3.6 * e;
+        armLAngle = -0.62 + 0.42 * e;
+        torsoLean = 0.28 * settle;
+        torsoYaw = 0.38 * parity * settle;
+        lungeZ = 0.18 * settle;
+      } else if (u.role === 'bruiser') {
+        armRAngle = -1.9 + 3.32 * e;
+        armLAngle = 0.54 - 1.0 * e;
+        torsoLean = 0.26 * settle;
+        torsoYaw = 0.58 * parity * settle;
+        lungeZ = 0.2 * settle;
+      } else if (u.role === 'assassin') {
+        armRAngle = -1.65 + 3.0 * e;
+        armLAngle = 1.15 - 2.65 * e;
+        torsoLean = 0.26 * settle;
+        torsoYaw = 0.48 * parity * settle;
+        lungeZ = 0.18 * settle;
+      } else if (isMeleeMinion) {
+        armRAngle = -1.7 + 3.05 * e;
+        armLAngle = -0.52 + 0.32 * e;
+        torsoLean = 0.24 * settle;
+        torsoYaw = 0.36 * parity * settle;
+        lungeZ = 0.11 * settle;
+      } else {
+        armRAngle = 1.22;
+        armLAngle = -0.36;
+        torsoLean = 0.24;
+      }
     }
 
     const headYaw = u.stunned ? Math.sin(simTimeSec * 22) * 0.35 : 0;
@@ -378,16 +579,37 @@ export class VoxelRigRenderer {
       ? u.role === 'vanguard' || u.role === 'bruiser'
         ? 1.12
         : 1.02
-      : u.archetypeId === 'minion_ranged'
-        ? 0.62
-        : 0.68;
+      : isSuper
+        ? 0.96
+        : u.archetypeId === 'minion_ranged'
+          ? 0.62
+          : 0.68;
 
-    const armorHex = u.isHero ? u.tintHex : u.team === 'blue' ? 0x3b82f6 : 0xef4444;
-    const armorMat = this.getArmorMat(armorHex);
+    const armorHex = u.isHero ? u.tintHex : u.team === 'blue' ? 0x2b7de9 : 0xb91c1c;
+    const armorMat = hitFlashing
+      ? this.hitFlashMat
+      : u.inStasis
+        ? this.glowGoldMat
+        : u.inBrushStealth
+          ? this.getStealthMat(armorHex)
+          : this.getArmorMat(armorHex);
+    const trimMat = u.inStasis
+      ? this.glowGoldMat
+      : u.team === 'blue'
+        ? this.getArmorMat(0xd8e4ef)
+        : this.getArmorMat(0x3b353a);
+    const limbMat = hitFlashing ? this.hitFlashMat : u.inStasis ? this.glowGoldMat : this.darkMat;
+    const headMat = hitFlashing ? this.hitFlashMat : u.inStasis ? this.glowGoldMat : this.skinMat;
+    const eyeMat =
+      isSuper || u.inStasis
+        ? this.glowGoldMat
+        : !u.isHero && u.team === 'red'
+          ? this.glowPinkMat
+          : this.eyeMat;
 
-    // Root transform
+    // Root transform (with squash/stretch & hit-flinch bounce)
     this.qYaw.fromAxisAngle(Vector3.UP, uyaw);
-    this.vScale.set(scaleBase, scaleBase, scaleBase);
+    this.vScale.set(scaleBase * stretchXZ, scaleBase * squashY, scaleBase * stretchXZ);
     this.mRoot.compose({ x: ux, y: uy, z: uz }, this.qYaw, this.vScale);
 
     // Legs (hip height y = 0.54)
@@ -395,7 +617,7 @@ export class VoxelRigRenderer {
     this.mLocal.compose({ x: -0.14, y: 0.54, z: 0 }, this.qLocal, Vector3.ONE);
     out.push({
       mesh: this.legMesh,
-      material: this.darkMat,
+      material: limbMat,
       worldMatrix: this.allocMatrix().multiplyMatrices(this.mRoot, this.mLocal),
       castShadow: true,
     });
@@ -404,14 +626,14 @@ export class VoxelRigRenderer {
     this.mLocal.compose({ x: 0.14, y: 0.54, z: 0 }, this.qLocal, Vector3.ONE);
     out.push({
       mesh: this.legMesh,
-      material: this.darkMat,
+      material: limbMat,
       worldMatrix: this.allocMatrix().multiplyMatrices(this.mRoot, this.mLocal),
       castShadow: true,
     });
 
-    // Torso (waist height y = 0.54 + bob)
-    this.qLocal.fromAxisAngle(Vector3.RIGHT, torsoLean);
-    this.mLocal.compose({ x: 0, y: 0.54 + bobY, z: 0 }, this.qLocal, Vector3.ONE);
+    // Torso (waist height y = 0.54 + bob, incl. attack lunge, twist & hit-flinch tilt)
+    this.qLocal.fromEuler(torsoLean + tiltBack, torsoYaw, tiltSide);
+    this.mLocal.compose({ x: 0, y: 0.54 + bobY, z: lungeZ }, this.qLocal, Vector3.ONE);
     this.mTorso.multiplyMatrices(this.mRoot, this.mLocal);
     const torsoWorld = this.allocMatrix().copy(this.mTorso);
     out.push({
@@ -420,11 +642,21 @@ export class VoxelRigRenderer {
       worldMatrix: torsoWorld,
       castShadow: true,
     });
-    if (u.isHero) {
+    if (u.isHero || isSuper) {
       out.push({
         mesh: this.shoulderTrimMesh,
-        material: this.metalMat,
+        material: u.inStasis ? this.glowGoldMat : trimMat,
         worldMatrix: torsoWorld,
+        castShadow: true,
+      });
+      const capeSwing = 0.16 + Math.min(0.65, speed * 0.08) + Math.sin(phase * 1.15) * 0.1;
+      this.qChild.fromAxisAngle(Vector3.RIGHT, capeSwing);
+      this.mLocal.compose({ x: 0, y: 0.48, z: -0.15 }, this.qChild, Vector3.ONE);
+      this.mCape.multiplyMatrices(this.mTorso, this.mLocal);
+      out.push({
+        mesh: this.capeMesh,
+        material: hitFlashing ? this.hitFlashMat : armorMat,
+        worldMatrix: this.allocMatrix().copy(this.mCape),
         castShadow: true,
       });
     }
@@ -435,13 +667,13 @@ export class VoxelRigRenderer {
     const headWorld = this.allocMatrix().multiplyMatrices(this.mTorso, this.mLocal);
     out.push({
       mesh: this.headMesh,
-      material: this.skinMat,
+      material: headMat,
       worldMatrix: headWorld,
       castShadow: true,
     });
     out.push({
       mesh: this.eyesMesh,
-      material: this.eyeMat,
+      material: eyeMat,
       worldMatrix: headWorld,
       castShadow: false,
     });
@@ -462,11 +694,30 @@ export class VoxelRigRenderer {
 
     // Role / minion headgear & weapons
     if (u.isHero && u.role) {
-      this.appendHeroGear(out, u.role, headWorld, armLWorld, armRWorld);
+      this.appendHeroGear(out, u.role, headWorld, armLWorld, armRWorld, strikeFlash);
+    } else if (isSuper) {
+      out.push({
+        mesh: this.helmHornMesh,
+        material: this.glowGoldMat,
+        worldMatrix: headWorld,
+        castShadow: false,
+      });
+      out.push({
+        mesh: this.shieldMesh,
+        material: u.inStasis ? this.glowGoldMat : this.metalMat,
+        worldMatrix: armLWorld,
+        castShadow: false,
+      });
+      out.push({
+        mesh: this.axeMesh,
+        material: strikeFlash || u.inStasis ? this.glowGoldMat : this.metalMat,
+        worldMatrix: armRWorld,
+        castShadow: false,
+      });
     } else if (u.archetypeId === 'minion_melee') {
       out.push({
         mesh: this.swordMesh,
-        material: this.metalMat,
+        material: strikeFlash ? this.glowSteelMat : this.metalMat,
         worldMatrix: armRWorld,
         castShadow: false,
       });
@@ -498,6 +749,7 @@ export class VoxelRigRenderer {
     headWorld: Matrix4,
     armLWorld: Matrix4,
     armRWorld: Matrix4,
+    strikeFlash: boolean,
   ): void {
     switch (role) {
       case 'vanguard':
@@ -515,7 +767,7 @@ export class VoxelRigRenderer {
         });
         out.push({
           mesh: this.hammerMesh,
-          material: this.metalMat,
+          material: strikeFlash ? this.glowGoldMat : this.metalMat,
           worldMatrix: armRWorld,
           castShadow: true,
         });
@@ -529,7 +781,7 @@ export class VoxelRigRenderer {
         });
         out.push({
           mesh: this.axeMesh,
-          material: this.metalMat,
+          material: strikeFlash ? this.glowAmberMat : this.metalMat,
           worldMatrix: armRWorld,
           castShadow: true,
         });
@@ -571,13 +823,13 @@ export class VoxelRigRenderer {
         });
         out.push({
           mesh: this.daggerMesh,
-          material: this.glowPinkMat,
+          material: strikeFlash ? this.glowSteelMat : this.glowPinkMat,
           worldMatrix: armLWorld,
           castShadow: false,
         });
         out.push({
           mesh: this.daggerMesh,
-          material: this.glowPinkMat,
+          material: strikeFlash ? this.glowSteelMat : this.glowPinkMat,
           worldMatrix: armRWorld,
           castShadow: false,
         });
@@ -612,6 +864,25 @@ export class VoxelRigRenderer {
         receiveShadow: true,
       });
       this.armorMatCache.set(hex, m);
+    }
+    return m;
+  }
+
+  private getStealthMat(hex: number): Material {
+    let m = this.stealthMatCache.get(hex);
+    if (!m) {
+      m = new Material({
+        id: `sw.vx.stealth.${hex.toString(16)}`,
+        shadingModel: 'pbr',
+        baseColor: colorLin(hex, 0.48),
+        alphaMode: 'blend',
+        depthWrite: false,
+        roughness: 0.6,
+        metallic: 0.1,
+        castShadow: false,
+        receiveShadow: false,
+      });
+      this.stealthMatCache.set(hex, m);
     }
     return m;
   }

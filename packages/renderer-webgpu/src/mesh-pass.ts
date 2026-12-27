@@ -175,12 +175,14 @@ export class MeshPass {
         'WebGPU mesh pass requires float32 positions and optional float32 normals and UVs',
       );
     if (!('batch' in command) && !command.depthOnly && m.isWater && m.water) {
+      this.prepareLights(command);
       this.water ??= new WaterPass(
         this.device,
         this.store,
         this.texture(null),
         this.dummyView,
         this.sceneSampler,
+        this.lights,
       );
       return this.water.draw(
         pass,

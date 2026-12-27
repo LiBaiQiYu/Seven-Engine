@@ -11,7 +11,10 @@ import type { CompiledMap } from './map-compiler';
 import type { MinionWaveSystem } from './minion-wave-system';
 import type { ObjectiveSystem } from './objective-system';
 import { Fnv1aHasher } from './sim-geometry';
+import { type AbilityDef } from '../data/combat-defs';
+import { scaleAbilityAmount } from './ability-executor';
 import type {
+  AbilityIndicatorKind,
   AbilitySlotSnapshot,
   AugmentDraftSnapshot,
   HeroDraftSnapshot,
@@ -33,6 +36,67 @@ import type { StructureSystem } from './structure-system';
 /** Extracted visibility evaluator, deterministic state hasher, and snapshot builder (Layer 2). */
 
 const BRUSH_REVEAL_PROXIMITY = 3.2;
+
+function deriveIndicator(ab: AbilityDef): {
+  kind: AbilityIndicatorKind;
+  radius: number;
+} {
+  for (const prim of ab.primitives) {
+    if (prim.kind === 'delayed-aoe' || prim.kind === 'zone' || prim.kind === 'reveal') {
+      return { kind: 'circle', radius: prim.radius };
+    }
+    if (prim.kind === 'dash' || prim.kind === 'blink') {
+      return { kind: 'dash', radius: 1.2 };
+    }
+    if (prim.kind === 'projectile' || prim.kind === 'pull' || prim.kind === 'knockback') {
+      return { kind: 'line', radius: prim.kind === 'projectile' ? prim.radius : prim.width * 0.5 };
+    }
+  }
+  return { kind: 'none', radius: 0 };
+}
+
+function summarizeAbility(ab: AbilityDef, caster: SimUnit): string {
+  const parts: string[] = [];
+  for (const p of ab.primitives) {
+    if (p.kind === 'projectile') {
+      const d = Math.round(scaleAbilityAmount(p.damage, caster, p.apRatio, p.bonusAdRatio));
+      parts.push(
+        `弹道 ${d}${p.damageType === 'magical' ? '法' : p.damageType === 'true' ? '真' : '物'}伤`,
+      );
+    } else if (p.kind === 'knockback') {
+      const d = Math.round(scaleAbilityAmount(p.damage, caster, p.apRatio, p.bonusAdRatio));
+      const s = Math.round(
+        scaleAbilityAmount(p.wallSlamDamage, caster, undefined, p.wallSlamBonusAdRatio),
+      );
+      parts.push(`击退 ${d} / 壁撞 ${s}`);
+    } else if (p.kind === 'pull') {
+      const d = Math.round(scaleAbilityAmount(p.damage, caster, p.apRatio, p.bonusAdRatio));
+      parts.push(`钩索 ${d} 牵引`);
+    } else if (p.kind === 'delayed-aoe') {
+      const d = Math.round(scaleAbilityAmount(p.damage, caster, p.apRatio, p.bonusAdRatio));
+      parts.push(`范围 ${d} (${p.delaySec.toFixed(1)}s)`);
+    } else if (p.kind === 'zone') {
+      const d = Math.round(scaleAbilityAmount(p.damagePerTick, caster, p.apRatio, p.bonusAdRatio));
+      const h = Math.round(scaleAbilityAmount(p.healPerTick ?? 0, caster, p.healApRatio));
+      parts.push(h > 0 ? `领域 ${d}/跳 · 疗 ${h}/跳` : `领域 ${d}/跳`);
+    } else if (p.kind === 'shield' || p.kind === 'ally-shield') {
+      const a = Math.round(scaleAbilityAmount(p.amount, caster, p.apRatio, p.bonusAdRatio));
+      parts.push(`${p.kind === 'ally-shield' ? '友方' : ''}护盾 ${a}`);
+    } else if (p.kind === 'heal' || p.kind === 'ally-heal') {
+      const a = Math.round(scaleAbilityAmount(p.amount, caster, p.apRatio, p.bonusAdRatio));
+      parts.push(`${p.kind === 'ally-heal' ? '友方' : ''}治疗 ${a}`);
+    } else if (p.kind === 'dash') {
+      parts.push(`突进 ${p.maxDistance}m${p.canCrossCliff ? '(跨崖)' : ''}`);
+    } else if (p.kind === 'blink') {
+      parts.push(`闪烁 ${p.maxDistance}m${p.canCrossCliff ? '(跨崖)' : ''}`);
+    } else if (p.kind === 'dispel') {
+      parts.push(p.tier === 'strong' ? '强驱散' : '基础驱散');
+    } else if (p.kind === 'reveal') {
+      parts.push(`显形 ${p.radius}m`);
+    }
+  }
+  return parts.join(' · ') || ab.label;
+}
 
 export function isUnitVisibleToTeam(
   target: SimUnit,
@@ -109,6 +173,8 @@ export interface BuildSnapshotParams {
   readonly simTimeSec: number;
   readonly matchLoop: boolean;
   readonly matchState: MatchState;
+  readonly blueKills: number;
+  readonly redKills: number;
   readonly mode: GameModeConfig;
   readonly activeTeam: TeamId;
   readonly map: CompiledMap;
@@ -195,6 +261,8 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
       attackPhase: u.attackPhase,
       debuffFlags: u.modifiers.getActiveDebuffFlags(),
       stunned: u.modifiers.hasFlag('stun') || u.modifiers.hasFlag('airborne'),
+      inStasis: u.modifiers.hasFlag('stasis'),
+      inBrushStealth: p.map.getBrushAt(u.x, u.z) !== null && !u.modifiers.hasFlag('revealed'),
       visibleToActiveTeam: isUnitVisibleToTeam(u, p.activeTeam, p.units, p.map),
       stats: { ...u.stats },
       respawnRemaining: Math.max(0, u.respawnTimer),
@@ -244,15 +312,35 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
     isHealZone: z.healPerTick > 0,
   }));
 
-  const abilitySnaps: AbilitySlotSnapshot[] = [...p.hero.abilities.values()].map((ab) => ({
-    slot: ab.slot,
-    id: ab.id,
-    label: ab.label,
-    cooldownRemaining: p.hero.abilityCooldowns.get(ab.slot) ?? 0,
-    cooldownTotal: ab.cooldownSec * computeCooldownScale(p.hero.stats.cooldownHaste),
-    range: ab.range,
-    casting: p.hero.castState?.ability.slot === ab.slot,
-  }));
+  const abilitySnaps: AbilitySlotSnapshot[] = [...p.hero.abilities.values()].map((ab) => {
+    const ind = deriveIndicator(ab);
+    return {
+      slot: ab.slot,
+      id: ab.id,
+      label: ab.label,
+      cooldownRemaining: p.hero.abilityCooldowns.get(ab.slot) ?? 0,
+      cooldownTotal: ab.cooldownSec * computeCooldownScale(p.hero.stats.cooldownHaste),
+      range: ab.range,
+      casting: p.hero.castState?.ability.slot === ab.slot,
+      indicatorKind: ind.kind,
+      indicatorRadius: ind.radius,
+      mechanicTags: [...ab.mechanicTags],
+      summary: summarizeAbility(ab, p.hero),
+    };
+  });
+
+  const cs = p.hero.castState;
+  const castInd = cs ? deriveIndicator(cs.ability) : null;
+  const castPreview =
+    cs && castInd && castInd.kind !== 'none'
+      ? {
+          slot: cs.ability.slot,
+          indicatorKind: castInd.kind,
+          radius: castInd.radius,
+          targetX: cs.targetX,
+          targetZ: cs.targetZ,
+        }
+      : null;
 
   const heroDraft: HeroDraftSnapshot = {
     options: [...p.heroDraftOptions],
@@ -275,6 +363,8 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
     simTimeSec: p.simTimeSec,
     matchLoop: p.matchLoop,
     matchState: p.matchState,
+    blueKills: p.blueKills,
+    redKills: p.redKills,
     teamSize: p.mode.teamSize,
     overloadActive: p.simTimeSec >= p.mode.overloadStartSec,
     gold: Math.floor(p.economy.gold),
@@ -331,6 +421,7 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
     playerAugments: p.enableAugments ? [...p.augments.getSelectedIds(p.hero.id)] : [],
     playerAttackTargetId: p.hero.attackTargetId,
     playerAttackStructureId: p.hero.attackStructureId,
+    castPreview,
     allHeroAugments: p.enableAugments ? p.augments.getAllSelectedSnapshot() : {},
     combatEvents: [...p.pendingEvents],
   };

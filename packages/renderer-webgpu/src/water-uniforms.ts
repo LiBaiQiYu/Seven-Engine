@@ -7,7 +7,7 @@ import {
 import { InverseVP, put, color } from './uniform-helpers';
 export class WaterUniforms {
   private readonly inverse = new InverseVP();
-  private readonly data = new Float32Array(192);
+  private readonly data = new Float32Array(288);
   public pack(
     cmd: DrawPrimitiveCommand,
     w: WaterMaterialParams,
@@ -15,6 +15,8 @@ export class WaterUniforms {
     depth: boolean,
     normal: boolean,
     field: boolean,
+    hasShadow = false,
+    flow = false,
   ) {
     const {
       camera,
@@ -32,6 +34,7 @@ export class WaterUniforms {
     d[83] = cmd.material.ssrIntensity;
     d[87] = w.horizonFade ?? 0;
     d[91] = Math.max(0.0001, w.unitsPerMeter ?? 1);
+    d[95] = w.submergedLightScatter;
     put(d, 96, eye.x, eye.y, eye.z, w.time);
     put(d, 100, l.x, l.y, l.z, sun.intensity);
     color(d, 104, sun.color, cmd.material.normalScale);
@@ -90,6 +93,38 @@ export class WaterUniforms {
       w.waterfallFlowSpeed,
       w.waterfallFoamIntensity,
     );
+    const cfg = cmd.environment.shadows;
+    const csm = hasShadow && cmd.csm && cmd.csm.cascadeCount > 1 ? cmd.csm : null;
+    const cascades = hasShadow ? (csm?.cascadeCount ?? 1) : 0;
+    d.fill(0, 192, 268);
+    if (csm) {
+      d.set(csm.matrices, 192);
+      d.set(csm.splitDepths, 260);
+      const ve = camera.viewMatrix.elements;
+      put(d, 264, ve[2] ?? 0, ve[6] ?? 0, ve[10] ?? -1, ve[14] ?? 0);
+    } else if (hasShadow && cmd.lightViewProjection) {
+      d.set(cmd.lightViewProjection.elements, 192);
+    }
+    put(d, 256, cascades, cfg.bias, cfg.normalBias, cfg.pcfEnabled ? 1 : 0);
+    put(
+      d,
+      268,
+      csm ? csm.blendFraction : 0,
+      w.reflectionIntensity,
+      w.shoreEdgeDarken,
+      Number(flow),
+    );
+    color(d, 272, w.reflectionTint, w.shoreDarkenWidth);
+    put(
+      d,
+      276,
+      w.flowStrength,
+      Math.max(0.5, w.flowCyclePeriod),
+      w.canopyReflectionOcclusion,
+      w.bedReliefDepthScale,
+    );
+    color(d, 280, w.canopyColor, w.specularRoughness);
+    put(d, 284, w.sunGlitterIntensity, w.turbidity, 0, 0);
     return d;
   }
 }

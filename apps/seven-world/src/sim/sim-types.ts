@@ -39,6 +39,8 @@ export interface InventorySlotSnapshot {
   readonly cooldownTotal: number;
 }
 
+export type AbilityIndicatorKind = 'none' | 'line' | 'circle' | 'dash';
+
 export interface AbilitySlotSnapshot {
   readonly slot: AbilitySlot;
   readonly id: string;
@@ -47,6 +49,10 @@ export interface AbilitySlotSnapshot {
   readonly cooldownTotal: number;
   readonly range: number;
   readonly casting: boolean;
+  readonly indicatorKind: AbilityIndicatorKind;
+  readonly indicatorRadius: number;
+  readonly mechanicTags: readonly string[];
+  readonly summary: string;
 }
 
 export interface SimUnitSnapshot {
@@ -80,6 +86,8 @@ export interface SimUnitSnapshot {
   readonly attackPhase: 'idle' | 'windup' | 'backswing';
   readonly debuffFlags: readonly StatusFlag[];
   readonly stunned: boolean;
+  readonly inStasis: boolean;
+  readonly inBrushStealth: boolean;
   readonly visibleToActiveTeam: boolean;
   readonly stats: StatBlock;
   readonly respawnRemaining: number;
@@ -145,6 +153,8 @@ export interface SimWorldSnapshot extends M0WorldSnapshot {
   readonly simTimeSec: number;
   readonly matchLoop: boolean;
   readonly matchState: MatchState;
+  readonly blueKills: number;
+  readonly redKills: number;
   readonly teamSize: number;
   readonly overloadActive: boolean;
   readonly gold: number;
@@ -170,6 +180,13 @@ export interface SimWorldSnapshot extends M0WorldSnapshot {
   readonly playerAugments: readonly string[];
   readonly playerAttackTargetId: number | null;
   readonly playerAttackStructureId: string | null;
+  readonly castPreview: {
+    readonly slot: AbilitySlot;
+    readonly indicatorKind: AbilityIndicatorKind;
+    readonly radius: number;
+    readonly targetX: number;
+    readonly targetZ: number;
+  } | null;
   readonly allHeroAugments: Readonly<Record<number, readonly string[]>>;
   readonly combatEvents: readonly CombatEvent[];
 }

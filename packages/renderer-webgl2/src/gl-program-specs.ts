@@ -165,7 +165,7 @@ export const GL_BUILT_IN_PROGRAM_SPECS: Readonly<
     DEPTH_PREPASS_FRAGMENT_SHADER,
   ),
   refractionProgram: spec('ure.refraction', SHARED_VERTEX_SHADER, REFRACTION_FRAGMENT_SHADER),
-  waterProgram: spec('ure.water', WATER_VERTEX_SHADER, WATER_FRAGMENT_SHADER),
+  waterProgram: spec('ure.water', WATER_VERTEX_SHADER, WATER_FRAGMENT_SHADER, true),
   underwaterProgram: spec(
     'ure.underwater-post',
     POSTPROCESS_VERTEX_SHADER,

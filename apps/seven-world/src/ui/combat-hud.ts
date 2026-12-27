@@ -1,19 +1,25 @@
 import type { ArenaRenderer } from '../render/arena-renderer';
 import type { SimWorldSnapshot } from '../sim/sim-types';
+import { getRoleSvg } from './hud-icons';
 
 interface UnitBarEls {
   root: HTMLElement;
   ghostFill: HTMLElement;
   hpFill: HTMLElement;
   shieldFill: HTMLElement;
+  subTrack: HTMLElement;
+  subFill: HTMLElement;
   ticksEl: HTMLElement;
   label: HTMLElement;
+  roleEl: HTMLElement;
   lvEl: HTMLElement;
   ccBadge: HTMLElement;
   lastLabel: string;
+  lastRole: string;
   lastHpPct: number;
   lastGhostPct: number;
   lastShieldPct: number;
+  lastSubPct: number;
   lastHp: number;
   ghostHp: number;
   ghostHoldSec: number;
@@ -25,39 +31,63 @@ interface FloatingText {
   worldX: number;
   worldY: number;
   worldZ: number;
+  offsetX: number;
+  velX: number;
   elapsed: number;
   duration: number;
   riseSpeed: number;
+  peakScale: number;
+}
+
+interface FeedItem {
+  el: HTMLElement;
+  remaining: number;
 }
 
 const GHOST_HOLD_SEC = 0.22;
+const MAX_FEED_ITEMS = 3;
 
 /**
  * World-space combat HUD overlay for Seven World:
  * - Dota 2-style overhead HP bars with delayed white damage-drain trail & 250/1000 HP ticks
- * - Shield fill, hero level badge, and CC status tags
- * - Floating combat text from CombatEvent[]
+ * - Shield fill, hero level badge, and color-coded CC status pills
+ * - Parabolic pop-scale floating combat text with lateral scatter & crit callouts
+ * - Player hit vignette flash & compact tactical kill/objective feed
  */
 export class CombatHud {
   private readonly overlayRoot: HTMLElement;
   private readonly floatRoot: HTMLElement;
+  private readonly vignetteEl: HTMLElement;
+  private readonly feedRoot: HTMLElement;
   private readonly unitBars = new Map<number, UnitBarEls>();
   private readonly structBars = new Map<string, UnitBarEls>();
   private readonly floats: FloatingText[] = [];
+  private readonly feedItems: FeedItem[] = [];
   private lastEventTick = -1;
+  private vignetteStrength = 0;
+  private floatSeq = 0;
 
   public constructor(root: HTMLElement) {
     this.overlayRoot = document.createElement('div');
     this.overlayRoot.className = 'sw-unit-overlay';
     this.floatRoot = document.createElement('div');
     this.floatRoot.className = 'sw-float-layer';
-    root.append(this.overlayRoot, this.floatRoot);
+    this.vignetteEl = document.createElement('div');
+    this.vignetteEl.className = 'sw-hit-vignette';
+    this.feedRoot = document.createElement('div');
+    this.feedRoot.className = 'sw-kill-feed';
+    root.append(this.overlayRoot, this.floatRoot, this.vignetteEl, this.feedRoot);
   }
 
   public update(snapshot: SimWorldSnapshot, renderer: ArenaRenderer, dt: number, alpha = 1): void {
     // 1. Sync screen-space HP / Damage-Drain / Shield / CC bars.
     const seen = new Set<number>();
+    const unitNameById = new Map<
+      number,
+      { label: string; team: 'blue' | 'red'; isHero: boolean }
+    >();
     for (const u of snapshot.units) {
+      unitNameById.set(u.id, { label: u.label, team: u.team, isHero: u.isHero });
       seen.add(u.id);
       let bar = this.unitBars.get(u.id);
       if (!bar) {
@@ -110,14 +140,38 @@ export class CombatHud {
         const seg1000 = Math.max(24, (1000 / denom) * 100);
         bar.ticksEl.style.setProperty('--hp-seg-250', `${seg250.toFixed(2)}%`);
         bar.ticksEl.style.setProperty('--hp-seg-1000', `${seg1000.toFixed(2)}%`);
+        const roleKey = u.role ?? 'vanguard';
+        if (roleKey !== bar.lastRole) {
+          bar.lastRole = roleKey;
+          bar.roleEl.innerHTML = getRoleSvg(roleKey, 'sw-unit-role-svg');
+        }
         if (u.level !== bar.lastLv) {
           bar.lastLv = u.level;
           bar.lvEl.textContent = `${u.level}`;
         }
-        const nextLabel = `${Math.round(u.hp)}${u.shield > 0 ? `+${Math.round(u.shield)}` : ''}`;
+        const nextLabel = u.isPlayer
+          ? `${u.label} · ${Math.round(u.hp)}${u.shield > 0 ? `+${Math.round(u.shield)}` : ''}`
+          : `${u.label}`;
         if (nextLabel !== bar.lastLabel) {
           bar.lastLabel = nextLabel;
           bar.label.textContent = nextLabel;
+        }
+        if (u.isPlayer && snapshot.abilities.length > 0) {
+          let readySum = 0;
+          for (const ab of snapshot.abilities) {
+            readySum +=
+              ab.cooldownRemaining <= 0.05
+                ? 1
+                : 1 - Math.min(1, ab.cooldownRemaining / Math.max(0.1, ab.cooldownTotal));
+          }
+          const subPct = Math.round((readySum / snapshot.abilities.length) * 100);
+          bar.subTrack.style.display = 'block';
+          if (subPct !== bar.lastSubPct) {
+            bar.lastSubPct = subPct;
+            bar.subFill.style.width = `${subPct}%`;
+          }
+        } else {
+          bar.subTrack.style.display = 'none';
         }
       } else {
         const nextLabel = u.isDummy
@@ -131,18 +185,23 @@ export class CombatHud {
 
       if (u.stunned) {
         bar.ccBadge.style.display = 'inline-block';
+        bar.ccBadge.className = 'sw-cc-badge sw-cc-badge--stun';
         bar.ccBadge.textContent = '晕眩';
       } else if (u.debuffFlags.includes('silence')) {
         bar.ccBadge.style.display = 'inline-block';
+        bar.ccBadge.className = 'sw-cc-badge sw-cc-badge--silence';
         bar.ccBadge.textContent = '沉默';
       } else if (u.debuffFlags.includes('root')) {
         bar.ccBadge.style.display = 'inline-block';
+        bar.ccBadge.className = 'sw-cc-badge sw-cc-badge--root';
         bar.ccBadge.textContent = '禁锢';
       } else if (u.debuffFlags.includes('disarm')) {
         bar.ccBadge.style.display = 'inline-block';
+        bar.ccBadge.className = 'sw-cc-badge sw-cc-badge--disarm';
         bar.ccBadge.textContent = '缴械';
       } else if (u.debuffFlags.includes('slow')) {
         bar.ccBadge.style.display = 'inline-block';
+        bar.ccBadge.className = 'sw-cc-badge sw-cc-badge--slow';
         bar.ccBadge.textContent = '减速';
       } else {
         bar.ccBadge.style.display = 'none';
@@ -201,6 +260,7 @@ export class CombatHud {
       }
       if (st.backdoorActive && st.vulnerable) {
         bar.ccBadge.style.display = 'inline-block';
+        bar.ccBadge.className = 'sw-cc-badge sw-cc-badge--stun';
         bar.ccBadge.textContent = '偷塔减伤';
       } else {
         bar.ccBadge.style.display = 'none';
@@ -213,34 +273,94 @@ export class CombatHud {
       }
     }
 
-    // 3. Emit floating combat text once per sim tick.
+    // 3. Emit floating combat text, vignette pulses & tactical kill feed once per sim tick.
     if (snapshot.tick !== this.lastEventTick && snapshot.combatEvents.length > 0) {
       this.lastEventTick = snapshot.tick;
       for (const ev of snapshot.combatEvents) {
         if (ev.kind === 'damage') {
-          const text = ev.amount > 0 ? `-${ev.amount}` : `吸收 ${ev.absorbed}`;
-          const cls =
-            ev.damageType === 'magical'
+          const isCrit = ev.amount >= 145;
+          const text =
+            ev.amount > 0 ? (isCrit ? `✦-${ev.amount}` : `-${ev.amount}`) : `吸收 ${ev.absorbed}`;
+          const cls = isCrit
+            ? 'sw-float--crit'
+            : ev.damageType === 'magical'
               ? 'sw-float--magic'
               : ev.damageType === 'true'
                 ? 'sw-float--true'
                 : 'sw-float--phys';
-          this.spawnFloat(text, ev.x, ev.y + 2.5, ev.z, cls, 0.85, 2.0);
+          this.spawnFloat(
+            text,
+            ev.x,
+            ev.y + 2.5,
+            ev.z,
+            cls,
+            isCrit ? 1.05 : 0.86,
+            isCrit ? 2.6 : 2.1,
+            isCrit ? 1.72 : 1.4,
+          );
+          if (ev.targetId === 1 && ev.amount >= 75) {
+            this.vignetteStrength = Math.min(
+              1,
+              this.vignetteStrength + Math.min(0.85, ev.amount / 180),
+            );
+          }
         } else if (ev.kind === 'miss') {
-          this.spawnFloat('MISS', ev.x, ev.y + 2.6, ev.z, 'sw-float--miss', 0.9, 1.8);
+          this.spawnFloat('MISS', ev.x, ev.y + 2.6, ev.z, 'sw-float--miss', 0.9, 1.8, 1.2);
         } else if (ev.kind === 'heal' && ev.amount > 0) {
-          this.spawnFloat(`+${ev.amount}`, ev.x, ev.y + 2.5, ev.z, 'sw-float--heal', 0.85, 1.9);
+          this.spawnFloat(
+            `+${ev.amount}`,
+            ev.x,
+            ev.y + 2.5,
+            ev.z,
+            'sw-float--heal',
+            0.85,
+            1.9,
+            1.3,
+          );
         } else if (ev.kind === 'wallSlam') {
-          this.spawnFloat('壁撞!', ev.x, ev.y + 3.0, ev.z, 'sw-float--slam', 1.15, 2.4);
+          this.spawnFloat('壁撞!', ev.x, ev.y + 3.0, ev.z, 'sw-float--slam', 1.2, 2.7, 1.8);
+          if (ev.targetId === 1) {
+            this.vignetteStrength = Math.min(1, this.vignetteStrength + 0.72);
+          }
+          const tgt = unitNameById.get(ev.targetId);
+          if (tgt?.isHero) {
+            this.pushFeed(`${tgt.label} 遭遇壁撞晕眩`, tgt.team === 'blue' ? 'red' : 'blue');
+          }
         } else if (ev.kind === 'shieldBreak') {
-          this.spawnFloat('破盾!', ev.x, ev.y + 2.9, ev.z, 'sw-float--shield', 1.0, 2.1);
+          this.spawnFloat('破盾!', ev.x, ev.y + 2.9, ev.z, 'sw-float--shield', 1.05, 2.3, 1.55);
         } else if (ev.kind === 'dispel' && ev.removedCount > 0) {
-          this.spawnFloat('净化', ev.x, ev.y + 2.8, ev.z, 'sw-float--heal', 0.95, 2.0);
+          this.spawnFloat('净化', ev.x, ev.y + 2.8, ev.z, 'sw-float--heal', 0.95, 2.0, 1.35);
+        } else if (ev.kind === 'ccApplied' && ev.targetId === 1 && ev.durationSec >= 0.6) {
+          this.vignetteStrength = Math.min(1, this.vignetteStrength + 0.42);
+        } else if (ev.kind === 'death') {
+          const victim = unitNameById.get(ev.victimId);
+          if (victim?.isHero) {
+            const killer = unitNameById.get(ev.killerId);
+            const kName = killer ? killer.label : '防御塔';
+            this.pushFeed(`${kName} 击杀 ${victim.label}`, victim.team === 'blue' ? 'red' : 'blue');
+          }
+        } else if (ev.kind === 'structureDestroyed') {
+          const sideLabel = ev.team === 'blue' ? '蓝方' : '红方';
+          this.pushFeed(
+            `${sideLabel}${ev.isNexus ? '主水晶' : '防御塔'}已被摧毁`,
+            ev.team === 'blue' ? 'red' : 'blue',
+          );
+        } else if (ev.kind === 'runeCaptured') {
+          this.pushFeed(`${ev.team === 'blue' ? '蓝方' : '红方'}夺取潮汐符印 (+160盾)`, ev.team);
         }
       }
     }
 
-    // 4. Advance floating combat text.
+    // 4. Decay player hit vignette flash.
+    if (this.vignetteStrength > 0.005) {
+      this.vignetteStrength = Math.max(0, this.vignetteStrength - dt * 3.4);
+      this.vignetteEl.style.opacity = `${(this.vignetteStrength * 0.68).toFixed(3)}`;
+    } else if (this.vignetteStrength !== 0) {
+      this.vignetteStrength = 0;
+      this.vignetteEl.style.opacity = '0';
+    }
+
+    // 5. Advance parabolic pop-scale floating combat text.
     for (let i = this.floats.length - 1; i >= 0; i--) {
       const f = this.floats[i];
       if (!f) continue;
@@ -250,14 +370,45 @@ export class CombatHud {
         this.floats.splice(i, 1);
         continue;
       }
-      const proj = renderer.projectToScreen(f.worldX, f.worldY + f.elapsed * f.riseSpeed, f.worldZ);
+      const p = f.elapsed / f.duration;
+      const lift = f.riseSpeed * f.elapsed * (1 - 0.35 * p);
+      const proj = renderer.projectToScreen(f.worldX, f.worldY + lift, f.worldZ);
       if (!proj.visible) {
         f.el.style.display = 'none';
         continue;
       }
+      const popT = Math.min(1, f.elapsed / 0.12);
+      const scale = f.peakScale + (1 - f.peakScale) * (1 - (1 - popT) * (1 - popT));
+      const sx = Math.round(proj.x + f.offsetX + f.velX * f.elapsed);
+      const sy = Math.round(proj.y);
       f.el.style.display = 'block';
-      f.el.style.opacity = `${Math.max(0, 1 - f.elapsed / f.duration).toFixed(2)}`;
-      f.el.style.transform = `translate3d(${Math.round(proj.x)}px, ${Math.round(proj.y)}px, 0) translate(-50%, -50%)`;
+      f.el.style.opacity = `${Math.max(0, 1 - Math.max(0, p - 0.45) / 0.55).toFixed(2)}`;
+      f.el.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -50%) scale(${scale.toFixed(2)})`;
+    }
+
+    // 6. Decay tactical kill/objective feed items.
+    for (let i = this.feedItems.length - 1; i >= 0; i--) {
+      const item = this.feedItems[i];
+      if (!item) continue;
+      item.remaining -= dt;
+      if (item.remaining <= 0) {
+        item.el.remove();
+        this.feedItems.splice(i, 1);
+      } else if (item.remaining < 0.55) {
+        item.el.style.opacity = `${Math.max(0, item.remaining / 0.55).toFixed(2)}`;
+      }
+    }
+  }
+
+  private pushFeed(text: string, accentTeam: 'blue' | 'red'): void {
+    const el = document.createElement('div');
+    el.className = `sw-feed-item sw-feed-item--${accentTeam}`;
+    el.textContent = text;
+    this.feedRoot.prepend(el);
+    this.feedItems.unshift({ el, remaining: 3.6 });
+    while (this.feedItems.length > MAX_FEED_ITEMS) {
+      const oldest = this.feedItems.pop();
+      oldest?.el.remove();
     }
   }
 
@@ -288,10 +439,15 @@ export class CombatHud {
 
     const row = document.createElement('div');
     row.className = 'sw-unit-row';
+    const roleEl = document.createElement('span');
+    roleEl.className = 'sw-unit-role';
+    roleEl.style.display = isHero ? 'inline-flex' : 'none';
     const lvEl = document.createElement('span');
     lvEl.className = 'sw-unit-lv';
     lvEl.style.display = isHero ? 'inline-flex' : 'none';
 
+    const trackCol = document.createElement('div');
+    trackCol.className = 'sw-unit-track-col';
     const track = document.createElement('div');
     track.className = 'sw-unit-track';
     const ghostFill = document.createElement('div');
@@ -303,21 +459,35 @@ export class CombatHud {
     const ticksEl = document.createElement('div');
     ticksEl.className = isHero ? 'sw-unit-ticks' : 'sw-unit-ticks sw-unit-ticks--hidden';
     track.append(ghostFill, hpFill, shieldFill, ticksEl);
-    row.append(lvEl, track);
+
+    const subTrack = document.createElement('div');
+    subTrack.className = 'sw-unit-sub-track';
+    subTrack.style.display = 'none';
+    const subFill = document.createElement('div');
+    subFill.className = 'sw-unit-sub-fill';
+    subTrack.append(subFill);
+    trackCol.append(track, subTrack);
+
+    row.append(roleEl, trackCol, lvEl);
     root.append(ccBadge, label, row);
     return {
       root,
       ghostFill,
       hpFill,
       shieldFill,
+      subTrack,
+      subFill,
       ticksEl,
       label,
+      roleEl,
       lvEl,
       ccBadge,
       lastLabel: '',
+      lastRole: '',
       lastHpPct: -1,
       lastGhostPct: -1,
       lastShieldPct: -1,
+      lastSubPct: -1,
       lastHp: -1,
       ghostHp: 0,
       ghostHoldSec: 0,
@@ -333,7 +503,11 @@ export class CombatHud {
     className: string,
     duration: number,
     riseSpeed: number,
+    peakScale: number,
   ): void {
+    this.floatSeq++;
+    const side = this.floatSeq % 2 === 0 ? 1 : -1;
+    const spread = ((this.floatSeq * 17) % 14) + 6;
     const el = document.createElement('span');
     el.className = `sw-float-text ${className}`;
     el.textContent = text;
@@ -343,9 +517,12 @@ export class CombatHud {
       worldX: x,
       worldY: y,
       worldZ: z,
+      offsetX: side * spread * 0.5,
+      velX: side * (16 + spread),
       elapsed: 0,
       duration,
       riseSpeed,
+      peakScale,
     });
   }
 }

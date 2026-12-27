@@ -27,10 +27,22 @@ export interface BatchReport {
   readonly avgDurationSec: number;
   readonly minDurationSec: number;
   readonly maxDurationSec: number;
+  readonly medianDurationSec: number;
+  readonly p95DurationSec: number;
+  readonly avgFirstTowerFallSec: number;
+  readonly shallowDamageShare: number;
+  readonly avgWallSlamsPerMatch: number;
   readonly avgRunesCapturedPerMatch: number;
   readonly avgShallowFightsPerMatch: number;
   readonly heroStats: Readonly<Record<string, StatCounter>>;
   readonly augmentStats: Readonly<Record<string, StatCounter>>;
+  readonly itemStats: Readonly<Record<string, StatCounter>>;
+}
+
+function percentile(sorted: readonly number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor(sorted.length * p)));
+  return sorted[idx] ?? 0;
 }
 
 export function runHeadlessBatch(options: BatchOptions): BatchReport {
@@ -46,9 +58,15 @@ export function runHeadlessBatch(options: BatchOptions): BatchReport {
   let maxDurationSec = 0;
   let totalRunes = 0;
   let totalShallowEvents = 0;
+  let totalDamageEvents = 0;
+  let totalWallSlams = 0;
+  let firstTowerFallSum = 0;
+  let firstTowerFallCount = 0;
+  const durations: number[] = [];
 
   const heroStats: Record<string, StatCounter> = {};
   const augmentStats: Record<string, StatCounter> = {};
+  const itemStats: Record<string, StatCounter> = {};
 
   for (let m = 0; m < options.matches; m++) {
     const world = new SimWorld(map, 'blue', options.baseSeed + m * 7919, {
@@ -60,24 +78,36 @@ export function runHeadlessBatch(options: BatchOptions): BatchReport {
     });
 
     let shallowHits = 0;
+    let matchFirstTowerSec: number | null = null;
     let lastSnap = world.getSnapshot();
     for (let t = 0; t < maxTicks; t++) {
       lastSnap = world.step();
-      if (t % 15 === 0) {
-        for (let i = 0; i < lastSnap.combatEvents.length; i++) {
-          const ev = lastSnap.combatEvents[i];
-          if (ev && ev.kind === 'damage' && map.sampleAt(ev.x, ev.z).zone === 'river') {
+      for (let i = 0; i < lastSnap.combatEvents.length; i++) {
+        const ev = lastSnap.combatEvents[i];
+        if (!ev) continue;
+        if (ev.kind === 'damage') {
+          totalDamageEvents++;
+          if (map.sampleAt(ev.x, ev.z).zone === 'river') {
             shallowHits++;
           }
+        } else if (ev.kind === 'wallSlam') {
+          totalWallSlams++;
+        } else if (ev.kind === 'structureDestroyed' && matchFirstTowerSec === null) {
+          matchFirstTowerSec = lastSnap.simTimeSec;
         }
       }
       if (lastSnap.matchState !== 'playing') break;
     }
 
     const dur = lastSnap.simTimeSec;
+    durations.push(dur);
     totalDurationSec += dur;
     if (dur < minDurationSec) minDurationSec = dur;
     if (dur > maxDurationSec) maxDurationSec = dur;
+    if (matchFirstTowerSec !== null) {
+      firstTowerFallSum += matchFirstTowerSec;
+      firstTowerFallCount++;
+    }
     totalRunes += world.getRunesCapturedCount();
     totalShallowEvents += shallowHits;
 
@@ -106,9 +136,19 @@ export function runHeadlessBatch(options: BatchOptions): BatchReport {
         if (won) as.wins++;
         augmentStats[augId] = as;
       }
+      const simUnit = world.getUnit(u.id);
+      if (simUnit?.economy) {
+        for (const slot of simUnit.economy.slots) {
+          const is = itemStats[slot.item.id] ?? { picks: 0, wins: 0 };
+          is.picks++;
+          if (won) is.wins++;
+          itemStats[slot.item.id] = is;
+        }
+      }
     }
   }
 
+  durations.sort((a, b) => a - b);
   const n = Math.max(1, options.matches);
   return {
     matchesRequested: options.matches,
@@ -120,9 +160,19 @@ export function runHeadlessBatch(options: BatchOptions): BatchReport {
     avgDurationSec: Number((totalDurationSec / n).toFixed(2)),
     minDurationSec: Number((minDurationSec === Infinity ? 0 : minDurationSec).toFixed(2)),
     maxDurationSec: Number(maxDurationSec.toFixed(2)),
+    medianDurationSec: Number(percentile(durations, 0.5).toFixed(2)),
+    p95DurationSec: Number(percentile(durations, 0.95).toFixed(2)),
+    avgFirstTowerFallSec: Number(
+      (firstTowerFallCount > 0 ? firstTowerFallSum / firstTowerFallCount : 0).toFixed(2),
+    ),
+    shallowDamageShare: Number(
+      (totalDamageEvents > 0 ? totalShallowEvents / totalDamageEvents : 0).toFixed(4),
+    ),
+    avgWallSlamsPerMatch: Number((totalWallSlams / n).toFixed(2)),
     avgRunesCapturedPerMatch: Number((totalRunes / n).toFixed(2)),
     avgShallowFightsPerMatch: Number((totalShallowEvents / n).toFixed(2)),
     heroStats,
     augmentStats,
+    itemStats,
   };
 }

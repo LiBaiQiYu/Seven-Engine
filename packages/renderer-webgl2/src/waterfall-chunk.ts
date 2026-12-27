@@ -54,7 +54,7 @@ vec4 evaluateWaterfallShading(
   float iorF0 = pow((waterIor - 1.0) / (waterIor + 1.0), 2.0);
   float fresnel = clamp(iorF0 + (1.0 - iorF0) * pow(1.0 - NdotV, 4.2), 0.0, 1.0);
 
-  vec3 reflectCol = sampleSkyReflection(reflect(-V, N), L);
+  vec3 reflectCol = sampleSkyReflection(reflect(-V, N), L, 1.0);
   float ggxTight = evaluateWaterSpecularGGX(N, V, L, 0.055) * 0.95;
   float ggxBroad = evaluateWaterSpecularGGX(N, V, L, 0.18) * 0.26;
   vec3 sunGlint = u_sunColor * ((ggxTight + ggxBroad) * u_sunIntensity * (0.28 + 0.72 * fresnel));

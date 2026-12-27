@@ -24,6 +24,7 @@ export class WaterRenderPass implements RenderPass {
       scratchNormalMatrix,
       shadowMap,
       lightViewProjection,
+      csm,
       screenSpace,
       applyOutputEncodingInMainPass,
     } = ctx;
@@ -71,6 +72,9 @@ export class WaterRenderPass implements RenderPass {
           environment,
           shadowMap: mat.receiveShadow ? shadowMap : null,
           lightViewProjection: mat.receiveShadow ? lightViewProjection : null,
+          csm: mat.receiveShadow ? csm : null,
+          localShadowMap: mat.receiveShadow ? ctx.localShadowMap : null,
+          localShadows: mat.receiveShadow ? ctx.localShadows : null,
           applyOutputEncoding: applyOutputEncodingInMainPass,
           jointMatrices: null,
           sceneColorCopy: snap.target,

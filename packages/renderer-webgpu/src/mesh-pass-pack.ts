@@ -87,16 +87,34 @@ export function packMeshPassUniforms(input: MeshPassPackInput): number {
       Number(pom.displaceBaseUv),
       0,
     );
+  } else if (terrain) {
+    put(
+      d,
+      OVERLAY_FLOATS,
+      terrain.layerTileAspect[0],
+      terrain.layerTileAspect[1],
+      m.wetness,
+      m.wetPuddleScale,
+    );
+    put(
+      d,
+      OVERLAY_FLOATS + 4,
+      terrain.shoreWetLevel,
+      terrain.shoreWetBandHeight,
+      terrain.shoreWetStrength,
+      terrain.dualBiome ? 1 : 0,
+    );
   }
   const pbr = !optical && !terrain && m.shadingModel === 'pbr';
   const sss = pbr ? m.subsurface : null;
-  let count = height
-    ? PARALLAX_FLOATS
-    : overlay
-      ? OVERLAY_FLOATS
-      : terrain || lens || (!distortion && d[159] === 1)
-        ? TERRAIN_FLOATS
-        : MESH_FLOATS;
+  let count =
+    height || terrain
+      ? PARALLAX_FLOATS
+      : overlay
+        ? OVERLAY_FLOATS
+        : lens || (!distortion && d[159] === 1)
+          ? TERRAIN_FLOATS
+          : MESH_FLOATS;
   if (sss && sss.strength > 0.001) {
     d[159] = (d[159] ?? 0) | 4;
     color(d, PARALLAX_FLOATS, sss.color, sss.strength);

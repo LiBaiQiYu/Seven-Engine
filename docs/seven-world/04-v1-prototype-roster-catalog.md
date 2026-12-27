@@ -1,7 +1,7 @@
-# Seven World V1 — 原型英雄与标签强化目录
+# Seven World V1 — 原型英雄、装备与标签强化目录
 
-> **文档状态**：`v0.1 Active (M3)`  
-> **数据单一来源**：[heroes-defs.ts](../../apps/seven-world/src/data/heroes-defs.ts)、[augments-defs.ts](../../apps/seven-world/src/data/augments-defs.ts)、[items-defs.ts](../../apps/seven-world/src/data/items-defs.ts)。
+> **文档状态**：`v0.2 Active (M3 Exit)`  
+> **数据单一来源**：[heroes-defs.ts](../../apps/seven-world/src/data/heroes-defs.ts)、[items-defs.ts](../../apps/seven-world/src/data/items-defs.ts)、[augments-defs.ts](../../apps/seven-world/src/data/augments-defs.ts)。
 
 ---
 
@@ -20,7 +20,38 @@
 
 ---
 
-## 2. 24 张标签驱动强化（Ⅰ / Ⅱ / Ⅲ 阶各 8 张）
+## 2. 14 件精简战术装备（4 格上限 / 最多 2 主动槽 `C`/`F`）
+
+### I 阶基础散件（5 件）
+
+- `item_longsword`（长剑，`350g`）：+14 攻击力
+- `item_amplifying_tome`（增幅典籍，`400g`）：+20 法强
+- `item_cloth_armor`（布甲，`300g`）：+18 护甲
+- `item_null_mantle`（抗魔斗篷，`300g`）：+18 魔抗
+- `item_ruby_crystal`（红水晶，`400g`）：+180 生命
+
+### II 阶核心成装与主动对策装（9 件）
+
+- `item_stride_boots`（疾行靴，`750g`）：+1.15 移速 +15 急速
+- `item_force_staff`（推推杖，`1100g`）：+12 急速 +150 生命 · 主动：短距冲刺（`16s`）
+- `item_blink_dagger`（闪烁短匕，`1250g`）：+0.35 移速 +10 急速 · 主动：跨崖闪烁 `11m`（`15s`，受敌方英雄伤害锁 `3.0s`）
+- `item_stasis_hourglass`（金身沙漏，`1300g`）：+32 法强 +22 护甲 · 主动：`2.0s` 金身凝滞无敌不可选（`28s`）
+- `item_starlight_scanner`（星光侦测仪，`950g`）：+180 生命 +15 急速 · 主动：显形照亮草丛与高地 `13m`（`20s`）
+- `item_purifier_locket`（净世挂坠，`1150g`）：+20 魔抗 +200 生命 · 主动：强驱散 + 220 护盾（`22s`）
+- `item_rift_gauntlet`（裂隙护手，`1250g`）：+300 生命 +26 护甲 · 主动：范围震荡减速（`16s`）
+- `item_shieldbreaker`（破盾重刃，`1200g`）：+32 攻击力 · 被动：对护盾造成 `200%` 伤害
+- `item_mortal_fang`（重伤毒牙，`1150g`）：+26 攻击力 +18% 攻速 · 被动：命中施加 `3s` 重伤（`-40%` 治疗）
+
+### 兵线兵种（4 种）
+
+- `minion_melee`（近战兵）：HP `340` / AD `20`
+- `minion_ranged`（远程兵）：HP `210` / AD `28`
+- `minion_siege`（攻城车，每 3 波 1 辆）：HP `620` / AD `48`
+- `minion_super`（超级兵，摧毁敌方水晶后每波 1 个）：HP `1150` / AD `78` / 护甲 `38`
+
+---
+
+## 3. 24 张标签驱动强化（Ⅰ / Ⅱ / Ⅲ 阶各 8 张）
 
 触发节点：`0:00 (Lv.3)` I 阶火花、`Lv.5` II 阶催化、`Lv.10` & `Lv.14` III 阶巅峰。  
 智能三选一策略：**≥ 2 张与英雄 `mechanicTags` 匹配 + 1 张通用奇遇**，每局 `1` 次重随（Reroll）。所有衍生伤害强制携带 `isDerivedAugment: true`，杜绝递归死循环，并受独立 `internalCooldownSec`（ICD）约束。

@@ -3,6 +3,7 @@ import type { DebugOverlayMode } from '../render/debug-overlay';
 import type { CameraViewPreset, RenderStatsSummary } from '../render/arena-renderer';
 import type { M0WorldSnapshot } from '../sim/m0-sandbox';
 import type { CompiledMap, ZoneKind } from '../sim/map-compiler';
+import type { SimWorldSnapshot } from '../sim/sim-types';
 import { ArenaMinimap } from './minimap';
 
 export interface HudCallbacks {
@@ -66,8 +67,19 @@ export class M0Hud {
   private readonly redDagEl: HTMLElement;
   private readonly structChips = new Map<string, HTMLButtonElement>();
   private readonly minimap: ArenaMinimap;
-  private collapsed = false;
+  private collapsed = true;
   private lastDagSignature = '';
+  private currentOverlay: DebugOverlayMode = 'vision';
+  private currentPreset: CameraViewPreset = 'lol-45';
+  private currentShowRanges = true;
+  private currentFollow = false;
+  private readonly handleBtn: HTMLButtonElement;
+  private readonly scoreLineEl: HTMLElement;
+  private readonly toolRangeBtn: HTMLButtonElement;
+  private readonly toolCamBtn: HTMLButtonElement;
+  private readonly toolFollowBtn: HTMLButtonElement;
+  private readonly miniOverlayBtn: HTMLButtonElement;
+  private readonly miniFollowBtn: HTMLButtonElement;
 
   public constructor(
     root: HTMLElement,
@@ -79,62 +91,94 @@ export class M0Hud {
     top.className = 'sw-topbar';
 
     const leftGroup = document.createElement('div');
-    leftGroup.className = 'sw-pill-group';
-    const title = document.createElement('span');
-    title.className = 'sw-title';
-    title.textContent = 'Seven World · M3';
-    this.backendEl = document.createElement('span');
-    this.backendEl.className = 'sw-badge';
-    this.backendEl.textContent = backendLabel;
-    this.teamEl = document.createElement('span');
-    this.teamEl.className = 'sw-badge';
-    this.teamEl.textContent = '蓝方视野';
-    this.statsEl = document.createElement('span');
-    this.statsEl.className = 'sw-mono';
-    this.statsEl.textContent = '0 fps · 0 tris · 0 draws';
-    leftGroup.append(title, this.backendEl, this.teamEl, this.statsEl);
+    leftGroup.className = 'sw-hud-corner-left';
+    const tools = document.createElement('div');
+    tools.className = 'sw-corner-tools';
+    const makeTool = (glyph: string, titleTxt: string, onClick: () => void): HTMLButtonElement => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'sw-corner-tool';
+      b.textContent = glyph;
+      b.title = titleTxt;
+      b.addEventListener('click', onClick);
+      return b;
+    };
+    const toolDrawerBtn = makeTool('⚙', '展开/收起试玩控制台', () => setDrawer(!this.collapsed));
+    this.toolRangeBtn = makeTool('◎', '切换防御塔射程环 (T)', () => {
+      this.callbacks.onToggleTowerRanges(!this.currentShowRanges);
+    });
+    this.toolCamBtn = makeTool('◫', '切换 45° / 0° 视角 (V)', () => {
+      this.callbacks.onCameraPreset(this.currentPreset === 'lol-45' ? 'flat-0' : 'lol-45');
+    });
+    this.toolFollowBtn = makeTool('⌖', '切换镜头跟随 (Space)', () => {
+      this.callbacks.onToggleFollow(!this.currentFollow);
+    });
+    tools.append(toolDrawerBtn, this.toolRangeBtn, this.toolCamBtn, this.toolFollowBtn);
+
+    this.scoreLineEl = document.createElement('div');
+    this.scoreLineEl.className = 'sw-corner-meta';
+    this.scoreLineEl.textContent = `Seven World · ${backendLabel}`;
+    this.teamEl = document.createElement('div');
+    this.teamEl.className = 'sw-corner-meta';
+    this.teamEl.textContent = '天辉视野';
+    this.posEl = document.createElement('div');
+    this.posEl.className = 'sw-corner-meta sw-mono';
+    leftGroup.append(tools, this.scoreLineEl, this.teamEl, this.posEl);
 
     const rightGroup = document.createElement('div');
-    rightGroup.className = 'sw-pill-group';
-    this.posEl = document.createElement('span');
-    this.posEl.className = 'sw-mono';
-    this.zoneEl = document.createElement('span');
-    this.zoneEl.className = 'sw-badge sw-badge--amber';
-    this.brushEl = document.createElement('span');
-    this.brushEl.className = 'sw-badge sw-badge--green';
+    rightGroup.className = 'sw-hud-corner-right';
+    this.statsEl = document.createElement('div');
+    this.statsEl.className = 'sw-corner-stats';
+    this.statsEl.textContent = 'FPS 0 · TRIS 0';
+    this.zoneEl = document.createElement('div');
+    this.zoneEl.className = 'sw-corner-meta';
+    this.brushEl = document.createElement('div');
+    this.brushEl.className = 'sw-corner-meta';
     this.shopEl = document.createElement('span');
     this.shopEl.className = 'sw-badge sw-badge--amber';
-    this.shopEl.textContent = '商店区 (可购买)';
+    this.shopEl.textContent = '泉水商店区';
     this.shopEl.style.display = 'none';
     this.travelEl = document.createElement('span');
     this.travelEl.className = 'sw-badge';
     this.travelEl.style.display = 'none';
-    rightGroup.append(this.posEl, this.zoneEl, this.brushEl, this.shopEl, this.travelEl);
+    this.backendEl = document.createElement('span');
+    this.backendEl.style.display = 'none';
+    rightGroup.append(this.statsEl, this.zoneEl, this.brushEl, this.shopEl, this.travelEl);
     top.append(leftGroup, rightGroup);
 
+    // Left-edge Dota 2 demo drawer (collapsed to slim '>' tab by default)
     this.panelEl = document.createElement('aside');
-    this.panelEl.className = 'sw-panel';
+    this.panelEl.className = 'sw-panel sw-panel--left sw-panel--collapsed';
     const head = document.createElement('div');
     head.className = 'sw-panel-head';
     const headTitle = document.createElement('span');
     headTitle.className = 'sw-title';
-    headTitle.textContent = '调试控制台';
+    headTitle.textContent = '试玩控制台';
     this.toggleBtn = document.createElement('button');
     this.toggleBtn.type = 'button';
     this.toggleBtn.className = 'sw-btn';
     this.toggleBtn.textContent = '收起';
-    this.toggleBtn.addEventListener('click', () => {
-      this.collapsed = !this.collapsed;
-      this.panelEl.classList.toggle('sw-panel--collapsed', this.collapsed);
-      this.panelBodyEl.style.display = this.collapsed ? 'none' : 'flex';
-      this.toggleBtn.textContent = this.collapsed ? '调试' : '收起';
-    });
+    this.handleBtn = document.createElement('button');
+    this.handleBtn.type = 'button';
+    this.handleBtn.className = 'sw-drawer-handle';
+    this.handleBtn.textContent = '›';
+    this.handleBtn.title = '展开试玩控制台';
+    const setDrawer = (collapsed: boolean): void => {
+      this.collapsed = collapsed;
+      this.panelEl.classList.toggle('sw-panel--collapsed', collapsed);
+      this.panelBodyEl.style.display = collapsed ? 'none' : 'flex';
+      head.style.display = collapsed ? 'none' : 'flex';
+      this.handleBtn.textContent = collapsed ? '›' : '‹';
+    };
+    this.toggleBtn.addEventListener('click', () => setDrawer(true));
+    this.handleBtn.addEventListener('click', () => setDrawer(!this.collapsed));
+    head.style.display = 'none';
     head.append(headTitle, this.toggleBtn);
 
     this.panelBodyEl = document.createElement('div');
-    this.panelBodyEl.style.display = 'flex';
+    this.panelBodyEl.style.display = 'none';
     this.panelBodyEl.style.flexDirection = 'column';
-    this.panelBodyEl.style.gap = '10px';
+    this.panelBodyEl.style.gap = '9px';
 
     // Overlay modes
     const ovSec = this.makeSection('视图叠加');
@@ -232,17 +276,36 @@ export class M0Hud {
     dagSec.append(dagWrap);
 
     this.panelBodyEl.append(ovSec, camSec, swSec, gateRow, tpSec, dagSec);
-    this.panelEl.append(head, this.panelBodyEl);
+    this.panelEl.append(head, this.panelBodyEl, this.handleBtn);
 
     const hint = document.createElement('div');
     hint.className = 'sw-bottom-hint';
-    hint.innerHTML =
-      '<kbd>B</kbd> 商店 · <kbd>C/F</kbd> 主动装 · <kbd>Q/W/E/R/D</kbd> 施法 · <kbd>右键</kbd> 移动/攻塔/走A · <kbd>A</kbd> 攻击移动 · <kbd>G</kbd> 传送 · <kbd>1-5</kbd> 视图 · <kbd>T</kbd> 塔射程';
 
     this.minimap = new ArenaMinimap(compiledMap, {
       onFocus: (x, z) => this.callbacks.onMinimapFocus(x, z),
       onMove: (x, z) => this.callbacks.onMinimapMove(x, z),
     });
+    const miniTabs = document.createElement('div');
+    miniTabs.className = 'sw-mini-side-tabs';
+    this.miniOverlayBtn = document.createElement('button');
+    this.miniOverlayBtn.type = 'button';
+    this.miniOverlayBtn.className = 'sw-mini-side-btn';
+    this.miniOverlayBtn.textContent = '雾';
+    this.miniOverlayBtn.title = '开关战争迷雾 (1 / 5)';
+    this.miniOverlayBtn.addEventListener('click', () => {
+      const next: DebugOverlayMode = this.currentOverlay === 'vision' ? 'none' : 'vision';
+      this.callbacks.onOverlayMode(next);
+    });
+    this.miniFollowBtn = document.createElement('button');
+    this.miniFollowBtn.type = 'button';
+    this.miniFollowBtn.className = 'sw-mini-side-btn';
+    this.miniFollowBtn.textContent = '锁';
+    this.miniFollowBtn.title = '镜头跟随英雄 (Space)';
+    this.miniFollowBtn.addEventListener('click', () => {
+      this.callbacks.onToggleFollow(!this.currentFollow);
+    });
+    miniTabs.append(this.miniOverlayBtn, this.miniFollowBtn);
+    this.minimap.element.append(miniTabs);
 
     root.append(top, this.panelEl, this.minimap.element, hint);
   }
@@ -253,33 +316,45 @@ export class M0Hud {
     showRanges: boolean,
     lockFollow: boolean,
   ): void {
+    this.currentOverlay = overlayMode;
+    this.currentPreset = cameraPreset;
+    this.currentShowRanges = showRanges;
+    this.currentFollow = lockFollow;
     for (const [m, btn] of this.overlayBtns) {
       btn.classList.toggle('sw-btn--active', m === overlayMode);
     }
     for (const [p, btn] of this.presetBtns) {
       btn.classList.toggle('sw-btn--active', p === cameraPreset);
     }
+    this.toolRangeBtn.classList.toggle('sw-corner-tool--active', showRanges);
+    this.toolCamBtn.classList.toggle('sw-corner-tool--active', cameraPreset === 'flat-0');
+    this.toolFollowBtn.classList.toggle('sw-corner-tool--active', lockFollow);
+    this.miniOverlayBtn.classList.toggle('sw-mini-side-btn--active', overlayMode === 'vision');
+    this.miniFollowBtn.classList.toggle('sw-mini-side-btn--active', lockFollow);
     this.minimap.setPreset(cameraPreset);
     this.rangeCheck.checked = showRanges;
     this.followCheck.checked = lockFollow;
   }
 
   public update(
-    snapshot: M0WorldSnapshot,
+    snapshot: M0WorldSnapshot | SimWorldSnapshot,
     stats: RenderStatsSummary,
     camTargetX: number,
     camTargetZ: number,
   ): void {
     this.minimap.update(snapshot, camTargetX, camTargetZ);
     const h = snapshot.hero;
-    this.statsEl.textContent = `${stats.fps} fps · ${stats.triangles} tris · ${stats.drawCalls} draws`;
-    this.posEl.textContent = `(${h.x.toFixed(1)}, ${h.y.toFixed(2)}, ${h.z.toFixed(1)})`;
+    this.statsEl.textContent = `FPS ${stats.fps} · DRAW ${stats.drawCalls}`;
+    if ('blueKills' in snapshot) {
+      this.scoreLineEl.textContent = `击杀 蓝 ${snapshot.blueKills} : 红 ${snapshot.redKills}`;
+      this.posEl.textContent = `波${snapshot.waveCount} · Lv.${snapshot.level} · (${h.x.toFixed(0)}, ${h.z.toFixed(0)})`;
+    } else {
+      this.posEl.textContent = `(${h.x.toFixed(0)}, ${h.z.toFixed(0)})`;
+    }
     this.zoneEl.textContent = ZONE_LABELS[h.zone];
-    this.brushEl.textContent = h.brushLabel ? `草丛: ${h.brushLabel}` : '视野开阔';
-    this.brushEl.style.opacity = h.brushLabel ? '1' : '0.6';
+    this.brushEl.textContent = h.brushLabel ? `隐匿: ${h.brushLabel}` : '';
     this.shopEl.style.display = h.inShopZone ? 'inline-flex' : 'none';
-    this.teamEl.textContent = snapshot.activeTeam === 'blue' ? '蓝方视野' : '红方视野';
-    this.teamEl.classList.toggle('sw-badge--red', snapshot.activeTeam === 'red');
+    this.teamEl.textContent = snapshot.activeTeam === 'blue' ? '天辉视野' : '夜魇视野';
     const activeGate = snapshot.gates.find((g) => g.def.team === snapshot.activeTeam);
     if (activeGate?.available && activeGate.activeDest) {
       this.gateBtn.disabled = false;

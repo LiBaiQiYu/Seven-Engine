@@ -17,6 +17,8 @@ vi.mock('../src/gl-uniforms', () => ({
   uploadDrawUniforms: vi.fn(),
   uploadEnvIblUniforms: vi.fn(),
 }));
+vi.mock('../src/gl-lights-ubo', () => ({ bindLocalShadowSampler: vi.fn() }));
+vi.mock('../src/gl-texture3d', () => ({ bindVoxelTexture3D: vi.fn() }));
 vi.mock('../src/foliage-wind-chunk', () => ({ uploadFoliageWindUniforms: vi.fn() }));
 vi.mock('../src/surface-fx-chunk', () => ({
   uploadShadowDissolveUniforms: vi.fn(),
@@ -73,6 +75,7 @@ describe('WebGL2 GlInstancedMeshRenderer per-instance emissive (ADR-0104 / URE-0
         ],
       ]),
       textures: new Map(),
+      textures3d: new Map(),
       cubemaps: new Map(),
       shadowMaps: new Map(),
     } as unknown as GlStateAndResources;
@@ -81,6 +84,7 @@ describe('WebGL2 GlInstancedMeshRenderer per-instance emissive (ADR-0104 / URE-0
       instancedPbrProgram: { id: 'pbr-inst', program: {}, uniforms: new Map() },
       fallbackWhiteTex: {},
       fallbackCubemap: {},
+      fallbackTexture3D: {},
     } as unknown as GlBuiltInResources;
     const lightsUbo = { ensureUploaded: vi.fn() } as unknown as GlLightsUbo;
     const scratch = {} as UniformUploadScratch;

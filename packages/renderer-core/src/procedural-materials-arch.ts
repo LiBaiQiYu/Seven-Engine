@@ -5,6 +5,7 @@ import {
   fbmPeriodic,
   hash2Periodic,
   valueNoisePeriodic,
+  voronoiPeriodic,
 } from './procedural-noise';
 
 /**
@@ -94,4 +95,50 @@ export function sampleTempleMarble(u: number, v: number, out: ProceduralSurfaceS
   out.metallic = 0.04;
   out.roughness = clamp(0.34 + (1 - vein) * 0.16 + joint * 0.42, 0.24, 0.9);
   out.height = clamp(0.84 - joint * 0.68 - (1 - vein) * 0.06, 0.08, 0.96);
+}
+
+/** Smooth mossy riverbed cobbles and wet gravel pebbles nestled in dark river silt (ADR-0134). */
+export function sampleRiverCobble(u: number, v: number, out: ProceduralSurfaceSample): void {
+  const warp = (fbmPeriodic(u, v, 4, 211.7) - 0.5) * 0.05;
+  const cobbles = voronoiPeriodic(u + warp, v - warp * 0.8, 5, 223.3);
+  const pebbles = voronoiPeriodic(u - warp * 0.6, v + warp, 11, 239.9);
+  const grain = fbmPeriodic(u, v, 10, 251.1);
+  const mossNoise = fbmPeriodic(u + 0.22, v + 0.41, 6, 263.7);
+
+  const cEdge = cobbles.d2 - cobbles.d1;
+  const cMask = smoothstep(0.05, 0.22, cEdge);
+  const cCrown = cMask * smoothstep(0.04, 0.34, cEdge);
+  const pEdge = pebbles.d2 - pebbles.d1;
+  const pMask = smoothstep(0.06, 0.2, pEdge) * (1 - cMask * 0.72);
+  const stoneMask = clamp(cMask + pMask * 0.85, 0, 1);
+
+  const id = cobbles.id * cMask + pebbles.id * (1 - cMask);
+  const warmMix = smoothstep(0.25, 0.78, id);
+  const moss = clamp(smoothstep(0.56, 0.86, mossNoise) * (0.45 + 0.55 * (1 - cCrown)), 0, 1);
+
+  // Olive-slate & muted grey-brown rounded river stones over dark silt crevices.
+  let sr = 72 + warmMix * 34 + (grain - 0.5) * 18;
+  let sg = 82 + warmMix * 26 + (grain - 0.5) * 18;
+  let sb = 78 + warmMix * 16 + (grain - 0.5) * 16;
+  sr += (58 - sr) * moss * 0.52;
+  sg += (86 - sg) * moss * 0.52;
+  sb += (52 - sb) * moss * 0.52;
+
+  const siltR = 32 + (grain - 0.5) * 12;
+  const siltG = 40 + (grain - 0.5) * 12;
+  const siltB = 38 + (grain - 0.5) * 10;
+
+  out.r = clamp(siltR + (sr - siltR) * stoneMask, 0, 255);
+  out.g = clamp(siltG + (sg - siltG) * stoneMask, 0, 255);
+  out.b = clamp(siltB + (sb - siltB) * stoneMask, 0, 255);
+  out.metallic = 0.02;
+  out.roughness = clamp(
+    0.9 - cCrown * 0.36 - pMask * 0.16 + moss * 0.12 + (grain - 0.5) * 0.06,
+    0.44,
+    0.96,
+  );
+  const baseH = 0.09 + grain * 0.09;
+  const cobbleH = 0.66 + cCrown * 0.26 + cobbles.id * 0.06;
+  const pebbleH = 0.36 + pMask * 0.22 + pebbles.id * 0.08;
+  out.height = clamp(Math.max(baseH, cMask * cobbleH, pMask * pebbleH), 0.05, 0.98);
 }

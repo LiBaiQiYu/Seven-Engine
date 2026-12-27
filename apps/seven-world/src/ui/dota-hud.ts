@@ -1,7 +1,8 @@
 import type { AbilitySlot } from '../data/combat-defs';
 import { AUGMENTS_BY_ID } from '../data/augments-defs';
 import { HEROES_BY_ID } from '../data/heroes-defs';
-import type { SimWorldSnapshot } from '../sim/sim-types';
+import type { AbilitySlotSnapshot, SimWorldSnapshot } from '../sim/sim-types';
+import { getAbilitySvg, getItemSvg, getRoleSvg } from './hud-icons';
 
 export interface DotaHudCallbacks {
   onCastAbility(slot: AbilitySlot): void;
@@ -10,16 +11,22 @@ export interface DotaHudCallbacks {
   onSellItem(slotIndex: number): void;
   onToggleShop(): void;
   onToggleMute(): boolean;
+  onCycleDayNight?: () => void;
+  onUseGate?: () => void;
+  onHoverAbility?: (ability: AbilitySlotSnapshot | null) => void;
 }
 
 interface AbilitySlotEls {
   btn: HTMLButtonElement;
+  iconEl: HTMLElement;
   nameEl: HTMLElement;
   cdMask: HTMLElement;
   cdText: HTMLElement;
+  lastIconSig: string;
 }
 
 const SLOT_ORDER: readonly AbilitySlot[] = ['q', 'w', 'e', 'r', 'd'];
+const ITEM_KEY_HINTS: readonly string[] = ['1', '2', '3', '4'];
 
 function formatClock(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -33,24 +40,44 @@ function hexToCss(hex: number): string {
 }
 
 /**
- * Dota 2-inspired tactical HUD:
- * - Top-center team hero scoreboard + match clock, wave, Tidal Rune & airdrop status
- * - Bottom-center main console dock: Portrait/Level + Stats | Abilities + wide HP/Shield/XP bars | 2x2 Items + Gold/Shop
+ * Pixel-faithful Dota 2 HUD matching the reference layout:
+ * - Top-center flush scoreboard: [Radiant Chips] [BlueKills | ☀ 00:33 | RedKills] [Dire Chips]
+ * - Bottom-center flush console dock:
+ *   Portrait (Name above, XP Golden Level Ring bottom-left, vertical 5-stat strip right, trio dots bottom)
+ *   + Bronze Talent/Augment Tree Emblem
+ *   + 5x Beveled Ability Tiles (top row) over full-width Emerald HP & Sapphire MP bars (bottom row)
+ *   + Always-visible 2x2 recessed slate item grid + circular Augment/Airdrop status orb
+ * - Bottom-right flush Gold Quick-Shop slab (gold badge toggles right-side Shop Drawer + Hexgate G shortcut)
  */
 export class DotaHud {
   private readonly topBlueEl: HTMLElement;
   private readonly topRedEl: HTMLElement;
+  private readonly blueKillEl: HTMLElement;
+  private readonly redKillEl: HTMLElement;
   private readonly clockEl: HTMLElement;
+  private readonly sunDotEl: HTMLButtonElement;
   private readonly subClockEl: HTMLElement;
   private readonly airdropEl: HTMLElement;
 
   private readonly portraitEl: HTMLElement;
+  private readonly portraitIconEl: HTMLElement;
+  private readonly portraitLvRingEl: HTMLElement;
   private readonly portraitLvEl: HTMLElement;
   private readonly portraitNameEl: HTMLElement;
-  private readonly portraitRoleEl: HTMLElement;
+  private readonly trioAdEl: HTMLElement;
+  private readonly trioApEl: HTMLElement;
+  private readonly trioHpEl: HTMLElement;
   private readonly statVals = new Map<string, HTMLElement>();
 
+  private readonly talentBtn: HTMLButtonElement;
+  private readonly talentPopEl: HTMLElement;
+  private talentPopOpen = false;
+  private lastAugSig = '';
+
   private readonly slotEls = new Map<AbilitySlot, AbilitySlotEls>();
+  private readonly slotSnaps = new Map<AbilitySlot, AbilitySlotSnapshot>();
+  private hoveredSlot: AbilitySlot | null = null;
+  private readonly tooltipEl: HTMLElement;
   private readonly resetBtn: HTMLButtonElement;
 
   private readonly hpFillEl: HTMLElement;
@@ -58,13 +85,19 @@ export class DotaHud {
   private readonly shieldFillEl: HTMLElement;
   private readonly hpTicksEl: HTMLElement;
   private readonly hpTextEl: HTMLElement;
-  private readonly xpFillEl: HTMLElement;
-  private readonly xpTextEl: HTMLElement;
+  private readonly hpRegenEl: HTMLElement;
+  private readonly mpFillEl: HTMLElement;
+  private readonly mpTextEl: HTMLElement;
+  private readonly mpRegenEl: HTMLElement;
 
   private readonly itemGridEl: HTMLElement;
+  private readonly orbCountEl: HTMLElement;
+  private readonly goldBtn: HTMLButtonElement;
   private readonly goldEl: HTMLElement;
-  private readonly shopBtn: HTMLButtonElement;
+  private readonly goldHintEl: HTMLElement;
+  private readonly gateBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
+
   private readonly inspectCard: HTMLElement;
   private inspectedUnitId: number | null = null;
   private lastInspectSig = '';
@@ -75,89 +108,135 @@ export class DotaHud {
   private ghostHp = 0;
   private ghostHoldSec = 0;
   private lastHp = -1;
+  private displayMpRatio = 1;
 
   public constructor(
     root: HTMLElement,
     private readonly callbacks: DotaHudCallbacks,
   ) {
-    // ---- Top-center Dota 2 scoreboard ----
+    // ---- Top-center flush Dota 2 scoreboard ----
     const topWrap = document.createElement('div');
     topWrap.className = 'sw-dota-top';
     this.topBlueEl = document.createElement('div');
     this.topBlueEl.className = 'sw-dota-team sw-dota-team--blue';
 
+    const scoreWrap = document.createElement('div');
+    scoreWrap.className = 'sw-dota-score-wrap';
+    this.blueKillEl = document.createElement('span');
+    this.blueKillEl.className = 'sw-dota-score sw-dota-score--blue';
+    this.blueKillEl.textContent = '0';
+
     const clockWrap = document.createElement('div');
     clockWrap.className = 'sw-dota-clock-box';
-    const clockTopRow = document.createElement('div');
-    clockTopRow.style.display = 'flex';
-    clockTopRow.style.alignItems = 'center';
-    clockTopRow.style.gap = '6px';
+    this.sunDotEl = document.createElement('button');
+    this.sunDotEl.type = 'button';
+    this.sunDotEl.className = 'sw-dota-sun-dot';
+    this.sunDotEl.textContent = '☀';
+    this.sunDotEl.title = '点击切换昼夜氛围（自动 / 黄昏 / 月夜 / 白昼，快捷键 N）';
+    this.sunDotEl.style.background = 'none';
+    this.sunDotEl.style.border = 'none';
+    this.sunDotEl.style.cursor = 'pointer';
+    this.sunDotEl.style.pointerEvents = 'auto';
+    this.sunDotEl.style.padding = '0';
+    this.sunDotEl.addEventListener('click', () => this.callbacks.onCycleDayNight?.());
     this.clockEl = document.createElement('div');
     this.clockEl.className = 'sw-dota-clock';
-    this.muteBtn = document.createElement('button');
-    this.muteBtn.type = 'button';
-    this.muteBtn.className = 'sw-dota-mute';
-    this.muteBtn.textContent = '♪';
-    this.muteBtn.title = '切换音效开关';
-    this.muteBtn.addEventListener('click', () => {
-      const muted = this.callbacks.onToggleMute();
-      this.muteBtn.classList.toggle('sw-dota-mute--off', muted);
-    });
-    clockTopRow.append(this.clockEl, this.muteBtn);
-    this.subClockEl = document.createElement('div');
-    this.subClockEl.className = 'sw-dota-clock-sub';
-    this.airdropEl = document.createElement('div');
-    this.airdropEl.className = 'sw-dota-airdrop';
-    this.airdropEl.style.display = 'none';
-    clockWrap.append(clockTopRow, this.subClockEl, this.airdropEl);
+    clockWrap.append(this.sunDotEl, this.clockEl);
+
+    this.redKillEl = document.createElement('span');
+    this.redKillEl.className = 'sw-dota-score sw-dota-score--red';
+    this.redKillEl.textContent = '0';
+    scoreWrap.append(this.blueKillEl, clockWrap, this.redKillEl);
 
     this.topRedEl = document.createElement('div');
     this.topRedEl.className = 'sw-dota-team sw-dota-team--red';
-    topWrap.append(this.topBlueEl, clockWrap, this.topRedEl);
 
-    // ---- Bottom-center Dota 2 console dock ----
+    const topMain = document.createElement('div');
+    topMain.className = 'sw-dota-top-main';
+    topMain.append(this.topBlueEl, scoreWrap, this.topRedEl);
+
+    const topSub = document.createElement('div');
+    topSub.className = 'sw-dota-top-sub';
+    this.subClockEl = document.createElement('span');
+    this.subClockEl.className = 'sw-dota-clock-sub';
+    this.airdropEl = document.createElement('span');
+    this.airdropEl.className = 'sw-dota-airdrop';
+    this.airdropEl.style.display = 'none';
+    topSub.append(this.subClockEl, this.airdropEl);
+    topWrap.append(topMain, topSub);
+
+    // ---- Bottom-center flush Dota 2 console dock ----
     const dock = document.createElement('div');
     dock.className = 'sw-dota-dock';
 
-    // Left wing: Hero Portrait + 2x3 Stats
+    // Wing 1: Portrait + hero name above + XP level ring bottom-left + vertical stats + attribute trio
     const leftWing = document.createElement('div');
     leftWing.className = 'sw-dota-left';
-    this.portraitEl = document.createElement('div');
-    this.portraitEl.className = 'sw-dota-portrait';
-    this.portraitLvEl = document.createElement('div');
-    this.portraitLvEl.className = 'sw-dota-lv';
+
+    const portraitCol = document.createElement('div');
+    portraitCol.className = 'sw-dota-portrait-col';
     this.portraitNameEl = document.createElement('div');
     this.portraitNameEl.className = 'sw-dota-portrait-name';
-    this.portraitRoleEl = document.createElement('div');
-    this.portraitRoleEl.className = 'sw-dota-portrait-role';
-    this.portraitEl.append(this.portraitNameEl, this.portraitRoleEl, this.portraitLvEl);
+    this.portraitEl = document.createElement('div');
+    this.portraitEl.className = 'sw-dota-portrait';
+    this.portraitIconEl = document.createElement('div');
+    this.portraitIconEl.className = 'sw-dota-portrait-emblem';
+    this.portraitLvRingEl = document.createElement('div');
+    this.portraitLvRingEl.className = 'sw-dota-lv-ring';
+    this.portraitLvEl = document.createElement('div');
+    this.portraitLvEl.className = 'sw-dota-lv-inner';
+    this.portraitLvRingEl.append(this.portraitLvEl);
+    this.portraitEl.append(this.portraitIconEl, this.portraitLvRingEl);
 
-    const statsGrid = document.createElement('div');
-    statsGrid.className = 'sw-dota-stats';
-    const statDefs: readonly { key: string; label: string }[] = [
-      { key: 'ad', label: '攻' },
-      { key: 'ap', label: '法' },
-      { key: 'ar', label: '甲' },
-      { key: 'mr', label: '抗' },
-      { key: 'ms', label: '速' },
-      { key: 'as', label: '频' },
+    const trioRow = document.createElement('div');
+    trioRow.className = 'sw-dota-trio';
+    this.trioAdEl = document.createElement('span');
+    this.trioAdEl.className = 'sw-trio-item sw-trio-item--str';
+    this.trioApEl = document.createElement('span');
+    this.trioApEl.className = 'sw-trio-item sw-trio-item--agi';
+    this.trioHpEl = document.createElement('span');
+    this.trioHpEl.className = 'sw-trio-item sw-trio-item--int';
+    trioRow.append(this.trioAdEl, this.trioApEl, this.trioHpEl);
+    portraitCol.append(this.portraitNameEl, this.portraitEl, trioRow);
+
+    const statsCol = document.createElement('div');
+    statsCol.className = 'sw-dota-stats-vert';
+    const statDefs: readonly { key: string; icon: string; title: string }[] = [
+      { key: 'ad', icon: '⚔', title: '攻击力' },
+      { key: 'ap', icon: '✦', title: '法术强度' },
+      { key: 'ar', icon: '⛨', title: '护甲' },
+      { key: 'mr', icon: '❖', title: '魔抗' },
+      { key: 'ms', icon: '»', title: '移速' },
     ];
     for (const sd of statDefs) {
       const cell = document.createElement('div');
-      cell.className = 'sw-dota-stat';
-      const lbl = document.createElement('span');
-      lbl.className = 'sw-dota-stat-lbl';
-      lbl.textContent = sd.label;
+      cell.className = 'sw-dota-stat-line';
+      cell.title = sd.title;
       const val = document.createElement('span');
       val.className = 'sw-dota-stat-val';
       val.textContent = '0';
-      cell.append(lbl, val);
-      statsGrid.append(cell);
+      const ic = document.createElement('span');
+      ic.className = 'sw-dota-stat-ic';
+      ic.textContent = sd.icon;
+      cell.append(val, ic);
+      statsCol.append(cell);
       this.statVals.set(sd.key, val);
     }
-    leftWing.append(this.portraitEl, statsGrid);
+    leftWing.append(portraitCol, statsCol);
 
-    // Center core: Q/W/E/R/D abilities + wide HP bar + XP bar
+    // Talent / Augment Tree circular bronze emblem (Dota 2 iconic button)
+    this.talentBtn = document.createElement('button');
+    this.talentBtn.type = 'button';
+    this.talentBtn.className = 'sw-dota-talent-btn';
+    this.talentBtn.title = '查看已选强化 / 天赋';
+    this.talentBtn.innerHTML =
+      '<svg viewBox="0 0 24 24" class="sw-svg-talent" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 20V5M12 14l-5-3M12 14l5-3M12 9l-4-3M12 9l4-3"/><circle cx="7" cy="11" r="1.4" fill="currentColor"/><circle cx="17" cy="11" r="1.4" fill="currentColor"/><circle cx="8" cy="6" r="1.4" fill="currentColor"/><circle cx="16" cy="6" r="1.4" fill="currentColor"/></svg>';
+    this.talentBtn.addEventListener('click', () => {
+      this.talentPopOpen = !this.talentPopOpen;
+      this.talentPopEl.style.display = this.talentPopOpen ? 'flex' : 'none';
+    });
+
+    // Wing 2: Abilities row (top) + Full-width HP & MP bars (bottom)
     const center = document.createElement('div');
     center.className = 'sw-dota-center';
     const abRow = document.createElement('div');
@@ -165,8 +244,23 @@ export class DotaHud {
     for (const slot of SLOT_ORDER) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'sw-ability-slot';
-      btn.addEventListener('click', () => this.callbacks.onCastAbility(slot));
+      btn.className = `sw-ability-slot${slot === 'r' ? ' sw-ability-slot--ult' : slot === 'd' ? ' sw-ability-slot--tac' : ''}`;
+      btn.addEventListener('click', () => {
+        this.triggerSlotPulse(slot);
+        this.callbacks.onCastAbility(slot);
+      });
+      btn.addEventListener('mouseenter', () => {
+        this.hoveredSlot = slot;
+        this.callbacks.onHoverAbility?.(this.slotSnaps.get(slot) ?? null);
+        this.renderAbilityTooltip();
+      });
+      btn.addEventListener('mouseleave', () => {
+        if (this.hoveredSlot === slot) this.hoveredSlot = null;
+        this.callbacks.onHoverAbility?.(null);
+        this.renderAbilityTooltip();
+      });
+      const iconEl = document.createElement('div');
+      iconEl.className = 'sw-ability-icon';
       const keyEl = document.createElement('span');
       keyEl.className = 'sw-ability-key';
       keyEl.textContent = slot.toUpperCase();
@@ -179,9 +273,9 @@ export class DotaHud {
       const cdText = document.createElement('span');
       cdText.className = 'sw-ability-cd-text';
       cdText.style.display = 'none';
-      btn.append(keyEl, nameEl, cdMask, cdText);
+      btn.append(iconEl, keyEl, nameEl, cdMask, cdText);
       abRow.append(btn);
-      this.slotEls.set(slot, { btn, nameEl, cdMask, cdText });
+      this.slotEls.set(slot, { btn, iconEl, nameEl, cdMask, cdText, lastIconSig: '' });
     }
     this.resetBtn = document.createElement('button');
     this.resetBtn.type = 'button';
@@ -190,8 +284,11 @@ export class DotaHud {
     this.resetBtn.addEventListener('click', () => this.callbacks.onResetDummies());
     abRow.append(this.resetBtn);
 
+    const barsWrap = document.createElement('div');
+    barsWrap.className = 'sw-dota-bars-wrap';
+
     const hpTrack = document.createElement('div');
-    hpTrack.className = 'sw-dota-hp-track';
+    hpTrack.className = 'sw-dota-bar sw-dota-bar--hp';
     this.hpGhostEl = document.createElement('div');
     this.hpGhostEl.className = 'sw-unit-hp-ghost';
     this.hpFillEl = document.createElement('div');
@@ -200,44 +297,101 @@ export class DotaHud {
     this.shieldFillEl.className = 'sw-dota-shield-fill';
     this.hpTicksEl = document.createElement('div');
     this.hpTicksEl.className = 'sw-unit-ticks';
-    this.hpTextEl = document.createElement('div');
-    this.hpTextEl.className = 'sw-dota-hp-text';
-    hpTrack.append(this.hpGhostEl, this.hpFillEl, this.shieldFillEl, this.hpTicksEl, this.hpTextEl);
+    this.hpTextEl = document.createElement('span');
+    this.hpTextEl.className = 'sw-dota-bar-val';
+    this.hpRegenEl = document.createElement('span');
+    this.hpRegenEl.className = 'sw-dota-bar-regen sw-dota-bar-regen--hp';
+    hpTrack.append(
+      this.hpGhostEl,
+      this.hpFillEl,
+      this.shieldFillEl,
+      this.hpTicksEl,
+      this.hpTextEl,
+      this.hpRegenEl,
+    );
 
-    const xpTrack = document.createElement('div');
-    xpTrack.className = 'sw-dota-xp-track';
-    this.xpFillEl = document.createElement('div');
-    this.xpFillEl.className = 'sw-dota-xp-fill';
-    this.xpTextEl = document.createElement('div');
-    this.xpTextEl.className = 'sw-dota-xp-text';
-    xpTrack.append(this.xpFillEl, this.xpTextEl);
+    const mpTrack = document.createElement('div');
+    mpTrack.className = 'sw-dota-bar sw-dota-bar--mp';
+    this.mpFillEl = document.createElement('div');
+    this.mpFillEl.className = 'sw-dota-mp-fill';
+    this.mpTextEl = document.createElement('span');
+    this.mpTextEl.className = 'sw-dota-bar-val';
+    this.mpRegenEl = document.createElement('span');
+    this.mpRegenEl.className = 'sw-dota-bar-regen sw-dota-bar-regen--mp';
+    mpTrack.append(this.mpFillEl, this.mpTextEl, this.mpRegenEl);
 
-    center.append(abRow, hpTrack, xpTrack);
+    barsWrap.append(hpTrack, mpTrack);
+    center.append(abRow, barsWrap);
 
-    // Right wing: 2x2 items + gold / shop
+    // Wing 3: Always-visible recessed 2x2 item slots + circular status orb
     const rightWing = document.createElement('div');
     rightWing.className = 'sw-dota-right';
     this.itemGridEl = document.createElement('div');
     this.itemGridEl.className = 'sw-dota-items';
-    const shopCol = document.createElement('div');
-    shopCol.className = 'sw-dota-shop-col';
-    this.goldEl = document.createElement('div');
-    this.goldEl.className = 'sw-dota-gold';
-    this.shopBtn = document.createElement('button');
-    this.shopBtn.type = 'button';
-    this.shopBtn.className = 'sw-dota-shop-btn';
-    this.shopBtn.textContent = '商店 (B)';
-    this.shopBtn.addEventListener('click', () => this.callbacks.onToggleShop());
-    shopCol.append(this.goldEl, this.shopBtn);
-    rightWing.append(this.itemGridEl, shopCol);
+    const orbWrap = document.createElement('div');
+    orbWrap.className = 'sw-dota-orb';
+    orbWrap.title = '已激活强化数量';
+    this.orbCountEl = document.createElement('span');
+    this.orbCountEl.className = 'sw-dota-orb-num';
+    this.orbCountEl.textContent = '0/3';
+    orbWrap.append(this.orbCountEl);
+    rightWing.append(this.itemGridEl, orbWrap);
 
-    dock.append(leftWing, center, rightWing);
+    dock.append(leftWing, this.talentBtn, center, rightWing);
+
+    // ---- Bottom-right flush Gold Quick-Shop & Hexgate slab (exact Image 1/2 corner) ----
+    const cornerShop = document.createElement('div');
+    cornerShop.className = 'sw-corner-shop';
+    this.muteBtn = document.createElement('button');
+    this.muteBtn.type = 'button';
+    this.muteBtn.className = 'sw-corner-util';
+    this.muteBtn.textContent = '♪';
+    this.muteBtn.title = '音效开关';
+    this.muteBtn.addEventListener('click', () => {
+      const muted = this.callbacks.onToggleMute();
+      this.muteBtn.classList.toggle('sw-dota-mute--off', muted);
+    });
+    this.gateBtn = document.createElement('button');
+    this.gateBtn.type = 'button';
+    this.gateBtn.className = 'sw-corner-util sw-corner-gate';
+    this.gateBtn.textContent = 'G';
+    this.gateBtn.title = '海克斯传送出门 (G)';
+    this.gateBtn.addEventListener('click', () => this.callbacks.onUseGate?.());
+    this.goldBtn = document.createElement('button');
+    this.goldBtn.type = 'button';
+    this.goldBtn.className = 'sw-corner-gold-btn';
+    this.goldEl = document.createElement('span');
+    this.goldEl.className = 'sw-corner-gold-val';
+    this.goldEl.textContent = '◉ 1200';
+    this.goldHintEl = document.createElement('span');
+    this.goldHintEl.className = 'sw-corner-gold-hint';
+    this.goldHintEl.textContent = '商店 B';
+    this.goldBtn.append(this.goldEl, this.goldHintEl);
+    this.goldBtn.addEventListener('click', () => this.callbacks.onToggleShop());
+    cornerShop.append(this.muteBtn, this.gateBtn, this.goldBtn);
+
+    // Overlays
+    this.talentPopEl = document.createElement('div');
+    this.talentPopEl.className = 'sw-talent-popover';
+    this.talentPopEl.style.display = 'none';
 
     this.inspectCard = document.createElement('div');
     this.inspectCard.className = 'sw-dota-inspect';
     this.inspectCard.style.display = 'none';
 
-    root.append(topWrap, dock, this.inspectCard);
+    this.tooltipEl = document.createElement('div');
+    this.tooltipEl.className = 'sw-dota-tooltip';
+    this.tooltipEl.style.display = 'none';
+
+    root.append(topWrap, dock, cornerShop, this.talentPopEl, this.inspectCard, this.tooltipEl);
+  }
+
+  public triggerSlotPulse(slot: AbilitySlot): void {
+    const els = this.slotEls.get(slot);
+    if (!els) return;
+    els.btn.classList.remove('sw-ability-slot--pulse');
+    void els.btn.offsetWidth;
+    els.btn.classList.add('sw-ability-slot--pulse');
   }
 
   public setInspectedUnit(unitId: number | null): void {
@@ -248,9 +402,21 @@ export class DotaHud {
     }
   }
 
-  public update(snapshot: SimWorldSnapshot, dt: number): void {
-    // 1. Top scoreboard clock & wave/rune
-    this.clockEl.textContent = `${formatClock(snapshot.simTimeSec)}${snapshot.overloadActive ? ' 过载' : ''}`;
+  public update(
+    snapshot: SimWorldSnapshot,
+    dt: number,
+    dayNight?: { readonly icon: string; readonly countdownLabel: string },
+  ): void {
+    // 1. Top-center flush scoreboard
+    const bKills = `${snapshot.blueKills}`;
+    const rKills = `${snapshot.redKills}`;
+    if (this.blueKillEl.textContent !== bKills) this.blueKillEl.textContent = bKills;
+    if (this.redKillEl.textContent !== rKills) this.redKillEl.textContent = rKills;
+
+    this.clockEl.textContent = formatClock(snapshot.simTimeSec);
+    if (dayNight) {
+      if (this.sunDotEl.textContent !== dayNight.icon) this.sunDotEl.textContent = dayNight.icon;
+    }
     const tr = snapshot.tidalRune;
     const runeTxt =
       tr.state === 'active'
@@ -258,34 +424,39 @@ export class DotaHud {
         : tr.state === 'telegraph'
           ? `符印预告 ${Math.ceil(tr.timerSec)}s`
           : `符印 ${Math.ceil(tr.timerSec)}s`;
-    this.subClockEl.textContent = `波${snapshot.waveCount} (${Math.ceil(snapshot.nextWaveSec)}s) · ${runeTxt}`;
+    const phaseTxt = dayNight ? `${dayNight.countdownLabel} · ` : '';
+    this.subClockEl.textContent = `${snapshot.overloadActive ? '过载阶段 · ' : ''}${phaseTxt}波${snapshot.waveCount} (${Math.ceil(snapshot.nextWaveSec)}s) · ${runeTxt}`;
     if (snapshot.airdropRemainingSec > 0.1) {
-      this.airdropEl.style.display = 'block';
+      this.airdropEl.style.display = 'inline-block';
       this.airdropEl.textContent = `空投买装 ${snapshot.airdropRemainingSec.toFixed(1)}s`;
     } else {
       this.airdropEl.style.display = 'none';
     }
 
+    const rReady = (snapshot.abilities.find((a) => a.slot === 'r')?.cooldownRemaining ?? 1) <= 0.05;
     const heroes = snapshot.units.filter((u) => u.isHero);
-    const topSig = heroes
-      .map(
-        (h) =>
-          `${h.id}:${h.team}:${h.alive ? Math.round((h.hp / Math.max(1, h.maxHp)) * 20) : `d${Math.ceil(h.respawnRemaining)}`}`,
-      )
-      .join('|');
+    const topSig =
+      heroes
+        .map(
+          (h) =>
+            `${h.id}:${h.team}:${h.alive ? Math.round((h.hp / Math.max(1, h.maxHp)) * 20) : `d${Math.ceil(h.respawnRemaining)}`}`,
+        )
+        .join('|') + `|r:${rReady ? 1 : 0}`;
     if (topSig !== this.lastTopSig) {
       this.lastTopSig = topSig;
       this.renderTeamChips(
         this.topBlueEl,
         heroes.filter((h) => h.team === 'blue'),
+        rReady,
       );
       this.renderTeamChips(
         this.topRedEl,
         heroes.filter((h) => h.team === 'red'),
+        rReady,
       );
     }
 
-    // 2. Portrait & stats
+    // 2. Portrait, XP gold ring & vertical stats
     const player = snapshot.units.find((u) => u.isPlayer);
     const heroId = snapshot.heroDraft.selectedHeroId;
     if (heroId !== this.lastHeroId) {
@@ -293,14 +464,21 @@ export class DotaHud {
       const hd = HEROES_BY_ID.get(heroId);
       if (hd) {
         this.portraitEl.style.setProperty('--hero-tint', hexToCss(hd.tintHex));
+        this.portraitIconEl.innerHTML = getRoleSvg(hd.role, 'sw-svg-portrait');
         this.portraitNameEl.textContent = hd.label;
-        this.portraitRoleEl.textContent = hd.roleLabel;
       } else {
+        this.portraitIconEl.innerHTML = getRoleSvg('vanguard', 'sw-svg-portrait');
         this.portraitNameEl.textContent = player?.label ?? '先锋';
-        this.portraitRoleEl.textContent = '英雄';
       }
     }
     this.portraitLvEl.textContent = `${snapshot.level}`;
+    const xpPct =
+      snapshot.xpToNext > 0
+        ? Math.min(100, Math.round((snapshot.xp / snapshot.xpToNext) * 100))
+        : 100;
+    this.portraitLvRingEl.style.background = `conic-gradient(#f5c542 0% ${xpPct}%, #272e3a ${xpPct}% 100%)`;
+    this.portraitLvRingEl.title =
+      snapshot.xpToNext > 0 ? `经验 ${snapshot.xp} / ${snapshot.xpToNext} (${xpPct}%)` : '满级';
 
     const ps = snapshot.playerStats as SimWorldSnapshot['playerStats'] | undefined;
     if (ps) {
@@ -308,33 +486,72 @@ export class DotaHud {
       this.setStat('ap', `${Math.round(ps.abilityPower)}`);
       this.setStat('ar', `${Math.round(ps.armor)}`);
       this.setStat('mr', `${Math.round(ps.magicResist)}`);
-      this.setStat('ms', ps.moveSpeed.toFixed(1));
-      this.setStat('as', ps.attackSpeed.toFixed(2));
+      this.setStat('ms', `${Math.round(ps.moveSpeed * 50)}`);
+      this.trioAdEl.textContent = `●${Math.round(ps.attackDamage)}`;
+      this.trioApEl.textContent = `●${Math.round(ps.abilityPower)}`;
+      this.trioHpEl.textContent = `●${Math.round(ps.cooldownHaste)}`;
     }
 
-    // 3. Abilities
+    // 3. Talent / Augment orb state
+    this.orbCountEl.textContent = `${snapshot.playerAugments.length}/3`;
+    this.talentBtn.classList.toggle('sw-dota-talent-btn--pending', snapshot.augmentDraft !== null);
+    const augSig = snapshot.playerAugments.join(',');
+    if (augSig !== this.lastAugSig) {
+      this.lastAugSig = augSig;
+      this.talentPopEl.replaceChildren();
+      const head = document.createElement('div');
+      head.className = 'sw-title';
+      head.textContent = '已激活强化 / 天赋';
+      this.talentPopEl.append(head);
+      if (snapshot.playerAugments.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'sw-mono';
+        empty.textContent = '尚未选择强化';
+        this.talentPopEl.append(empty);
+      } else {
+        for (const id of snapshot.playerAugments) {
+          const def = AUGMENTS_BY_ID.get(id);
+          if (!def) continue;
+          const row = document.createElement('div');
+          row.className = 'sw-talent-row';
+          row.textContent = `T${def.tier} ${def.label} — ${def.description}`;
+          this.talentPopEl.append(row);
+        }
+      }
+    }
+
+    // 4. Ability tiles with SVG icons & conic cooldown sweep
     this.resetBtn.style.display = snapshot.matchLoop ? 'none' : 'inline-flex';
+    let readyFracSum = 0;
     for (const ab of snapshot.abilities) {
       const els = this.slotEls.get(ab.slot);
       if (!els) continue;
       if (els.nameEl.textContent !== ab.label) els.nameEl.textContent = ab.label;
-      els.btn.title = `${ab.label} (${ab.slot.toUpperCase()}) · 冷却 ${ab.cooldownTotal.toFixed(1)}s${ab.range > 0 ? ` · 射程 ${ab.range}m` : ''}`;
+      const iconSig = `${ab.id}:${ab.mechanicTags.join(',')}`;
+      if (iconSig !== els.lastIconSig) {
+        els.lastIconSig = iconSig;
+        els.iconEl.innerHTML = getAbilitySvg(ab.slot, ab.mechanicTags);
+      }
+      this.slotSnaps.set(ab.slot, ab);
       els.btn.classList.toggle('sw-ability-slot--casting', ab.casting);
       if (ab.cooldownRemaining > 0.05) {
         const ratio = Math.min(1, ab.cooldownRemaining / Math.max(0.1, ab.cooldownTotal));
+        readyFracSum += 1 - ratio;
+        const deg = Math.round(ratio * 360);
         els.cdMask.style.display = 'block';
-        els.cdMask.style.height = `${Math.round(ratio * 100)}%`;
+        els.cdMask.style.background = `conic-gradient(rgba(2, 6, 23, 0.84) 0deg ${deg}deg, rgba(2, 6, 23, 0.14) ${deg}deg 360deg)`;
         els.cdText.style.display = 'block';
         els.cdText.textContent = ab.cooldownRemaining.toFixed(1);
         els.btn.classList.add('sw-ability-slot--cd');
       } else {
+        readyFracSum += 1;
         els.cdMask.style.display = 'none';
         els.cdText.style.display = 'none';
         els.btn.classList.remove('sw-ability-slot--cd');
       }
     }
 
-    // 4. Wide Dota 2 HP bar with white delayed damage-drain
+    // 5. Full-width HP & MP bars directly beneath ability row (exact Dota 2 layout)
     if (player) {
       const hp = player.alive ? player.hp : 0;
       const maxHp = Math.max(1, player.maxHp);
@@ -365,19 +582,23 @@ export class DotaHud {
 
       this.hpTextEl.textContent = player.alive
         ? `${Math.round(hp)}${player.shield > 0 ? ` (+${Math.round(player.shield)})` : ''} / ${Math.round(maxHp)}`
-        : `阵亡 · ${player.respawnRemaining.toFixed(1)}s 后复活`;
+        : `阵亡 · ${player.respawnRemaining.toFixed(1)}s`;
+      const inFountain =
+        player.alive && snapshot.hero.inShopZone && Math.abs(snapshot.hero.x) > 125;
+      this.hpRegenEl.textContent = inFountain ? `+${Math.round(maxHp * 0.18)}` : '+4.2';
     }
 
-    const xpPct =
-      snapshot.xpToNext > 0 ? Math.min(100, (snapshot.xp / snapshot.xpToNext) * 100) : 100;
-    this.xpFillEl.style.width = `${xpPct.toFixed(1)}%`;
-    this.xpTextEl.textContent =
-      snapshot.xpToNext > 0 ? `XP ${snapshot.xp} / ${snapshot.xpToNext}` : 'MAX LEVEL';
+    const abCount = Math.max(1, snapshot.abilities.length);
+    const targetMpRatio = Math.max(0.08, Math.min(1, readyFracSum / abCount));
+    const mpLerp = 1 - Math.exp(-8 * Math.max(0, dt));
+    this.displayMpRatio += (targetMpRatio - this.displayMpRatio) * mpLerp;
+    const maxMp = Math.round(280 + (ps ? ps.abilityPower * 2.5 + ps.cooldownHaste * 4 : 0));
+    const curMp = Math.round(maxMp * this.displayMpRatio);
+    this.mpFillEl.style.width = `${(this.displayMpRatio * 100).toFixed(1)}%`;
+    this.mpTextEl.textContent = `${curMp} / ${maxMp}`;
+    this.mpRegenEl.textContent = this.displayMpRatio < 0.99 ? '+18.5' : '+6.0';
 
-    // 5. Gold & 2x2 items
-    this.goldEl.textContent = `${snapshot.gold}g`;
-    this.shopBtn.classList.toggle('sw-dota-shop-btn--open', snapshot.canShopNow);
-
+    // 6. Always-visible recessed 2x2 item slots
     const invSig = snapshot.inventory
       .map(
         (s) =>
@@ -392,11 +613,17 @@ export class DotaHud {
         const slot = snapshot.inventory[i];
         const el = document.createElement('button');
         el.type = 'button';
-        el.className = slot ? 'sw-inv-slot sw-inv-slot--filled' : 'sw-inv-slot';
+        el.className = slot ? 'sw-inv-slot sw-inv-slot--filled' : 'sw-inv-slot sw-inv-slot--empty';
         if (slot) {
           const curActive = activeIdx;
           if (slot.hasActive) activeIdx++;
-          el.textContent = slot.label.slice(0, 3);
+          const icon = document.createElement('span');
+          icon.className = 'sw-inv-icon';
+          icon.innerHTML = getItemSvg(slot.itemId);
+          const lbl = document.createElement('span');
+          lbl.className = 'sw-inv-label';
+          lbl.textContent = slot.label.slice(0, 3);
+          el.append(icon, lbl);
           el.title = `${slot.label}${slot.activeKey ? ` (${slot.activeKey})` : ''} · 右键出售`;
           if (slot.activeKey) {
             const key = document.createElement('span');
@@ -417,13 +644,66 @@ export class DotaHud {
             e.preventDefault();
             this.callbacks.onSellItem(slot.slotIndex);
           });
+        } else {
+          const mark = document.createElement('span');
+          mark.className = 'sw-inv-placeholder';
+          mark.textContent = ITEM_KEY_HINTS[i] ?? `${i + 1}`;
+          el.append(mark);
         }
         this.itemGridEl.append(el);
       }
     }
 
-    // 6. Left-click Unit Query Card (exposes enemy stats & augments cleanly)
+    // 7. Bottom-right flush Gold Quick-Shop slab
+    this.goldEl.textContent = `◉ ${snapshot.gold}`;
+    this.goldBtn.classList.toggle('sw-corner-gold-btn--open', snapshot.canShopNow);
+    this.goldHintEl.textContent = snapshot.canShopNow ? '可购买 (B)' : '商店 (B)';
+    const gate = snapshot.gates.find((g) => g.def.team === snapshot.activeTeam);
+    this.gateBtn.disabled = !gate?.available;
+
+    // 8. Inspect card & ability tooltip
     this.updateInspectCard(snapshot);
+    if (this.hoveredSlot !== null) {
+      this.renderAbilityTooltip();
+    }
+  }
+
+  private renderAbilityTooltip(): void {
+    const ab = this.hoveredSlot ? this.slotSnaps.get(this.hoveredSlot) : undefined;
+    if (!ab) {
+      this.tooltipEl.style.display = 'none';
+      return;
+    }
+    this.tooltipEl.style.display = 'flex';
+    this.tooltipEl.replaceChildren();
+
+    const head = document.createElement('div');
+    head.className = 'sw-dota-tooltip-head';
+    const title = document.createElement('span');
+    title.className = 'sw-title';
+    title.textContent = `${ab.label} (${ab.slot.toUpperCase()})`;
+    const meta = document.createElement('span');
+    meta.className = 'sw-mono';
+    meta.textContent = `CD ${ab.cooldownTotal.toFixed(1)}s${ab.range > 0 ? ` · 射程 ${ab.range}m` : ''}`;
+    head.append(title, meta);
+
+    const desc = document.createElement('div');
+    desc.className = 'sw-dota-tooltip-desc';
+    desc.textContent = ab.summary;
+
+    this.tooltipEl.append(head, desc);
+
+    if (ab.mechanicTags.length > 0) {
+      const tagsRow = document.createElement('div');
+      tagsRow.className = 'sw-dota-inspect-augs';
+      for (const tag of ab.mechanicTags) {
+        const chip = document.createElement('span');
+        chip.className = 'sw-badge';
+        chip.textContent = tag;
+        tagsRow.append(chip);
+      }
+      this.tooltipEl.append(tagsRow);
+    }
   }
 
   private updateInspectCard(snapshot: SimWorldSnapshot): void {
@@ -476,22 +756,39 @@ export class DotaHud {
     }
   }
 
-  private renderTeamChips(container: HTMLElement, list: SimWorldSnapshot['units']): void {
+  private renderTeamChips(
+    container: HTMLElement,
+    list: SimWorldSnapshot['units'],
+    playerUltReady: boolean,
+  ): void {
     container.replaceChildren();
     for (const h of list) {
       const chip = document.createElement('div');
       chip.className = `sw-dota-hero-chip${h.isPlayer ? ' sw-dota-hero-chip--self' : ''}${h.alive ? '' : ' sw-dota-hero-chip--dead'}`;
       chip.style.setProperty('--hero-tint', hexToCss(h.tintHex));
-      const lbl = document.createElement('div');
+
+      const ultDot = document.createElement('span');
+      const ultOn = h.alive && (h.isPlayer ? playerUltReady : true);
+      ultDot.className = `sw-dota-ult-pip${ultOn ? ' sw-dota-ult-pip--ready' : ''}`;
+
+      const topRow = document.createElement('div');
+      topRow.className = 'sw-dota-chip-top';
+      const emblem = document.createElement('span');
+      emblem.className = 'sw-dota-chip-emblem';
+      emblem.innerHTML = getRoleSvg(h.role, 'sw-svg-chip');
+      const lbl = document.createElement('span');
       lbl.className = 'sw-dota-chip-name';
       lbl.textContent = h.alive ? h.label.slice(0, 2) : `${Math.ceil(h.respawnRemaining)}s`;
+      topRow.append(emblem, lbl);
+
       const bar = document.createElement('div');
       bar.className = 'sw-dota-chip-hp';
       const fill = document.createElement('div');
       fill.className = 'sw-dota-chip-hp-fill';
       fill.style.width = `${h.alive ? Math.round((h.hp / Math.max(1, h.maxHp)) * 100) : 0}%`;
       bar.append(fill);
-      chip.append(lbl, bar);
+
+      chip.append(ultDot, topRow, bar);
       container.append(chip);
     }
   }

@@ -18,6 +18,7 @@ export interface AiContext {
   readonly augments: AugmentSystem;
   readonly rng: SeededRandom;
   readonly tick: number;
+  readonly simTimeSec?: number;
   readonly isInShopZone: (u: SimUnit) => boolean;
   readonly onMove: (u: SimUnit, x: number, z: number) => void;
   readonly onAttackUnit: (u: SimUnit, target: SimUnit) => void;
@@ -163,6 +164,7 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
   tryAutoPickAugment(u, ctx);
   tryAutoBuy(u, ctx);
 
+  if ((ctx.simTimeSec ?? 99) < 1.8) return;
   if (!u.alive || u.travelPhase === 'flying' || u.dashState || u.knockbackState) return;
   // Stagger AI ticks deterministically per unit id.
   if ((ctx.tick + u.id * 2) % 4 !== 0) return;
@@ -201,31 +203,39 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
     return;
   }
 
-  // 3. Low-HP retreat + defensive cooldowns.
-  if (hpRatio < 0.28) {
+  // 3. Low-HP retreat + defensive cooldowns & active items (Stasis Hourglass / Blink / Locket).
+  if (hpRatio < 0.32) {
     const defSlot = pickDefensiveSlot(u);
     if (defSlot) {
       ctx.onCastAbility(u, defSlot, u.x, u.z, u.id);
     }
+    const nearThreat = pickBestTargetHero(u, ctx.units, 14);
     const activeSlots = u.economy?.getActiveSlotIndices() ?? [];
     for (let i = 0; i < activeSlots.length; i++) {
       const sIdx = activeSlots[i];
       const entry = sIdx !== undefined ? u.economy?.slots[sIdx] : undefined;
-      if (entry?.item.active && entry.cooldownRemaining <= 0) {
-        ctx.onUseActiveItem(u, i, homeX, 0);
-        break;
+      if (!entry?.item.active || entry.cooldownRemaining > 0) continue;
+      if (entry.item.id === 'item_stasis_hourglass') {
+        if (nearThreat && Math.hypot(nearThreat.x - u.x, nearThreat.z - u.z) <= 9.5) {
+          ctx.onUseActiveItem(u, i, u.x, u.z);
+          return;
+        }
+        continue;
       }
+      if (entry.item.id === 'item_starlight_scanner') continue;
+      ctx.onUseActiveItem(u, i, homeX, 0);
+      break;
     }
-    const nearThreat = pickBestTargetHero(u, ctx.units, 16);
     if (nearThreat || Math.abs(u.x - homeX) > 10) {
       ctx.onMove(u, homeX, 0);
       return;
     }
   }
 
-  // 4. Fountain Hexgate fast-travel back to lane when healthy.
-  if (Math.abs(u.x) > 118 && hpRatio > 0.85 && ctx.onUseGate) {
+  // 4. Fountain Hexgate fast-travel back to lane when healthy (after opening walkout).
+  if ((ctx.simTimeSec ?? 99) >= 20.0 && Math.abs(u.x) > 122 && hpRatio > 0.72 && ctx.onUseGate) {
     ctx.onUseGate(u);
+    return;
   }
 
   // 4b. Support / Enchanter ally heal & shield check.
@@ -239,9 +249,23 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
   // 5. Contest Tidal Rune in the shallows when active or telegraphing soon.
   const rune = ctx.tidalRune;
   if (
-    (rune.state === 'active' || (rune.state === 'telegraph' && rune.timerSec < 4.0)) &&
-    Math.hypot(rune.x - u.x, rune.z - u.z) <= 38
+    (rune.state === 'active' || (rune.state === 'telegraph' && rune.timerSec < 7.5)) &&
+    Math.hypot(rune.x - u.x, rune.z - u.z) <= 62
   ) {
+    // Use Starlight Scanner if carried and approaching rune contest.
+    const activeSlots = u.economy?.getActiveSlotIndices() ?? [];
+    for (let i = 0; i < activeSlots.length; i++) {
+      const sIdx = activeSlots[i];
+      const entry = sIdx !== undefined ? u.economy?.slots[sIdx] : undefined;
+      if (
+        entry?.item.id === 'item_starlight_scanner' &&
+        entry.cooldownRemaining <= 0 &&
+        Math.hypot(rune.x - u.x, rune.z - u.z) <= 23
+      ) {
+        ctx.onUseActiveItem(u, i, rune.x, rune.z);
+        break;
+      }
+    }
     const enemyNearRune = pickBestTargetHero(u, ctx.units, 14);
     if (enemyNearRune) {
       engageTarget(u, enemyNearRune, ctx);
@@ -251,9 +275,40 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
     return;
   }
 
+  // 5b. Healthy melee bruiser/assassin river/brush flank routing to pressure shallows.
+  const heroDef = u.heroId ? HEROES_BY_ID.get(u.heroId) : undefined;
+  if (
+    heroDef &&
+    (heroDef.role === 'assassin' || heroDef.role === 'bruiser') &&
+    hpRatio > 0.7 &&
+    Math.abs(u.x) < 42 &&
+    Math.abs(u.z) < 8 &&
+    !pickBestTargetHero(u, ctx.units, 16)
+  ) {
+    const flankZ = u.id % 2 === 0 ? -15.5 : 15.5;
+    ctx.onMove(u, u.x + -dirToHome * 8, flankZ);
+    return;
+  }
+
   // 6. Focus-fire enemy hero in engagement range.
   const enemyHero = pickBestTargetHero(u, ctx.units, 20);
   if (enemyHero) {
+    // Offensive Blink Dagger gap-close onto low-HP target when healthy.
+    if (hpRatio > 0.55) {
+      const dHero = Math.hypot(enemyHero.x - u.x, enemyHero.z - u.z);
+      const tHpRatio = enemyHero.hp / Math.max(1, enemyHero.stats.maxHp);
+      if (dHero > 5.0 && dHero < 13.0 && tHpRatio < 0.55) {
+        const activeSlots = u.economy?.getActiveSlotIndices() ?? [];
+        for (let i = 0; i < activeSlots.length; i++) {
+          const sIdx = activeSlots[i];
+          const entry = sIdx !== undefined ? u.economy?.slots[sIdx] : undefined;
+          if (entry?.item.id === 'item_blink_dagger' && entry.cooldownRemaining <= 0) {
+            ctx.onUseActiveItem(u, i, enemyHero.x, enemyHero.z);
+            break;
+          }
+        }
+      }
+    }
     engageTarget(u, enemyHero, ctx);
     return;
   }
@@ -265,19 +320,35 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
     return;
   }
 
-  // 8. Push vulnerable enemy structure when allied minions are nearby.
-  const vulnStruct = ctx.structures
+  // 8. Push closest vulnerable enemy structure (Nexus prioritized).
+  let vulnStruct = ctx.structures
     .getAllStates()
-    .find((st) => st.alive && st.vulnerable && st.def.team !== u.team);
+    .find((st) => st.alive && st.vulnerable && st.def.team !== u.team && st.def.kind === 'nexus');
+  if (!vulnStruct) {
+    let bestD = Infinity;
+    for (const st of ctx.structures.getAllStates()) {
+      if (!st.alive || !st.vulnerable || st.def.team === u.team) continue;
+      const sd = Math.hypot(st.def.x - u.x, st.def.z - u.z);
+      if (sd < bestD) {
+        bestD = sd;
+        vulnStruct = st;
+      }
+    }
+  }
   if (vulnStruct) {
     const dStruct = Math.hypot(vulnStruct.def.x - u.x, vulnStruct.def.z - u.z);
     const hasMinions = ctx.structures.hasNearbyEnemyMinion(vulnStruct, ctx.units);
-    if (hasMinions) {
+    const isUnarmed = vulnStruct.def.attackRange <= 0;
+    if (
+      hasMinions ||
+      isUnarmed ||
+      (vulnStruct.hp < 320 && hpRatio > 0.45) ||
+      (u.stats.attackRange > vulnStruct.def.attackRange - 0.5 && hpRatio > 0.65)
+    ) {
       ctx.onAttackStructure(u, vulnStruct.def.id);
       return;
     }
     if (dStruct > vulnStruct.def.attackRange + 5.5) {
-      // Advance along lane, slight brush offset for variety.
       const zBias = ((u.id % 3) - 1) * 2.2;
       ctx.onMove(u, vulnStruct.def.x + dirToHome * (vulnStruct.def.attackRange + 4.5), zBias);
     } else {

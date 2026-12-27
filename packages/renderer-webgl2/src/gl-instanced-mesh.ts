@@ -5,10 +5,11 @@ import {
   MESH_INSTANCE_FLOATS,
 } from '@ure/renderer-core';
 import { uploadFoliageWindUniforms } from './foliage-wind-chunk';
-import type { GlLightsUbo } from './gl-lights-ubo';
+import { type GlLightsUbo, bindLocalShadowSampler } from './gl-lights-ubo';
 import type { GlLightProbeAtlas } from './gl-probe-atlas';
 import type { GlBuiltInResources } from './gl-programs';
 import type { GlStateAndResources } from './gl-state';
+import { bindVoxelTexture3D } from './gl-texture3d';
 import { type UniformUploadScratch, uploadDrawUniforms, uploadEnvIblUniforms } from './gl-uniforms';
 import { getCachedUniformLocation } from './gl-utils';
 import { uploadParallaxUniforms } from './parallax-chunk';
@@ -91,6 +92,10 @@ export class GlInstancedMeshRenderer {
       builtIn.fallbackWhiteTex,
       scratch,
     );
+    bindLocalShadowSampler(gl, prog, null, builtIn.fallbackWhiteTex);
+    const voxHandle = command.environment.iblShadows?.voxelTexture ?? null;
+    const voxRec = voxHandle ? (store.textures3d.get(voxHandle.id) ?? null) : null;
+    bindVoxelTexture3D(gl, prog, voxRec, builtIn.fallbackTexture3D);
     uploadFoliageWindUniforms(gl, prog, command.environment, batch.material);
     if (probeAtlas) {
       probeAtlas.uploadUniforms(gl, prog, command.environment.gi, builtIn.fallbackWhiteTex);

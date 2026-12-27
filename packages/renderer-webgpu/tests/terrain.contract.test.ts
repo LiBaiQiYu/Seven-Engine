@@ -5,19 +5,26 @@ import { Matrix4, Frustum, Vector3 } from '@ure/math';
 import { ForwardRenderer, Material } from '@ure/renderer-core';
 import { WebGPUBackend } from '@ure/renderer-webgpu';
 import { createMockWebGpuDevice } from './mock-device';
+import { WGSL_TERRAIN } from '../src/wgsl-terrain';
 
 it('selects terrain only for complete atlases and invalidates bindings on replacement', () => {
   const { device, context, spy } = createMockWebGpuDevice();
   const entries: string[] = [];
+  const terrainGroups: { binding: number; resource: object }[][] = [];
+  let lastEntryPoint = '';
   const pipeline = device.createRenderPipeline,
     group = device.createBindGroup;
   let groups = 0;
   device.createRenderPipeline = (d) => {
-    entries.push(d.fragment?.entryPoint ?? '');
+    lastEntryPoint = d.fragment?.entryPoint ?? '';
+    entries.push(lastEntryPoint);
     return pipeline(d);
   };
   device.createBindGroup = (d) => {
     groups++;
+    if (lastEntryPoint.startsWith('fs_terrain')) {
+      terrainGroups.push(d.entries);
+    }
     return group(d);
   };
   const backend = new WebGPUBackend({ device, context });
@@ -58,9 +65,41 @@ it('selects terrain only for complete atlases and invalidates bindings on replac
   draw();
   splat.normalHeightAtlas = texture('detail');
   draw();
+  expect(WGSL_TERRAIN).not.toMatch(/alphaMap|alphaSampler|heightMap|heightSampler/);
+  expect(terrainGroups.length).toBeGreaterThan(0);
+  const terrainBindings = terrainGroups[0]?.map((e) => e.binding) ?? [];
+  expect(terrainBindings).not.toContain(17);
+  expect(terrainBindings).not.toContain(18);
+  expect(terrainBindings).not.toContain(22);
+  expect(terrainBindings).not.toContain(23);
   const count = groups;
   splat.pomScale = 0.03;
+  splat.layerTileAspect = [2.75, 1.0];
+  splat.shoreWetLevel = -0.3;
+  splat.shoreWetBandHeight = 0.45;
+  splat.shoreWetStrength = 0.85;
+  splat.dualBiome = true;
+  material.wetness = 0.4;
+  material.wetPuddleScale = 0.2;
+  const origWrite = device.queue.writeBuffer.bind(device.queue);
+  let sawTerrainTail = false;
+  device.queue.writeBuffer = (buffer, offset, data, dataOffset, size) => {
+    if (data instanceof Float32Array && size === 212) {
+      expect(data[204]).toBeCloseTo(2.75, 5);
+      expect(data[205]).toBeCloseTo(1.0, 5);
+      expect(data[206]).toBeCloseTo(0.4, 5);
+      expect(data[207]).toBeCloseTo(0.2, 5);
+      expect(data[208]).toBeCloseTo(-0.3, 5);
+      expect(data[209]).toBeCloseTo(0.45, 5);
+      expect(data[210]).toBeCloseTo(0.85, 5);
+      expect(data[211]).toBeCloseTo(1.0, 5);
+      sawTerrainTail = true;
+    }
+    origWrite(buffer, offset, data, dataOffset, size);
+  };
   draw();
+  device.queue.writeBuffer = origWrite;
+  expect(sawTerrainTail).toBe(true);
   expect(groups).toBe(count);
   splat.weightMap = texture('replacement');
   draw();

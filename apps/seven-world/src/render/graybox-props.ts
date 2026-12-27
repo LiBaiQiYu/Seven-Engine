@@ -4,78 +4,212 @@ import {
   createTorusGeometry,
   mergeMeshes,
   type Mesh,
+  type MeshPrimitive,
 } from '@ure/geometry';
 import { Matrix4, Quaternion, Vector3 } from '@ure/math';
 import type { MapBlueprint } from '../data/map-blueprint';
 import { buildRingMesh } from './graybox-mesh-builder';
 
-/** Architectural abyss piers and Hexgate fast-travel portal meshes. */
+/** Architectural dual-faction abyss piers and Hexgate fast-travel portal meshes. */
 
-export function buildAbyssPiersMesh(bp: MapBlueprint, depth = 68): Mesh {
-  // Keep pier tops 0.25 m below deck/base slabs so they never Z-fight with walkable ground.
-  const deckTopY = -0.25;
-  const baseTopY = 2.15;
-  const deckHeight = Math.max(1, depth - 0.25);
-  const baseHeight = Math.max(1, depth + baseTopY);
-  const deckPierBox = createBoxGeometry({ width: 2.4, height: deckHeight, depth: 2.4 });
-  const basePierBox = createBoxGeometry({ width: 2.6, height: baseHeight, depth: 2.6 });
-  const dp = deckPierBox.primitives[0];
-  const bpPrim = basePierBox.primitives[0];
-  if (!dp || !bpPrim) return deckPierBox;
+function appendSculptedPier(
+  out: { primitive: MeshPrimitive; matrix: Matrix4 }[],
+  x: number,
+  topY: number,
+  bottomY: number,
+  z: number,
+  isDire: boolean,
+  isBase: boolean,
+  prims: {
+    radShaft: MeshPrimitive;
+    direShaft: MeshPrimitive;
+    corbelTop: MeshPrimitive;
+    corbelMid: MeshPrimitive;
+    collar: MeshPrimitive;
+    archRib: MeshPrimitive;
+    braceStrut: MeshPrimitive;
+  },
+): void {
+  const height = Math.max(2, topY - bottomY);
+  const centerY = (topY + bottomY) * 0.5;
+  const baseScale = isBase ? 1.12 : 1.0;
+
+  // Flared stepped upper corbel capital (2 tiers right below slab, zero Z-fighting)
+  out.push({
+    primitive: prims.corbelTop,
+    matrix: new Matrix4().compose({ x, y: topY - 0.55, z }, new Quaternion(), {
+      x: baseScale,
+      y: 1,
+      z: baseScale,
+    }),
+  });
+  out.push({
+    primitive: prims.corbelMid,
+    matrix: new Matrix4().compose({ x, y: topY - 1.55, z }, new Quaternion(), {
+      x: baseScale,
+      y: 1,
+      z: baseScale,
+    }),
+  });
+
+  // Main shaft descending deep into chasm mist
+  const shaftRot = isDire
+    ? new Quaternion().fromAxisAngle(Vector3.UP, Math.PI / 6)
+    : new Quaternion().fromAxisAngle(Vector3.UP, Math.PI / 8);
+  out.push({
+    primitive: isDire ? prims.direShaft : prims.radShaft,
+    matrix: new Matrix4().compose({ x, y: centerY, z }, shaftRot, {
+      x: baseScale,
+      y: height / 68,
+      z: baseScale,
+    }),
+  });
+
+  // Rhythmic protruding stone tie-band collars communicating massive vertical scale
+  const collarYs = [-8, -19, -30, -41];
+  for (const cy of collarYs) {
+    if (cy > topY - 2.6 || cy < bottomY + 4) continue;
+    out.push({
+      primitive: prims.collar,
+      matrix: new Matrix4().compose({ x, y: cy, z }, shaftRot, {
+        x: baseScale,
+        y: 1,
+        z: baseScale,
+      }),
+    });
+  }
+
+  // Vaulted arches / diagonal brace struts tucked under the slab margin
+  const inwardZ = z > 0 ? -1 : 1;
+  if (isDire) {
+    const rot = new Quaternion().fromEuler(inwardZ * 0.62, 0, 0);
+    out.push({
+      primitive: prims.braceStrut,
+      matrix: new Matrix4().compose({ x, y: topY - 2.75, z: z + inwardZ * 1.15 }, rot, {
+        x: 1,
+        y: 1,
+        z: 1,
+      }),
+    });
+  } else {
+    const rot = new Quaternion().fromEuler(inwardZ * 0.42, 0, 0);
+    out.push({
+      primitive: prims.archRib,
+      matrix: new Matrix4().compose({ x, y: topY - 2.45, z: z + inwardZ * 0.95 }, rot, {
+        x: 1,
+        y: 1,
+        z: 1,
+      }),
+    });
+  }
+}
+
+export function buildAbyssPierMeshes(bp: MapBlueprint, depth = 68): { radiant: Mesh; dire: Mesh } {
+  // Tuck pier top capitals cleanly beneath the rounded cliff brow so no square caps poke through grass.
+  const bridgeTopY = -1.75;
+  const laneTopY = -4.2;
+  const baseTopY = -1.8;
+  const bottomY = -depth;
+
+  const radShaft = createCylinderGeometry({
+    radiusTop: 1.48,
+    radiusBottom: 1.88,
+    height: 68,
+    radialSegments: 8,
+  }).primitives[0];
+  const direShaft = createCylinderGeometry({
+    radiusTop: 1.54,
+    radiusBottom: 2.02,
+    height: 68,
+    radialSegments: 6,
+  }).primitives[0];
+  const corbelTop = createBoxGeometry({ width: 3.4, height: 1.1, depth: 3.4 }).primitives[0];
+  const corbelMid = createBoxGeometry({ width: 2.9, height: 1.0, depth: 2.9 }).primitives[0];
+  const collar = createBoxGeometry({ width: 3.25, height: 0.72, depth: 3.25 }).primitives[0];
+  const archRib = createBoxGeometry({ width: 1.05, height: 4.2, depth: 0.92 }).primitives[0];
+  const braceStrut = createBoxGeometry({ width: 0.95, height: 4.8, depth: 0.86 }).primitives[0];
+
+  if (!radShaft || !direShaft || !corbelTop || !corbelMid || !collar || !archRib || !braceStrut) {
+    const fallback = createBoxGeometry({ width: 2.4, height: depth, depth: 2.4 });
+    return { radiant: fallback, dire: fallback };
+  }
+  const prims = { radShaft, direShaft, corbelTop, corbelMid, collar, archRib, braceStrut };
 
   const bridge = bp.bridges[0];
   const bx = (bridge?.halfLengthX ?? bp.riverHalfLengthX) - 2.5;
   const bz = (bridge?.halfWidthZ ?? 4.5) + 0.9;
-  const laneZ = bp.laneHalfWidth + 1.1;
-  const bsx = bp.baseStartX + 1.5;
+  const laneZ = bp.laneHalfWidth + 0.1;
+  const bsx = bp.baseStartX + 6.0;
   const bmx = (bp.baseStartX + bp.baseEndX) * 0.5;
-  const bex = bp.baseEndX - 2.0;
-  const baseZ = bp.baseHalfWidth + 1.1;
-  const deckCenterY = deckTopY - deckHeight * 0.5;
-  const baseCenterY = baseTopY - baseHeight * 0.5;
+  const bex = bp.baseEndX - 5.2;
+  const baseZ = bp.baseHalfWidth - 0.6;
 
-  const deckSpots: readonly [number, number, number][] = [
-    // Central bridge support piers descending from y=-0.25 to y=-depth
-    [-bx, deckCenterY, -bz],
-    [bx, deckCenterY, -bz],
-    [-bx, deckCenterY, bz],
-    [bx, deckCenterY, bz],
-    // Outer-lane buttresses under T1 (±36) and T2 (±70) flanks
-    [-36, deckCenterY, -laneZ],
-    [-36, deckCenterY, laneZ],
-    [36, deckCenterY, -laneZ],
-    [36, deckCenterY, laneZ],
-    [-70, deckCenterY, -laneZ],
-    [-70, deckCenterY, laneZ],
-    [70, deckCenterY, -laneZ],
-    [70, deckCenterY, laneZ],
-  ];
+  const radParts: { primitive: MeshPrimitive; matrix: Matrix4 }[] = [];
+  const direParts: { primitive: MeshPrimitive; matrix: Matrix4 }[] = [];
 
-  const baseSpots: readonly [number, number, number][] = [
-    // Base highground fortress buttresses descending from y=+2.15 to y=-depth
-    [-bsx, baseCenterY, -baseZ],
-    [-bmx, baseCenterY, -baseZ],
-    [-bex, baseCenterY, -baseZ],
-    [bsx, baseCenterY, -baseZ],
-    [bmx, baseCenterY, -baseZ],
-    [bex, baseCenterY, -baseZ],
-    [-bsx, baseCenterY, baseZ],
-    [-bmx, baseCenterY, baseZ],
-    [-bex, baseCenterY, baseZ],
-    [bsx, baseCenterY, baseZ],
-    [bmx, baseCenterY, baseZ],
-    [bex, baseCenterY, baseZ],
-  ];
+  const deckXs = [-bx, bx, -36, 36, -70, 70];
+  for (const x of deckXs) {
+    const isBridge = Math.abs(x) === bx;
+    const zUse = isBridge ? bz : laneZ;
+    const topY = isBridge ? bridgeTopY : laneTopY;
+    for (const side of [-1, 1]) {
+      const target = x < 0 ? radParts : direParts;
+      appendSculptedPier(target, x, topY, bottomY, side * zUse, x >= 0, false, prims);
+    }
+  }
 
+  const baseXs = [-bsx, -bmx, -bex, bsx, bmx, bex];
+  for (const x of baseXs) {
+    for (const side of [-1, 1]) {
+      const target = x < 0 ? radParts : direParts;
+      appendSculptedPier(target, x, baseTopY, bottomY, side * baseZ, x >= 0, true, prims);
+    }
+  }
+
+  // Under-bridge central vaulted arch ribs curving between bridge piers
+  const segCount = 6;
+  const spanX = bx * 2;
+  const radSpanSeg = createBoxGeometry({
+    width: spanX / segCount + 0.35,
+    height: 1.05,
+    depth: 1.35,
+  }).primitives[0];
+  if (radSpanSeg) {
+    for (const side of [-1, 1]) {
+      const az = side * bz;
+      for (let i = 0; i < segCount; i++) {
+        const u0 = i / segCount;
+        const u1 = (i + 1) / segCount;
+        const um = (u0 + u1) * 0.5;
+        const ax = -bx + spanX * um;
+        const y0 = -6.8 + Math.sin(u0 * Math.PI) * 4.8;
+        const y1 = -6.8 + Math.sin(u1 * Math.PI) * 4.8;
+        const ay = (y0 + y1) * 0.5;
+        const pitch = Math.atan2(y1 - y0, spanX / segCount);
+        const rot = new Quaternion().fromAxisAngle(Vector3.FORWARD, pitch);
+        const dest = ax < 0 ? radParts : direParts;
+        dest.push({
+          primitive: radSpanSeg,
+          matrix: new Matrix4().compose({ x: ax, y: ay, z: az }, rot, { x: 1, y: 1, z: 1 }),
+        });
+      }
+    }
+  }
+
+  return {
+    radiant: mergeMeshes('sw.abyss.piers.rad', 'AbyssPiersRadiant', radParts),
+    dire: mergeMeshes('sw.abyss.piers.dire', 'AbyssPiersDire', direParts),
+  };
+}
+
+export function buildAbyssPiersMesh(bp: MapBlueprint, depth = 68): Mesh {
+  const { radiant, dire } = buildAbyssPierMeshes(bp, depth);
+  const rp = radiant.primitives[0];
+  const dp = dire.primitives[0];
+  if (!rp || !dp) return radiant;
   return mergeMeshes('sw.abyss.piers', 'AbyssPiers', [
-    ...deckSpots.map(([x, y, z]) => ({
-      primitive: dp,
-      matrix: new Matrix4().makeTranslation(x, y, z),
-    })),
-    ...baseSpots.map(([x, y, z]) => ({
-      primitive: bpPrim,
-      matrix: new Matrix4().makeTranslation(x, y, z),
-    })),
+    { primitive: rp, matrix: new Matrix4() },
+    { primitive: dp, matrix: new Matrix4() },
   ]);
 }
 

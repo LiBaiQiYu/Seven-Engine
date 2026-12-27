@@ -1,4 +1,9 @@
-import { createSphereGeometry } from '@ure/geometry';
+import {
+  createConeGeometry,
+  createCylinderGeometry,
+  createSphereGeometry,
+  mergeMeshes,
+} from '@ure/geometry';
 import { Color, Matrix4, Quaternion, Vector3 } from '@ure/math';
 import {
   Material,
@@ -7,7 +12,8 @@ import {
   type RenderSubmissionItem,
 } from '@ure/renderer-core';
 import type { SimWorldSnapshot } from '../sim/sim-types';
-import { buildHeroAvatarMeshes, buildPathLineMesh, buildRingMesh } from './graybox-mesh-builder';
+import { buildHeroAvatarMeshes, buildRingMesh } from './graybox-mesh-builder';
+import { ImpactFxPool } from './impact-fx';
 import { VoxelRigRenderer } from './voxel-rig';
 
 interface Shockwave {
@@ -18,11 +24,21 @@ interface Shockwave {
   maxRadius: number;
   elapsed: number;
   duration: number;
-  kind: 'wallSlam' | 'aoe' | 'shieldBreak' | 'structure';
+  kind: 'wallSlam' | 'aoe' | 'shieldBreak' | 'structure' | 'meleeSlash';
 }
 
-const MAX_SHOCKWAVES = 16;
-const MAX_TOWER_BEAMS = 14;
+interface TetherFx {
+  active: boolean;
+  fromX: number;
+  fromZ: number;
+  toX: number;
+  toZ: number;
+  elapsed: number;
+  duration: number;
+}
+
+const MAX_SHOCKWAVES = 20;
+const MAX_TETHERS = 6;
 
 function colorLin(hex: number, a = 1): Color {
   const c = new Color().fromHex(hex).convertSRGBToLinear();
@@ -35,15 +51,12 @@ function colorLin(hex: number, a = 1): Color {
  * delayed AOEs, shield/stun halos, Tidal Runes, tower aggro beams, and shockwaves.
  */
 export class CombatVisualsLayer {
-  private readonly renderer: ForwardRenderer;
   private readonly voxelRig: VoxelRigRenderer;
+  private readonly impactFx: ImpactFxPool;
   private readonly unitRingMesh: MeshHandle;
   private readonly sphereMesh: MeshHandle;
   private readonly discRingMesh: MeshHandle;
   private readonly unitHaloMesh: MeshHandle;
-  private readonly beamMesh: MeshHandle;
-  private readonly beamData: Float32Array;
-  private readonly identity = new Matrix4();
 
   private readonly blueMat: Material;
   private readonly redMat: Material;
@@ -59,7 +72,10 @@ export class CombatVisualsLayer {
   private readonly runeTelegraphMat: Material;
   private readonly runeActiveMat: Material;
   private readonly runeOrbMat: Material;
-  private readonly beamMat: Material;
+  private readonly runeShellMat: Material;
+  private readonly runeGlowPoolMat: Material;
+  private readonly runeGemMesh: MeshHandle;
+  private readonly runeGlowPoolMesh: MeshHandle;
   private readonly waveWallMat: Material;
   private readonly waveAoeMat: Material;
   private readonly waveShieldMat: Material;
@@ -68,6 +84,10 @@ export class CombatVisualsLayer {
   private readonly zoneHealMat: Material;
   private readonly hoverRingMat: Material;
   private readonly lockedRingMat: Material;
+  private readonly slashMat: Material;
+  private readonly tethers: TetherFx[] = [];
+  private readonly projCoreMat: Material;
+  private lastEventTick = -1;
 
   private readonly shockwaves: Shockwave[] = [];
   private readonly matPool: Matrix4[] = [];
@@ -76,8 +96,8 @@ export class CombatVisualsLayer {
   private readonly scratchScale = new Vector3(1, 1, 1);
 
   public constructor(renderer: ForwardRenderer) {
-    this.renderer = renderer;
     this.voxelRig = new VoxelRigRenderer(renderer);
+    this.impactFx = new ImpactFxPool(renderer);
     const hero = buildHeroAvatarMeshes();
     this.unitRingMesh = renderer.uploadMesh(hero.ring);
     this.sphereMesh = renderer.uploadMesh(
@@ -90,9 +110,35 @@ export class CombatVisualsLayer {
     );
     this.discRingMesh = renderer.uploadMesh(buildRingMesh('sw.m1.aoeRing', 0.88, 1.0, 48));
     this.unitHaloMesh = renderer.uploadMesh(buildRingMesh('sw.m1.halo', 0.92, 1.15, 32));
-    const beam = buildPathLineMesh('sw.m2.towerBeams', MAX_TOWER_BEAMS);
-    this.beamMesh = renderer.uploadMesh(beam.mesh);
-    this.beamData = beam.data;
+    const topCone = createConeGeometry({ radius: 0.24, height: 0.29, radialSegments: 4 });
+    const botCone = createConeGeometry({ radius: 0.24, height: 0.29, radialSegments: 4 });
+    const topP = topCone.primitives[0];
+    const botP = botCone.primitives[0];
+    this.runeGemMesh =
+      topP && botP
+        ? renderer.uploadMesh(
+            mergeMeshes('sw.m2.runeGem', 'sw.m2.runeGem', [
+              { primitive: topP, matrix: new Matrix4().makeTranslation(0, 0.145, 0) },
+              {
+                primitive: botP,
+                matrix: new Matrix4().compose(
+                  new Vector3(0, -0.145, 0),
+                  new Quaternion().fromAxisAngle(Vector3.RIGHT, Math.PI),
+                  new Vector3(1, 1, 1),
+                ),
+              },
+            ]),
+          )
+        : this.sphereMesh;
+    this.runeGlowPoolMesh = renderer.uploadMesh(
+      createCylinderGeometry({
+        radiusTop: 1.24,
+        radiusBottom: 1.24,
+        height: 0.04,
+        radialSegments: 28,
+        id: 'sw.m2.runeGlowPool',
+      }),
+    );
 
     this.blueMat = new Material({
       id: 'sw.mat.m1.blue',
@@ -195,7 +241,7 @@ export class CombatVisualsLayer {
     this.runeActiveMat = new Material({
       id: 'sw.mat.m2.runeAct',
       shadingModel: 'unlit',
-      baseColor: colorLin(0x22d3ee, 0.78),
+      baseColor: colorLin(0x22d3ee, 0.52),
       alphaMode: 'blend',
       depthWrite: false,
       castShadow: false,
@@ -204,14 +250,26 @@ export class CombatVisualsLayer {
     this.runeOrbMat = new Material({
       id: 'sw.mat.m2.runeOrb',
       shadingModel: 'unlit',
-      baseColor: colorLin(0x67e8f9),
+      baseColor: colorLin(0xe6ff88),
       castShadow: false,
       receiveShadow: false,
     });
-    this.beamMat = new Material({
-      id: 'sw.mat.m2.beam',
+    this.runeShellMat = new Material({
+      id: 'sw.mat.m2.runeShell',
       shadingModel: 'unlit',
-      baseColor: colorLin(0xf87171, 0.92),
+      baseColor: colorLin(0x4ade80, 0.36),
+      alphaMode: 'blend',
+      depthWrite: false,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    this.runeGlowPoolMat = new Material({
+      id: 'sw.mat.m2.runeGlowPool',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0x1dc4b8, 0.17),
+      alphaMode: 'blend',
+      blendMode: 'additive',
+      depthWrite: false,
       castShadow: false,
       receiveShadow: false,
     });
@@ -287,6 +345,33 @@ export class CombatVisualsLayer {
       castShadow: false,
       receiveShadow: false,
     });
+    this.slashMat = new Material({
+      id: 'sw.mat.m4.slash',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0xe2e8f0, 0.85),
+      alphaMode: 'blend',
+      depthWrite: false,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    this.projCoreMat = new Material({
+      id: 'sw.mat.m4.projCore',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0xffffff),
+      castShadow: false,
+      receiveShadow: false,
+    });
+    for (let i = 0; i < MAX_TETHERS; i++) {
+      this.tethers.push({
+        active: false,
+        fromX: 0,
+        fromZ: 0,
+        toX: 0,
+        toZ: 0,
+        elapsed: 0,
+        duration: 0.24,
+      });
+    }
 
     for (let i = 0; i < MAX_SHOCKWAVES; i++) {
       this.shockwaves.push({
@@ -316,21 +401,43 @@ export class CombatVisualsLayer {
     this.matCursor = 0;
     this.voxelRig.beginFrame();
 
-    for (let i = 0; i < snapshot.combatEvents.length; i++) {
-      const ev = snapshot.combatEvents[i];
-      if (!ev) continue;
-      if (ev.kind === 'wallSlam') {
-        this.spawnShockwave(ev.x, ev.y + 0.14, ev.z, 3.6, 0.45, 'wallSlam');
-      } else if (ev.kind === 'aoeDetonate') {
-        this.spawnShockwave(ev.x, ev.y + 0.12, ev.z, ev.radius + 0.8, 0.42, 'aoe');
-      } else if (ev.kind === 'shieldBreak') {
-        this.spawnShockwave(ev.x, ev.y + 0.35, ev.z, 2.6, 0.35, 'shieldBreak');
-      } else if (ev.kind === 'structureDestroyed') {
-        this.spawnShockwave(ev.x, ev.y + 0.3, ev.z, 8.5, 0.75, 'structure');
-      } else if (ev.kind === 'runeCaptured') {
-        this.spawnShockwave(ev.x, ev.y + 0.2, ev.z, 6.0, 0.65, 'shieldBreak');
-      } else if (ev.kind === 'dispel' && ev.removedCount > 0) {
-        this.spawnShockwave(ev.x, ev.y + 0.28, ev.z, 2.8, 0.4, 'shieldBreak');
+    // Tick impact reaction springs (hit-flash, directional flinch & squash/stretch).
+    this.impactFx.tick(dt);
+
+    // Build quick lookup for unit positions before dispatching combat events.
+    const rawUnitPos = new Map<number, { x: number; z: number }>();
+    for (let i = 0; i < snapshot.units.length; i++) {
+      const u = snapshot.units[i];
+      if (u) rawUnitPos.set(u.id, { x: u.x, z: u.z });
+    }
+
+    if (snapshot.tick !== this.lastEventTick) {
+      this.lastEventTick = snapshot.tick;
+      for (let i = 0; i < snapshot.combatEvents.length; i++) {
+        const ev = snapshot.combatEvents[i];
+        if (!ev) continue;
+        if (ev.kind === 'damage' && ev.amount > 0) {
+          const srcPos = rawUnitPos.get(ev.sourceId);
+          const dx = srcPos ? ev.x - srcPos.x : 0;
+          const dz = srcPos ? ev.z - srcPos.z : 1;
+          this.impactFx.triggerHit(ev.targetId, dx, dz, ev.amount);
+        } else if (ev.kind === 'wallSlam') {
+          this.spawnShockwave(ev.x, ev.y + 0.14, ev.z, 3.8, 0.45, 'wallSlam');
+        } else if (ev.kind === 'aoeDetonate') {
+          this.spawnShockwave(ev.x, ev.y + 0.12, ev.z, ev.radius + 0.8, 0.42, 'aoe');
+        } else if (ev.kind === 'shieldBreak') {
+          this.spawnShockwave(ev.x, ev.y + 0.35, ev.z, 2.8, 0.35, 'shieldBreak');
+        } else if (ev.kind === 'structureDestroyed') {
+          this.spawnShockwave(ev.x, ev.y + 0.3, ev.z, 8.8, 0.75, 'structure');
+        } else if (ev.kind === 'runeCaptured') {
+          this.spawnShockwave(ev.x, ev.y + 0.2, ev.z, 6.2, 0.65, 'shieldBreak');
+        } else if (ev.kind === 'dispel' && ev.removedCount > 0) {
+          this.spawnShockwave(ev.x, ev.y + 0.28, ev.z, 2.8, 0.4, 'shieldBreak');
+        } else if (ev.kind === 'meleeSlash') {
+          this.impactFx.spawnSlash(ev.x, ev.y, ev.z, ev.yaw, ev.radius, ev.team, ev.style);
+        } else if (ev.kind === 'pullTether') {
+          this.spawnTether(ev.fromX, ev.fromZ, ev.toX, ev.toZ);
+        }
       }
     }
 
@@ -371,7 +478,17 @@ export class CombatVisualsLayer {
         castShadow: false,
       });
 
-      this.voxelRig.appendUnit(out, u, ux, uy, uz, uyaw, snapshot.simTimeSec, dt);
+      this.voxelRig.appendUnit(
+        out,
+        u,
+        ux,
+        uy,
+        uz,
+        uyaw,
+        snapshot.simTimeSec,
+        dt,
+        this.impactFx.getUnitReaction(u.id, uyaw),
+      );
 
       if (lockedUnitId !== null && u.id === lockedUnitId) {
         this.scratchScale.set(sx * 1.18, 1, sx * 1.18);
@@ -422,42 +539,8 @@ export class CombatVisualsLayer {
       }
     }
 
-    // Tower aggro target lock beams.
-    let seg = 0;
-    for (let i = 0; i < snapshot.structures.length && seg < MAX_TOWER_BEAMS; i++) {
-      const st = snapshot.structures[i];
-      if (!st || !st.alive || st.targetUnitId === null) continue;
-      const tgt = unitById.get(st.targetUnitId);
-      if (!tgt) continue;
-      const o = seg * 12;
-      const topY =
-        (st.def.kind === 'nexus' ? 4.2 : st.def.height) + (Math.abs(st.def.x) >= 92 ? 2.4 : 0);
-      this.beamData[o] = st.def.x;
-      this.beamData[o + 1] = topY;
-      this.beamData[o + 2] = st.def.z;
-      this.beamData[o + 3] = 0;
-      this.beamData[o + 4] = 1;
-      this.beamData[o + 5] = 0;
-      this.beamData[o + 6] = tgt.x;
-      this.beamData[o + 7] = tgt.y + 1.0;
-      this.beamData[o + 8] = tgt.z;
-      this.beamData[o + 9] = 0;
-      this.beamData[o + 10] = 1;
-      this.beamData[o + 11] = 0;
-      seg++;
-    }
-    if (seg > 0) {
-      for (let s = seg; s < MAX_TOWER_BEAMS; s++) {
-        this.beamData.fill(0, s * 12, s * 12 + 12);
-      }
-      this.renderer.updateMeshVertices(this.beamMesh.id, 0, this.beamData);
-      out.push({
-        mesh: this.beamMesh,
-        material: this.beamMat,
-        worldMatrix: this.identity,
-        castShadow: false,
-      });
-    }
+    // Tower aggro beams & pull tethers are now rendered via Stage2VfxLayer HDR RibbonBatch.
+    // Keep unit rendering, rune gem, shockwaves, and crescent slashes intact.
 
     // Tidal Rune visual telegraph / active orb.
     const tr = snapshot.tidalRune;
@@ -477,20 +560,47 @@ export class CombatVisualsLayer {
         castShadow: false,
       });
       if (tr.state === 'active') {
-        const bob = Math.sin(snapshot.simTimeSec * 3.0) * 0.25;
-        this.scratchScale.set(1.5, 1.5, 1.5);
-        const orbM = this.allocMatrix().compose(
-          { x: tr.x, y: ry + 1.55 + bob, z: tr.z },
+        const bob = Math.sin(snapshot.simTimeSec * 2.8) * 0.1;
+        const poolPulse = 0.94 + Math.sin(snapshot.simTimeSec * 3.4) * 0.1;
+        this.scratchScale.set(poolPulse, 1, poolPulse);
+        const poolM = this.allocMatrix().compose(
+          { x: tr.x, y: ry + 0.07, z: tr.z },
           this.scratchQuat,
           this.scratchScale,
         );
         out.push({
-          mesh: this.sphereMesh,
+          mesh: this.runeGlowPoolMesh,
+          material: this.runeGlowPoolMat,
+          worldMatrix: poolM,
+          castShadow: false,
+        });
+        this.scratchQuat.fromAxisAngle(Vector3.UP, snapshot.simTimeSec * 1.4);
+        this.scratchScale.set(1.05, 1.05, 1.05);
+        const gemM = this.allocMatrix().compose(
+          { x: tr.x, y: -0.28 + bob, z: tr.z },
+          this.scratchQuat,
+          this.scratchScale,
+        );
+        out.push({
+          mesh: this.runeGemMesh,
           material: this.runeOrbMat,
-          worldMatrix: orbM,
+          worldMatrix: gemM,
+          castShadow: false,
+        });
+        this.scratchScale.set(1.48, 1.48, 1.48);
+        const shellM = this.allocMatrix().compose(
+          { x: tr.x, y: -0.28 + bob, z: tr.z },
+          this.scratchQuat,
+          this.scratchScale,
+        );
+        out.push({
+          mesh: this.runeGemMesh,
+          material: this.runeShellMat,
+          worldMatrix: shellM,
           castShadow: false,
         });
         if (tr.captureProgress > 0.02) {
+          this.scratchQuat.identity();
           this.scratchScale.set(tr.radius * tr.captureProgress, 1, tr.radius * tr.captureProgress);
           const progM = this.allocMatrix().compose(
             { x: tr.x, y: ry + 0.18, z: tr.z },
@@ -507,15 +617,23 @@ export class CombatVisualsLayer {
       }
     }
 
-    // Active projectiles.
+    // Active projectiles (velocity-aligned stretched streaks + bright core).
     for (let i = 0; i < snapshot.projectiles.length; i++) {
       const p = snapshot.projectiles[i];
       if (!p) continue;
       const px = p.prevX + (p.x - p.prevX) * alpha;
       const pz = p.prevZ + (p.z - p.prevZ) * alpha;
-      const sc = p.isAutoAttack ? Math.max(0.36, p.radius * 1.15) : Math.max(0.56, p.radius * 1.75);
-      this.scratchQuat.identity();
-      this.scratchScale.set(sc, sc * 0.85, sc);
+      const vx = p.x - p.prevX;
+      const vz = p.z - p.prevZ;
+      const hasVel = Math.hypot(vx, vz) > 1e-3;
+      const sc = p.isAutoAttack ? Math.max(0.36, p.radius * 1.15) : Math.max(0.56, p.radius * 1.7);
+      if (hasVel) {
+        this.scratchQuat.fromAxisAngle(Vector3.UP, Math.atan2(vx, vz));
+        this.scratchScale.set(sc * 0.68, sc * 0.68, sc * (p.isAutoAttack ? 1.75 : 2.2));
+      } else {
+        this.scratchQuat.identity();
+        this.scratchScale.set(sc, sc * 0.85, sc);
+      }
       const pm = this.allocMatrix().compose(
         { x: px, y: p.y, z: pz },
         this.scratchQuat,
@@ -531,6 +649,20 @@ export class CombatVisualsLayer {
               ? this.projBlueMat
               : this.projRedMat;
       out.push({ mesh: this.sphereMesh, material: mat, worldMatrix: pm, castShadow: false });
+      if (!p.isAutoAttack) {
+        this.scratchScale.set(sc * 0.42, sc * 0.42, sc * 0.85);
+        const coreM = this.allocMatrix().compose(
+          { x: px, y: p.y, z: pz },
+          this.scratchQuat,
+          this.scratchScale,
+        );
+        out.push({
+          mesh: this.sphereMesh,
+          material: this.projCoreMat,
+          worldMatrix: coreM,
+          castShadow: false,
+        });
+      }
     }
 
     // Active delayed AOEs.
@@ -584,6 +716,18 @@ export class CombatVisualsLayer {
       });
     }
 
+    // Consume legacy tether slots cleanly (HDR energy chains rendered by Stage2VfxLayer).
+    for (let i = 0; i < this.tethers.length; i++) {
+      const th = this.tethers[i];
+      if (th && th.active) {
+        th.elapsed += dt;
+        if (th.elapsed >= th.duration) th.active = false;
+      }
+    }
+
+    // 3D voxel impact sparks & sweeping crescent slash blades.
+    this.impactFx.appendSubmissions(out, dt);
+
     // Transient impact shockwaves.
     for (let i = 0; i < this.shockwaves.length; i++) {
       const w = this.shockwaves[i];
@@ -609,8 +753,26 @@ export class CombatVisualsLayer {
             ? this.waveShieldMat
             : w.kind === 'structure'
               ? this.waveStructMat
-              : this.waveAoeMat;
+              : w.kind === 'meleeSlash'
+                ? this.slashMat
+                : this.waveAoeMat;
       out.push({ mesh: this.discRingMesh, material: mat, worldMatrix: wm, castShadow: false });
+    }
+  }
+
+  private spawnTether(fromX: number, fromZ: number, toX: number, toZ: number): void {
+    for (let i = 0; i < this.tethers.length; i++) {
+      const th = this.tethers[i];
+      if (th && !th.active) {
+        th.active = true;
+        th.fromX = fromX;
+        th.fromZ = fromZ;
+        th.toX = toX;
+        th.toZ = toZ;
+        th.elapsed = 0;
+        th.duration = 0.24;
+        return;
+      }
     }
   }
 

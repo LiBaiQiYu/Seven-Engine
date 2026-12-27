@@ -4,6 +4,8 @@ import { createBoxGeometry } from '@ure/geometry';
 import { Frustum, Matrix4, Vector3 } from '@ure/math';
 import { ForwardRenderer } from '@ure/renderer-core';
 import { WebGPUBackend, type GpuBufferLike } from '@ure/renderer-webgpu';
+import { CLIP_FULL_MESH_FLOATS } from '../src/mesh-uniforms';
+import { WGSL_PBR_SHADER } from '../src/wgsl-pbr';
 import { createMockWebGpuDevice } from './mock-device';
 
 it('uploads only changed grass ranges, separates live inputs and retires idle batches', () => {
@@ -116,4 +118,89 @@ it('uploads only changed grass ranges, separates live inputs and retires idle ba
   renderer.dispose();
   backend.dispose();
   expect(spy.liveBuffers.size).toBe(0);
+});
+
+it('binds full CLIP_FULL_MESH_FLOATS uniform size and avoids duplicate @group(0) bindings in WGSL_PBR_SHADER', () => {
+  const seenBindings = new Map<number, string>();
+  const re = /@group\(0\)\s+@binding\((\d+)\)\s+var(?:<[^>]+>)?\s+(\w+)/g;
+  let match: RegExpExecArray | null = re.exec(WGSL_PBR_SHADER);
+  while (match !== null) {
+    const slot = Number(match[1]);
+    const name = match[2] ?? '';
+    expect(
+      seenBindings.has(slot),
+      `duplicate binding ${slot}: ${seenBindings.get(slot)} vs ${name}`,
+    ).toBe(false);
+    seenBindings.set(slot, name);
+    match = re.exec(WGSL_PBR_SHADER);
+  }
+  expect(seenBindings.get(27)).toBe('grass');
+
+  const { device, context } = createMockWebGpuDevice();
+  const capturedBinding0Sizes: number[] = [];
+  const origCreateBindGroup = device.createBindGroup.bind(device);
+  device.createBindGroup = (desc) => {
+    const b0 = desc.entries.find((e) => e.binding === 0);
+    if (
+      b0 &&
+      typeof b0.resource === 'object' &&
+      b0.resource !== null &&
+      'buffer' in b0.resource &&
+      typeof b0.resource.buffer === 'object' &&
+      b0.resource.buffer !== null &&
+      'size' in b0.resource.buffer &&
+      typeof b0.resource.buffer.size === 'number'
+    ) {
+      capturedBinding0Sizes.push(b0.resource.buffer.size);
+    }
+    return origCreateBindGroup(desc);
+  };
+  const backend = new WebGPUBackend({ device, context });
+  backend.initialize(new CapabilityRegistry());
+  const renderer = new ForwardRenderer(backend);
+  renderer.environment.sky.enabled =
+    renderer.environment.postProcess.enabled =
+    renderer.environment.shadows.enabled =
+      false;
+  const viewport = computeViewportMetrics(
+    { logicalWidth: 400, logicalHeight: 400, devicePixelRatio: 1 },
+    QUALITY_PRESETS.balanced,
+  );
+  const vp = new Matrix4().perspective(1, 1, 0.1, 20, 'zero-to-one');
+  const camera = {
+    viewMatrix: new Matrix4(),
+    projectionMatrix: vp,
+    viewProjectionMatrix: vp,
+    near: 0.1,
+    far: 20,
+    worldPosition: Vector3.ZERO,
+    frustum: new Frustum().setFromViewProjection(vp),
+  };
+  renderer.renderFrame(
+    camera,
+    viewport,
+    [],
+    undefined,
+    undefined,
+    [],
+    null,
+    [],
+    [
+      {
+        id: 'grass-size-check',
+        bladeMesh: renderer.uploadMesh(createBoxGeometry()),
+        instanceData: new Float32Array(8),
+        instanceCount: 1,
+        instanceVersion: 1,
+        baseColor: { r: 0, g: 1, b: 0, a: 1 },
+        tipColor: { r: 0, g: 1, b: 0, a: 1 },
+      },
+    ],
+  );
+  expect(capturedBinding0Sizes.length).toBeGreaterThanOrEqual(1);
+  for (const size of capturedBinding0Sizes) {
+    expect(size).toBeGreaterThanOrEqual(CLIP_FULL_MESH_FLOATS * 4);
+  }
+  renderer.dispose();
+  backend.dispose();
 });

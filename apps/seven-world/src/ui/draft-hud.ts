@@ -89,6 +89,10 @@ export class DraftHud {
     root.appendChild(this.augModal);
   }
 
+  public isModalOpen(): boolean {
+    return this.heroModalOpen || this.augModal.style.display !== 'none';
+  }
+
   public update(snapshot: SimWorldSnapshot): void {
     if (snapshot.teamSize !== this.lastTeamSize) {
       this.lastTeamSize = snapshot.teamSize;

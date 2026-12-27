@@ -4,7 +4,7 @@ import { ARENA_V1_BLUEPRINT } from '../data/map-blueprint';
 import type { DebugOverlayMode } from '../render/debug-overlay';
 import { ArenaRenderer, type CameraViewPreset } from '../render/arena-renderer';
 import { compileMap } from '../sim/map-compiler';
-import { SIM_DT, SimWorld } from '../sim/sim-world';
+import { SIM_DT, SimWorld, type AbilitySlotSnapshot } from '../sim/sim-world';
 import { CombatHud } from '../ui/combat-hud';
 import { DotaHud } from '../ui/dota-hud';
 import { DraftHud } from '../ui/draft-hud';
@@ -27,16 +27,31 @@ async function bootstrap(): Promise<void> {
     throw new Error('Missing #viewport-canvas or #hud-root in index.html');
   }
 
+  const loaderEl = document.getElementById('sw-loader');
+  const loaderBar = document.getElementById('sw-loader-bar');
+  const loaderText = document.getElementById('sw-loader-text');
+  const loaderPct = document.getElementById('sw-loader-pct');
+  const setProgress = (pct: number, label: string): void => {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    if (loaderBar) loaderBar.style.width = `${clamped}%`;
+    if (loaderText) loaderText.textContent = label;
+    if (loaderPct) loaderPct.textContent = `${clamped}%`;
+  };
+  const nextFrame = (): Promise<void> =>
+    new Promise((resolve) => window.requestAnimationFrame(() => resolve()));
+
   const params = new URLSearchParams(window.location.search);
   const forceWebGL2 = params.get('backend') === 'webgl2';
 
+  setProgress(15, '正在编译地图与导航网格...');
+  await nextFrame();
   const compiledMap = compileMap(ARENA_V1_BLUEPRINT);
   const world = new SimWorld(compiledMap, 'blue', 0x77012026, {
     matchLoop: true,
     aiHeroes: true,
     enableAugments: true,
   });
-  const renderer = await ArenaRenderer.create(canvas, compiledMap, forceWebGL2);
+  const renderer = await ArenaRenderer.create(canvas, compiledMap, forceWebGL2, setProgress);
 
   let showTowerRanges = true;
   let lockFollow = false;
@@ -52,6 +67,7 @@ async function bootstrap(): Promise<void> {
   let lastMoveIssuedAt = 0;
   let lastAlpha = 1;
   let attackTargetMode = false;
+  let hoveredAbility: AbilitySlotSnapshot | null = null;
   const pressedKeys = new Set<string>();
 
   const setAttackMode = (active: boolean): void => {
@@ -137,6 +153,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const castAtCursor = (slot: AbilitySlot): void => {
+    dotaHud.triggerSlotPulse(slot);
     const snap = world.getSnapshot();
     const hit = renderer.pickGround(cursorClientX, cursorClientY);
     const enemy = renderer.pickUnitAt(cursorClientX, cursorClientY, snap.units, 1, {
@@ -279,7 +296,7 @@ async function bootstrap(): Promise<void> {
     onRestartMatch() {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'restartMatch', payload: {} });
       const sp = ARENA_V1_BLUEPRINT.spawnZones.find((z) => z.team === 'blue');
-      const fx = (sp?.x ?? -137.0) + 5.0;
+      const fx = (sp?.x ?? -137.0) + 1.5;
       renderer.cameraController.focusOn({ x: fx, y: compiledMap.getHeightAt(fx, 0), z: 0 });
     },
   });
@@ -304,6 +321,17 @@ async function bootstrap(): Promise<void> {
     onToggleMute() {
       soundFx.unlock();
       return soundFx.toggleMute();
+    },
+    onCycleDayNight() {
+      renderer.cycleDayNightMode();
+    },
+    onUseGate() {
+      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'useGate', payload: {} });
+    },
+    onHoverAbility(ability) {
+      hoveredAbility = ability;
+      const cursorWorld = ability ? renderer.pickGround(cursorClientX, cursorClientY) : null;
+      renderer.setPreviewAbility(ability, cursorWorld);
     },
   });
   const soundFx = new SoundFxEngine();
@@ -337,7 +365,7 @@ async function bootstrap(): Promise<void> {
   });
 
   const blueSpawn = ARENA_V1_BLUEPRINT.spawnZones.find((z) => z.team === 'blue');
-  const startFocusX = (blueSpawn?.x ?? -137.0) + 5.0;
+  const startFocusX = (blueSpawn?.x ?? -137.0) + 1.5;
   renderer.cameraController.focusOn({
     x: startFocusX,
     y: compiledMap.getHeightAt(startFocusX, 0),
@@ -456,6 +484,8 @@ async function bootstrap(): Promise<void> {
       setTowerRanges(!showTowerRanges);
     } else if (e.code === 'KeyG') {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'useGate', payload: {} });
+    } else if (e.code === 'KeyN') {
+      renderer.cycleDayNightMode();
     } else if (e.code === 'KeyV') {
       setCameraPreset(renderer.getCameraPreset() === 'lol-45' ? 'flat-0' : 'lol-45');
     } else if (e.code === 'Space') {
@@ -480,14 +510,29 @@ async function bootstrap(): Promise<void> {
   let accumulator = 0;
   let snapshot = world.getSnapshot();
   let rafId = 0;
+  let loaderDismissed = false;
+
+  const dismissLoader = (): void => {
+    if (loaderDismissed) return;
+    loaderDismissed = true;
+    setProgress(100, '准备就绪');
+    if (!loaderEl) return;
+    loaderEl.classList.add('sw-loader--hidden');
+    window.setTimeout(() => loaderEl.remove(), 420);
+  };
 
   const frame = (now: number): void => {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
-    accumulator += dt;
-    while (accumulator >= SIM_DT) {
-      snapshot = world.step();
-      accumulator -= SIM_DT;
+    if (snapshot.simTimeSec < 0.5 && draftHud.isModalOpen()) {
+      accumulator = 0;
+      snapshot = world.flushPreMatchCommands();
+    } else {
+      accumulator += dt;
+      while (accumulator >= SIM_DT) {
+        snapshot = world.step();
+        accumulator -= SIM_DT;
+      }
     }
     const alpha = Math.max(0, Math.min(1, accumulator / SIM_DT));
     lastAlpha = alpha;
@@ -506,6 +551,9 @@ async function bootstrap(): Promise<void> {
           snapshot.activeTeam,
         );
     renderer.setHoveredTarget(hoveredEnemy?.id ?? null, hoveredStructId);
+    if (hoveredAbility) {
+      renderer.setPreviewAbility(hoveredAbility, renderer.pickGround(cursorClientX, cursorClientY));
+    }
     activeCanvas.classList.toggle(
       'sw-cursor--attack',
       attackTargetMode || hoveredEnemy !== null || hoveredStructId !== null,
@@ -532,10 +580,15 @@ async function bootstrap(): Promise<void> {
       renderer.cameraController.target.z,
     );
     combatHud.update(snapshot, renderer, dt, alpha);
-    dotaHud.update(snapshot, dt);
+    dotaHud.update(snapshot, dt, renderer.getDayNightState());
     shopHud.update(snapshot);
     draftHud.update(snapshot);
-    soundFx.processEvents(snapshot);
+    soundFx.processEvents(
+      snapshot,
+      renderer.cameraController.target.x,
+      renderer.cameraController.target.z,
+    );
+    dismissLoader();
 
     rafId = window.requestAnimationFrame(frame);
   };

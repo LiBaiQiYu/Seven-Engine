@@ -4,7 +4,7 @@ struct GrassMotion {
  direction:vec4f, gust:vec4f, impulses:array<vec4f,2>, pulse:vec4f,
  controls:vec4f, spheres:array<vec4f,8>,
 }
-@group(0) @binding(19) var<uniform> grass:GrassMotion;
+@group(0) @binding(27) var<uniform> grass:GrassMotion;
 struct BladeOut {
  @builtin(position) clip:vec4f,
  @location(0) world:vec3f,

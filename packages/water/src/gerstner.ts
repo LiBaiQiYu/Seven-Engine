@@ -40,7 +40,8 @@ export interface WaterSurfaceSample {
   velocityZ: number;
 }
 
-export type WaterPresetName = 'calmLake' | 'coastal' | 'stormyOcean' | 'stylizedRiver';
+export type WaterPresetName =
+  'calmLake' | 'coastal' | 'stormyOcean' | 'stylizedRiver' | 'forestStream';
 
 export const WATER_WAVE_PRESETS: Readonly<Record<WaterPresetName, readonly GerstnerWaveDesc[]>> = {
   calmLake: [
@@ -66,6 +67,12 @@ export const WATER_WAVE_PRESETS: Readonly<Record<WaterPresetName, readonly Gerst
     { dirX: 0.55, dirZ: 0.83, steepness: 0.065, wavelength: 4.5, speedScale: 1.2 },
     { dirX: 0.88, dirZ: 0.47, steepness: 0.048, wavelength: 2.6, speedScale: 1.28 },
     { dirX: 0.3, dirZ: 0.95, steepness: 0.035, wavelength: 1.7, speedScale: 1.36 },
+  ],
+  forestStream: [
+    { dirX: 0.24, dirZ: 0.97, steepness: 0.008, wavelength: 9.2, speedScale: 0.46 },
+    { dirX: -0.38, dirZ: 0.92, steepness: 0.006, wavelength: 6.1, speedScale: 0.52 },
+    { dirX: 0.68, dirZ: -0.73, steepness: 0.0045, wavelength: 3.8, speedScale: 0.58 },
+    { dirX: -0.82, dirZ: -0.57, steepness: 0.003, wavelength: 2.4, speedScale: 0.64 },
   ],
 };
 

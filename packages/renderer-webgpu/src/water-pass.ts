@@ -10,6 +10,7 @@ import {
   type GpuBufferLike,
   type GpuTextureViewLike,
 } from './gpu-types';
+import type { ForwardLights } from './forward-lights';
 import { MeshPipelines, type Pipeline, type meshLayout } from './mesh-pipeline';
 import type { MeshTexture } from './mesh-texture';
 import type { WebGpuResourceStore } from './webgpu-resources';
@@ -23,8 +24,10 @@ interface Slot {
   group: object;
   color: GpuTextureViewLike;
   depth: GpuTextureViewLike;
+  shadow: GpuTextureViewLike;
   normal: MeshTexture;
   field: MeshTexture;
+  flow: MeshTexture;
   overlay: MeshTexture;
 }
 export class WaterPass {
@@ -38,6 +41,7 @@ export class WaterPass {
     private readonly white: MeshTexture,
     private readonly emptyDepth: GpuTextureViewLike,
     private readonly sampler: object,
+    private readonly lights: ForwardLights,
   ) {
     this.pipelines = new MeshPipelines(
       device,
@@ -79,6 +83,15 @@ export class WaterPass {
     const normal = (map && this.store.textures.get(map.id)) ?? this.white;
     const field =
       (w.interactionTexture && this.store.textures.get(w.interactionTexture.id)) ?? this.white;
+    const flow = (w.flowTexture && this.store.textures.get(w.flowTexture.id)) ?? this.white;
+    const shadowRec =
+      cmd.shadowMap &&
+      (cmd.lightViewProjection || cmd.csm) &&
+      cmd.material.receiveShadow &&
+      cmd.environment.shadows.enabled
+        ? this.store.shadowMaps.get(cmd.shadowMap.id)
+        : undefined;
+    const shadow = shadowRec?.view ?? this.emptyDepth;
     const data = this.uniforms.pack(
       cmd,
       w,
@@ -86,6 +99,8 @@ export class WaterPass {
       depth !== this.emptyDepth,
       normal !== this.white,
       field !== this.white,
+      Boolean(shadowRec),
+      flow !== this.white,
     );
     const ov = cmd.environment.worldOverlay;
     const overlay =
@@ -97,9 +112,11 @@ export class WaterPass {
       slot.pipeline !== pipeline ||
       slot.color !== color ||
       slot.depth !== depth ||
+      slot.shadow !== shadow ||
       slot.normal !== normal ||
       slot.overlay !== overlay ||
-      slot.field !== field
+      slot.field !== field ||
+      slot.flow !== flow
     ) {
       const buffer =
         slot?.buffer ??
@@ -118,11 +135,15 @@ export class WaterPass {
           { binding: 5, resource: normal.sampler },
           { binding: 6, resource: field.view },
           { binding: 7, resource: field.sampler },
+          { binding: 9, resource: { buffer: this.lights.buffer } },
+          { binding: 10, resource: shadow },
+          { binding: 11, resource: flow.view },
+          { binding: 12, resource: flow.sampler },
           { binding: 14, resource: overlay.view },
           { binding: 15, resource: overlay.sampler },
         ],
       });
-      slot = { buffer, group, pipeline, color, depth, normal, field, overlay };
+      slot = { buffer, group, pipeline, color, depth, shadow, normal, field, flow, overlay };
       this.slots[this.cursor] = slot;
     }
     this.cursor++;

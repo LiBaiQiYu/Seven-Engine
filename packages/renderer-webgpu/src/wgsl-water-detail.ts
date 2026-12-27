@@ -52,6 +52,23 @@ fn evaluateDetailWaveNormal(xz:vec2f,
   return blendNormalsWhiteout(blendNormalsWhiteout(nA, nB), nC);
 }
 
+// Vlachos dual-phase flow-map advection: bends capillary ripples smoothly around river obstacles.
+fn evaluateDualPhaseFlowNormal(
+  xz:vec2f, time:f32, flowVec:vec2f, cycle:f32,
+  scaleA:f32, scaleB:f32, scrollA:vec2f, scrollB:vec2f, strength:f32, camDist:f32
+)->vec3f {
+  let jitter = latticeNoise(xz * 0.22) * 0.28;
+  let invC = 1.0 / max(cycle, 0.5);
+  let p0 = fract(time * invC + jitter);
+  let p1 = fract(time * invC + 0.5 + jitter);
+  let w0 = abs(1.0 - 2.0 * p0);
+  let n0 = evaluateDetailWaveNormal(xz - flowVec * ((p0 - 0.5) * cycle), time, scaleA, scaleB, scrollA * 0.35, scrollB * 0.35, strength, camDist);
+  let n1 = evaluateDetailWaveNormal(xz - flowVec * ((p1 - 0.5) * cycle) + vec2f(1.37, 2.61), time, scaleA, scaleB, scrollA * 0.35, scrollB * 0.35, strength, camDist);
+  let invGain = inverseSqrt(max(w0 * w0 + (1.0 - w0) * (1.0 - w0), 0.5));
+  let bxz = mix(n1.xz, n0.xz, w0) * invGain;
+  return normalize(vec3f(bxz.x, max(mix(n1.y, n0.y, w0), 0.25), bxz.y));
+}
+
 // Physical isotropic GGX micro-facet solar sparkle (crisp liquid sun glints, zero broad jelly sheen)
 fn evaluateWaterSpecularGGX(N:vec3f, V:vec3f, L:vec3f, roughness:f32)->f32 {
   let H = normalize(V + L);

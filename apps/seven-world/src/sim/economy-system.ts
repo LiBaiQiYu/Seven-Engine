@@ -104,7 +104,10 @@ export class EconomySystem {
     const item = ITEMS_BY_ID.get(itemId);
     if (!item) return false;
     if (this.slots.length >= MAX_INVENTORY_SLOTS) return false;
-    if (item.active && this.getActiveCount() >= Math.min(MAX_ACTIVE_ITEM_SLOTS, this.mode.maxActiveItems)) {
+    if (
+      item.active &&
+      this.getActiveCount() >= Math.min(MAX_ACTIVE_ITEM_SLOTS, this.mode.maxActiveItems)
+    ) {
       return false;
     }
     if (this.gold < item.cost) return false;
@@ -129,6 +132,23 @@ export class EconomySystem {
       if (m && m > best) best = m;
     }
     return best;
+  }
+
+  public hasGrievousOnHit(): boolean {
+    for (let i = 0; i < this.slots.length; i++) {
+      if (this.slots[i]?.item.applyGrievousOnHit) return true;
+    }
+    return false;
+  }
+
+  public notifyHeroDamageTaken(): void {
+    for (let i = 0; i < this.slots.length; i++) {
+      const s = this.slots[i];
+      const dmgCd = s?.item.damageCooldownSec;
+      if (s && dmgCd && dmgCd > 0) {
+        s.cooldownRemaining = Math.max(s.cooldownRemaining, dmgCd);
+      }
+    }
   }
 
   public buildEffectiveBaseStats(archetypeBase: StatBlock): StatBlock {

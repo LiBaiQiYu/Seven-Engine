@@ -44,6 +44,7 @@ uniform sampler2D u_splatWeightMap;
 uniform sampler2D u_layerAlbedoAtlas;
 uniform sampler2D u_layerNormalHeightAtlas;
 uniform vec4 u_layerTileScales;
+uniform vec2 u_layerTileAspect;
 uniform vec4 u_layerPomWeights;
 uniform vec4 u_layerNormalScales;
 uniform float u_heightBlendContrast;
@@ -57,6 +58,8 @@ uniform float u_terrainPomScale;
 uniform int u_terrainPomSteps;
 uniform float u_terrainPomSelfShadow;
 uniform float u_terrainPomCavity;
+uniform vec3 u_shoreWetParams;
+uniform int u_dualBiomeAtlas;
 
 uniform vec3 u_cameraPos;
 uniform vec3 u_ambientSky;
@@ -110,6 +113,8 @@ void main() {
 
   vec2 baseDdx = dFdx(v_uv);
   vec2 baseDdy = dFdy(v_uv);
+  vec4 baseTintSample = u_hasBaseColorMap == 1 ? texture(u_baseColorMap, v_uv) : vec4(0.5, 0.5, 0.5, 0.0);
+  float biomeMix = u_dualBiomeAtlas == 1 ? clamp(baseTintSample.a, 0.0, 1.0) : 0.0;
 
   vec4 rawW = texture(u_splatWeightMap, v_uv);
   float rawSum = rawW.r + rawW.g + rawW.b + rawW.a;
@@ -159,79 +164,55 @@ void main() {
   pom.hitHeight = 1.0;
   pom.effectWeight = 0.0;
   if (effPomScale > 0.0004 && hasCotangent) {
-    pom = evaluateTerrainPom(rawW, v_uv, baseDdx, baseDdy, T, B, geomN, V, sunL, pomMask, effPomScale);
+    pom = evaluateTerrainPom(rawW, v_uv, baseDdx, baseDdy, T, B, geomN, V, sunL, pomMask, effPomScale, biomeMix);
   }
   vec2 pomShift = pom.shift;
   float pomSelfShadow = pom.selfShadow;
   float pomCavityAo = pom.cavityAo;
   float pomHitHeight = pom.hitHeight;
 
-  // Sample all active planar layers (only POM-weighted layers receive UV displacement)
-  vec3 c0 = vec3(0.0); vec4 nh0 = vec4(0.5, 0.5, 0.85, 0.0);
-  vec3 c1 = vec3(0.0); vec4 nh1 = vec4(0.5, 0.5, 0.85, 0.0);
-  vec3 c2 = vec3(0.0); vec4 nh2 = vec4(0.5, 0.5, 0.85, 0.0);
-  vec3 c3 = vec3(0.0); vec4 nh3 = vec4(0.5, 0.5, 0.85, 0.0);
-
-  if (rawW.r > 0.002) {
-    vec2 u0 = (v_uv + pomShift * u_layerPomWeights.r) * u_layerTileScales.r;
-    c0 = srgbToLinear(sampleAtlasQuad(u_layerAlbedoAtlas, 0, u0, baseDdx * u_layerTileScales.r, baseDdy * u_layerTileScales.r).rgb);
-    nh0 = sampleAtlasQuad(u_layerNormalHeightAtlas, 0, u0, baseDdx * u_layerTileScales.r, baseDdy * u_layerTileScales.r);
+  vec2 aspect = max(u_layerTileAspect, vec2(0.05));
+  BiomeEvalResult bs;
+  if (biomeMix <= 0.004) {
+    bs = evaluateBiomePlanar(0, rawW, v_uv, pomShift, baseDdx, baseDdy, aspect);
+  } else if (biomeMix >= 0.996) {
+    bs = evaluateBiomePlanar(4, rawW, v_uv, pomShift, baseDdx, baseDdy, aspect);
+  } else {
+    BiomeEvalResult ba = evaluateBiomePlanar(0, rawW, v_uv, pomShift, baseDdx, baseDdy, aspect);
+    BiomeEvalResult bb = evaluateBiomePlanar(4, rawW, v_uv, pomShift, baseDdx, baseDdy, aspect);
+    float span = max(u_heightBlendContrast, 0.04);
+    float bf = smoothstep(0.5 - span, 0.5 + span, biomeMix + (bb.peakH - ba.peakH) * 0.28);
+    bs.albedo = mix(ba.albedo, bb.albedo, bf);
+    bs.roughness = mix(ba.roughness, bb.roughness, bf);
+    bs.tn = mix(ba.tn, bb.tn, bf);
+    bs.peakH = mix(ba.peakH, bb.peakH, bf);
   }
-  if (rawW.g > 0.002) {
-    vec2 u1 = (v_uv + pomShift * u_layerPomWeights.g) * u_layerTileScales.g;
-    c1 = srgbToLinear(sampleAtlasQuad(u_layerAlbedoAtlas, 1, u1, baseDdx * u_layerTileScales.g, baseDdy * u_layerTileScales.g).rgb);
-    nh1 = sampleAtlasQuad(u_layerNormalHeightAtlas, 1, u1, baseDdx * u_layerTileScales.g, baseDdy * u_layerTileScales.g);
-  }
-  if (rawW.b > 0.002) {
-    vec2 u2 = (v_uv + pomShift * u_layerPomWeights.b) * u_layerTileScales.b;
-    c2 = srgbToLinear(sampleAtlasQuad(u_layerAlbedoAtlas, 2, u2, baseDdx * u_layerTileScales.b, baseDdy * u_layerTileScales.b).rgb);
-    nh2 = sampleAtlasQuad(u_layerNormalHeightAtlas, 2, u2, baseDdx * u_layerTileScales.b, baseDdy * u_layerTileScales.b);
-  }
-  if (rawW.a > 0.002) {
-    vec2 u3 = (v_uv + pomShift * u_layerPomWeights.a) * u_layerTileScales.a;
-    c3 = srgbToLinear(sampleAtlasQuad(u_layerAlbedoAtlas, 3, u3, baseDdx * u_layerTileScales.a, baseDdy * u_layerTileScales.a).rgb);
-    nh3 = sampleAtlasQuad(u_layerNormalHeightAtlas, 3, u3, baseDdx * u_layerTileScales.a, baseDdy * u_layerTileScales.a);
-  }
-
-  vec4 bw = computeHeightBlendWeights(rawW, vec4(nh0.a, nh1.a, nh2.a, nh3.a), u_heightBlendContrast);
-  vec3 planarAlbedo = c0 * bw.r + c1 * bw.g + c2 * bw.b + c3 * bw.a;
-  float planarRough = nh0.b * bw.r + nh1.b * bw.g + nh2.b * bw.b + nh3.b * bw.a;
-
-  vec2 tn0 = (nh0.rg * 2.0 - 1.0) * u_layerNormalScales.r;
-  vec2 tn1 = (nh1.rg * 2.0 - 1.0) * u_layerNormalScales.g;
-  vec2 tn2 = (nh2.rg * 2.0 - 1.0) * u_layerNormalScales.b;
-  vec2 tn3 = (nh3.rg * 2.0 - 1.0) * u_layerNormalScales.a;
-  vec2 blendedTn = tn0 * bw.r + tn1 * bw.g + tn2 * bw.b + tn3 * bw.a;
-  float tnZ = sqrt(max(1.0 - dot(blendedTn, blendedTn), 0.05));
-  vec3 N = hasCotangent ? normalize(T * blendedTn.x + B * blendedTn.y + geomN * tnZ) : geomN;
+  vec3 planarAlbedo = bs.albedo;
+  float planarRough = bs.roughness;
+  float tnZ = sqrt(max(1.0 - dot(bs.tn, bs.tn), 0.05));
+  vec3 N = hasCotangent ? normalize(T * bs.tn.x + B * bs.tn.y + geomN * tnZ) : geomN;
 
   vec3 albedo = planarAlbedo;
   float roughness = planarRough;
 
   // World-space Triplanar cliff rock projection eliminates UV stretching on vertical cliffs
   if (cliffFactor > 0.002) {
-    vec2 triW = pow(abs(geomN.xz), vec2(4.0));
-    triW /= max(triW.x + triW.y, 1e-4);
-    vec2 uvX = v_worldPos.zy * u_triplanarScale;
-    vec2 uvZ = v_worldPos.xy * u_triplanarScale;
-    vec2 ddxX = dFdx(uvX); vec2 ddyX = dFdy(uvX);
-    vec2 ddxZ = dFdx(uvZ); vec2 ddyZ = dFdy(uvZ);
-
-    vec3 colX = srgbToLinear(sampleAtlasQuad(u_layerAlbedoAtlas, u_triplanarCliffLayer, uvX, ddxX, ddyX).rgb);
-    vec3 colZ = srgbToLinear(sampleAtlasQuad(u_layerAlbedoAtlas, u_triplanarCliffLayer, uvZ, ddxZ, ddyZ).rgb);
-    vec4 triNhX = sampleAtlasQuad(u_layerNormalHeightAtlas, u_triplanarCliffLayer, uvX, ddxX, ddyX);
-    vec4 triNhZ = sampleAtlasQuad(u_layerNormalHeightAtlas, u_triplanarCliffLayer, uvZ, ddxZ, ddyZ);
-
-    vec3 cliffAlbedo = colX * triW.x + colZ * triW.y;
-    float cliffRough = triNhX.b * triW.x + triNhZ.b * triW.y;
-    vec2 cnX = (triNhX.rg * 2.0 - 1.0) * u_layerNormalScales.a;
-    vec2 cnZ = (triNhZ.rg * 2.0 - 1.0) * u_layerNormalScales.a;
-    vec3 wnX = vec3(geomN.x, cnX.y + geomN.y, cnX.x + geomN.z);
-    vec3 wnZ = vec3(cnZ.x + geomN.x, cnZ.y + geomN.y, geomN.z);
-    vec3 cliffN = normalize(wnX * triW.x + wnZ * triW.y);
-
-    // Height-modulated cliff transition so strata rock breaks cleanly through grass crests
-    float cliffH = triNhX.a * triW.x + triNhZ.a * triW.y;
+    vec3 cliffAlbedo; float cliffRough; vec3 cliffN; float cliffH;
+    if (biomeMix <= 0.004) {
+      evaluateBiomeCliff(u_triplanarCliffLayer, v_worldPos, geomN, cliffAlbedo, cliffRough, cliffN, cliffH);
+    } else if (biomeMix >= 0.996) {
+      evaluateBiomeCliff(u_triplanarCliffLayer + 4, v_worldPos, geomN, cliffAlbedo, cliffRough, cliffN, cliffH);
+    } else {
+      vec3 cAlbA; float cRA; vec3 cNA; float cHA;
+      vec3 cAlbB; float cRB; vec3 cNB; float cHB;
+      evaluateBiomeCliff(u_triplanarCliffLayer, v_worldPos, geomN, cAlbA, cRA, cNA, cHA);
+      evaluateBiomeCliff(u_triplanarCliffLayer + 4, v_worldPos, geomN, cAlbB, cRB, cNB, cHB);
+      float bf = smoothstep(0.34, 0.66, biomeMix + (cHB - cHA) * 0.28);
+      cliffAlbedo = mix(cAlbA, cAlbB, bf);
+      cliffRough = mix(cRA, cRB, bf);
+      cliffN = normalize(mix(cNA, cNB, bf));
+      cliffH = mix(cHA, cHB, bf);
+    }
     float cliffBlend = clamp(smoothstep(0.08, 0.88, cliffFactor + (cliffH - 0.5) * 0.28 * cliffFactor), 0.0, 1.0);
     albedo = mix(albedo, cliffAlbedo, cliffBlend);
     roughness = mix(roughness, cliffRough, cliffBlend);
@@ -240,7 +221,7 @@ void main() {
 
   // Optional Macro Biome Tint map (centered at 128/255 = 1.0 neutral; Radiant warm / Dire cool / damp shore)
   if (u_hasBaseColorMap == 1 && u_biomeTintStrength > 0.001) {
-    vec3 tintMul = clamp(texture(u_baseColorMap, v_uv).rgb * 2.0, vec3(0.25), vec3(1.75));
+    vec3 tintMul = clamp(baseTintSample.rgb * 2.0, vec3(0.25), vec3(1.75));
     albedo *= mix(vec3(1.0), tintMul, u_biomeTintStrength);
   }
 
@@ -280,15 +261,27 @@ void main() {
   float metallic = clamp(u_metallic, 0.0, 1.0);
   roughness = clamp(roughness * (0.45 + u_roughness * 0.65), 0.06, 1.0);
 
-  if (wetMask > 0.001) {
-    albedo *= mix(1.0, 0.56, wetMask * (1.0 - metallic));
+  float shoreWet = 0.0;
+  float shoreSheen = 0.0;
+  if (u_shoreWetParams.y > 0.001 && u_shoreWetParams.z > 0.001) {
+    float sn = (latticeNoise(v_worldPos.xz * 0.65) - 0.5) * 0.24;
+    float band = 1.0 - smoothstep(u_shoreWetParams.x - 0.14, u_shoreWetParams.x + u_shoreWetParams.y, v_worldPos.y + sn * u_shoreWetParams.y);
+    shoreWet = clamp(band * u_shoreWetParams.z, 0.0, 1.0);
+    shoreSheen = shoreWet * smoothstep(u_shoreWetParams.x - 0.18, u_shoreWetParams.x + 0.04, v_worldPos.y);
+  }
+  float effWet = max(wetMask, shoreWet);
+  float specWet = max(wetMask, shoreSheen);
+  if (effWet > 0.001) {
+    albedo *= mix(1.0, 0.54, effWet * (1.0 - metallic));
+    roughness = mix(roughness, max(roughness * 0.78, 0.52), shoreWet * (1.0 - shoreSheen));
+    roughness = mix(roughness, 0.14, shoreSheen);
     roughness = mix(roughness, 0.045, smoothstep(0.18, 0.88, wetMask));
     float puddleFlat = smoothstep(0.5, 0.9, wetMask);
     N = normalize(mix(N, vec3(0.0, 1.0, 0.0), puddleFlat * 0.85));
   }
 
   float ao = pomCavityAo;
-  vec3 F0 = mix(vec3(mix(0.04, 0.075, wetMask)), albedo, metallic);
+  vec3 F0 = mix(vec3(mix(0.04, 0.075, specWet)), albedo, metallic);
   float geomNdotL = max(dot(geomN, sunL), 0.0);
   float shadow = 1.0;
   if (u_shadowEnabled == 1) {
@@ -337,7 +330,7 @@ void main() {
   outColor = vec4(min(color, vec3(65504.0)), u_baseColor.a);
 
   float baseRefl = mix(0.05, 0.92, metallic);
-  float wetRefl = max(baseRefl, wetMask * 0.44);
+  float wetRefl = max(baseRefl, specWet * 0.44);
   float ssrMask = u_ssrIntensity <= 0.001 ? 0.0 : clamp(wetRefl * min(u_ssrIntensity, 1.5), 0.0, 1.0);
   outSurface = vec4(encodeOctNormal(N), roughness, ssrMask);
 }

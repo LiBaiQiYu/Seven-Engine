@@ -227,8 +227,6 @@ export function buildMeshBindGroupEntries(
     { binding: 6, resource: input.ao.sampler },
     { binding: 7, resource: input.emission.view },
     { binding: 8, resource: input.emission.sampler },
-    { binding: 22, resource: a.view },
-    { binding: 23, resource: a.sampler },
     { binding: 9, resource: { buffer: input.lightsBuffer } },
     { binding: 16, resource: input.probes ?? base.view },
     { binding: 14, resource: ov.view },
@@ -245,6 +243,8 @@ export function buildMeshBindGroupEntries(
       : [
           { binding: 17, resource: h.view },
           { binding: 18, resource: h.sampler },
+          { binding: 22, resource: a.view },
+          { binding: 23, resource: a.sampler },
         ]),
     ...(input.normal
       ? [

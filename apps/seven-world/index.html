@@ -3,11 +3,157 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Seven World — M0 Graybox Arena</title>
+    <title>Seven World — 裂潮峡谷</title>
+    <style>
+      #sw-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at 50% 42%, #13252c 0%, #0b131b 58%, #060a10 100%);
+        color: #e6f0ef;
+        font-family: 'Inter', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+        transition: opacity 0.35s ease;
+      }
+      #sw-loader.sw-loader--hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .sw-loader-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+        width: min(360px, 84vw);
+        text-align: center;
+      }
+      .sw-loader-rune {
+        position: relative;
+        width: 74px;
+        height: 74px;
+      }
+      .sw-loader-ring {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        border: 2px solid transparent;
+        border-top-color: #46d4b2;
+        border-right-color: rgba(70, 212, 178, 0.35);
+        animation: sw-spin 1.4s linear infinite;
+      }
+      .sw-loader-ring--inner {
+        inset: 11px;
+        border-top-color: transparent;
+        border-right-color: transparent;
+        border-bottom-color: #dfb962;
+        border-left-color: rgba(223, 185, 98, 0.45);
+        animation: sw-spin-rev 1.1s linear infinite;
+      }
+      .sw-loader-core {
+        position: absolute;
+        inset: 28px;
+        transform: rotate(45deg);
+        background: linear-gradient(135deg, #6ff7d4 0%, #1d8f7e 100%);
+        box-shadow: 0 0 18px rgba(70, 212, 178, 0.6);
+        animation: sw-pulse 1.8s ease-in-out infinite;
+      }
+      .sw-loader-title {
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        color: #f3f7f6;
+        text-shadow: 0 0 18px rgba(70, 212, 178, 0.3);
+      }
+      .sw-loader-track {
+        position: relative;
+        width: 100%;
+        height: 5px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: rgba(148, 178, 182, 0.18);
+        border: 1px solid rgba(111, 210, 190, 0.22);
+      }
+      .sw-loader-bar {
+        position: relative;
+        height: 100%;
+        width: 6%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #1d8f7e 0%, #46d4b2 65%, #e6c675 100%);
+        transition: width 0.24s ease-out;
+        overflow: hidden;
+      }
+      .sw-loader-bar::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(
+          90deg,
+          rgba(255, 255, 255, 0) 0%,
+          rgba(255, 255, 255, 0.42) 50%,
+          rgba(255, 255, 255, 0) 100%
+        );
+        animation: sw-shimmer 1.2s ease-in-out infinite;
+      }
+      .sw-loader-meta {
+        display: flex;
+        justify-content: space-between;
+        width: 100%;
+        font-size: 12px;
+        color: #9cb8b6;
+      }
+      @keyframes sw-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @keyframes sw-spin-rev {
+        to {
+          transform: rotate(-360deg);
+        }
+      }
+      @keyframes sw-pulse {
+        0%,
+        100% {
+          opacity: 0.78;
+          transform: rotate(45deg) scale(0.92);
+        }
+        50% {
+          opacity: 1;
+          transform: rotate(45deg) scale(1.08);
+        }
+      }
+      @keyframes sw-shimmer {
+        0% {
+          transform: translateX(-100%);
+        }
+        100% {
+          transform: translateX(100%);
+        }
+      }
+    </style>
   </head>
   <body>
-    <canvas id="viewport-canvas" aria-label="Seven World Stage 0 Graybox Arena"></canvas>
+    <canvas id="viewport-canvas" aria-label="Seven World 裂潮峡谷"></canvas>
     <div id="hud-root"></div>
+    <div id="sw-loader" role="status" aria-live="polite">
+      <div class="sw-loader-card">
+        <div class="sw-loader-rune" aria-hidden="true">
+          <div class="sw-loader-ring"></div>
+          <div class="sw-loader-ring sw-loader-ring--inner"></div>
+          <div class="sw-loader-core"></div>
+        </div>
+        <div class="sw-loader-title">SEVEN WORLD · 裂潮峡谷</div>
+        <div class="sw-loader-track">
+          <div class="sw-loader-bar" id="sw-loader-bar"></div>
+        </div>
+        <div class="sw-loader-meta">
+          <span id="sw-loader-text">正在初始化引擎...</span>
+          <span id="sw-loader-pct">6%</span>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/app/main.ts"></script>
   </body>
 </html>

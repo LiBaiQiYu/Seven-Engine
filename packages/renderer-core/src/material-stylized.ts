@@ -100,6 +100,8 @@ export interface TerrainSplatParams {
   normalHeightAtlas: TextureHandle | null;
   /** Per-layer UV tiling frequency across the terrain (`tiles per [0, 1] terrain UV`). */
   layerTileScales: [number, number, number, number];
+  /** Non-square UV tiling aspect multiplier `[uAspect, vAspect]` applied to planar layers (default `[1, 1]`). */
+  layerTileAspect: [number, number];
   /** Per-layer POM relief multiplier `[0, 1]` (keeps grass soft while carving deep stone relief). */
   layerPomWeights: [number, number, number, number];
   /** Per-layer tangent normal strength `[0, 3]`. */
@@ -126,6 +128,14 @@ export interface TerrainSplatParams {
   pomSelfShadow: number;
   /** POM recessed mortar crevice AO `[0, 1]`. */
   pomCavity: number;
+  /** World-space waterline elevation for shoreline wetness band (default `0`). */
+  shoreWetLevel: number;
+  /** Vertical height above `shoreWetLevel` over which shoreline wetness fades out (`<= 0` disables). */
+  shoreWetBandHeight: number;
+  /** Maximum shoreline wetness darkening/glossiness strength `[0, 1]` (default `0`). */
+  shoreWetStrength: number;
+  /** Enable `4×2` dual-biome atlas (`0..3` = Biome A, `4..7` = Biome B) blended by `baseColorTexture.a`. */
+  dualBiome: boolean;
 }
 
 export interface TerrainSplatParamsOptions {
@@ -133,6 +143,7 @@ export interface TerrainSplatParamsOptions {
   readonly albedoAtlas?: TextureHandle | null | undefined;
   readonly normalHeightAtlas?: TextureHandle | null | undefined;
   readonly layerTileScales?: readonly [number, number, number, number] | undefined;
+  readonly layerTileAspect?: readonly [number, number] | undefined;
   readonly layerPomWeights?: readonly [number, number, number, number] | undefined;
   readonly layerNormalScales?: readonly [number, number, number, number] | undefined;
   readonly heightBlendContrast?: number | undefined;
@@ -146,10 +157,15 @@ export interface TerrainSplatParamsOptions {
   readonly pomSteps?: number | undefined;
   readonly pomSelfShadow?: number | undefined;
   readonly pomCavity?: number | undefined;
+  readonly shoreWetLevel?: number | undefined;
+  readonly shoreWetBandHeight?: number | undefined;
+  readonly shoreWetStrength?: number | undefined;
+  readonly dualBiome?: boolean | undefined;
 }
 
 export function createTerrainSplatParams(options?: TerrainSplatParamsOptions): TerrainSplatParams {
   const ts = options?.layerTileScales ?? [9, 10, 12, 8];
+  const ta = options?.layerTileAspect ?? [1, 1];
   const pw = options?.layerPomWeights ?? [0.0, 0.22, 1.0, 0.35];
   const ns = options?.layerNormalScales ?? [0.85, 1.0, 1.45, 1.35];
   const sr = options?.cliffSlopeRange ?? [0.68, 0.88];
@@ -166,6 +182,7 @@ export function createTerrainSplatParams(options?: TerrainSplatParamsOptions): T
       Math.max(0.25, ts[2]),
       Math.max(0.25, ts[3]),
     ],
+    layerTileAspect: [Math.max(0.05, ta[0]), Math.max(0.05, ta[1])],
     layerPomWeights: [
       clamp(pw[0], 0, 1),
       clamp(pw[1], 0, 1),
@@ -189,6 +206,10 @@ export function createTerrainSplatParams(options?: TerrainSplatParamsOptions): T
     pomSteps: clamp(Math.round(options?.pomSteps ?? 16), 4, 24),
     pomSelfShadow: clamp(options?.pomSelfShadow ?? 0.65, 0, 1),
     pomCavity: clamp(options?.pomCavity ?? 0.42, 0, 1),
+    shoreWetLevel: options?.shoreWetLevel ?? 0,
+    shoreWetBandHeight: Math.max(0, options?.shoreWetBandHeight ?? 0),
+    shoreWetStrength: clamp(options?.shoreWetStrength ?? 0, 0, 1),
+    dualBiome: options?.dualBiome ?? false,
   };
 }
 

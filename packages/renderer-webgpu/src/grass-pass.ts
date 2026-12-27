@@ -14,7 +14,7 @@ import {
 import type { MeshPipelines, Pipeline } from './mesh-pipeline';
 import type { MeshTexture } from './mesh-texture';
 import {
-  FULL_MESH_FLOATS,
+  CLIP_FULL_MESH_FLOATS,
   OVERLAY_FLOATS,
   packSceneUniforms,
   TERRAIN_FLOATS,
@@ -128,7 +128,7 @@ export class GrassPass {
       slot.probes !== probes ||
       slot.shadow !== shadow
     ) {
-      const buffer = slot?.buffer ?? this.uniform(FULL_MESH_FLOATS * 4);
+      const buffer = slot?.buffer ?? this.uniform(CLIP_FULL_MESH_FLOATS * 4);
       const motion = slot?.motion ?? this.uniform(this.motion.byteLength);
       const group = this.device.createBindGroup({
         layout: pipeline.getBindGroupLayout(0),
@@ -139,7 +139,7 @@ export class GrassPass {
           { binding: 14, resource: overlay.view },
           { binding: 15, resource: overlay.sampler },
           { binding: 16, resource: probes },
-          { binding: 19, resource: { buffer: motion } },
+          { binding: 27, resource: { buffer: motion } },
         ],
       });
       slot = { buffer, motion, group, shadow, overlay, probes, pipeline };

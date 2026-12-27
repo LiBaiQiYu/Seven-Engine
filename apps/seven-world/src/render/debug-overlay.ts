@@ -49,11 +49,7 @@ export class DebugOverlayController {
 
   public update(visionVersion: number, navVersion: number): void {
     if (this.mode === 'none') return;
-    if (
-      !this.dirty &&
-      this.mode === 'vision' &&
-      visionVersion === this.lastVisionVersion
-    ) {
+    if (!this.dirty && this.mode === 'vision' && visionVersion === this.lastVisionVersion) {
       return;
     }
     if (!this.dirty && this.mode === 'navgrid' && navVersion === this.lastNavVersion) {
@@ -132,11 +128,6 @@ export class DebugOverlayController {
         if (this.mode === 'vision') {
           const v = Math.max(0, Math.min(1, vis[idx] ?? 0));
           r = Math.round(v * 255);
-          if (v > 0.25 && map.getBrushAt(wx, wz)) g = 110;
-          for (const anchor of map.blueprint.objectiveAnchors) {
-            const dist = Math.hypot(wx - anchor.x, wz - anchor.z);
-            if (dist <= anchor.radius) b = Math.max(b, 140);
-          }
         } else if (this.mode === 'elevation') {
           const zone = map.getZoneAt(wx, wz);
           r = 255;

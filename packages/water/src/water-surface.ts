@@ -1,4 +1,10 @@
-import { type Mesh, createPlaneGeometry } from '@ure/geometry';
+import {
+  Mesh,
+  MeshPrimitive,
+  createIndexArray,
+  createInterleavedVertexBuffer,
+  createPlaneGeometry,
+} from '@ure/geometry';
 import { type Vec3Like, type Vector3, clamp } from '@ure/math';
 import {
   type GerstnerWaveDesc,
@@ -30,6 +36,10 @@ export interface WaterGridMeshOptions {
   readonly segmentsZ?: number | undefined;
   /** Vertical margin added to local AABB to accommodate max Gerstner wave peaks (default `3.0`). */
   readonly maxWaveHeightMargin?: number | undefined;
+  /** Optional local-space `(x, z)` inclusion predicate to clip water strictly to its wet basin. */
+  readonly regionPredicate?: ((localX: number, localZ: number) => boolean) | undefined;
+  /** When `true`, keep a quad only if all 4 corners satisfy `regionPredicate` (default `false`). */
+  readonly strictRegionClip?: boolean | undefined;
 }
 
 /**
@@ -160,14 +170,96 @@ export class WaterSurface {
 export function createWaterGridMesh(options: WaterGridMeshOptions): Mesh {
   const segX = Math.max(4, Math.min(256, Math.round(options.segmentsX ?? 96)));
   const segZ = Math.max(4, Math.min(256, Math.round(options.segmentsZ ?? 96)));
-  const mesh = createPlaneGeometry({
-    id: options.id ?? 'ure:water-grid',
-    width: options.width,
-    depth: options.depth,
-    widthSegments: segX,
-    depthSegments: segZ,
-  });
   const margin = Math.max(0.5, options.maxWaveHeightMargin ?? 3.0);
+  const id = options.id ?? 'ure:water-grid';
+
+  if (!options.regionPredicate) {
+    const mesh = createPlaneGeometry({
+      id,
+      width: options.width,
+      depth: options.depth,
+      widthSegments: segX,
+      depthSegments: segZ,
+    });
+    mesh.bounds.min.y -= margin;
+    mesh.bounds.max.y += margin;
+    return mesh;
+  }
+
+  const predicate = options.regionPredicate;
+  const strict = options.strictRegionClip ?? false;
+  const cols = segX + 1;
+  const rows = segZ + 1;
+  const total = cols * rows;
+  const inside = new Uint8Array(total);
+  const xs = new Float32Array(total);
+  const zs = new Float32Array(total);
+  const halfW = options.width * 0.5;
+  const halfD = options.depth * 0.5;
+
+  for (let iz = 0; iz < rows; iz++) {
+    const z = -halfD + (iz / segZ) * options.depth;
+    for (let ix = 0; ix < cols; ix++) {
+      const x = -halfW + (ix / segX) * options.width;
+      const idx = iz * cols + ix;
+      xs[idx] = x;
+      zs[idx] = z;
+      inside[idx] = predicate(x, z) ? 1 : 0;
+    }
+  }
+
+  const remap = new Int32Array(total);
+  remap.fill(-1);
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  let nextVert = 0;
+
+  const emitVertex = (src: number): number => {
+    const existing = remap[src] ?? -1;
+    if (existing !== -1) return existing;
+    const dst = nextVert++;
+    remap[src] = dst;
+    const x = xs[src] ?? 0;
+    const z = zs[src] ?? 0;
+    positions.push(x, 0, z);
+    normals.push(0, 1, 0);
+    uvs.push(
+      (x + halfW) / Math.max(1e-4, options.width),
+      (z + halfD) / Math.max(1e-4, options.depth),
+    );
+    return dst;
+  };
+
+  for (let iz = 0; iz < segZ; iz++) {
+    for (let ix = 0; ix < segX; ix++) {
+      const i00 = iz * cols + ix;
+      const i10 = i00 + 1;
+      const i01 = i00 + cols;
+      const i11 = i01 + 1;
+      const c0 = inside[i00] ?? 0;
+      const c1 = inside[i10] ?? 0;
+      const c2 = inside[i01] ?? 0;
+      const c3 = inside[i11] ?? 0;
+      const keep = strict ? c0 + c1 + c2 + c3 === 4 : c0 + c1 + c2 + c3 > 0;
+      if (!keep) continue;
+      const v00 = emitVertex(i00);
+      const v10 = emitVertex(i10);
+      const v01 = emitVertex(i01);
+      const v11 = emitVertex(i11);
+      indices.push(v00, v01, v10, v10, v01, v11);
+    }
+  }
+
+  const vertices = createInterleavedVertexBuffer(positions, normals, uvs);
+  const mesh = new Mesh(id, 'WaterGrid', [
+    new MeshPrimitive({
+      id: `${id}:0`,
+      vertices,
+      indices: createIndexArray(indices, vertices.vertexCount),
+    }),
+  ]);
   mesh.bounds.min.y -= margin;
   mesh.bounds.max.y += margin;
   return mesh;

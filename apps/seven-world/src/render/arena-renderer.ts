@@ -3,60 +3,81 @@ import {
   TopDownCameraController,
   type CameraControllerInput,
 } from '@ure/camera';
-import { QUALITY_PRESETS, type ViewportMetrics, computeViewportMetrics } from '@ure/core';
+import {
+  QUALITY_PRESETS,
+  type QualityTier,
+  type ViewportMetrics,
+  computeViewportMetrics,
+} from '@ure/core';
 import { Color, Matrix4, Quaternion, Ray, Vector3 } from '@ure/math';
 import {
   ForwardRenderer,
   Material,
+  type InstancedMeshBatch,
   type MeshHandle,
+  type PointLightData,
   type RenderSubmissionItem,
   bakeHdrEnvironment,
   createDirectionalLight,
   createStudioHdr,
+  createStylizedMaterialParams,
+  createTerrainSplatParams,
 } from '@ure/renderer-core';
 import { raycastHeightmap } from '@ure/terrain';
 import { ARENA_V1_VISTA } from '../data/vista-blueprint';
 import type { M0WorldSnapshot } from '../sim/m0-sandbox';
 import type { CompiledMap } from '../sim/map-compiler';
-import type { SimUnitSnapshot, SimWorldSnapshot } from '../sim/sim-types';
+import type { AbilityIndicatorKind, SimUnitSnapshot, SimWorldSnapshot } from '../sim/sim-types';
 import { AbyssVistaLayer } from './abyss-vista';
 import { createArenaBackend, type BackendHandle } from './backend';
 import { CombatVisualsLayer } from './combat-visuals';
 import { DebugOverlayController, type DebugOverlayMode } from './debug-overlay';
-import {
-  buildAbyssPiersMesh,
-  buildFastTravelGateMeshes,
-  buildShopStallMesh,
-} from './graybox-props';
+import { buildAbyssPierMeshes, buildFastTravelGateMeshes } from './graybox-props';
 import {
   buildBridgeParapetMesh,
   buildBrushVolumeMesh,
-  buildGrayboxTerrainMesh,
+  buildGrayboxTerrainAndCliffMeshes,
   buildHeroAvatarMeshes,
-  buildMeterGridTexture,
   buildPathLineMesh,
   buildRingMesh,
-  buildStructureBodyMesh,
-  buildWaterPlaneMesh,
 } from './graybox-mesh-builder';
+import { buildAimLineQuadMesh, buildStage1StoneTextures } from './stage1-materials';
+import { buildStage1TerrainSplat } from './stage1-terrain-splat';
+import { Stage1BiomePropsLayer, type BrazierAnchor } from './stage1-biome-props';
+import { Stage1FactionLandmarks } from './stage1-faction-landmarks';
+import { Stage1FoliageLayer } from './stage1-foliage';
+import { Stage1PbrTextureCache } from './stage1-pbr-cache';
+import { Stage1WaterLayer } from './stage1-water';
+import { Stage2DayNightController, type DayNightMode, type DayNightState } from './stage2-daynight';
+import { Stage2StructuresLayer } from './stage2-structures';
+import { Stage2VfxLayer } from './stage2-vfx';
+import { RoadBorderSystem } from './env-assets/road-border-system';
+import { RoadEdgeDetailsLayer } from './env-assets/road-edge-details';
+import { TerrainBoundarySystem } from './env-assets/terrain-boundary-system';
+import { VolcanicLavaSystem } from './env-assets/volcanic-lava-system';
+import { WaterfallSystem } from './env-assets/waterfall-system';
+import { createGeologicalCliffPbr } from './env-assets/rock-material-library';
+import { createBotanicalLeafCardPbr } from './env-assets/vegetation-asset-library';
+import { Stage3CliffDetailsLayer } from './stage3-cliff-details';
 
 export type CameraViewPreset = 'lol-45' | 'flat-0';
+export type InitProgressCallback = (progress: number, label: string) => void;
+
+function nextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => resolve());
+    } else {
+      resolve();
+    }
+  });
+}
 
 export interface RenderStatsSummary {
   readonly fps: number;
   readonly triangles: number;
   readonly drawCalls: number;
   readonly lines: number;
-}
-
-interface StructureRenderEntry {
-  readonly id: string;
-  readonly mesh: MeshHandle;
-  readonly model: Matrix4;
-  readonly rangeMesh: MeshHandle | null;
-  readonly rangeModel: Matrix4 | null;
-  readonly ringBaseMesh: MeshHandle;
-  readonly ringBaseModel: Matrix4;
 }
 
 const MAX_PATH_SEGMENTS = 64;
@@ -78,14 +99,23 @@ export class ArenaRenderer {
   private readonly handle: BackendHandle;
   private readonly renderer: ForwardRenderer;
   private readonly overlay: DebugOverlayController;
-  private readonly structures: StructureRenderEntry[] = [];
   private readonly terrainMesh: MeshHandle;
   private readonly terrainMat: Material;
+  private readonly cliffMesh: MeshHandle;
+  private readonly cliffMat: Material;
   private readonly parapetMesh: MeshHandle;
   private readonly parapetMat: Material;
-  private readonly piersMesh: MeshHandle;
-  private readonly piersMat: Material;
-  private readonly vista: AbyssVistaLayer;
+  private readonly radPiersMesh: MeshHandle;
+  private readonly radPiersMat: Material;
+  private readonly direPiersMesh: MeshHandle;
+  private readonly direPiersMat: Material;
+  private vista!: AbyssVistaLayer;
+  private volcanicLava!: VolcanicLavaSystem;
+  private cliffDetails!: Stage3CliffDetailsLayer;
+  private roadBorderSystem!: RoadBorderSystem;
+  private roadEdgeDetails!: RoadEdgeDetailsLayer;
+  private terrainBoundary!: TerrainBoundarySystem;
+  private waterfallSystem!: WaterfallSystem;
   private readonly combatVisuals: CombatVisualsLayer;
   private readonly gateFrameMesh: MeshHandle;
   private readonly gatePortalMesh: MeshHandle;
@@ -97,30 +127,34 @@ export class ArenaRenderer {
   private readonly gateOffMat: Material;
   private readonly gateModels: { id: string; model: Matrix4; padModel: Matrix4 }[] = [];
   private readonly landingModel = new Matrix4();
-  private readonly waterMesh: MeshHandle;
-  private readonly waterMat: Material;
+  private waterLayer!: Stage1WaterLayer;
+  private foliageLayer!: Stage1FoliageLayer;
+  private biomeProps!: Stage1BiomePropsLayer;
+  private factionLandmarks!: Stage1FactionLandmarks;
+  private structuresLayer!: Stage2StructuresLayer;
+  private vfxLayer!: Stage2VfxLayer;
+  private dayNight!: Stage2DayNightController;
+  private readonly allInstancedBatches: InstancedMeshBatch[] = [];
+  private readonly brazierLights: { anchor: BrazierAnchor; light: PointLightData }[] = [];
+  private readonly shrineLights: PointLightData[] = [];
+  private readonly fissureLights: PointLightData[] = [];
+  private readonly runeLight: PointLightData;
   private readonly brushMeshes: MeshHandle[] = [];
   private readonly brushMat: Material;
+  private readonly aimLineMesh: MeshHandle;
+  private readonly aimLineMat: Material;
+  private readonly aimCircleMat: Material;
+  private readonly aimIndicatorModel = new Matrix4();
+  private readonly aimQuat = new Quaternion();
+  private readonly aimScale = new Vector3(1, 1, 1);
   private readonly heroBodyMesh: MeshHandle;
   private readonly heroArrowMesh: MeshHandle;
   private readonly heroRingMesh: MeshHandle;
   private readonly blueMat: Material;
   private readonly redMat: Material;
-  private readonly blueLockedMat: Material;
-  private readonly redLockedMat: Material;
-  private readonly vulnRingMat: Material;
-  private readonly blueRangeMat: Material;
-  private readonly redRangeMat: Material;
   private readonly runeRingMesh: MeshHandle;
   private readonly runeModels: Matrix4[] = [];
   private readonly runeMat: Material;
-  private readonly fountainRingMesh: MeshHandle;
-  private readonly fountainEntries: { model: Matrix4; mat: Material }[] = [];
-  private readonly shopStallMesh: MeshHandle;
-  private readonly shopRingMesh: MeshHandle;
-  private readonly shopStallMat: Material;
-  private readonly shopRingMat: Material;
-  private readonly shopEntries: { stallModel: Matrix4; ringModel: Matrix4 }[] = [];
   private readonly pathMesh: MeshHandle;
   private readonly pathData: Float32Array;
   private readonly pathMat: Material;
@@ -136,16 +170,22 @@ export class ArenaRenderer {
   private readonly scratchRay = new Ray();
   private readonly submissions: RenderSubmissionItem[] = [];
   private readonly followTarget = new Vector3();
+  private readonly qualityTier: QualityTier = QUALITY_PRESETS.balanced.tier;
   private viewport: ViewportMetrics;
   private cameraPreset: CameraViewPreset = 'lol-45';
   private showTowerRanges = true;
   private hoveredUnitId: number | null = null;
   private hoveredStructureId: string | null = null;
   private attackTargetMode = false;
+  private previewRangeMeters: number | null = null;
+  private previewIndicatorKind: AbilityIndicatorKind = 'none';
+  private previewIndicatorRadius = 0;
+  private previewCursorWorld: { x: number; z: number } | null = null;
   private readonly orderPingMesh: MeshHandle;
   private readonly orderPingMoveMat: Material;
   private readonly orderPingAttackMat: Material;
   private readonly attackRangeMat: Material;
+  private readonly previewRangeMat: Material;
   private readonly orderPingModel = new Matrix4();
   private readonly attackRangeModel = new Matrix4();
   private orderPingActive = false;
@@ -156,6 +196,12 @@ export class ArenaRenderer {
   private fpsAccum = 0;
   private fpsFrames = 0;
   private fpsValue = 0;
+  private cameraTrauma = 0;
+  private shakePhase = 0;
+  private lastShakeTick = -1;
+  private lastHardCcShakeSec = -10;
+  private lastSoftCcShakeSec = -10;
+  private readonly shakenLookTarget = new Vector3();
   private lastStats: RenderStatsSummary = { fps: 0, triangles: 0, drawCalls: 0, lines: 0 };
 
   private constructor(
@@ -171,7 +217,7 @@ export class ArenaRenderer {
     this.renderer = new ForwardRenderer(handle.backend);
 
     const env = this.renderer.environment;
-    Object.assign(env.clearColor, { r: 0.05, g: 0.08, b: 0.13, a: 1 });
+    Object.assign(env.clearColor, colorLin(0x4b6178));
     env.sky.enabled = true;
     Object.assign(env.sky.zenithColor, colorLin(ARENA_V1_VISTA.sky.zenithHex));
     Object.assign(env.sky.horizonColor, colorLin(ARENA_V1_VISTA.sky.horizonHex));
@@ -179,17 +225,21 @@ export class ArenaRenderer {
     env.sky.intensity = ARENA_V1_VISTA.sky.intensity;
     env.sky.sunDiscSize = 0;
     env.sky.sunHaloIntensity = 0.25;
-    Object.assign(env.sun.direction, { x: -0.45, y: 0.82, z: -0.35 });
-    Object.assign(env.sun.color, { r: 1, g: 0.96, b: 0.9 });
-    env.sun.intensity = 1.7;
+    Object.assign(env.sun.direction, { x: -0.52, y: 0.78, z: -0.34 });
+    Object.assign(env.sun.color, { r: 1.0, g: 0.94, b: 0.82 });
+    env.sun.intensity = 2.0;
     env.sun.castShadow = true;
     env.directionalLights = [
-      createDirectionalLight({ x: 0.55, y: 0.45, z: 0.65 }, { r: 0.78, g: 0.86, b: 1, a: 1 }, 0.42),
+      createDirectionalLight(
+        { x: 0.55, y: 0.45, z: 0.65 },
+        { r: 0.68, g: 0.78, b: 0.95, a: 1 },
+        0.36,
+      ),
     ];
-    Object.assign(env.ambient.skyColor, { r: 0.58, g: 0.66, b: 0.78 });
-    Object.assign(env.ambient.groundColor, { r: 0.22, g: 0.24, b: 0.28 });
-    env.ambient.intensity = 0.85;
-    env.ambient.iblIntensity = 0.75;
+    Object.assign(env.ambient.skyColor, { r: 0.46, g: 0.56, b: 0.68 });
+    Object.assign(env.ambient.groundColor, { r: 0.25, g: 0.23, b: 0.18 });
+    env.ambient.intensity = 0.78;
+    env.ambient.iblIntensity = 0.68;
     const studio = bakeHdrEnvironment(createStudioHdr(64, 32), {
       id: 'sw.studio',
       cubemapSize: 32,
@@ -203,17 +253,38 @@ export class ArenaRenderer {
     env.ambient.irradianceSh = studio.irradianceSh;
 
     env.shadows.enabled = true;
+    env.shadows.technique = 'csm';
+    env.shadows.cascadeCount = 3;
+    env.shadows.csmMaxDistance = 96;
     env.shadows.resolution = 2048;
     env.shadows.orthoExtent = 52;
     env.shadows.near = 1;
     env.shadows.far = 220;
-    env.shadows.bias = 0.002;
-    env.shadows.normalBias = 0.08;
+    env.shadows.bias = 0.0018;
+    env.shadows.normalBias = 0.06;
     env.shadows.pcfEnabled = true;
+
+    env.gtao.enabled = true;
+    env.gtao.radius = 1.45;
+    env.gtao.intensity = 0.72;
+    env.gtao.multiBounce = true;
+    env.gtao.bilateralSharpness = 26;
+
+    env.refraction.enabled = true;
+    env.refraction.quality = 'full';
+    env.refraction.sceneColorPyramidEnabled = true;
+
     env.postProcess.enabled = true;
     env.postProcess.toneMapping = 'aces';
-    env.postProcess.exposure = 1.05;
+    env.postProcess.exposure = 1.0;
+    env.postProcess.contrast = 1.05;
+    env.postProcess.saturation = 0.98;
+    env.postProcess.bloomEnabled = true;
+    env.postProcess.bloomThreshold = 1.32;
+    env.postProcess.bloomIntensity = 0.24;
     env.postProcess.fxaaEnabled = true;
+
+    env.volumetricFog.enabled = false;
 
     this.camera = new PerspectiveCamera({
       fovY: (40 * Math.PI) / 180,
@@ -243,13 +314,24 @@ export class ArenaRenderer {
       },
     });
 
-    const gridTex = this.renderer.uploadTexture(buildMeterGridTexture());
-    this.terrainMesh = this.renderer.uploadMesh(buildGrayboxTerrainMesh(map));
+    const stone = buildStage1StoneTextures(256);
+    const stoneNormal = this.renderer.uploadTexture(stone.normal);
+    const terrainParts = buildGrayboxTerrainAndCliffMeshes(map);
+    this.terrainMesh = this.renderer.uploadMesh(terrainParts.playable);
     this.terrainMat = new Material({
       id: 'sw.mat.terrain',
       shadingModel: 'pbr',
       baseColor: { r: 1, g: 1, b: 1, a: 1 },
-      baseColorTexture: gridTex,
+      roughness: 0.9,
+      metallic: 0.02,
+      receiveShadow: true,
+      castShadow: false,
+    });
+    this.cliffMesh = this.renderer.uploadMesh(terrainParts.cliff);
+    this.cliffMat = new Material({
+      id: 'sw.mat.cliff',
+      shadingModel: 'pbr',
+      baseColor: colorLin(0xfafafc), // matches original HEAD gridTex interior (250, 250, 252)
       roughness: 0.92,
       metallic: 0,
       receiveShadow: true,
@@ -259,25 +341,35 @@ export class ArenaRenderer {
     this.parapetMat = new Material({
       id: 'sw.mat.parapet',
       shadingModel: 'pbr',
-      baseColor: colorLin(0x525d6d),
-      roughness: 0.85,
-      metallic: 0.05,
+      baseColor: colorLin(0x464e4a),
+      normalTexture: stoneNormal,
+      normalScale: 0.68,
+      roughness: 0.86,
+      metallic: 0.04,
       castShadow: true,
       receiveShadow: true,
     });
-    this.piersMesh = this.renderer.uploadMesh(
-      buildAbyssPiersMesh(map.blueprint, ARENA_V1_VISTA.pierDepth),
-    );
-    this.piersMat = new Material({
-      id: 'sw.mat.piers',
+    const pierMeshes = buildAbyssPierMeshes(map.blueprint, ARENA_V1_VISTA.pierDepth);
+    this.radPiersMesh = this.renderer.uploadMesh(pierMeshes.radiant);
+    this.radPiersMat = new Material({
+      id: 'sw.mat.piers.rad',
       shadingModel: 'pbr',
-      baseColor: colorLin(0x2a3342),
-      roughness: 0.92,
-      metallic: 0.02,
+      baseColor: colorLin(0xaeb39d),
+      roughness: 0.88,
+      metallic: 0.04,
       castShadow: false,
       receiveShadow: true,
     });
-    this.vista = new AbyssVistaLayer(this.renderer, ARENA_V1_VISTA);
+    this.direPiersMesh = this.renderer.uploadMesh(pierMeshes.dire);
+    this.direPiersMat = new Material({
+      id: 'sw.mat.piers.dire',
+      shadingModel: 'pbr',
+      baseColor: colorLin(0x414452),
+      roughness: 0.86,
+      metallic: 0.08,
+      castShadow: false,
+      receiveShadow: true,
+    });
     this.combatVisuals = new CombatVisualsLayer(this.renderer);
     const gateMeshes = buildFastTravelGateMeshes();
     this.gateFrameMesh = this.renderer.uploadMesh(gateMeshes.frame);
@@ -330,27 +422,41 @@ export class ArenaRenderer {
         padModel: new Matrix4().makeTranslation(g.x, gy + 0.09, g.z),
       });
     }
-    this.waterMesh = this.renderer.uploadMesh(buildWaterPlaneMesh(map.blueprint));
-    this.waterMat = new Material({
-      id: 'sw.mat.water',
-      shadingModel: 'pbr',
-      baseColor: colorLin(0x2a7699, 0.54),
-      roughness: 0.18,
-      metallic: 0.05,
-      alphaMode: 'blend',
-      blendMode: 'alpha',
-      depthWrite: false,
-      castShadow: false,
-      receiveShadow: true,
-    });
+    this.runeLight = {
+      position: new Vector3(0, map.blueprint.waterLevel + 0.22, -12),
+      color: { r: 0.16, g: 0.88, b: 0.8, a: 1 },
+      intensity: 0,
+      range: 4.4,
+      enabled: false,
+    };
+    env.pointLights.push(this.runeLight);
     this.brushMat = new Material({
       id: 'sw.mat.brush',
       shadingModel: 'pbr',
-      baseColor: colorLin(0x2c8a4b, 0.36),
+      baseColor: colorLin(0x2c8a4b, 0.34),
       roughness: 0.9,
       metallic: 0,
       alphaMode: 'blend',
       blendMode: 'alpha',
+      depthWrite: false,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    this.aimLineMesh = this.renderer.uploadMesh(buildAimLineQuadMesh());
+    this.aimLineMat = new Material({
+      id: 'sw.mat.aimLine',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0x38bdf8, 0.38),
+      alphaMode: 'blend',
+      depthWrite: false,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    this.aimCircleMat = new Material({
+      id: 'sw.mat.aimCircle',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0x38bdf8, 0.44),
+      alphaMode: 'blend',
       depthWrite: false,
       castShadow: false,
       receiveShadow: false,
@@ -373,47 +479,6 @@ export class ArenaRenderer {
       roughness: 0.45,
       metallic: 0.1,
     });
-    this.blueLockedMat = new Material({
-      id: 'sw.mat.blue.locked',
-      shadingModel: 'pbr',
-      baseColor: colorLin(0x4b6a9c),
-      roughness: 0.72,
-      metallic: 0.05,
-    });
-    this.redLockedMat = new Material({
-      id: 'sw.mat.red.locked',
-      shadingModel: 'pbr',
-      baseColor: colorLin(0x9c5252),
-      roughness: 0.72,
-      metallic: 0.05,
-    });
-    this.vulnRingMat = new Material({
-      id: 'sw.mat.vuln',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0xfacc15, 0.85),
-      alphaMode: 'blend',
-      depthWrite: false,
-      castShadow: false,
-      receiveShadow: false,
-    });
-    this.blueRangeMat = new Material({
-      id: 'sw.mat.range.blue',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0x60a5fa, 0.34),
-      alphaMode: 'blend',
-      depthWrite: false,
-      castShadow: false,
-      receiveShadow: false,
-    });
-    this.redRangeMat = new Material({
-      id: 'sw.mat.range.red',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0xf87171, 0.34),
-      alphaMode: 'blend',
-      depthWrite: false,
-      castShadow: false,
-      receiveShadow: false,
-    });
     this.runeMat = new Material({
       id: 'sw.mat.rune',
       shadingModel: 'unlit',
@@ -431,69 +496,11 @@ export class ArenaRenderer {
       receiveShadow: false,
     });
 
-    for (const s of map.blueprint.structures) {
-      const y = map.getHeightAt(s.x, s.z);
-      const mesh = this.renderer.uploadMesh(buildStructureBodyMesh(s.kind, s.radius, s.height));
-      const rangeMesh =
-        s.attackRange > 0
-          ? this.renderer.uploadMesh(
-              buildRingMesh(`sw.range.${s.id}`, s.attackRange - 0.16, s.attackRange, 64),
-            )
-          : null;
-      const ringBaseMesh = this.renderer.uploadMesh(
-        buildRingMesh(`sw.base.${s.id}`, s.radius + 0.18, s.radius + 0.52, 32),
-      );
-      this.structures.push({
-        id: s.id,
-        mesh,
-        model: new Matrix4().makeTranslation(s.x, y, s.z),
-        rangeMesh,
-        rangeModel: rangeMesh ? new Matrix4().makeTranslation(s.x, y + 0.08, s.z) : null,
-        ringBaseMesh,
-        ringBaseModel: new Matrix4().makeTranslation(s.x, y + 0.09, s.z),
-      });
-    }
-
     this.runeRingMesh = this.renderer.uploadMesh(buildRingMesh('sw.rune.ring', 3.7, 4.0, 48));
     for (const a of map.blueprint.objectiveAnchors) {
       this.runeModels.push(
         new Matrix4().makeTranslation(a.x, map.getHeightAt(a.x, a.z) + 0.08, a.z),
       );
-    }
-    this.fountainRingMesh = this.renderer.uploadMesh(buildRingMesh('sw.fountain', 4.55, 5.0, 48));
-    for (const sp of map.blueprint.spawnZones) {
-      this.fountainEntries.push({
-        model: new Matrix4().makeTranslation(sp.x, map.getHeightAt(sp.x, sp.z) + 0.09, sp.z),
-        mat: sp.team === 'blue' ? this.blueRangeMat : this.redRangeMat,
-      });
-    }
-    this.shopStallMesh = this.renderer.uploadMesh(buildShopStallMesh());
-    this.shopRingMesh = this.renderer.uploadMesh(buildRingMesh('sw.shop.ring', 9.9, 10.5, 56));
-    this.shopStallMat = new Material({
-      id: 'sw.mat.shop.stall',
-      shadingModel: 'pbr',
-      baseColor: colorLin(0xd97706),
-      roughness: 0.62,
-      metallic: 0.22,
-      castShadow: true,
-      receiveShadow: true,
-    });
-    this.shopRingMat = new Material({
-      id: 'sw.mat.shop.ring',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0xfbbf24, 0.58),
-      alphaMode: 'blend',
-      depthWrite: false,
-      castShadow: false,
-      receiveShadow: false,
-    });
-    for (const sz of map.blueprint.shopZones) {
-      const sy = map.getHeightAt(sz.x, sz.z);
-      const stY = map.getHeightAt(sz.stallX, sz.stallZ);
-      this.shopEntries.push({
-        stallModel: new Matrix4().makeTranslation(sz.stallX, stY, sz.stallZ),
-        ringModel: new Matrix4().makeTranslation(sz.x, sy + 0.08, sz.z),
-      });
     }
 
     const hero = buildHeroAvatarMeshes();
@@ -549,6 +556,15 @@ export class ArenaRenderer {
       castShadow: false,
       receiveShadow: false,
     });
+    this.previewRangeMat = new Material({
+      id: 'sw.mat.previewRangeRing',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0x38bdf8, 0.52),
+      alphaMode: 'blend',
+      depthWrite: false,
+      castShadow: false,
+      receiveShadow: false,
+    });
 
     this.overlay = new DebugOverlayController(this.renderer, map);
     this.viewport = computeViewportMetrics(
@@ -561,11 +577,304 @@ export class ArenaRenderer {
     );
   }
 
+  private async initStage1Async(onProgress?: InitProgressCallback): Promise<void> {
+    const t0 = performance.now();
+    onProgress?.(52, '正在生成双阵营地形与河道材质...');
+    await nextPaint();
+    const tTerrain = performance.now();
+    const splat = buildStage1TerrainSplat(this.renderer, this.map, this.qualityTier);
+    this.terrainMat.baseColorTexture = splat.biomeTint;
+    this.terrainMat.terrainSplat = createTerrainSplatParams(splat.params);
+    const terrainMs = Math.round(performance.now() - tTerrain);
+
+    onProgress?.(72, '正在构建流水、植被与阵营地标...');
+    await nextPaint();
+    const tProps = performance.now();
+    const pbrCache = new Stage1PbrTextureCache(this.renderer);
+    const canyonCliffTex = createGeologicalCliffPbr(
+      this.renderer,
+      'sw.p1.canyonSlate',
+      'canyon-slate',
+      384,
+    );
+    const radMountainTex = createGeologicalCliffPbr(
+      this.renderer,
+      'sw.p1.radMountain',
+      'radiant-mountain',
+      384,
+    );
+    const alpineRidgeTex = createGeologicalCliffPbr(
+      this.renderer,
+      'sw.p1.alpineRidge',
+      'alpine-ridge',
+      384,
+    );
+    const direMountainTex = createGeologicalCliffPbr(
+      this.renderer,
+      'sw.p1.direBasalt',
+      'dire-basalt',
+      384,
+    );
+    const bastionTex = createGeologicalCliffPbr(
+      this.renderer,
+      'sw.p1.bastionMasonry',
+      'bastion-masonry',
+      384,
+    );
+    const edgeMossTex = createBotanicalLeafCardPbr(
+      this.renderer,
+      'sw.p3.edgeMoss',
+      'olive-shrub',
+      256,
+    );
+    const edgeFernTex = createBotanicalLeafCardPbr(
+      this.renderer,
+      'sw.p3.edgeFern',
+      'fern-frond',
+      256,
+    );
+    const vistaPineLeafTex = createBotanicalLeafCardPbr(
+      this.renderer,
+      'sw.vista.pineLeaf',
+      'alpine-pine',
+      256,
+    );
+    const wildflowerTex = createBotanicalLeafCardPbr(
+      this.renderer,
+      'sw.brush.wildflower',
+      'wildflower-sprig',
+      256,
+    );
+    const broadleafTex = createBotanicalLeafCardPbr(
+      this.renderer,
+      'sw.gc.broadleafTex',
+      'broadleaf-rosette',
+      256,
+    );
+    const volcanicTex = createBotanicalLeafCardPbr(
+      this.renderer,
+      'sw.gc.volcanicTex',
+      'volcanic-scrub',
+      256,
+    );
+    const mossCushionTex = createBotanicalLeafCardPbr(
+      this.renderer,
+      'sw.gc.mossCushionTex',
+      'moss-cushion',
+      256,
+    );
+    const crimsonAccentTex = createBotanicalLeafCardPbr(
+      this.renderer,
+      'sw.brush.crimsonAccent',
+      'crimson-accent-sprig',
+      256,
+    );
+    // Unify central bridge parapet stonework with warm weathered ashlar masonry
+    this.parapetMat.baseColor.copy(colorLin(0xc4beb2));
+    this.parapetMat.baseColorTexture = bastionTex.albedo;
+    this.parapetMat.normalTexture = bastionTex.normal;
+    this.parapetMat.normalScale = 1.35;
+    this.parapetMat.metallicRoughnessTexture = bastionTex.mr;
+    this.parapetMat.uvScale = [4.5, 1.0];
+    this.parapetMat.roughness = 0.82;
+    this.parapetMat.metallic = 0.03;
+    this.cliffMat.baseColor.set(1, 1, 1, 1);
+    this.cliffMat.baseColorTexture = canyonCliffTex.albedo;
+    this.cliffMat.normalTexture = canyonCliffTex.normal;
+    this.cliffMat.normalScale = 1.8;
+    this.cliffMat.metallicRoughnessTexture = canyonCliffTex.mr;
+    this.cliffMat.roughness = 0.95;
+    this.cliffMat.metallic = 0.02;
+    this.cliffMat.stylized = createStylizedMaterialParams({
+      triplanarScale: 0,
+      rimColor: { r: 0.44, g: 0.56, b: 0.68, a: 1 },
+      rimIntensity: 0.14,
+      rimPower: 3.4,
+      rimSkyBias: 0.76,
+    });
+    this.radPiersMat.baseColor.set(0.76, 0.76, 0.72, 1);
+    this.radPiersMat.baseColorTexture = bastionTex.albedo;
+    this.radPiersMat.normalTexture = bastionTex.normal;
+    this.radPiersMat.normalScale = 1.4;
+    this.radPiersMat.metallicRoughnessTexture = bastionTex.mr;
+    this.radPiersMat.uvScale = [1.5, 6.0];
+    this.radPiersMat.stylized = createStylizedMaterialParams({ triplanarScale: 0 });
+    const direPierTex = pbrCache.getOrUpload('sw.pier.dire', 'fractured-basalt-paver', 256);
+    this.direPiersMat.baseColorTexture = direPierTex.albedo;
+    this.direPiersMat.normalTexture = direPierTex.normal;
+    this.direPiersMat.normalScale = 1.3;
+    this.direPiersMat.metallicRoughnessTexture = direPierTex.mr;
+    this.direPiersMat.uvScale = [1.5, 8.0];
+    this.direPiersMat.stylized = createStylizedMaterialParams({ triplanarScale: 0 });
+
+    this.vista = new AbyssVistaLayer(
+      this.renderer,
+      ARENA_V1_VISTA,
+      radMountainTex,
+      direMountainTex,
+      alpineRidgeTex,
+      vistaPineLeafTex,
+      bastionTex,
+    );
+    this.volcanicLava = new VolcanicLavaSystem(this.renderer, direMountainTex);
+    this.cliffDetails = new Stage3CliffDetailsLayer(
+      this.renderer,
+      this.map,
+      pbrCache,
+      canyonCliffTex,
+      direMountainTex,
+      edgeMossTex,
+    );
+    this.roadBorderSystem = new RoadBorderSystem(
+      this.renderer,
+      this.map,
+      bastionTex,
+      direMountainTex,
+      canyonCliffTex,
+    );
+    this.roadEdgeDetails = new RoadEdgeDetailsLayer(
+      this.renderer,
+      this.map,
+      bastionTex,
+      direMountainTex,
+      edgeMossTex,
+      edgeFernTex,
+      this.roadBorderSystem.getRubbleOrigins(),
+    );
+    this.terrainBoundary = new TerrainBoundarySystem(
+      this.renderer,
+      this.map,
+      this.qualityTier,
+      canyonCliffTex,
+      direMountainTex,
+      broadleafTex,
+      edgeFernTex,
+      volcanicTex,
+      this.roadBorderSystem.getPlacedModulePositions(),
+    );
+    this.waterLayer = new Stage1WaterLayer(this.renderer, this.map);
+    this.waterfallSystem = new WaterfallSystem(this.renderer, this.map, canyonCliffTex);
+    this.foliageLayer = new Stage1FoliageLayer(this.renderer, this.map, this.qualityTier, {
+      fernTex: edgeFernTex,
+      wildflowerTex,
+      broadleafTex,
+      volcanicTex,
+      mossTex: mossCushionTex,
+      crimsonAccentTex,
+      pebbleTex: canyonCliffTex,
+      fallenLeafTex: edgeMossTex,
+    });
+    this.biomeProps = new Stage1BiomePropsLayer(
+      this.renderer,
+      this.map,
+      pbrCache,
+      {
+        braziers: this.roadBorderSystem.getBrazierAnchors(),
+        banners: this.roadBorderSystem.getBannerAnchors(),
+      },
+      canyonCliffTex,
+      direMountainTex,
+    );
+    this.factionLandmarks = new Stage1FactionLandmarks(this.renderer, this.map, pbrCache);
+    this.structuresLayer = new Stage2StructuresLayer(this.renderer, this.map, pbrCache);
+    this.vfxLayer = new Stage2VfxLayer(this.renderer);
+    this.dayNight = new Stage2DayNightController(this.renderer);
+    const env = this.renderer.environment;
+    for (const anchor of this.biomeProps.getBrazierAnchors()) {
+      const light: PointLightData = {
+        position: new Vector3(anchor.x, anchor.y + 0.55, anchor.z),
+        color: { r: 1.0, g: 0.56, b: 0.18, a: 1 },
+        intensity: 6.6,
+        range: 14.5,
+        enabled: true,
+      };
+      this.brazierLights.push({ anchor, light });
+      env.pointLights.push(light);
+    }
+    for (const anchor of this.factionLandmarks.getCyanShrineAnchors()) {
+      const light: PointLightData = {
+        position: new Vector3(anchor.x, anchor.y, anchor.z),
+        color: { r: 0.24, g: 0.88, b: 1.0, a: 1 },
+        intensity: 4.8,
+        range: 11,
+        enabled: true,
+      };
+      this.shrineLights.push(light);
+      env.pointLights.push(light);
+    }
+    for (const anchor of this.factionLandmarks.getEmberFissureAnchors()) {
+      const light: PointLightData = {
+        position: new Vector3(anchor.x, anchor.y, anchor.z),
+        color: { r: 1.0, g: 0.36, b: 0.08, a: 1 },
+        intensity: 3.4,
+        range: 10,
+        enabled: true,
+      };
+      this.fissureLights.push(light);
+      env.pointLights.push(light);
+    }
+    const propsMs = Math.round(performance.now() - tProps);
+
+    onProgress?.(88, '正在预热着色器管线...');
+    await nextPaint();
+    const tPrewarm = performance.now();
+    try {
+      const prewarmItems: RenderSubmissionItem[] = [
+        { mesh: this.terrainMesh, material: this.terrainMat, worldMatrix: this.identity },
+        { mesh: this.cliffMesh, material: this.cliffMat, worldMatrix: this.identity },
+        { mesh: this.parapetMesh, material: this.parapetMat, worldMatrix: this.identity },
+        { mesh: this.radPiersMesh, material: this.radPiersMat, worldMatrix: this.identity },
+        { mesh: this.direPiersMesh, material: this.direPiersMat, worldMatrix: this.identity },
+      ];
+      this.vista.appendSubmissions(prewarmItems);
+      prewarmItems.push(...this.volcanicLava.getPrewarmItems());
+      prewarmItems.push(...this.cliffDetails.getPrewarmItems());
+      prewarmItems.push(...this.waterfallSystem.getPrewarmItems());
+      this.waterLayer.appendSubmissions(prewarmItems, null, 0, 0);
+      const grassBatches = this.foliageLayer.updateAndCollect(
+        this.renderer.environment,
+        prewarmItems,
+        null,
+        0,
+      );
+      const instancedMeshBatches = [
+        ...this.biomeProps.getInstancedBatches(0, this.waterLayer),
+        ...this.factionLandmarks.getInstancedBatches(0),
+        ...this.cliffDetails.getInstancedBatches(),
+        ...this.roadBorderSystem.getInstancedBatches(),
+        ...this.roadEdgeDetails.getInstancedBatches(),
+        ...this.terrainBoundary.getInstancedBatches(),
+        ...this.foliageLayer.getSkirtInstancedBatches(),
+        ...this.foliageLayer.getGroundCoverInstancedBatches(),
+      ];
+      prewarmItems.push(...this.structuresLayer.getPrewarmItems());
+      const prewarmVfx = this.vfxLayer.getPrewarmBatches();
+      await this.renderer.prewarm({
+        items: prewarmItems,
+        instancedMeshBatches,
+        grassBatches,
+        billboardBatches: prewarmVfx.billboardBatches,
+        ribbonBatches: prewarmVfx.ribbonBatches,
+      });
+    } catch {
+      // Safe fallback: lazy pipeline compilation remains available on first frame.
+    }
+    const prewarmMs = Math.round(performance.now() - tPrewarm);
+    const totalMs = Math.round(performance.now() - t0);
+    console.info(
+      `[SevenWorld] init complete in ${totalMs}ms (terrain=${terrainMs}ms, props=${propsMs}ms, prewarm=${prewarmMs}ms)`,
+    );
+  }
+
   public static async create(
     canvas: HTMLCanvasElement,
     map: CompiledMap,
     forceWebGL2: boolean,
+    onProgress?: InitProgressCallback,
   ): Promise<ArenaRenderer> {
+    const tStart = performance.now();
+    onProgress?.(30, '正在初始化图形渲染后端...');
+    await nextPaint();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
@@ -575,7 +884,12 @@ export class ArenaRenderer {
       Math.round(h * dpr),
       forceWebGL2,
     );
-    return new ArenaRenderer(handle, map, w, h);
+    const instance = new ArenaRenderer(handle, map, w, h);
+    await instance.initStage1Async(onProgress);
+    console.info(
+      `[SevenWorld] total ArenaRenderer.create: ${Math.round(performance.now() - tStart)}ms`,
+    );
+    return instance;
   }
 
   public getOverlayMode(): DebugOverlayMode {
@@ -592,6 +906,22 @@ export class ArenaRenderer {
 
   public getCameraPreset(): CameraViewPreset {
     return this.cameraPreset;
+  }
+
+  public getDayNightMode(): DayNightMode {
+    return this.dayNight.getMode();
+  }
+
+  public setDayNightMode(mode: DayNightMode): void {
+    this.dayNight.setMode(mode);
+  }
+
+  public cycleDayNightMode(): DayNightMode {
+    return this.dayNight.cycleMode();
+  }
+
+  public getDayNightState(): DayNightState {
+    return this.dayNight.getState();
   }
 
   public setCameraPreset(preset: CameraViewPreset): void {
@@ -676,6 +1006,31 @@ export class ArenaRenderer {
 
   public setAttackTargetMode(active: boolean): void {
     this.attackTargetMode = active;
+  }
+
+  public setPreviewRange(rangeMeters: number | null): void {
+    this.previewRangeMeters = rangeMeters && rangeMeters > 0 ? rangeMeters : null;
+  }
+
+  public setPreviewAbility(
+    preview: {
+      range: number;
+      indicatorKind: AbilityIndicatorKind;
+      indicatorRadius: number;
+    } | null,
+    cursorWorld: { x: number; z: number } | null,
+  ): void {
+    if (!preview) {
+      this.previewRangeMeters = null;
+      this.previewIndicatorKind = 'none';
+      this.previewIndicatorRadius = 0;
+      this.previewCursorWorld = null;
+      return;
+    }
+    this.previewRangeMeters = preview.range > 0 ? preview.range : null;
+    this.previewIndicatorKind = preview.indicatorKind;
+    this.previewIndicatorRadius = preview.indicatorRadius;
+    this.previewCursorWorld = cursorWorld;
   }
 
   public spawnOrderPing(x: number, z: number, kind: 'move' | 'attack'): void {
@@ -894,6 +1249,7 @@ export class ArenaRenderer {
 
     this.followTarget.set(hx, hy, hz);
     this.cameraController.update(this.camera, camInput, dt, this.followTarget, lockFollow);
+    this.applyImpactScreenShake(snapshot, dt);
     this.renderer.environment.shadows.target.copy(this.cameraController.target);
     this.overlay.update(snapshot.visionVersion, snapshot.navVersion);
 
@@ -906,26 +1262,53 @@ export class ArenaRenderer {
       castShadow: false,
     });
     subs.push({
+      mesh: this.cliffMesh,
+      material: this.cliffMat,
+      worldMatrix: this.identity,
+      castShadow: false,
+    });
+    subs.push({
       mesh: this.parapetMesh,
       material: this.parapetMat,
       worldMatrix: this.identity,
       castShadow: true,
     });
     subs.push({
-      mesh: this.piersMesh,
-      material: this.piersMat,
+      mesh: this.radPiersMesh,
+      material: this.radPiersMat,
       worldMatrix: this.identity,
       castShadow: false,
     });
-    this.vista.appendSubmissions(subs);
-
-    const waterM = new Matrix4().makeTranslation(0, this.map.blueprint.waterLevel, 0);
     subs.push({
-      mesh: this.waterMesh,
-      material: this.waterMat,
-      worldMatrix: waterM,
+      mesh: this.direPiersMesh,
+      material: this.direPiersMat,
+      worldMatrix: this.identity,
       castShadow: false,
     });
+
+    const simSnap = 'units' in snapshot ? snapshot : null;
+    const simTime = simSnap ? simSnap.simTimeSec : snapshot.tick / 30;
+    const dnState = this.dayNight.apply(this.renderer.environment, simTime);
+    const lightBoost = 1 + dnState.nightFactor * 0.85;
+    this.vista.update(simTime, dnState.nightFactor, dnState.duskFactor, this.camera.position);
+    this.vista.appendSubmissions(subs);
+    this.volcanicLava.update(
+      simTime,
+      dnState.nightFactor,
+      dnState.duskFactor,
+      this.camera.position,
+    );
+    this.volcanicLava.appendSubmissions(subs);
+    this.cliffDetails.appendSubmissions(subs, simTime, dnState.nightFactor);
+    this.waterLayer.appendSubmissions(subs, simSnap, simTime, dt);
+    this.waterfallSystem.update(simTime, dnState.nightFactor);
+    this.waterfallSystem.appendSubmissions(subs);
+    const grassBatches = this.foliageLayer.updateAndCollect(
+      this.renderer.environment,
+      subs,
+      simSnap,
+      dt,
+    );
 
     for (let i = 0; i < snapshot.gates.length; i++) {
       const gs = snapshot.gates[i];
@@ -966,13 +1349,15 @@ export class ArenaRenderer {
       }
     }
 
-    for (const bm of this.brushMeshes) {
-      subs.push({
-        mesh: bm,
-        material: this.brushMat,
-        worldMatrix: this.identity,
-        castShadow: false,
-      });
+    if (this.overlay.getMode() === 'brush') {
+      for (const bm of this.brushMeshes) {
+        subs.push({
+          mesh: bm,
+          material: this.brushMat,
+          worldMatrix: this.identity,
+          castShadow: false,
+        });
+      }
     }
     for (const rm of this.runeModels) {
       subs.push({
@@ -982,66 +1367,13 @@ export class ArenaRenderer {
         castShadow: false,
       });
     }
-    for (const fe of this.fountainEntries) {
-      subs.push({
-        mesh: this.fountainRingMesh,
-        material: fe.mat,
-        worldMatrix: fe.model,
-        castShadow: false,
-      });
-    }
-    for (const se of this.shopEntries) {
-      subs.push({
-        mesh: this.shopStallMesh,
-        material: this.shopStallMat,
-        worldMatrix: se.stallModel,
-        castShadow: true,
-      });
-      subs.push({
-        mesh: this.shopRingMesh,
-        material: this.shopRingMat,
-        worldMatrix: se.ringModel,
-        castShadow: false,
-      });
-    }
-
-    for (let i = 0; i < snapshot.structures.length; i++) {
-      const st = snapshot.structures[i];
-      const entry = this.structures[i];
-      if (!st || !entry || !st.alive) continue;
-      const bodyMat =
-        st.def.team === 'blue'
-          ? st.vulnerable
-            ? this.blueMat
-            : this.blueLockedMat
-          : st.vulnerable
-            ? this.redMat
-            : this.redLockedMat;
-      subs.push({
-        mesh: entry.mesh,
-        material: bodyMat,
-        worldMatrix: entry.model,
-        castShadow: true,
-      });
-      if (st.vulnerable) {
-        const isHoveredStruct = this.hoveredStructureId === st.def.id;
-        subs.push({
-          mesh: entry.ringBaseMesh,
-          material: isHoveredStruct ? this.redRangeMat : this.vulnRingMat,
-          worldMatrix: entry.ringBaseModel,
-          castShadow: false,
-        });
-      }
-      if (this.showTowerRanges && entry.rangeMesh && entry.rangeModel) {
-        const rangeMat = st.def.team === 'blue' ? this.blueRangeMat : this.redRangeMat;
-        subs.push({
-          mesh: entry.rangeMesh,
-          material: rangeMat,
-          worldMatrix: entry.rangeModel,
-          castShadow: false,
-        });
-      }
-    }
+    this.structuresLayer.appendSubmissions(
+      subs,
+      snapshot,
+      simTime,
+      this.hoveredStructureId,
+      this.showTowerRanges,
+    );
 
     if ('units' in snapshot) {
       this.combatVisuals.appendSubmissions(
@@ -1091,6 +1423,79 @@ export class ArenaRenderer {
           worldMatrix: this.attackRangeModel,
           castShadow: false,
         });
+      } else if (this.previewRangeMeters !== null) {
+        const pr = this.previewRangeMeters;
+        this.attackRangeModel.compose(
+          { x: hx, y: hy + 0.13, z: hz },
+          new Quaternion(),
+          new Vector3(pr, 1, pr),
+        );
+        subs.push({
+          mesh: this.orderPingMesh,
+          material: this.previewRangeMat,
+          worldMatrix: this.attackRangeModel,
+          castShadow: false,
+        });
+      }
+
+      // 3D ground skill aiming indicator (hover preview OR active cast-point windup).
+      const activePreview = snapshot.castPreview
+        ? {
+            kind: snapshot.castPreview.indicatorKind,
+            radius: snapshot.castPreview.radius,
+            range:
+              snapshot.abilities.find((a) => a.slot === snapshot.castPreview?.slot)?.range ?? 0,
+            tx: snapshot.castPreview.targetX,
+            tz: snapshot.castPreview.targetZ,
+          }
+        : this.previewIndicatorKind !== 'none' && this.previewCursorWorld
+          ? {
+              kind: this.previewIndicatorKind,
+              radius: this.previewIndicatorRadius,
+              range: this.previewRangeMeters ?? 0,
+              tx: this.previewCursorWorld.x,
+              tz: this.previewCursorWorld.z,
+            }
+          : null;
+      if (activePreview) {
+        const dx = activePreview.tx - hx;
+        const dz = activePreview.tz - hz;
+        const d = Math.hypot(dx, dz);
+        const yaw = d > 0.05 ? Math.atan2(dx, dz) : hyaw;
+        if (activePreview.kind === 'line' || activePreview.kind === 'dash') {
+          const len = activePreview.range > 0 ? activePreview.range : Math.max(4, d);
+          const width =
+            activePreview.kind === 'dash' ? 1.15 : Math.max(1.1, activePreview.radius * 2);
+          this.aimQuat.fromAxisAngle(Vector3.UP, yaw);
+          this.aimScale.set(width, 1, len);
+          this.aimIndicatorModel.compose(
+            { x: hx, y: hy + 0.15, z: hz },
+            this.aimQuat,
+            this.aimScale,
+          );
+          subs.push({
+            mesh: this.aimLineMesh,
+            material: this.aimLineMat,
+            worldMatrix: this.aimIndicatorModel,
+            castShadow: false,
+          });
+        } else if (activePreview.kind === 'circle') {
+          const maxR = activePreview.range > 0 ? activePreview.range : 0;
+          const clamped = maxR > 0 && d > maxR ? maxR : d;
+          const cx = d > 0.05 ? hx + (dx / d) * clamped : hx;
+          const cz = d > 0.05 ? hz + (dz / d) * clamped : hz;
+          const cy = this.map.getHeightAt(cx, cz) + 0.15;
+          const rad = Math.max(1.2, activePreview.radius);
+          this.aimQuat.identity();
+          this.aimScale.set(rad, 1, rad);
+          this.aimIndicatorModel.compose({ x: cx, y: cy, z: cz }, this.aimQuat, this.aimScale);
+          subs.push({
+            mesh: this.orderPingMesh,
+            material: this.aimCircleMat,
+            worldMatrix: this.aimIndicatorModel,
+            castShadow: false,
+          });
+        }
       }
     }
 
@@ -1165,10 +1570,107 @@ export class ArenaRenderer {
       });
     }
 
+    const baseBatches = this.biomeProps.getInstancedBatches(simTime, this.waterLayer);
+    const landmarkBatches = this.factionLandmarks.getInstancedBatches(simTime);
+    const cliffDetailBatches = this.cliffDetails.getInstancedBatches();
+    const borderBatches = this.roadBorderSystem.getInstancedBatches();
+    const roadEdgeBatches = this.roadEdgeDetails.getInstancedBatches();
+    const boundaryBatches = this.terrainBoundary.getInstancedBatches();
+    const brushSkirtBatches = this.foliageLayer.getSkirtInstancedBatches();
+    const groundCoverBatches = this.foliageLayer.getGroundCoverInstancedBatches();
+    const allBatches = this.allInstancedBatches;
+    allBatches.length = 0;
+    for (let i = 0; i < baseBatches.length; i++) {
+      const b = baseBatches[i];
+      if (b) allBatches.push(b);
+    }
+    for (let i = 0; i < landmarkBatches.length; i++) {
+      const b = landmarkBatches[i];
+      if (b) allBatches.push(b);
+    }
+    for (let i = 0; i < cliffDetailBatches.length; i++) {
+      const b = cliffDetailBatches[i];
+      if (b) allBatches.push(b);
+    }
+    for (let i = 0; i < borderBatches.length; i++) {
+      const b = borderBatches[i];
+      if (b) allBatches.push(b);
+    }
+    for (let i = 0; i < roadEdgeBatches.length; i++) {
+      const b = roadEdgeBatches[i];
+      if (b) allBatches.push(b);
+    }
+    for (let i = 0; i < boundaryBatches.length; i++) {
+      const b = boundaryBatches[i];
+      if (b) allBatches.push(b);
+    }
+    for (let i = 0; i < brushSkirtBatches.length; i++) {
+      const b = brushSkirtBatches[i];
+      if (b) allBatches.push(b);
+    }
+    for (let i = 0; i < groundCoverBatches.length; i++) {
+      const b = groundCoverBatches[i];
+      if (b) allBatches.push(b);
+    }
+    for (let i = 0; i < this.brazierLights.length; i++) {
+      const entry = this.brazierLights[i];
+      if (!entry) continue;
+      const p = entry.anchor.phase;
+      entry.light.intensity =
+        (6.6 + Math.sin(simTime * 11.2 + p) * 0.72 + Math.cos(simTime * 16.7 + p * 1.3) * 0.35) *
+        lightBoost;
+    }
+    for (let i = 0; i < this.shrineLights.length; i++) {
+      const light = this.shrineLights[i];
+      if (!light) continue;
+      light.intensity =
+        (4.6 + Math.sin(simTime * 2.4 + i * 1.6) * 0.55) * (1 + dnState.nightFactor * 0.75);
+    }
+    for (let i = 0; i < this.fissureLights.length; i++) {
+      const light = this.fissureLights[i];
+      if (!light) continue;
+      light.intensity =
+        (3.2 + Math.sin(simTime * 3.1 + i * 2.1) * 0.65) * (1 + dnState.nightFactor * 0.95);
+    }
+    if (simSnap) {
+      const tr = simSnap.tidalRune;
+      this.runeLight.position.set(tr.x, this.map.blueprint.waterLevel + 0.22, tr.z);
+      const runeNightScale = 1 + dnState.nightFactor * 0.35;
+      if (tr.state === 'active') {
+        this.runeLight.enabled = true;
+        this.runeLight.intensity = (2.75 + Math.sin(simTime * 4.2) * 0.36) * runeNightScale;
+      } else if (tr.state === 'telegraph') {
+        this.runeLight.enabled = true;
+        this.runeLight.intensity = (1.1 + Math.sin(simTime * 7.5) * 0.24) * runeNightScale;
+      } else {
+        this.runeLight.enabled = false;
+        this.runeLight.intensity = 0;
+      }
+    }
+    const vfxOut = this.vfxLayer.updateAndCollect(
+      simSnap,
+      simTime,
+      dt,
+      dnState.nightFactor,
+      this.structuresLayer.getCoreAnchors(),
+      this.biomeProps.getBrazierAnchors(),
+      this.factionLandmarks.getCyanShrineAnchors(),
+      this.factionLandmarks.getEmberFissureAnchors(),
+      this.waterfallSystem.getSplashAnchors(),
+      this.volcanicLava.getVfxAnchors(),
+    );
     const frameStats = this.renderer.renderFrame(
       this.camera.getViewSnapshot(),
       this.viewport,
       subs,
+      undefined,
+      0xffffffff,
+      vfxOut.billboardBatches,
+      null,
+      this.roadEdgeDetails.getEnvironmentDecals(),
+      grassBatches,
+      vfxOut.ribbonBatches,
+      allBatches,
     );
 
     this.fpsAccum += dt;
@@ -1185,6 +1687,150 @@ export class ArenaRenderer {
       };
     }
     return this.lastStats;
+  }
+
+  private applyImpactScreenShake(snapshot: M0WorldSnapshot | SimWorldSnapshot, dt: number): void {
+    const simSnap = 'units' in snapshot ? snapshot : null;
+    if (simSnap && simSnap.tick !== this.lastShakeTick && simSnap.combatEvents.length > 0) {
+      this.lastShakeTick = simSnap.tick;
+      const simTime = simSnap.simTimeSec;
+      const cx = this.cameraController.target.x;
+      const cz = this.cameraController.target.z;
+      let ccTraumaBest = 0;
+      let ccHeroHits = 0;
+      let triggeredHardCc = false;
+      let triggeredSoftCc = false;
+      for (let i = 0; i < simSnap.combatEvents.length; i++) {
+        const ev = simSnap.combatEvents[i];
+        if (!ev) continue;
+        if (ev.kind === 'ccApplied' && ev.ccCategory === 'hard') {
+          if (simTime - this.lastHardCcShakeSec >= 0.16) {
+            const playerInvolved = ev.sourceId === 1 || ev.targetId === 1;
+            const dist = Math.hypot(ev.x - cx, ev.z - cz);
+            if (dist <= 40 || playerInvolved) {
+              const tgtUnit = simSnap.units.find((u) => u.id === ev.targetId);
+              const srcUnit =
+                ev.sourceId !== undefined
+                  ? simSnap.units.find((u) => u.id === ev.sourceId)
+                  : undefined;
+              let base =
+                ev.modifierId.includes('stun') || ev.modifierId.includes('airborne')
+                  ? 0.33
+                  : ev.modifierId.includes('disarm')
+                    ? 0.25
+                    : 0.29;
+              if (!tgtUnit?.isHero && !srcUnit?.isHero) base *= 0.58;
+              const atten = Math.max(0.25, 1 - dist / 40);
+              const val = base * (playerInvolved ? 1.15 : atten);
+              if (val > ccTraumaBest) ccTraumaBest = val;
+              if (tgtUnit?.isHero) ccHeroHits++;
+              triggeredHardCc = true;
+            }
+          }
+          continue;
+        }
+        if (ev.kind === 'pullTether' && ev.targetId !== null) {
+          if (simTime - this.lastHardCcShakeSec >= 0.16) {
+            const playerInvolved = ev.sourceId === 1 || ev.targetId === 1;
+            const dist = Math.hypot(ev.toX - cx, ev.toZ - cz);
+            if (dist <= 40 || playerInvolved) {
+              const tgtUnit = simSnap.units.find((u) => u.id === ev.targetId);
+              const atten = Math.max(0.25, 1 - dist / 40);
+              const val = 0.3 * (playerInvolved ? 1.15 : atten);
+              if (val > ccTraumaBest) ccTraumaBest = val;
+              if (tgtUnit?.isHero) ccHeroHits++;
+              triggeredHardCc = true;
+            }
+          }
+          continue;
+        }
+        if (ev.kind === 'ccApplied' && ev.ccCategory === 'soft') {
+          if (simTime - this.lastSoftCcShakeSec >= 0.45) {
+            const playerInvolved = ev.sourceId === 1 || ev.targetId === 1;
+            const tgtUnit = simSnap.units.find((u) => u.id === ev.targetId);
+            const dist = Math.hypot(ev.x - cx, ev.z - cz);
+            if (playerInvolved || (tgtUnit?.isHero && dist <= 34)) {
+              const atten = Math.max(0.25, 1 - dist / 34);
+              const val = 0.21 * (playerInvolved ? 1.15 : atten);
+              if (val > ccTraumaBest) ccTraumaBest = val;
+              triggeredSoftCc = true;
+            }
+          }
+          continue;
+        }
+        let baseTrauma = 0;
+        let ex = cx;
+        let ez = cz;
+        let playerInvolved = false;
+        if (ev.kind === 'wallSlam') {
+          baseTrauma = 0.44;
+          ex = ev.x;
+          ez = ev.z;
+          playerInvolved = ev.sourceId === 1 || ev.targetId === 1;
+        } else if (ev.kind === 'structureDestroyed') {
+          baseTrauma = 0.68;
+          ex = ev.x;
+          ez = ev.z;
+        } else if (ev.kind === 'aoeDetonate') {
+          baseTrauma = 0.26;
+          ex = ev.x;
+          ez = ev.z;
+        } else if (ev.kind === 'shieldBreak') {
+          baseTrauma = 0.28;
+          ex = ev.x;
+          ez = ev.z;
+          playerInvolved = ev.targetId === 1;
+        } else if (ev.kind === 'death') {
+          const victim = simSnap.units.find((u) => u.id === ev.victimId);
+          if (victim?.isHero) {
+            baseTrauma = 0.34;
+            ex = ev.x;
+            ez = ev.z;
+            playerInvolved = ev.killerId === 1 || ev.victimId === 1;
+          }
+        } else if (ev.kind === 'damage' && ev.amount >= 130) {
+          baseTrauma = 0.18;
+          ex = ev.x;
+          ez = ev.z;
+          playerInvolved = ev.sourceId === 1 || ev.targetId === 1;
+        }
+        if (baseTrauma <= 0) continue;
+        const dist = Math.hypot(ex - cx, ez - cz);
+        if (dist > 44 && !playerInvolved) continue;
+        const atten = Math.max(0.2, 1 - dist / 44);
+        const mult = playerInvolved ? 1.45 : atten;
+        this.cameraTrauma = Math.min(1, this.cameraTrauma + baseTrauma * mult);
+      }
+      if (ccTraumaBest > 0) {
+        const multiBonus = ccHeroHits >= 2 ? 0.03 : 0;
+        const cappedCc = Math.min(0.4, ccTraumaBest + multiBonus);
+        this.cameraTrauma = Math.min(1, Math.max(this.cameraTrauma, cappedCc));
+        if (triggeredHardCc) this.lastHardCcShakeSec = simTime;
+        if (triggeredSoftCc) this.lastSoftCcShakeSec = simTime;
+      }
+    }
+
+    if (this.cameraTrauma <= 0.001) {
+      this.cameraTrauma = 0;
+      return;
+    }
+
+    this.shakePhase += dt * 52;
+    const amp = Math.min(0.45, this.cameraTrauma * this.cameraTrauma * 0.55);
+    const ox = Math.sin(this.shakePhase * 1.13) * amp;
+    const oy = Math.sin(this.shakePhase * 1.71 + 1.2) * amp * 0.6;
+    const oz = Math.cos(this.shakePhase * 0.97 + 2.4) * amp;
+
+    // Offset camera pose temporarily without mutating cameraController.target (zero pan drift).
+    const pos = this.camera.position;
+    this.camera.setPosition(pos.x + ox, pos.y + oy, pos.z + oz);
+    this.shakenLookTarget.set(
+      this.cameraController.target.x + ox * 0.65,
+      this.cameraController.target.y + oy * 0.65,
+      this.cameraController.target.z + oz * 0.65,
+    );
+    this.camera.lookAt(this.shakenLookTarget, Vector3.UP);
+    this.cameraTrauma = Math.max(0, this.cameraTrauma - dt * 2.6);
   }
 
   public dispose(): void {

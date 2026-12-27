@@ -257,4 +257,170 @@ describe('Seven World M3 — 6 heroes, 24 augments, 3v3/5v5 tactical AI & batch 
     const revealedSnap = world.getSnapshot().units.find((u) => u.id === enemy.id);
     expect(revealedSnap?.visibleToActiveTeam).toBe(true);
   });
+
+  it('supports 14 tactical items including Stasis Hourglass, Blink Dagger lockout, Mortal Fang grievous & Starlight Scanner', () => {
+    const map = compileMap(ARENA_V1_BLUEPRINT);
+    const world = new SimWorld(map, 'blue', 8888, {
+      matchLoop: true,
+      aiHeroes: true,
+      enableAugments: false,
+    });
+    const hero = world.getPlayer();
+    const enemy = world.getAllUnits().find((u) => u.isHero && u.team === 'red');
+    expect(enemy).toBeDefined();
+    if (!enemy) return;
+
+    world.economy.gold = 9000;
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'buyItem',
+      payload: { itemId: 'item_stasis_hourglass' },
+    });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'buyItem',
+      payload: { itemId: 'item_blink_dagger' },
+    });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'buyItem',
+      payload: { itemId: 'item_mortal_fang' },
+    });
+    world.step();
+    expect(world.economy.slots.length).toBe(3);
+    expect(world.economy.hasGrievousOnHit()).toBe(true);
+
+    // Activate Stasis Hourglass (active slot 0) -> blocks damage & sets inStasis.
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'useItem',
+      payload: { activeIndex: 0 },
+    });
+    world.step();
+    expect(hero.modifiers.hasFlag('stasis')).toBe(true);
+    expect(world.getSnapshot().units.find((u) => u.id === hero.id)?.inStasis).toBe(true);
+
+    // Enemy hero damaging player puts Blink Dagger on 3.0s damage lockout.
+    hero.modifiers.clearAll();
+    const blinkSlot = world.economy.slots.find((s) => s.item.id === 'item_blink_dagger');
+    expect(blinkSlot?.cooldownRemaining).toBe(0);
+    world.economy.notifyHeroDamageTaken();
+    expect(blinkSlot?.cooldownRemaining).toBeGreaterThanOrEqual(2.9);
+
+    // Starlight Scanner reveals enemy hidden inside brush at long range.
+    const brush = map.blueprint.brushPolygons[0];
+    if (!brush) return;
+    const bx = brush.polygon.reduce((s, p) => s + p[0], 0) / brush.polygon.length;
+    const bz = brush.polygon.reduce((s, p) => s + p[1], 0) / brush.polygon.length;
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'sellItem',
+      payload: { slotIndex: 0 },
+    });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'buyItem',
+      payload: { itemId: 'item_starlight_scanner' },
+    });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'teleport',
+      payload: { x: bx - 16, z: bz },
+    });
+    world.step();
+    enemy.x = bx;
+    enemy.z = bz;
+    enemy.y = map.getHeightAt(bx, bz);
+    enemy.waypoints = [];
+    for (const u of world.getAllUnits()) {
+      if (u.isHero && u.team === 'blue' && !u.isPlayer) {
+        u.x = -137;
+        u.z = 0;
+        u.waypoints = [];
+      }
+    }
+    expect(world.getSnapshot().units.find((u) => u.id === enemy.id)?.visibleToActiveTeam).toBe(
+      false,
+    );
+    // activeIndex 1 is starlight scanner (slot 0 is blink dagger after selling stasis).
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'useItem',
+      payload: { activeIndex: 1, targetX: bx, targetZ: bz },
+    });
+    world.step();
+    expect(world.getSnapshot().units.find((u) => u.id === enemy.id)?.visibleToActiveTeam).toBe(
+      true,
+    );
+  });
+
+  it('enforces brush firing exposure (1.5s), tower consecutive hero heat-up, and super minion spawning', () => {
+    const map = compileMap(ARENA_V1_BLUEPRINT);
+    const world = new SimWorld(map, 'blue', 9999, {
+      matchLoop: true,
+      aiHeroes: true,
+      enableAugments: false,
+    });
+    const hero = world.getPlayer();
+    const brush = map.blueprint.brushPolygons[0];
+    expect(brush).toBeDefined();
+    if (!brush) return;
+    const bx = brush.polygon.reduce((s, p) => s + p[0], 0) / brush.polygon.length;
+    const bz = brush.polygon.reduce((s, p) => s + p[1], 0) / brush.polygon.length;
+
+    // Hero standing in brush starts stealthed; casting Q exposes for 1.5s.
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'teleport',
+      payload: { x: bx, z: bz },
+    });
+    world.step();
+    expect(world.getSnapshot().units.find((u) => u.id === hero.id)?.inBrushStealth).toBe(true);
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'castAbility',
+      payload: { slot: 'q', targetX: bx + 8, targetZ: bz },
+    });
+    for (let i = 0; i < 6; i++) world.step();
+    expect(hero.modifiers.hasFlag('revealed')).toBe(true);
+    expect(world.getSnapshot().units.find((u) => u.id === hero.id)?.inBrushStealth).toBe(false);
+
+    // Tower consecutive hero-hit heat-up ramps damage (+25%/stack up to 3 stacks).
+    const tower = world.structures.getState('red_outer_1');
+    expect(tower).toBeDefined();
+    if (!tower) return;
+    hero.x = tower.def.x - 4;
+    hero.z = 0;
+    tower.targetUnitId = hero.id;
+    const damages: number[] = [];
+    const byId = new Map([[hero.id, hero]]);
+    for (let shotIdx = 0; shotIdx < 4; shotIdx++) {
+      tower.attackTimer = 0;
+      const shots = world.structures.tick(0.05, [hero], byId);
+      if (shots[0]) damages.push(shots[0].damage);
+    }
+    expect(damages.length).toBe(4);
+    expect(damages[1] ?? 0).toBeGreaterThan(damages[0] ?? 0);
+    expect(damages[2] ?? 0).toBeGreaterThan(damages[1] ?? 0);
+    expect(damages[3] ?? 0).toBeGreaterThan(damages[2] ?? 0);
+
+    // Destroying red_crystal spawns blue super minions in the next wave.
+    const redCrystal = world.structures.getState('red_crystal');
+    if (redCrystal) redCrystal.alive = false;
+    for (let i = 0; i < Math.ceil(4.5 * SIM_HZ); i++) world.step();
+    const superMinions = world
+      .getAllUnits()
+      .filter((u) => u.team === 'blue' && u.archetype.id === 'minion_super');
+    expect(superMinions.length).toBeGreaterThanOrEqual(1);
+  });
 });

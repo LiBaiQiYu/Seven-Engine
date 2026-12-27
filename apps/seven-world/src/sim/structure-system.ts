@@ -23,6 +23,8 @@ export interface StructureRuntimeState {
   projectileSpeed: number;
   goldBounty: number;
   targetUnitId: number | null;
+  heatTargetUnitId: number | null;
+  heatStacks: number;
   backdoorActive: boolean;
 }
 
@@ -45,6 +47,7 @@ export interface StructureDamageResult {
 }
 
 function getAggroPriority(u: SimUnit): number {
+  if (u.archetype.id === 'minion_super') return 4;
   if (u.archetype.id === 'minion_siege') return 4;
   if (u.archetype.id === 'minion_melee') return 3;
   if (u.archetype.id === 'minion_ranged') return 2;
@@ -84,6 +87,8 @@ export class StructureSystem {
         projectileSpeed: combat.projectileSpeed,
         goldBounty: combat.goldBounty,
         targetUnitId: null,
+        heatTargetUnitId: null,
+        heatStacks: 0,
         backdoorActive: true,
       };
       this.states.push(st);
@@ -126,6 +131,8 @@ export class StructureSystem {
     st.alive = !st.alive;
     st.hp = st.alive ? st.maxHp : 0;
     st.targetUnitId = null;
+    st.heatTargetUnitId = null;
+    st.heatStacks = 0;
     if (st.alive) {
       this.map.navGrid.addDynamicObstacle({
         id: st.def.id,
@@ -185,10 +192,20 @@ export class StructureSystem {
       };
     }
 
-    return { applied, destroyed: false, goldBounty: 0, isNexus: false, backdoorActive: st.backdoorActive };
+    return {
+      applied,
+      destroyed: false,
+      goldBounty: 0,
+      isNexus: false,
+      backdoorActive: st.backdoorActive,
+    };
   }
 
-  public tick(dt: number, units: readonly SimUnit[], unitsById: ReadonlyMap<number, SimUnit>): StructureFireEvent[] {
+  public tick(
+    dt: number,
+    units: readonly SimUnit[],
+    unitsById: ReadonlyMap<number, SimUnit>,
+  ): StructureFireEvent[] {
     if (this.heroAggroTimer > 0) {
       this.heroAggroTimer -= dt;
       if (this.heroAggroTimer <= 0) {
@@ -201,6 +218,8 @@ export class StructureSystem {
     for (const st of this.states) {
       if (!st.alive) {
         st.targetUnitId = null;
+        st.heatTargetUnitId = null;
+        st.heatStacks = 0;
         continue;
       }
       st.backdoorActive = !this.hasNearbyEnemyMinion(st, units);
@@ -252,15 +271,35 @@ export class StructureSystem {
         st.targetUnitId = best?.id ?? null;
       }
 
+      if (st.targetUnitId === null) {
+        st.heatTargetUnitId = null;
+        st.heatStacks = 0;
+      }
+
       if (st.targetUnitId !== null && st.attackTimer <= 0) {
         st.attackTimer = st.attackCooldownSec;
+        const target = unitsById.get(st.targetUnitId);
+        let heatMult = 1.0;
+        if (target?.isHero) {
+          if (st.heatTargetUnitId === target.id) {
+            heatMult = 1 + 0.25 * st.heatStacks;
+            st.heatStacks = Math.min(3, st.heatStacks + 1);
+          } else {
+            st.heatTargetUnitId = target.id;
+            st.heatStacks = 1;
+            heatMult = 1.0;
+          }
+        } else {
+          st.heatTargetUnitId = null;
+          st.heatStacks = 0;
+        }
         shots.push({
           structureId: st.def.id,
           team: st.def.team,
           x: st.def.x,
           z: st.def.z,
           targetUnitId: st.targetUnitId,
-          damage: st.attackDamage,
+          damage: Math.round(st.attackDamage * heatMult),
           projectileSpeed: st.projectileSpeed,
         });
       }

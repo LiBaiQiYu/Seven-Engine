@@ -1,27 +1,21 @@
 import type { CameraViewPreset } from '../render/arena-renderer';
 import type { M0WorldSnapshot } from '../sim/m0-sandbox';
-import type { CompiledMap, ZoneKind } from '../sim/map-compiler';
+import type { CompiledMap } from '../sim/map-compiler';
+import type { SimWorldSnapshot } from '../sim/sim-types';
 
 export interface MinimapCallbacks {
   onFocus(x: number, z: number): void;
   onMove(x: number, z: number): void;
 }
 
-const ZONE_MINI_COLORS: Readonly<Record<ZoneKind, string>> = {
-  highground: '#7f93aa',
-  lane: '#aeb4bd',
-  ramp: '#96a1b0',
-  bridge: '#cfd6e0',
-  river: '#3a6c8c',
-  void: '#161c26',
-};
+// Dual-biome colors baked directly inside bakeStaticLayer (Radiant green stone vs Dire basalt).
 
-const WIDTH = 208;
-const HEIGHT = 148;
+const WIDTH = 216;
+const HEIGHT = 182;
 
 /**
- * Interactive LoL-style diagonal tactical minimap.
- * Rotates automatically with `CameraViewPreset` so Blue Base sits Bottom-Left and Red Base Top-Right in `lol-45`.
+ * Interactive Dota 2-style bottom-left tactical minimap.
+ * Rotates automatically with `CameraViewPreset` and reflects Radiant vs Dire river biomes.
  */
 export class ArenaMinimap {
   public readonly element: HTMLElement;
@@ -29,6 +23,9 @@ export class ArenaMinimap {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly staticLayer: HTMLCanvasElement;
   private readonly staticCtx: CanvasRenderingContext2D;
+  private readonly fogLayer: HTMLCanvasElement;
+  private readonly fogCtx: CanvasRenderingContext2D;
+  private lastVisionVersion = -1;
   private preset: CameraViewPreset = 'lol-45';
   private dragging = false;
   private scale = 1;
@@ -44,7 +41,7 @@ export class ArenaMinimap {
 
     const label = document.createElement('div');
     label.className = 'sw-minimap-label';
-    label.textContent = '小地图 · 左键跳转 / 右键移动';
+    label.textContent = '左键跳转 · 右键移动';
 
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'sw-minimap';
@@ -61,6 +58,13 @@ export class ArenaMinimap {
     const sCtx = this.staticLayer.getContext('2d');
     if (!sCtx) throw new Error('Failed to create static minimap context');
     this.staticCtx = sCtx;
+
+    this.fogLayer = document.createElement('canvas');
+    this.fogLayer.width = WIDTH;
+    this.fogLayer.height = HEIGHT;
+    const fCtx = this.fogLayer.getContext('2d');
+    if (!fCtx) throw new Error('Failed to create fog minimap context');
+    this.fogCtx = fCtx;
 
     this.element.append(label, this.canvas);
 
@@ -116,6 +120,7 @@ export class ArenaMinimap {
     }
     const pad = 10;
     this.scale = Math.min((WIDTH * 0.5 - pad) / maxU, (HEIGHT * 0.5 - pad) / maxV);
+    this.lastVisionVersion = -1;
     this.bakeStaticLayer();
   }
 
@@ -140,25 +145,11 @@ export class ArenaMinimap {
 
   private bakeStaticLayer(): void {
     const sCtx = this.staticCtx;
-    sCtx.fillStyle = '#0f141c';
+    sCtx.fillStyle = '#0c1118';
     sCtx.fillRect(0, 0, WIDTH, HEIGHT);
 
     const img = sCtx.createImageData(WIDTH, HEIGHT);
     const data = img.data;
-    const parseHex = (hex: string): [number, number, number] => [
-      Number.parseInt(hex.slice(1, 3), 16),
-      Number.parseInt(hex.slice(3, 5), 16),
-      Number.parseInt(hex.slice(5, 7), 16),
-    ];
-    const palette: Record<ZoneKind, [number, number, number]> = {
-      highground: parseHex(ZONE_MINI_COLORS.highground),
-      lane: parseHex(ZONE_MINI_COLORS.lane),
-      ramp: parseHex(ZONE_MINI_COLORS.ramp),
-      bridge: parseHex(ZONE_MINI_COLORS.bridge),
-      river: parseHex(ZONE_MINI_COLORS.river),
-      void: parseHex(ZONE_MINI_COLORS.void),
-    };
-
     for (let py = 0; py < HEIGHT; py++) {
       const vUp = -(py + 0.5 - HEIGHT * 0.5) / this.scale;
       for (let px = 0; px < WIDTH; px++) {
@@ -166,9 +157,20 @@ export class ArenaMinimap {
         const wx = u * this.cosY - vUp * this.sinY;
         const wz = -u * this.sinY - vUp * this.cosY;
         const zone = this.map.getZoneAt(wx, wz);
-        let rgb = palette[zone];
+        let rgb: [number, number, number];
+        if (zone === 'void') {
+          rgb = wx < 0 ? [24, 34, 28] : [20, 22, 27];
+        } else if (zone === 'river') {
+          rgb = [40, 82, 74];
+        } else if (zone === 'bridge') {
+          rgb = [138, 146, 128];
+        } else if (wx < 0) {
+          rgb = zone === 'highground' ? [142, 160, 122] : [98, 134, 72];
+        } else {
+          rgb = zone === 'highground' ? [92, 86, 88] : [78, 66, 60];
+        }
         if (zone !== 'void' && this.map.getBrushAt(wx, wz)) {
-          rgb = [46, 158, 84];
+          rgb = wx < 0 ? [52, 126, 60] : [138, 52, 34];
         }
         const o = (py * WIDTH + px) * 4;
         data[o] = rgb[0];
@@ -185,9 +187,34 @@ export class ArenaMinimap {
     sCtx.fillText(this.preset === 'lol-45' ? '45°' : '0°', 6, 13);
   }
 
-  public update(snapshot: M0WorldSnapshot, camTargetX: number, camTargetZ: number): void {
+  public update(
+    snapshot: M0WorldSnapshot | SimWorldSnapshot,
+    camTargetX: number,
+    camTargetZ: number,
+  ): void {
     const ctx = this.ctx;
     ctx.drawImage(this.staticLayer, 0, 0);
+
+    // Cached low-cost fog-of-war dim overlay keyed by visionVersion (4x4px cells).
+    if (snapshot.visionVersion !== this.lastVisionVersion) {
+      this.lastVisionVersion = snapshot.visionVersion;
+      const fCtx = this.fogCtx;
+      fCtx.clearRect(0, 0, WIDTH, HEIGHT);
+      fCtx.fillStyle = 'rgba(7, 11, 18, 0.46)';
+      const step = 4;
+      for (let py = 0; py < HEIGHT; py += step) {
+        const vUp = -(py + step * 0.5 - HEIGHT * 0.5) / this.scale;
+        for (let px = 0; px < WIDTH; px += step) {
+          const u = (px + step * 0.5 - WIDTH * 0.5) / this.scale;
+          const wx = u * this.cosY - vUp * this.sinY;
+          const wz = -u * this.sinY - vUp * this.cosY;
+          if (!this.map.viewshed.isVisible(wx, wz, 0.25)) {
+            fCtx.fillRect(px, py, step, step);
+          }
+        }
+      }
+    }
+    ctx.drawImage(this.fogLayer, 0, 0);
 
     // Objective tidal rune markers
     ctx.fillStyle = '#facc15';
@@ -204,7 +231,8 @@ export class ArenaMinimap {
       if (gs.def.team === snapshot.activeTeam && gs.activeDest) {
         const [dx, dy] = this.worldToCanvas(gs.activeDest.x, gs.activeDest.z);
         ctx.save();
-        ctx.strokeStyle = gs.def.team === 'blue' ? 'rgba(34, 211, 238, 0.72)' : 'rgba(251, 113, 133, 0.72)';
+        ctx.strokeStyle =
+          gs.def.team === 'blue' ? 'rgba(34, 211, 238, 0.72)' : 'rgba(251, 113, 133, 0.72)';
         ctx.lineWidth = 1.1;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
@@ -213,11 +241,7 @@ export class ArenaMinimap {
         ctx.stroke();
         ctx.restore();
       }
-      ctx.fillStyle = gs.available
-        ? gs.def.team === 'blue'
-          ? '#22d3ee'
-          : '#fb7185'
-        : '#64748b';
+      ctx.fillStyle = gs.available ? (gs.def.team === 'blue' ? '#22d3ee' : '#fb7185') : '#64748b';
       ctx.beginPath();
       ctx.moveTo(gx, gy - 3.6);
       ctx.lineTo(gx + 3.6, gy);
@@ -250,6 +274,28 @@ export class ArenaMinimap {
       ctx.beginPath();
       ctx.arc(tx, ty, 3.2, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // Visible minions & AI heroes (strictly hides fogged / brush-stealthed enemies)
+    if ('units' in snapshot) {
+      for (const u of snapshot.units) {
+        if (!u.alive || u.isPlayer || !u.visibleToActiveTeam) continue;
+        const [ux, uy] = this.worldToCanvas(u.x, u.z);
+        if (u.isHero) {
+          ctx.fillStyle = `#${u.tintHex.toString(16).padStart(6, '0')}`;
+          ctx.strokeStyle = u.team === 'blue' ? '#2563eb' : '#dc2626';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(ux, uy, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = u.team === 'blue' ? '#60a5fa' : '#f87171';
+          ctx.beginPath();
+          ctx.arc(ux, uy, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
 
     // Hero marker

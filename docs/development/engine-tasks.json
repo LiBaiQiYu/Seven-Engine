@@ -1449,7 +1449,7 @@
       "id": "URE-0040",
       "title": "Tier 1 · 打通 @ure/graphics@0.1.0-alpha.1 发布流程与零 workspace 依赖产物",
       "priority": "P0",
-      "status": "ready",
+      "status": "done",
       "dependsOn": [],
       "scope": "将 packages/graphics 从 private workspace 包收敛为可独立安装发布的 alpha 产物，明确 SemVer 边界、外部 ESM/单文件入口与发布前校验清单。",
       "paths": [
@@ -1461,8 +1461,10 @@
         "发布产物不包含未解析的 workspace:* 内部依赖，可在仓库外空目录通过 npm/pnpm 正常导入。",
         "明确 0.1.0-alpha.x 兼容策略、变更日志与 5 分钟上手安装命令，build:graphics-sdk 与 test:p11-graphics-sdk 全通过。"
       ],
-      "checks": ["verify", "build:graphics-sdk", "test:p11-graphics-sdk"],
-      "rollback": "保持 packages/graphics 为 private: true 并回退打包配置，不影响 monorepo 内部消费。"
+      "checks": ["verify", "build:graphics-sdk", "test:p11-graphics-sdk", "check:graphics-pack"],
+      "rollback": "保持 packages/graphics 为 private: true 并回退打包配置，不影响 monorepo 内部消费。",
+      "note": "URE-0040 · 2026-12-28，ADR-0141。已产出单包自包含 tarball（779,696 B，零 workspace:*、零 dependencies、198 个重写后 .d.ts），通过 os.tmpdir() 干净房间 npm install + 原生 Node ESM 6 子路径/CDN + tsc --strict --skipLibCheck false (NodeNext/Bundler) + Chrome 无头双后端冒烟（unique=243，0 错误），已接入 CI；待维护者手动 npm publish。",
+      "evidence": "docs/graphics/URE-0040-alpha-release.md"
     },
     {
       "id": "URE-0041",

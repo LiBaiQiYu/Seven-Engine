@@ -2,8 +2,8 @@
 
 > 本文件由 `node tools/check-adrs.mjs --write-index` 自动生成，勿手改。状态规范见 [ADR-0140](./0140-governance-convergence-and-tier0.md)。
 
-- 总计：**140** 篇编号 ADR
-- Accepted：**138** · Proposed：**1** · Deprecated：**0** · Superseded：**1**
+- 总计：**141** 篇编号 ADR
+- Accepted：**139** · Proposed：**1** · Deprecated：**0** · Superseded：**1**
 
 | 编号 | 状态 | 标题 |
 | :--- | :--- | :--- |
@@ -147,3 +147,4 @@
 | [ADR-0138](./0138-dielectric-water-specular-and-local-debug-views.md) | `Accepted` | 介电水体 Fresnel 加权镜面、夜间体积可读性与本地九视图诊断层 |
 | [ADR-0139](./0139-moba-audio-events-mixer-spatial-reverb-and-dynamic-music.md) | `Accepted` | MOBA 级游戏音频事件、7 总线混音、优先级声部池、空间混响与动态音乐 |
 | [ADR-0140](./0140-governance-convergence-and-tier0.md) | `Accepted` | 治理收敛、任务/覆盖解耦与 Tier 0 出口标准 |
+| [ADR-0141](./0141-graphics-alpha-single-package-distribution.md) | `Accepted` | `@ure/graphics` Alpha 单包自包含分发与零 `workspace:*` 产物 |

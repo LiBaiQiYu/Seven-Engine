@@ -2,6 +2,14 @@
 
 > 自 2026-12-28（[ADR-0140](../adr/0140-governance-convergence-and-tier0.md)）起，每轮交接流水统一追加到本文件，禁止继续堆入根目录 AGENTS.md（硬上限 <= 10 KB）。
 
+## 2026-12-28 · URE-0040（`@ure/graphics@0.1.0-alpha.1` 单包自包含发布产物）
+
+- 决策记录：[ADR-0141](../adr/0141-graphics-alpha-single-package-distribution.md)，拍板单包自包含分发（零 `dependencies` / 零 `workspace:*`），8 个内部包继续 `private: true`。
+- 新增 `tools/pack-graphics-npm.mjs` 与 `tools/test-graphics-pack.mjs`，产出 `dist/npm/ure-graphics-0.1.0-alpha.1.tgz`（`779,696 B`，6 个共享 chunk ESM 子路径 + 5 个 `./cdn/*` 单文件 + `198` 个 AST 重写 `.d.ts`）。
+- 干净房间 `os.tmpdir()` 离线 `npm install` + 原生 Node ESM + GL2/GPU 隔离 + `tsc --strict --skipLibCheck false`（`NodeNext` 与 `Bundler`）全通过并接入 CI `headless` 作业。
+- 真实浏览器干净房间冒烟（RTX 4080）：CDN WebGL2 / CDN WebGPU / ESM Auto 均 `unique=243`、0 控制台错误、0 WebGPU 校验错误；证据见 [URE-0040-alpha-release.md](../graphics/URE-0040-alpha-release.md)。
+- 补齐根 `CHANGELOG.md`、`packages/graphics/CHANGELOG.md`，更新 README 与 5 分钟上手文档，将发布基线快进合回 `main` 并打标签 `v0.1.0-alpha.1`（公网 `npm publish` 待维护者手动执行）。
+
 ## 2026-12-28 · Tier 0 治理收敛
 
 - 落地一页纸决策记录 [ADR-0140](../adr/0140-governance-convergence-and-tier0.md)：任务状态机与硬件覆盖矩阵解耦、应用反哺海关纪律、Tier 0 六条硬出口标准。

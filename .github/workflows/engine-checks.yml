@@ -24,6 +24,8 @@ jobs:
         if: "${{ !cancelled() && steps.install.outcome == 'success' }}"
       - run: pnpm check:compat
         if: "${{ !cancelled() && steps.install.outcome == 'success' }}"
+      - run: pnpm check:graphics-pack
+        if: "${{ !cancelled() && steps.install.outcome == 'success' }}"
       - name: GPU and device coverage
         if: always()
         run: echo 'GPU、浏览器与真机结果见 docs/development/device-coverage-matrix.md。本作业仅覆盖无头检查。' >> "$GITHUB_STEP_SUMMARY"

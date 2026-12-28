@@ -51,6 +51,8 @@
     "test:p8-capability": "node --experimental-strip-types tools/graphics/test-p8-capability-selection.mjs",
     "test:p10-compressed": "node --experimental-strip-types tools/graphics/test-p10-compressed-textures.mjs",
     "build:graphics-sdk": "node tools/build-graphics-bundle.mjs",
+    "pack:graphics": "pnpm build && node tools/pack-graphics-npm.mjs",
+    "check:graphics-pack": "pnpm build && node tools/test-graphics-pack.mjs",
     "test:p11-graphics-sdk": "node tools/graphics/test-p11-graphics-sdk.mjs",
     "test:parity": "node tools/test-parity.mjs",
     "demo:lab": "pnpm --filter @ure/example-studio-compare dev -- --open /lab.html",

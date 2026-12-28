@@ -1,8 +1,19 @@
-# `@ure/graphics` — Seven Graphics Standalone Lightweight Library
+# `@ure/graphics` (`0.1.0-alpha.1`) — Seven Graphics Standalone Lightweight Library
 
 A zero-dependency, tree-shakeable WebGPU-first (with automatic WebGL2 fallback) 3D graphics library designed for both **plain JavaScript** (ESM / zero-build `<script type="module">`) and **TypeScript** developers.
 
-## 1. Quickstart (npm — Plain JavaScript or TypeScript)
+> **Alpha Pre-release Notice**: `0.1.0-alpha.1` is an early alpha release. APIs may undergo breaking changes before `0.2.0` / `1.0.0`. See [`CHANGELOG.md`](./CHANGELOG.md) and the [Device Coverage Matrix](https://github.com/LiBaiQiYu/Seven-Engine/blob/main/docs/development/device-coverage-matrix.md) for verified vs. unverified hardware.
+
+## 1. Quickstart (npm / Local Tarball — Plain JavaScript or TypeScript)
+
+```bash
+# Once published to npm:
+npm install @ure/graphics@0.1.0-alpha.1
+
+# Or pack & install the self-contained tarball locally (zero workspace:* deps):
+pnpm pack:graphics
+npm install ./dist/npm/ure-graphics-0.1.0-alpha.1.tgz
+```
 
 ```js
 import { createGraphics, createBox, createMaterial, createCamera } from '@ure/graphics';
@@ -21,9 +32,9 @@ gfx.startLoop((dt) => {
 });
 ```
 
-## 2. Zero-Build Browser Usage (`<script type="module">`)
+## 2. Zero-Build Browser / CDN Usage (`<script type="module">`)
 
-Run `pnpm build:graphics-sdk` to emit standalone single-file ES2022 bundles into `dist/graphics-sdk/`, then import directly from any `index.html` without Vite/Webpack/Rollup (see [`examples/hello-js.html`](examples/hello-js.html)):
+Run `pnpm build:graphics-sdk` (or `pnpm pack:graphics`) to emit standalone single-file ES2022 bundles into `dist/graphics-sdk/` and `dist/npm/ure-graphics/dist/cdn/`, then import directly from any `index.html` without Vite/Webpack/Rollup:
 
 ```html
 <canvas id="app"></canvas>
@@ -45,28 +56,21 @@ Run `pnpm build:graphics-sdk` to emit standalone single-file ES2022 bundles into
 </script>
 ```
 
-## 3. Subpath Exports & Standalone Single-File Bundles
+## 3. Subpath Exports & Standalone Single-File Bundles (`0.1.0-alpha.1`)
 
-| Subpath                  | Standalone Bundle (`dist/graphics-sdk/`)        | Scope                                                                                                                                                                                                                                                                          |
-| ------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@ure/graphics`          | `seven-graphics.min.js` (~52 KB gzip)           | Dual-backend (`webgpu` → `webgl2` auto fallback), PBR, geometry, camera, `MeshObject`, `OrbitController`                                                                                                                                                                       |
-| `@ure/graphics/webgl2`   | `seven-graphics-webgl2.min.js` (~37 KB gzip)    | WebGL2-only (zero WebGPU code)                                                                                                                                                                                                                                                 |
-| `@ure/graphics/webgpu`   | `seven-graphics-webgpu.min.js` (~41 KB gzip)    | WebGPU-only (zero WebGL2 code)                                                                                                                                                                                                                                                 |
-| `@ure/graphics/ibl`      | `seven-graphics-ibl.min.js` (~11 KB gzip)       | Optional `.hdr` parser, CPU + WebGPU Compute IBL baker, presets                                                                                                                                                                                                                |
-| `@ure/graphics/textures` | `seven-graphics-textures.min.js` (~3.8 KB gzip) | Optional KTX2 parser, BC7 / ASTC / ETC2 compressed texture upload & capability selector                                                                                                                                                                                        |
-| `@ure/graphics/advanced` | Tree-shaken ESM subpath                         | Full `ForwardRenderer` / `GraphicsSession` pipeline, `Material` (`alphaMap`, `useVertexAlpha`, `wireframe`, `clippingPlanes`, `shaderExtension`), `SceneOverlayRenderPass`, `prewarm`, `captureFrame`, wireframe helpers & `AsyncAssetParser` / `buildGlbResources` (ADR-0120) |
+| Subpath                  | CDN Bundle (`dist/cdn/`)         | Measured Size (raw / gzip-9)         | Scope                                                                                                                                |
+| ------------------------ | -------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `@ure/graphics`          | `seven-graphics.min.js`          | `313.5 KB` / `81.0 KB` (single-file) | Dual-backend (`webgpu` → `webgl2` auto fallback), PBR, geometry, camera, `MeshObject`, `SceneGroup`, `OrbitController`, glTF helpers |
+| `@ure/graphics/webgl2`   | `seven-graphics-webgl2.min.js`   | `164.9 KB` / `41.9 KB` (single-file) | WebGL2-only (zero WebGPU code)                                                                                                       |
+| `@ure/graphics/webgpu`   | `seven-graphics-webgpu.min.js`   | `176.8 KB` / `45.5 KB` (single-file) | WebGPU-only (zero WebGL2 code)                                                                                                       |
+| `@ure/graphics/ibl`      | `seven-graphics-ibl.min.js`      | `36.1 KB` / `11.0 KB` (single-file)  | Optional `.hdr` parser, CPU + WebGPU Compute IBL baker, presets                                                                      |
+| `@ure/graphics/textures` | `seven-graphics-textures.min.js` | `47.6 KB` / `13.9 KB` (single-file)  | Optional KTX2 parser, BC7 / ASTC / ETC2 compressed texture upload & procedural PBR/terrain textures                                  |
+| `@ure/graphics/advanced` | ESM subpath (`dist/advanced.js`) | `1.09 MB` / `291.5 KB` (shared ESM)  | Full `ForwardRenderer` / `GraphicsSession`, custom `RenderPass`, shader extensions, `prewarm`, `captureFrame`, world HUD, minimap    |
 
-### Choosing Core vs Advanced
+Multi-entry ESM chunks under `dist/` share runtime classes (`Vector3`, `Matrix4`) across subpaths while keeping `webgl2` and `webgpu` entry closures isolated.
 
-- **Stay on `@ure/graphics` (Core)** for lightweight product viewers, simple PBR/unlit scenes, minimal bundle size, or zero-build `<script type="module">` demos.
-- **Import `@ure/graphics/advanced`** when you need 4× MSAA HDR post-processing (Bloom / DOF / TAA / LUT / dual-scene Reveal overlay), custom `RenderPass`, local clipping planes, custom GLSL/WGSL shader extensions, `shadingModel: 'feather'`, `Material.wireframe` / `alphaMap` / `useVertexAlpha`, `captureFrame()` async readback, `prewarm()`, or background-thread GLB/KTX2 parsing.
+## 4. Plain-JS Runtime Safety & Strict TypeScript
 
-## 4. Plain-JS Runtime Safety
-
-All entry points validate inputs at runtime without relying on TypeScript:
-
-- Invalid or missing `canvas` / unmatched CSS selector / non-`<canvas>` element → clear `TypeError`.
-- Invalid `backend`, `quality`, `width`/`height`/`maxDpr`, `fov`/`near`/`far`, `metallic`/`roughness`/`opacity`, `color`, or `[x, y, z]` vectors → clear `TypeError` / `RangeError`.
-- Non-array `items` in `gfx.render(camera, items)` or non-function `onFrame` in `startLoop` → clear `TypeError`.
-- Calling rendering/upload/lifecycle methods after `gfx.dispose()` → clear `Error`.
-- Unsupported GPU/browser device → actionable `Error` listing attempted backends and failure cause.
+- All entry points validate inputs at runtime (`TypeError` / `RangeError` for invalid canvas, options, vectors, or post-dispose calls).
+- Packed tarball ships `198` rewritten standalone `.d.ts` files with zero `@ure/*` imports, verified with `tsc --strict --skipLibCheck false` under both `NodeNext` and `Bundler`.
+- Run `pnpm check:graphics-pack` to reproduce the full clean-room tarball install, Node ESM import, backend isolation, and strict type check.

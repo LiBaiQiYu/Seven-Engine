@@ -1463,7 +1463,7 @@
       ],
       "checks": ["verify", "build:graphics-sdk", "test:p11-graphics-sdk", "check:graphics-pack"],
       "rollback": "保持 packages/graphics 为 private: true 并回退打包配置，不影响 monorepo 内部消费。",
-      "note": "URE-0040 · 2026-12-28，ADR-0141。已产出单包自包含 tarball（779,696 B，零 workspace:*、零 dependencies、198 个重写后 .d.ts），通过 os.tmpdir() 干净房间 npm install + 原生 Node ESM 6 子路径/CDN + tsc --strict --skipLibCheck false (NodeNext/Bundler) + Chrome 无头双后端冒烟（unique=243，0 错误），已接入 CI；待维护者手动 npm publish。",
+      "note": "URE-0040 · 2026-12-28，ADR-0141。已将对外发布包名切换为 @seven-engine/graphics@0.1.0-alpha.1（monorepo 内部保持 @ure/* private），产出零 workspace:*、零 dependencies、198 个重写后 .d.ts 的自包含 tarball，通过 os.tmpdir() 干净房间 npm install + 原生 Node ESM 6 子路径/CDN + tsc --strict --skipLibCheck false (NodeNext/Bundler) + Chrome 无头双后端冒烟（unique=243，0 错误），已接入 CI；待维护者创建 @seven-engine org 后手动 npm publish。",
       "evidence": "docs/graphics/URE-0040-alpha-release.md"
     },
     {

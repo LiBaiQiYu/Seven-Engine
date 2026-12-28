@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { packGraphicsNpm } from './pack-graphics-npm.mjs';
+import { PUBLISH_PACKAGE_NAME, packGraphicsNpm } from './pack-graphics-npm.mjs';
 
 const tscBin = fileURLToPath(import.meta.resolve('typescript/bin/tsc'));
 
@@ -71,13 +71,14 @@ export async function runCleanRoomGraphicsPackTest() {
       'npm install tarball',
     );
 
-    const installedPkgDir = path.join(tmpDir, 'node_modules', '@ure', 'graphics');
+    const installedPkgDir = path.join(tmpDir, 'node_modules', '@seven-engine', 'graphics');
     const manifestRaw = fs.readFileSync(path.join(installedPkgDir, 'package.json'), 'utf8');
     const manifest = JSON.parse(manifestRaw);
 
-    assert.equal(manifest.name, '@ure/graphics');
+    assert.equal(manifest.name, PUBLISH_PACKAGE_NAME);
     assert.equal(manifest.version, packed.version);
     assert.notEqual(manifest.private, true, 'Published manifest must not be private');
+    assert.equal(manifest.publishConfig?.access, 'public');
     assert.equal(manifest.license, 'Apache-2.0');
     assert.ok(
       !manifestRaw.includes('workspace:'),
@@ -110,13 +111,13 @@ export async function runCleanRoomGraphicsPackTest() {
     // Native Node ESM consumer script (zero bundler / zero tsx / zero alias).
     const consumerMjs = `
 import assert from 'node:assert/strict';
-import * as root from '@ure/graphics';
-import * as gl2 from '@ure/graphics/webgl2';
-import * as gpu from '@ure/graphics/webgpu';
-import * as ibl from '@ure/graphics/ibl';
-import * as textures from '@ure/graphics/textures';
-import * as adv from '@ure/graphics/advanced';
-import * as cdn from '@ure/graphics/cdn/seven-graphics.min.js';
+import * as root from '@seven-engine/graphics';
+import * as gl2 from '@seven-engine/graphics/webgl2';
+import * as gpu from '@seven-engine/graphics/webgpu';
+import * as ibl from '@seven-engine/graphics/ibl';
+import * as textures from '@seven-engine/graphics/textures';
+import * as adv from '@seven-engine/graphics/advanced';
+import * as cdn from '@seven-engine/graphics/cdn/seven-graphics.min.js';
 
 // Cross-subpath shared class identity.
 assert.equal(root.Vector3, gl2.Vector3);
@@ -186,12 +187,12 @@ import {
   createMaterial,
   createPlane,
   createSphere,
-} from '@ure/graphics';
-import { createWebGL2Graphics } from '@ure/graphics/webgl2';
-import { createWebGPUGraphics } from '@ure/graphics/webgpu';
-import { applyHdrEnvironment, bakeHdrEnvironment, createStudioHdr } from '@ure/graphics/ibl';
-import { createProceduralPbrTextures, selectCompressedTextureFormat } from '@ure/graphics/textures';
-import { ForwardRenderer, Material, WorldHudController, createGraphicsSession } from '@ure/graphics/advanced';
+} from '@seven-engine/graphics';
+import { createWebGL2Graphics } from '@seven-engine/graphics/webgl2';
+import { createWebGPUGraphics } from '@seven-engine/graphics/webgpu';
+import { applyHdrEnvironment, bakeHdrEnvironment, createStudioHdr } from '@seven-engine/graphics/ibl';
+import { createProceduralPbrTextures, selectCompressedTextureFormat } from '@seven-engine/graphics/textures';
+import { ForwardRenderer, Material, WorldHudController, createGraphicsSession } from '@seven-engine/graphics/advanced';
 
 export async function verifyTypes(canvas: HTMLCanvasElement): Promise<void> {
   const opts: CreateGraphicsOptions = { canvas, background: '#0d121a', backend: 'auto' };
@@ -262,7 +263,7 @@ export async function verifyTypes(canvas: HTMLCanvasElement): Promise<void> {
     }
 
     console.log(
-      `Clean-room pack check PASSED: @ure/graphics@${packed.version} (${packed.tarballBytes} B tarball, ${packed.dtsCount} .d.ts, gl2 chunks=${gl2Closure.length}, gpu chunks=${gpuClosure.length}, Node ESM + NodeNext/Bundler strict types).`,
+      `Clean-room pack check PASSED: ${PUBLISH_PACKAGE_NAME}@${packed.version} (${packed.tarballBytes} B tarball, ${packed.dtsCount} .d.ts, gl2 chunks=${gl2Closure.length}, gpu chunks=${gpuClosure.length}, Node ESM + NodeNext/Bundler strict types).`,
     );
     return packed;
   } finally {

@@ -1,4 +1,4 @@
-# URE-0040 · `@ure/graphics@0.1.0-alpha.1` 自包含发布包验收证据
+# URE-0040 · `@seven-engine/graphics@0.1.0-alpha.1` 自包含发布包验收证据
 
 ### URE-0040 · 单包自包含产物、干净房间消费者与 `main` 合流
 
@@ -10,7 +10,7 @@
 
 #### 1. 产物清单与体积实测（`pnpm pack:graphics`）
 
-- Tarball：`dist/npm/ure-graphics-0.1.0-alpha.1.tgz` — **`779,696 B`**
+- Tarball：`dist/npm/seven-engine-graphics-0.1.0-alpha.1.tgz`（对外发布包名 **`@seven-engine/graphics`**，源码工作区保持 `@ure/graphics` `private: true`）
 - 重写后 `.d.ts` 声明闭包：**`198` 个文件**（零 `@ure/*` 引用，零 `sourceMappingURL` 残留）
 - 发布清单检查：`version === "0.1.0-alpha.1"`、无 `private: true`、`dependencies` 为空、无 `workspace:` 字样、`license === "Apache-2.0"`，附 `LICENSE`、`NOTICE`、`README.md`、`CHANGELOG.md`。
 
@@ -43,7 +43,7 @@
 
 #### 3. 真实浏览器干净房间冒烟（RTX 4080，零 Vite / 零 alias）
 
-直接以 Node 静态 HTTP 服务挂载 `dist/npm/ure-graphics/`，在无头 Chrome 启动：
+直接以 Node 静态 HTTP 服务挂载 `dist/npm/seven-engine-graphics/`，在无头 Chrome 启动：
 
 | 入口                              | 请求后端 | 实际后端 | 画布宽 | 采样颜色数 (`unique`) | 控制台 / WebGPU 校验错误 |
 | :-------------------------------- | :------- | :------- | -----: | --------------------: | :----------------------- |
@@ -57,5 +57,5 @@
 
 ```bash
 pnpm pack:graphics
-npm publish ./dist/npm/ure-graphics-0.1.0-alpha.1.tgz --tag alpha --access public
+npm publish ./dist/npm/seven-engine-graphics-0.1.0-alpha.1.tgz --tag alpha --access public
 ```

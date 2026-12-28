@@ -1,6 +1,6 @@
-# `@ure/graphics` 5-Minute Quickstart (`0.1.0-alpha.1`)
+# `@seven-engine/graphics` 5-Minute Quickstart (`0.1.0-alpha.1`)
 
-`@ure/graphics` is Seven-Engine's zero-dependency, tree-shakeable, WebGPU-first (with automatic WebGL2 fallback) graphics library for both **plain JavaScript** and **TypeScript**.
+`@seven-engine/graphics` (monorepo package `@ure/graphics`) is Seven-Engine's zero-dependency, tree-shakeable, WebGPU-first (with automatic WebGL2 fallback) graphics library for both **plain JavaScript** and **TypeScript**.
 
 > **Alpha Pre-release Notice**: `0.1.0-alpha.1` is an early alpha release. APIs may break before `0.2.0` / `1.0.0`. Hardware verified today: Windows/NVIDIA (`RTX 4080`, `RTX 5060`) & partial Intel iGPU. AMD, Apple Silicon (Metal), Android, and iOS Safari are explicitly unverified — see [`device-coverage-matrix.md`](../development/device-coverage-matrix.md).
 
@@ -10,15 +10,15 @@ Zero runtime dependencies, zero `workspace:*` references, zero bundler aliases r
 
 ```bash
 # Once published to npm:
-npm install @ure/graphics@0.1.0-alpha.1
+npm install @seven-engine/graphics@0.1.0-alpha.1
 
 # Or build and install the verified local tarball from this repo:
 pnpm pack:graphics
-npm install ./dist/npm/ure-graphics-0.1.0-alpha.1.tgz
+npm install ./dist/npm/seven-engine-graphics-0.1.0-alpha.1.tgz
 ```
 
 ```ts
-import { createGraphics, createBox, createMaterial, createCamera } from '@ure/graphics';
+import { createGraphics, createBox, createMaterial, createCamera } from '@seven-engine/graphics';
 
 const gfx = await createGraphics({ canvas: '#app', backend: 'auto' });
 const mat = createMaterial({ color: '#4da6ff', metallic: 0.2, roughness: 0.4 });
@@ -31,7 +31,7 @@ gfx.startLoop((dt) => {
 ```
 
 All 6 subpaths work natively in Node ESM and TypeScript (`NodeNext` & `Bundler`, `skipLibCheck: false`):
-`@ure/graphics`, `@ure/graphics/webgl2`, `@ure/graphics/webgpu`, `@ure/graphics/ibl`, `@ure/graphics/textures`, `@ure/graphics/advanced`.
+`@seven-engine/graphics`, `@seven-engine/graphics/webgl2`, `@seven-engine/graphics/webgpu`, `@seven-engine/graphics/ibl`, `@seven-engine/graphics/textures`, `@seven-engine/graphics/advanced`.
 
 ## 2. Option B — Zero-Build Browser / CDN (`<script type="module">`)
 
@@ -39,16 +39,16 @@ All 6 subpaths work natively in Node ESM and TypeScript (`NodeNext` & `Bundler`,
 pnpm build:graphics-sdk
 ```
 
-This emits standalone ES2022 single-file bundles into `dist/graphics-sdk/` (also packed under `@ure/graphics/cdn/*`):
+This emits standalone ES2022 single-file bundles into `dist/graphics-sdk/` (also packed under `@seven-engine/graphics/cdn/*`):
 
-| Subpath                  | Bundle                           | Measured Size (raw / gzip-9) | Scope                                                      |
-| ------------------------ | -------------------------------- | ---------------------------- | ---------------------------------------------------------- |
-| `@ure/graphics`          | `seven-graphics.min.js`          | `313.5 KB` / `81.0 KB`       | Dual-backend (`webgpu` → `webgl2` fallback), PBR, geometry |
-| `@ure/graphics/webgl2`   | `seven-graphics-webgl2.min.js`   | `164.9 KB` / `41.9 KB`       | WebGL2-only (zero WebGPU code)                             |
-| `@ure/graphics/webgpu`   | `seven-graphics-webgpu.min.js`   | `176.8 KB` / `45.5 KB`       | WebGPU-only (zero WebGL2 code)                             |
-| `@ure/graphics/ibl`      | `seven-graphics-ibl.min.js`      | `36.1 KB` / `11.0 KB`        | HDR parser + CPU / WebGPU Compute IBL baker                |
-| `@ure/graphics/textures` | `seven-graphics-textures.min.js` | `47.6 KB` / `13.9 KB`        | KTX2 + BC7 / ASTC / ETC2 compressed textures               |
-| `@ure/graphics/advanced` | `dist/advanced.js` (ESM subpath) | `1.09 MB` / `291.5 KB`       | MSAA HDR, Bloom/DOF/TAA, custom `RenderPass`, shaders      |
+| Subpath                           | Bundle                           | Measured Size (raw / gzip-9) | Scope                                                      |
+| --------------------------------- | -------------------------------- | ---------------------------- | ---------------------------------------------------------- |
+| `@seven-engine/graphics`          | `seven-graphics.min.js`          | `313.5 KB` / `81.0 KB`       | Dual-backend (`webgpu` → `webgl2` fallback), PBR, geometry |
+| `@seven-engine/graphics/webgl2`   | `seven-graphics-webgl2.min.js`   | `164.9 KB` / `41.9 KB`       | WebGL2-only (zero WebGPU code)                             |
+| `@seven-engine/graphics/webgpu`   | `seven-graphics-webgpu.min.js`   | `176.8 KB` / `45.5 KB`       | WebGPU-only (zero WebGL2 code)                             |
+| `@seven-engine/graphics/ibl`      | `seven-graphics-ibl.min.js`      | `36.1 KB` / `11.0 KB`        | HDR parser + CPU / WebGPU Compute IBL baker                |
+| `@seven-engine/graphics/textures` | `seven-graphics-textures.min.js` | `47.6 KB` / `13.9 KB`        | KTX2 + BC7 / ASTC / ETC2 compressed textures               |
+| `@seven-engine/graphics/advanced` | `dist/advanced.js` (ESM subpath) | `1.09 MB` / `291.5 KB`       | MSAA HDR, Bloom/DOF/TAA, custom `RenderPass`, shaders      |
 
 Create an `index.html` next to `seven-graphics.min.js`:
 

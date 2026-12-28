@@ -1,4 +1,4 @@
-# ADR-0141: `@ure/graphics` Alpha 单包自包含分发与零 `workspace:*` 产物
+# ADR-0141: `@seven-engine/graphics` Alpha 单包自包含分发与零 `workspace:*` 产物
 
 - **Status:** Accepted
 - **Date:** 2026-12-28
@@ -10,8 +10,8 @@
 
 ## Decision
 
-1. **单包自包含分发**：对外只发布 `@ure/graphics@0.1.0-alpha.1` 一个包，零运行时 `dependencies`、零 `workspace:*`。8 个内部包继续保持 `private: true` 供 monorepo 内部演进，待 API 稳定后再评估是否拆分独立包。
-2. **源码侧与发布侧分离**：monorepo 内 `packages/graphics/package.json` 保持 `private: true` 与 `workspace:*` 以维持 `tsc -b` 与 `check:arch` 约束；发布打包器 `tools/pack-graphics-npm.mjs` 单独产出干净的 `dist/npm/ure-graphics/` 与 `dist/npm/ure-graphics-0.1.0-alpha.1.tgz`。
+1. **单包自包含分发（对外 scope `@seven-engine/graphics`）**：monorepo 内部 22 个工作区包继续保持 `@ure/*` 与 `private: true` 供内部演进与 DAG 校验；对外公网 npm 统一以 **`@seven-engine/graphics@0.1.0-alpha.1`** 单包自包含发布（`publishConfig.access = "public"`，零运行时 `dependencies`、零 `workspace:*`），待 API 稳定后再评估是否拆分独立包。
+2. **源码侧与发布侧分离**：monorepo 内 `packages/graphics/package.json` 保持 `name: "@ure/graphics"`、`private: true` 与 `workspace:*` 以维持 `tsc -b` 与 `check:arch` 约束；发布打包器 `tools/pack-graphics-npm.mjs` 单独产出干净的 `dist/npm/seven-engine-graphics/` 与 `dist/npm/seven-engine-graphics-0.1.0-alpha.1.tgz`。
 3. **双形态 ESM 产物**：
    - 6 个公共子路径（`.`、`./webgl2`、`./webgpu`、`./ibl`、`./textures`、`./advanced`）以多入口共享 chunk ESM 输出至 `dist/`，确保跨子路径共享 `Vector3` / `Material` 类身份且 WebGL2/WebGPU 后端互不污染；
    - 5 份零构建单文件浏览器/CDN 产物输出至 `dist/cdn/seven-graphics*.min.js` 并通过 `./cdn/*` 导出。
@@ -20,6 +20,6 @@
 
 ## Consequences
 
-- 外部用户只需 `npm install @ure/graphics@0.1.0-alpha.1`（或本地 tarball / CDN 单文件），无需任何 alias 或构建配置即可在 5 分钟内运行。
+- 外部用户只需 `npm install @seven-engine/graphics@0.1.0-alpha.1`（或本地 tarball / CDN 单文件），无需任何 alias 或构建配置即可在 5 分钟内运行。
 - 干净房间消费者测试 `pnpm check:graphics-pack` 接入 CI，防止发布产物再次与源码脱节。
 - 后续每次内部包类型布局变更仍由 `check:graphics-pack` 即时守卫。

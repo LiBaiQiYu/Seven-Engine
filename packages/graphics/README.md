@@ -1,4 +1,4 @@
-# `@ure/graphics` (`0.1.0-alpha.1`) — Seven Graphics Standalone Lightweight Library
+# `@seven-engine/graphics` (`0.1.0-alpha.1`) — Seven Graphics Standalone Lightweight Library
 
 A zero-dependency, tree-shakeable WebGPU-first (with automatic WebGL2 fallback) 3D graphics library designed for both **plain JavaScript** (ESM / zero-build `<script type="module">`) and **TypeScript** developers.
 
@@ -8,15 +8,15 @@ A zero-dependency, tree-shakeable WebGPU-first (with automatic WebGL2 fallback) 
 
 ```bash
 # Once published to npm:
-npm install @ure/graphics@0.1.0-alpha.1
+npm install @seven-engine/graphics@0.1.0-alpha.1
 
 # Or pack & install the self-contained tarball locally (zero workspace:* deps):
 pnpm pack:graphics
-npm install ./dist/npm/ure-graphics-0.1.0-alpha.1.tgz
+npm install ./dist/npm/seven-engine-graphics-0.1.0-alpha.1.tgz
 ```
 
 ```js
-import { createGraphics, createBox, createMaterial, createCamera } from '@ure/graphics';
+import { createGraphics, createBox, createMaterial, createCamera } from '@seven-engine/graphics';
 
 const gfx = await createGraphics({ canvas: '#app', background: '#0d121a' });
 const mat = createMaterial({ color: '#d49a4a', metallic: 0.85, roughness: 0.22 });
@@ -34,7 +34,7 @@ gfx.startLoop((dt) => {
 
 ## 2. Zero-Build Browser / CDN Usage (`<script type="module">`)
 
-Run `pnpm build:graphics-sdk` (or `pnpm pack:graphics`) to emit standalone single-file ES2022 bundles into `dist/graphics-sdk/` and `dist/npm/ure-graphics/dist/cdn/`, then import directly from any `index.html` without Vite/Webpack/Rollup:
+Run `pnpm build:graphics-sdk` (or `pnpm pack:graphics`) to emit standalone single-file ES2022 bundles into `dist/graphics-sdk/` and `dist/npm/seven-engine-graphics/dist/cdn/`, then import directly from any `index.html` without Vite/Webpack/Rollup:
 
 ```html
 <canvas id="app"></canvas>
@@ -58,14 +58,14 @@ Run `pnpm build:graphics-sdk` (or `pnpm pack:graphics`) to emit standalone singl
 
 ## 3. Subpath Exports & Standalone Single-File Bundles (`0.1.0-alpha.1`)
 
-| Subpath                  | CDN Bundle (`dist/cdn/`)         | Measured Size (raw / gzip-9)         | Scope                                                                                                                                |
-| ------------------------ | -------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `@ure/graphics`          | `seven-graphics.min.js`          | `313.5 KB` / `81.0 KB` (single-file) | Dual-backend (`webgpu` → `webgl2` auto fallback), PBR, geometry, camera, `MeshObject`, `SceneGroup`, `OrbitController`, glTF helpers |
-| `@ure/graphics/webgl2`   | `seven-graphics-webgl2.min.js`   | `164.9 KB` / `41.9 KB` (single-file) | WebGL2-only (zero WebGPU code)                                                                                                       |
-| `@ure/graphics/webgpu`   | `seven-graphics-webgpu.min.js`   | `176.8 KB` / `45.5 KB` (single-file) | WebGPU-only (zero WebGL2 code)                                                                                                       |
-| `@ure/graphics/ibl`      | `seven-graphics-ibl.min.js`      | `36.1 KB` / `11.0 KB` (single-file)  | Optional `.hdr` parser, CPU + WebGPU Compute IBL baker, presets                                                                      |
-| `@ure/graphics/textures` | `seven-graphics-textures.min.js` | `47.6 KB` / `13.9 KB` (single-file)  | Optional KTX2 parser, BC7 / ASTC / ETC2 compressed texture upload & procedural PBR/terrain textures                                  |
-| `@ure/graphics/advanced` | ESM subpath (`dist/advanced.js`) | `1.09 MB` / `291.5 KB` (shared ESM)  | Full `ForwardRenderer` / `GraphicsSession`, custom `RenderPass`, shader extensions, `prewarm`, `captureFrame`, world HUD, minimap    |
+| Subpath                           | CDN Bundle (`dist/cdn/`)         | Measured Size (raw / gzip-9)         | Scope                                                                                                                                |
+| --------------------------------- | -------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `@seven-engine/graphics`          | `seven-graphics.min.js`          | `313.5 KB` / `81.0 KB` (single-file) | Dual-backend (`webgpu` → `webgl2` auto fallback), PBR, geometry, camera, `MeshObject`, `SceneGroup`, `OrbitController`, glTF helpers |
+| `@seven-engine/graphics/webgl2`   | `seven-graphics-webgl2.min.js`   | `164.9 KB` / `41.9 KB` (single-file) | WebGL2-only (zero WebGPU code)                                                                                                       |
+| `@seven-engine/graphics/webgpu`   | `seven-graphics-webgpu.min.js`   | `176.8 KB` / `45.5 KB` (single-file) | WebGPU-only (zero WebGL2 code)                                                                                                       |
+| `@seven-engine/graphics/ibl`      | `seven-graphics-ibl.min.js`      | `36.1 KB` / `11.0 KB` (single-file)  | Optional `.hdr` parser, CPU + WebGPU Compute IBL baker, presets                                                                      |
+| `@seven-engine/graphics/textures` | `seven-graphics-textures.min.js` | `47.6 KB` / `13.9 KB` (single-file)  | Optional KTX2 parser, BC7 / ASTC / ETC2 compressed texture upload & procedural PBR/terrain textures                                  |
+| `@seven-engine/graphics/advanced` | ESM subpath (`dist/advanced.js`) | `1.09 MB` / `291.5 KB` (shared ESM)  | Full `ForwardRenderer` / `GraphicsSession`, custom `RenderPass`, shader extensions, `prewarm`, `captureFrame`, world HUD, minimap    |
 
 Multi-entry ESM chunks under `dist/` share runtime classes (`Vector3`, `Matrix4`) across subpaths while keeping `webgl2` and `webgpu` entry closures isolated.
 

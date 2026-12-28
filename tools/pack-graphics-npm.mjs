@@ -10,7 +10,8 @@ import { buildGraphicsBundles } from './build-graphics-bundle.mjs';
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const packagesDir = path.join(rootDir, 'packages');
 const npmOutRoot = path.join(rootDir, 'dist', 'npm');
-const pkgOutDir = path.join(npmOutRoot, 'ure-graphics');
+export const PUBLISH_PACKAGE_NAME = '@seven-engine/graphics';
+const pkgOutDir = path.join(npmOutRoot, 'seven-engine-graphics');
 const cdnSrcDir = path.join(rootDir, 'dist', 'graphics-sdk');
 
 const INTERNAL_DEPS = {
@@ -181,11 +182,14 @@ function createReleaseManifest(version) {
   exportsMap['./cdn/*'] = './dist/cdn/*';
 
   return {
-    name: '@ure/graphics',
+    name: PUBLISH_PACKAGE_NAME,
     version,
     description:
       'Zero-dependency, WebGPU-first (with automatic WebGL2 fallback) 3D graphics library for plain JavaScript and TypeScript.',
     license: 'Apache-2.0',
+    publishConfig: {
+      access: 'public',
+    },
     type: 'module',
     sideEffects: false,
     main: './dist/index.js',
@@ -335,7 +339,7 @@ if (
   path.relative(fileURLToPath(import.meta.url), path.resolve(process.argv[1])) === ''
 ) {
   const result = await packGraphicsNpm();
-  console.log(`Packed @ure/graphics@${result.version}`);
+  console.log(`Packed ${PUBLISH_PACKAGE_NAME}@${result.version}`);
   console.log(`Tarball: ${result.tarballPath} (${result.tarballBytes} B)`);
   console.log(`Declarations: ${result.dtsCount} .d.ts files (zero @ure/* refs)`);
   for (const [sub, st] of Object.entries(result.entryStats)) {

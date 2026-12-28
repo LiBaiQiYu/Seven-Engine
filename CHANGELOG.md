@@ -8,7 +8,7 @@ All notable changes to **Seven-Engine (URE)** and **`@ure/graphics`** are docume
 
 ### Added
 
-- Self-contained single-package npm distribution for **`@ure/graphics@0.1.0-alpha.1`** ([ADR-0141](./docs/adr/0141-graphics-alpha-single-package-distribution.md)):
+- Self-contained single-package npm distribution for **`@seven-engine/graphics@0.1.0-alpha.1`** (monorepo internal packages remain `@ure/*` `private: true`, [ADR-0141](./docs/adr/0141-graphics-alpha-single-package-distribution.md)):
   - Zero runtime dependencies and zero `workspace:*` references in the packed manifest.
   - 6 native Node/browser ESM subpath exports (`.`, `./webgl2`, `./webgpu`, `./ibl`, `./textures`, `./advanced`) with shared runtime chunks so class identities (`Vector3`, `Material`) remain consistent across subpaths while keeping WebGL2 and WebGPU bundles isolated.
   - 5 zero-build single-file CDN bundles under `./cdn/*` (`seven-graphics.min.js`, `seven-graphics-webgl2.min.js`, `seven-graphics-webgpu.min.js`, `seven-graphics-ibl.min.js`, `seven-graphics-textures.min.js`).

@@ -30,7 +30,7 @@ export function sampleWeatheredWood(u: number, v: number, out: ProceduralSurface
   out.b = clamp((54 + tone * 0.56) * (1 - seam * 0.56), 0, 255);
   out.metallic = 0.0;
   out.roughness = clamp(0.82 - rings * 0.12 + seam * 0.14, 0.58, 0.96);
-  out.height = clamp(0.54 + rings * 0.22 + fibers * 0.16 - seam * 0.56, 0.05, 0.96);
+  out.height = clamp(0.54 + rings * 0.22 * (1 - seam) + fibers * 0.16 - seam * 0.56, 0.05, 0.96);
 }
 
 export function sampleForgedMetal(u: number, v: number, out: ProceduralSurfaceSample): void {

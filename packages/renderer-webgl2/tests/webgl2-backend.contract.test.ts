@@ -1995,7 +1995,10 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     const terrainPomShader = spy.shaderSources.find((src) => src.includes('evaluateTerrainPom('));
     expect(terrainPomShader).toBeDefined();
     expect(terrainPomShader).toContain('midUv');
-    expect(terrainPomShader).toContain('lodFade');
+    // 6c0484d inlined `lodFade` into `activeScale` to match WebGPU (`wgsl-terrain-pom.ts`);
+    // verify the texel-footprint LOD fade expression itself rather than a local variable name.
+    expect(terrainPomShader).toContain('footprint');
+    expect(terrainPomShader).toContain('smoothstep(0.018, 0.048, footprint)');
 
     backend.dispose();
     expect(spy.livePrograms.size).toBe(0);

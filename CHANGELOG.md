@@ -2,13 +2,13 @@
 
 All notable changes to **Seven-Engine (URE)** and **`@ure/graphics`** are documented here.
 
-> **Alpha Pre-release Notice**: `0.1.0-alpha.1` is an early alpha release. Public APIs, exports, and shader extension hooks may undergo breaking changes before `0.2.0` / `1.0.0`. Hardware support outside verified baselines is explicitly unverified — see [`docs/development/device-coverage-matrix.md`](./docs/development/device-coverage-matrix.md).
+> **Alpha Pre-release Notice**: `0.1.0-alpha` is an early alpha release. Public APIs, exports, and shader extension hooks may undergo breaking changes before `0.2.0` / `1.0.0`. Hardware support outside verified baselines is explicitly unverified — see [`docs/development/device-coverage-matrix.md`](./docs/development/device-coverage-matrix.md).
 
-## [0.1.0-alpha.1] - 2026-12-28
+## [0.1.0-alpha] - 2026-12-28
 
 ### Added
 
-- Self-contained single-package npm distribution for **`@seven-engine/graphics@0.1.0-alpha.1`** (monorepo internal packages remain `@ure/*` `private: true`, [ADR-0141](./docs/adr/0141-graphics-alpha-single-package-distribution.md)):
+- Self-contained single-package npm distribution for **`@seven-engine/graphics@0.1.0-alpha`** (monorepo internal packages remain `@ure/*` `private: true`, [ADR-0141](./docs/adr/0141-graphics-alpha-single-package-distribution.md)):
   - Zero runtime dependencies and zero `workspace:*` references in the packed manifest.
   - 6 native Node/browser ESM subpath exports (`.`, `./webgl2`, `./webgpu`, `./ibl`, `./textures`, `./advanced`) with shared runtime chunks so class identities (`Vector3`, `Material`) remain consistent across subpaths while keeping WebGL2 and WebGPU bundles isolated.
   - 5 zero-build single-file CDN bundles under `./cdn/*` (`seven-graphics.min.js`, `seven-graphics-webgl2.min.js`, `seven-graphics-webgpu.min.js`, `seven-graphics-ibl.min.js`, `seven-graphics-textures.min.js`).

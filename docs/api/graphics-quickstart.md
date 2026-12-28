@@ -1,8 +1,8 @@
-# `@seven-engine/graphics` 5-Minute Quickstart (`0.1.0-alpha.1`)
+# `@seven-engine/graphics` 5-Minute Quickstart (`0.1.0-alpha`)
 
 `@seven-engine/graphics` (monorepo package `@ure/graphics`) is Seven-Engine's zero-dependency, tree-shakeable, WebGPU-first (with automatic WebGL2 fallback) graphics library for both **plain JavaScript** and **TypeScript**.
 
-> **Alpha Pre-release Notice**: `0.1.0-alpha.1` is an early alpha release. APIs may break before `0.2.0` / `1.0.0`. Hardware verified today: Windows/NVIDIA (`RTX 4080`, `RTX 5060`) & partial Intel iGPU. AMD, Apple Silicon (Metal), Android, and iOS Safari are explicitly unverified — see [`device-coverage-matrix.md`](../development/device-coverage-matrix.md).
+> **Alpha Pre-release Notice**: `0.1.0-alpha` is an early alpha release. APIs may break before `0.2.0` / `1.0.0`. Hardware verified today: Windows/NVIDIA (`RTX 4080`, `RTX 5060`) & partial Intel iGPU. AMD, Apple Silicon (Metal), Android, and iOS Safari are explicitly unverified — see [`device-coverage-matrix.md`](../development/device-coverage-matrix.md).
 
 ## 1. Option A — Install Self-Contained Package (npm / Local Tarball)
 
@@ -10,11 +10,11 @@ Zero runtime dependencies, zero `workspace:*` references, zero bundler aliases r
 
 ```bash
 # Once published to npm:
-npm install @seven-engine/graphics@0.1.0-alpha.1
+npm install @seven-engine/graphics@0.1.0-alpha
 
 # Or build and install the verified local tarball from this repo:
 pnpm pack:graphics
-npm install ./dist/npm/seven-engine-graphics-0.1.0-alpha.1.tgz
+npm install ./dist/npm/seven-engine-graphics-0.1.0-alpha.tgz
 ```
 
 ```ts

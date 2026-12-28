@@ -1,9 +1,9 @@
 # Changelog — `@seven-engine/graphics`
 
-> **Alpha Pre-release Notice**: `0.1.0-alpha.1` is an early alpha pre-release. Public APIs may change before `0.2.0` / `1.0.0`.
+> **Alpha Pre-release Notice**: `0.1.0-alpha` is an early alpha pre-release. Public APIs may change before `0.2.0` / `1.0.0`.
 > Do not assume unverified hardware support — check the repository's [Device Coverage Matrix](https://github.com/LiBaiQiYu/Seven-Engine/blob/main/docs/development/device-coverage-matrix.md).
 
-## [0.1.0-alpha.1] - 2026-12-28
+## [0.1.0-alpha] - 2026-12-28
 
 ### Added
 

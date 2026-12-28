@@ -1,18 +1,18 @@
-# `@seven-engine/graphics` (`0.1.0-alpha.1`) — Seven Graphics Standalone Lightweight Library
+# `@seven-engine/graphics` (`0.1.0-alpha`) — Seven Graphics Standalone Lightweight Library
 
 A zero-dependency, tree-shakeable WebGPU-first (with automatic WebGL2 fallback) 3D graphics library designed for both **plain JavaScript** (ESM / zero-build `<script type="module">`) and **TypeScript** developers.
 
-> **Alpha Pre-release Notice**: `0.1.0-alpha.1` is an early alpha release. APIs may undergo breaking changes before `0.2.0` / `1.0.0`. See [`CHANGELOG.md`](./CHANGELOG.md) and the [Device Coverage Matrix](https://github.com/LiBaiQiYu/Seven-Engine/blob/main/docs/development/device-coverage-matrix.md) for verified vs. unverified hardware.
+> **Alpha Pre-release Notice**: `0.1.0-alpha` is an early alpha release. APIs may undergo breaking changes before `0.2.0` / `1.0.0`. See [`CHANGELOG.md`](./CHANGELOG.md) and the [Device Coverage Matrix](https://github.com/LiBaiQiYu/Seven-Engine/blob/main/docs/development/device-coverage-matrix.md) for verified vs. unverified hardware.
 
 ## 1. Quickstart (npm / Local Tarball — Plain JavaScript or TypeScript)
 
 ```bash
 # Once published to npm:
-npm install @seven-engine/graphics@0.1.0-alpha.1
+npm install @seven-engine/graphics@0.1.0-alpha
 
 # Or pack & install the self-contained tarball locally (zero workspace:* deps):
 pnpm pack:graphics
-npm install ./dist/npm/seven-engine-graphics-0.1.0-alpha.1.tgz
+npm install ./dist/npm/seven-engine-graphics-0.1.0-alpha.tgz
 ```
 
 ```js
@@ -56,7 +56,7 @@ Run `pnpm build:graphics-sdk` (or `pnpm pack:graphics`) to emit standalone singl
 </script>
 ```
 
-## 3. Subpath Exports & Standalone Single-File Bundles (`0.1.0-alpha.1`)
+## 3. Subpath Exports & Standalone Single-File Bundles (`0.1.0-alpha`)
 
 | Subpath                           | CDN Bundle (`dist/cdn/`)         | Measured Size (raw / gzip-9)         | Scope                                                                                                                                |
 | --------------------------------- | -------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |

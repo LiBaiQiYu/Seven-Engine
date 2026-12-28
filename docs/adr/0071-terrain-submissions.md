@@ -1,6 +1,7 @@
 # ADR-0071 应用侧地形上传与句柄生命周期
 
-2026-12-14，补充 [ADR-0070](./0070-terrain-edit-invalidation.md)。适用于地形竞技场和第七世界。
+- **Status:** Accepted
+  2026-12-14，补充 [ADR-0070](./0070-terrain-edit-invalidation.md)。适用于地形竞技场和第七世界。
 
 ## 原因
 

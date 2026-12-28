@@ -1,5 +1,7 @@
 # ADR-0084 WebGPU 网格图元与可选顶点属性
 
+- **Status:** Accepted
+
 ## 背景
 
 `@ure/geometry` 定义三角形、独立线段、连续折线与点，允许只提供位置。Renderer Core 上传时保留拓扑和顶点布局。WebGPU 曾拒绝非三角形和缺少法线或 UV 的网格，已有的调试线走独立通道，无法覆盖这类提交。

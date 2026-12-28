@@ -1,6 +1,6 @@
 # ADR-0032 · WebGPU 网格实例化、线性混合蒙皮与投影
 
-- 状态：已采纳
+- **Status:** Accepted
 - 日期：2026-12-13
 - 关联：[ADR-0007](./0007-animation-architecture-and-skinning-pipeline.md)、[ADR-0026](./0026-dynamic-lights-ubo-lut-daynight-and-instanced-meshes.md)、[ADR-0031](./0031-webgpu-lights-and-shadows.md)
 

@@ -1,6 +1,6 @@
 # ADR-0029 · 双后端画面对照与 WebGPU 调试线管线
 
-- 状态：已采纳
+- **Status:** Accepted
 - 日期：2026-12-13
 - 关联：[ADR-0011](./0011-m7-webgpu-backend-worker-compute-and-mobile-optimization.md)、[迁移计划](../development/webgpu-primary-migration-plan.md)
 

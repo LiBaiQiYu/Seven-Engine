@@ -1,6 +1,6 @@
 # ADR-0012: 轻量稀疏集 ECS (`@ure/ecs`)、地形高度场碰撞体与碰撞/触发器生命周期事件架构
 
-- **状态**: 已采纳 (Accepted)
+- **Status:** Accepted
 - **日期**: 2026-12-09
 - **关联文档**: [URE-TD-001 §7.1, §12.3, §20.3, §24](../architecture/URE-TD-001.md)、[ADR-0005](./0005-physics-architecture-and-pluggable-pipeline.md)、[ADR-0008](./0008-terrain-and-sky-environment-architecture.md)
 

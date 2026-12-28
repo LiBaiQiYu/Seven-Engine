@@ -1,0 +1,24 @@
+name: Feature / RFC Request
+description: Propose a new engine capability, SDK improvement, or ADR
+labels: ['enhancement']
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Motivation
+      description: What real use case does this unlock? Does it belong in Core, a Kit, or an App?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design & Boundaries
+      description: Outline public contract changes, dual-backend impact (WebGL2 & WebGPU), and whether an ADR is needed.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+    validations:
+      required: false

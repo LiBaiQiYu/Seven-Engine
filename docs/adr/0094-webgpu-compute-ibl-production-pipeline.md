@@ -1,6 +1,7 @@
 # ADR-0094 · 生产级 WebGPU Compute IBL 烘焙与能力门控自动接入
 
-- **Status** Accepted（2026-12-17）
+- **Status:** Accepted
+- **Date:** 2026-12-17
 - **范围** Seven Graphics P9（`URE-0036`）：`@ure/renderer-webgpu` Compute IBL 烘焙器、`GpuDeviceLike` 可选 Compute 接口扩展与 `apps/examples/ibl-probe` HDR 实景升级
 - **关联** [ADR-0091](0091-lightweight-core-graphics-path.md)、[ADR-0092](0092-hdr-cubemap-ibl-and-multiscatter.md)、[ADR-0093](0093-capability-selection-and-replayable-optimization.md)、[P9 实测报告](../graphics/P9-compute-ibl.md)
 

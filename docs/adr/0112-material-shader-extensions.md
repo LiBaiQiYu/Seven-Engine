@@ -1,6 +1,7 @@
 # ADR-0112: 用户材质着色器扩展（`MaterialShaderExtension`）
 
-- **状态**: 已采纳（2026-12-22）
+- **Status:** Accepted
+- **Date:** 2026-12-22
 - **关联缺口**: `GAP-M01`（见 [feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md)）
 - **关联 ADR**: [ADR-0006](./0006-m2-pbr-shadows-and-postprocess-architecture.md)、[ADR-0107](./0107-feather-material-and-custom-vertex-streams.md)、[ADR-0110](./0110-pipeline-prewarm-and-async-compilation.md)
 

@@ -1,5 +1,7 @@
 # ADR-0085 WebGPU 整数顶点属性与动态更新
 
+- **Status:** Accepted
+
 ## 背景
 
 `GpuPrimitiveDesc` 使用 Float32Array 承载原始字节。位置、法线与 UV 各自声明分量类型、归一化、偏移和步长。WebGL2 的 `vertexAttribPointer` 能将整数组转换到浮点输入。部分组合（例如三分量 uint8 法线）没有直接等效的 WebGPU 顶点格式。WebGPU 先前只接受固定分量数的 float32。

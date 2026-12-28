@@ -1,6 +1,7 @@
 # ADR-0091 · Seven Graphics 轻量化核心渲染路径（必需资源与可选通道分离）
 
-- **Status** Accepted（2026-12-17）
+- **Status:** Accepted
+- **Date:** 2026-12-17
 - **范围** `@ure/renderer-core`、`@ure/renderer-webgl2`、`@ure/renderer-webgpu` 与核心包 tree-shaking 声明
 - **关联** [ADR-0004](0004-m1-rendering-and-subsystem-boundaries.md)、[ADR-0081](0081-graphics-contracts.md)、[ADR-0090](0090-standalone-graphics-entry.md)、[P5 独立图形入口](../graphics/P5-standalone-entry.md)
 

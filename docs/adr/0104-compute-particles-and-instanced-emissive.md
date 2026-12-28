@@ -1,6 +1,6 @@
 # ADR-0104: WebGPU Compute 粒子管线与 `InstancedMesh` 每实例热辐射通道（`URE-0039`）
 
-- **状态**: 已采纳（引擎双端管线与 `apps/examples/three-body` 场景集成均已完成并经桌面真实 GPU 双端实测验收）
+- **Status:** Accepted
 - **日期**: 2026-12-19
 - **关联任务**: `URE-0039`
 

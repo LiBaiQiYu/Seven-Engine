@@ -1,6 +1,7 @@
 # ADR-0138: 介电水体 Fresnel 加权镜面、夜间体积可读性与本地九视图诊断层
 
-- **状态**: 已采纳（2026-12-27）
+- **Status:** Accepted
+- **Date:** 2026-12-27
 - **关联 ADR**: [ADR-0017](./0017-fluid-and-water-rendering-system.md)、[ADR-0035](./0035-webgpu-hdr-postprocess.md)、[ADR-0134](./0134-terrain-splat-aspect-shore-wetness-and-lit-water.md)、[ADR-0136](./0136-river-flow-advection-canopy-occlusion-and-graphics-facade-expansion.md)、[ADR-0137](./0137-instanced-material-shader-extensions.md)
 
 ## 背景

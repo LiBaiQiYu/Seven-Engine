@@ -1,6 +1,7 @@
 # ADR-0099: 双后端 Alpha-Mask 阴影裁剪、透明实例化排序、硬件 sRGB 纹理、ShadowMaterial 与 `@ure/geometry` 曲线/BVH
 
-- **状态**：已接受（2026-12-19）
+- **Status:** Accepted
+- **Date:** 2026-12-19
 - **关联**：[ADR-0006](./0006-m2-pbr-shadows-and-postprocess-architecture.md)、[ADR-0026](./0026-dynamic-lights-ubo-lut-daynight-and-instanced-meshes.md)、[ADR-0098](./0098-anisotropy-polygon-offset-and-geometry-ops.md)
 
 ## 背景

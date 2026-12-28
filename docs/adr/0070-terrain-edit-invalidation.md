@@ -1,6 +1,7 @@
 # ADR-0070 高度图编辑与分块缓存同步
 
-2026-12-14，补充 [ADR-0008](./0008-terrain-and-sky-environment-architecture.md)。
+- **Status:** Accepted
+  2026-12-14，补充 [ADR-0008](./0008-terrain-and-sky-environment-architecture.md)。
 
 ## 一致性边界
 

@@ -1,6 +1,7 @@
 # ADR-0093 · 能力驱动的候选实现批量选择与可重放回滚
 
-- **Status** Accepted（2026-12-17）
+- **Status:** Accepted
+- **Date:** 2026-12-17
 - **范围** Seven Graphics P8（`URE-0035`）：`@ure/renderer-core` 候选选择契约、离线重放账本与真实 GPU 批量评测流水线
 - **关联** [ADR-0081](0081-graphics-contracts.md)、[ADR-0090](0090-standalone-graphics-entry.md)、[ADR-0091](0091-lightweight-core-graphics-path.md)、[ADR-0092](0092-hdr-cubemap-ibl-and-multiscatter.md)、[P8 实测报告](../graphics/P8-capability-selection.md)
 
@@ -9,6 +10,7 @@
 P0–P7 已建立 G001–G010 数学契约、独立图形入口、轻量化核心路径与 HDR 立方体多次散射 IBL。进入持续优化阶段（P8）后，同一算法语义开始出现多个可替换实现（例如：CPU `bakeHdrEnvironment` 与 WebGPU Compute Shader 环境贴图预过滤、不同采样数/精度变体、以及仅在特定设备特性可用时启用的路径）。
 
 若仅凭单次基准结论硬编码默认实现，会面临三类风险：
+
 1. **跨设备能力缺口**：WebGL2 或缺少 Compute / 特定特性的设备误走高阶路径导致运行期崩溃或静默降级。
 2. **快但错的回归**：更快的候选实现在边界粗糙度、能量守恒或数值稳定性上越界。
 3. **选择过程不可复现**：缺少固定版本、设备、种子与误差预算的机器可读账本，无法在 CI 中离线重放或证明失败时确实回滚到了上一个通过验收的版本（Last-Known-Good，LKG）。

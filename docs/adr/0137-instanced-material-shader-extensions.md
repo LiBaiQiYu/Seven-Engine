@@ -1,6 +1,7 @@
 # ADR-0137: 实例化网格 `MaterialShaderExtension` WebGL2 对齐与 `extModel` 顶点钩子
 
-- **状态**: 已采纳（2026-12-27）
+- **Status:** Accepted
+- **Date:** 2026-12-27
 - **关联 ADR**: [ADR-0112](./0112-material-shader-extensions.md)、[ADR-0026](./0026-dynamic-lights-ubo-lut-daynight-and-instanced-meshes.md)、[ADR-0032](./0032-webgpu-instancing-and-skinning.md)、[ADR-0130](./0130-instanced-vat-skinning.md)
 
 ## 背景

@@ -1,6 +1,7 @@
 # ADR-0092 · HDR 环境立方体、GGX 预过滤、BRDF LUT 与多次散射 IBL（P7）
 
-- **Status** Accepted（2026-12-17）
+- **Status:** Accepted
+- **Date:** 2026-12-17
 - **范围** `@ure/assets`、`@ure/renderer-core`、`@ure/renderer-webgl2`、`@ure/renderer-webgpu`
 - **关联** [ADR-0081](0081-graphics-contracts.md)、[ADR-0090](0090-standalone-graphics-entry.md)、[ADR-0091](0091-lightweight-core-graphics-path.md)、[G010 白炉测试](../graphics/G010-white-furnace.md)
 

@@ -1,6 +1,6 @@
 # ADR-0045 WebGPU 半分辨率 GTAO
 
-状态：已采用
+- **Status:** Accepted
 
 ## 背景
 

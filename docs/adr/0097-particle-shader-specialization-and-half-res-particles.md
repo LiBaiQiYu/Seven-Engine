@@ -1,6 +1,7 @@
 # ADR-0097: 粒子着色器管线特化与双后端半分辨率透明粒子通道
 
-- **状态**：已接受（2026-12-18）
+- **Status:** Accepted
+- **Date:** 2026-12-18
 - **关联**：[ADR-0024](./0024-nextgen-particles-ribbons-and-elemental-vfx.md)、[ADR-0057](./0057-webgpu-particle-fx.md)
 
 ## 背景

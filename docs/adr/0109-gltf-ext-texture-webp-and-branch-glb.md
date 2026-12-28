@@ -1,6 +1,7 @@
 # ADR-0109: glTF `EXT_texture_webp` 纹理解析与蜂鸟示例 `branch.glb` / 加载线稿
 
-- **状态**：已接受（2026-12-22）
+- **Status:** Accepted
+- **Date:** 2026-12-22
 - **关联**：[ADR-0103](./0103-gltf-extensions-det-cull-flip-pbr-ext-and-vertex-attribs.md)、[ADR-0106](./0106-graphics-session-contract-hardening.md)、[ADR-0107](./0107-feather-material-and-custom-vertex-streams.md)、[ADR-0108](./0108-gpu-skinning-128-joints.md)
 
 ## 背景

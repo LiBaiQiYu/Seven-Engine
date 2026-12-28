@@ -1,6 +1,7 @@
 # ADR-0121 — 粒子 Billboard 景深散景（Bokeh）、可选深度写入与 Unlit 片元扩展钩子
 
-- **状态**：已采纳（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联缺口**：[feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md) `GAP-D02`、第 8 节背景项
 
 ## 背景

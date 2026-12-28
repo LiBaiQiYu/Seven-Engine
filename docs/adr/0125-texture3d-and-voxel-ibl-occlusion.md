@@ -1,6 +1,6 @@
 # ADR-0125: Native 3D Textures & Voxelized IBL Directional Occlusion
 
-- **Status**: Accepted
+- **Status:** Accepted
 - **Date**: 2026-12-23
 - **Related**: `URE-MEMO-001 §2`, `ADR-0092`, `ADR-0124`
 

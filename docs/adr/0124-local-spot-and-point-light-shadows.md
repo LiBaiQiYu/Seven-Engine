@@ -1,6 +1,6 @@
 # ADR-0124: Dynamic Spot & Point Light Shadows (4×4 Square Atlas)
 
-- **Status**: Accepted
+- **Status:** Accepted
 - **Date**: 2026-12-23
 - **Related**: `URE-MEMO-001 §3.1`, `ADR-0020`, `ADR-0026`, `ADR-0123`
 

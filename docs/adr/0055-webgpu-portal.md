@@ -1,5 +1,7 @@
 # ADR-0055 WebGPU 传送门折射
 
+- **Status:** Accepted
+
 ## 背景
 
 ADR-0022 的传送门使用双面矩形网格，圆形边界由片元着色器裁剪。WebGPU 先前把 portal 排除在折射路径之外，无法读取背景。

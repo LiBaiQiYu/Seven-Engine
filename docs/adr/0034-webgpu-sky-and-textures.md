@@ -1,5 +1,7 @@
 # ADR-0034 · WebGPU 多级纹理、法线贴图与程序化天空
 
+- **Status:** Accepted
+
 ## 决策
 
 沿用 TextureDesc 和 Material。为启用 generateMipmaps 的非深度纹理创建完整层链，RGB8 扩展为 RGBA8。每次上传后在同一命令编码器中逐层线性降采样，源与目标视图各限一级。设备内共享管线，纹理持有各级视图与绑定。三线性过滤跨级采样，显式 nearest 和 linear 限制在基础层。结构契约增加可选的视图范围、层数和采样器 LOD 参数。

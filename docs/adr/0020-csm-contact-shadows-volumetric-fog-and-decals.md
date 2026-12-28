@@ -1,6 +1,6 @@
 # ADR-0020: Cascaded Shadow Maps (CSM), Contact Shadows, Volumetric Fog / Sun Shafts & Depth-Projected Box Decals (Phase 2)
 
-- **Status**: Accepted
+- **Status:** Accepted
 - **Date**: 2026-12-10
 - **Related**: URE-TD-001 (§9.6–§9.8, §19.1), ADR-0006, ADR-0018, ADR-0019
 

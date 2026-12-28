@@ -1,6 +1,7 @@
 # ADR-0052 WebGPU 网格次表面散射
 
-2026-12-13，已采纳。复用 ADR-0022 的 SubsurfaceParams 与 ADR-0051 的网格材质标记。
+- **Status:** Accepted
+  2026-12-13，已采纳。复用 ADR-0022 的 SubsurfaceParams 与 ADR-0051 的网格材质标记。
 
 ## 决策
 

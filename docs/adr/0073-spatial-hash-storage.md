@@ -1,6 +1,7 @@
 # ADR-0073 空间哈希广相的存储与去重
 
-2026-12-14，补充 [ADR-0005](./0005-physics-architecture-and-pluggable-pipeline.md)。仅变更可选 SpatialHashBroadPhase。默认 SAP、IBroadPhase、窄相与事件跟踪器保持原约定。
+- **Status:** Accepted
+  2026-12-14，补充 [ADR-0005](./0005-physics-architecture-and-pluggable-pipeline.md)。仅变更可选 SpatialHashBroadPhase。默认 SAP、IBroadPhase、窄相与事件跟踪器保持原约定。
 
 旧实现每步创建两个分类数组、每个占用格的数组、每次访问的字符串键，并向 Set 写入已访问的刚体对。密集区域的去重工作集随候选对增长。
 

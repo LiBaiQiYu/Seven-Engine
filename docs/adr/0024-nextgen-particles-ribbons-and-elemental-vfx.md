@@ -1,6 +1,6 @@
 # ADR-0024: Next-Gen Stylized Particle Pipeline, Camera-Facing HDR Ribbons, and Elemental VFX (Ice / Fire / Lightning)
 
-- **Status**: Accepted
+- **Status:** Accepted
 - **Date**: 2026-12-11
 - **Context**: `URE-TD-001 §14`, `ADR-0009`, `ADR-0016`, `ADR-0022`
 

@@ -55,14 +55,14 @@
 
 ### 实测基线快照
 
-| 维度               | 当前已验证基线                                                                      | 证据 / 门禁入口                                                                                                                             |
-| :----------------- | :---------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
-| **当前阶段**       | `P0–P11` 全部闭环（`URE-0038`）+ `ADR-0097` · 下一阶段：SDK 文档、Playground 与真机 | [`HANDOFF.md`](./docs/graphics/HANDOFF.md)                                                                                                  |
-| **仓库规模**       | `22` 个 `@ure/*` 子包 · `12` 个应用 + `site/` · `0` 外部运行时依赖                  | [`tools/check-architecture.mjs`](./tools/check-architecture.mjs)                                                                            |
-| **轻量化图形核**   | `23.2 KB` Core GL2 · `37.3 KB` `@ure/graphics` GL2 · `52.2 KB` 双端单文件（gzip-9） | [`P6`](./docs/graphics/P6-lightweight.md) · [`P11`](./docs/graphics/P11-standalone-graphics-sdk.md)                                         |
-| **双端一致与性能** | 双端 `0/255` · Compute IBL 提速 `64.3×` · BC7 压缩 `4.0×` · 太阳 Demo 稳满 `60 FPS` | [`P8`](./docs/graphics/P8-capability-selection.md) · [`ADR-0097`](./docs/adr/0097-particle-shader-specialization-and-half-res-particles.md) |
-| **自动化验证**     | `203` 个 Vitest 套件（`574` 条用例）· `59` 项图形契约 · `0` 架构错误                | `pnpm verify` · `pnpm check:plan`                                                                                                           |
-| **治理归档**       | `133` 篇 ADR（`ADR-0001`–`ADR-0133`）· `23` 份 API 文档 · `38` 项任务               | [`docs/adr/`](./docs/adr) · [`docs/api/`](./docs/api)                                                                                       |
+| 维度               | 当前已验证基线                                                                                                                 | 证据 / 门禁入口                                                                                                          |
+| :----------------- | :----------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
+| **当前阶段**       | `Tier 0` 治理收敛（[`ADR-0140`](./docs/adr/0140-governance-convergence-and-tier0.md)）· 下一阶段：Tier 1（`URE-0040–41`）与 M5 | [`ADR-0140`](./docs/adr/0140-governance-convergence-and-tier0.md)                                                        |
+| **仓库规模**       | `22` 个 `@ure/*` 子包 · `17` 个分级应用/门户目标 · `0` 外部运行时依赖                                                          | [`app-tiers.json`](./docs/development/app-tiers.json) · [`tools/check-architecture.mjs`](./tools/check-architecture.mjs) |
+| **轻量化图形核**   | `23.2 KB` Core GL2 · `37.3 KB` `@ure/graphics` GL2 · `52.2 KB` 双端单文件（gzip-9）                                            | [`P6`](./docs/graphics/P6-lightweight.md) · [`P11`](./docs/graphics/P11-standalone-graphics-sdk.md)                      |
+| **双端一致与性能** | 双端 `0/255` · Compute IBL 提速 `64.3×` · BC7 压缩 `4.0×` · 太阳 Demo 稳满 `60 FPS`                                            | [`device-coverage-matrix.md`](./docs/development/device-coverage-matrix.md)                                              |
+| **自动化验证**     | `check:arch` · `check:graphics` · `check:adrs` · `check:apps` · `check:governance`                                             | `pnpm verify` · `pnpm check:plan`                                                                                        |
+| **治理归档**       | `140` 篇 ADR（`INDEX.md`）· `24` 份 API 文档（含 5 分钟上手）· `44` 项跟踪任务                                                 | [`docs/adr/INDEX.md`](./docs/adr/INDEX.md) · [`docs/api/graphics-quickstart.md`](./docs/api/graphics-quickstart.md)      |
 
 ### 近期迭代（滚动保留最新 4 项）
 
@@ -368,37 +368,28 @@ pnpm test:p11-graphics-sdk --replay docs/graphics/evidence/P11-graphics-sdk-nvid
 
 README 仅维护分类导航入口，完整细目由对应专题文档持续维护：
 
-| 分类               | 权威入口                                                                                                                                                                                                   |
-| :----------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **AI 协作规范**    | [`AGENTS.md`](./AGENTS.md) · [迭代手册](./docs/development/agent-iteration.md) · [机读任务队列（`engine-tasks.json`）](./docs/development/engine-tasks.json)                                               |
-| **Seven Graphics** | [研发路线与边界](./docs/graphics/README.md) · [当前交接（`HANDOFF.md`）](./docs/graphics/HANDOFF.md) · [真机证据库](./docs/graphics/evidence)                                                              |
-| **总体架构与计划** | [`URE-TD-001` 总体架构](./docs/architecture/URE-TD-001.md) · [`URE-PLAN-001`](./docs/architecture/URE-PLAN-001.md) · [`URE-MEMO-001`](./docs/architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md) |
-| **公共 API 文档**  | [`docs/api/`](./docs/api)（23 份模块与特性 API 指南）                                                                                                                                                      |
-| **性能实测档案**   | [`docs/performance/`](./docs/performance)（微基准、120 刚体 CPU 档案与首帧数据集）                                                                                                                         |
+| 分类               | 权威入口                                                                                                                                                                                                                                             |
+| :----------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **AI 协作规范**    | [`AGENTS.md`](./AGENTS.md) · [迭代手册](./docs/development/agent-iteration.md) · [任务队列（`engine-tasks.json`）](./docs/development/engine-tasks.json) · [历史交接流水](./docs/development/changelog-handoff.md)                                   |
+| **治理与硬件覆盖** | [`ADR-0140`](./docs/adr/0140-governance-convergence-and-tier0.md) · [ADR 索引（`INDEX.md`）](./docs/adr/INDEX.md) · [应用分级（`app-tiers.json`）](./docs/development/app-tiers.json) · [硬件覆盖矩阵](./docs/development/device-coverage-matrix.md) |
+| **Seven Graphics** | [研发路线与边界](./docs/graphics/README.md) · [当前交接（`HANDOFF.md`）](./docs/graphics/HANDOFF.md) · [5 分钟上手](./docs/api/graphics-quickstart.md)                                                                                               |
+| **总体架构与计划** | [`URE-TD-001` 总体架构](./docs/architecture/URE-TD-001.md) · [`URE-PLAN-001`](./docs/architecture/URE-PLAN-001.md) · [`URE-MEMO-001`](./docs/architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md)                                           |
+| **公共 API 文档**  | [`docs/api/`](./docs/api)（24 份模块与特性指南，含 [`graphics-quickstart.md`](./docs/api/graphics-quickstart.md)）                                                                                                                                   |
+| **性能实测档案**   | [`docs/performance/`](./docs/performance)（微基准、120 刚体 CPU 档案与首帧数据集）                                                                                                                                                                   |
 
-<details>
-<summary><strong>ADR 阶段区间索引（ADR-0001 ~ ADR-0133 · 完整列表见 <code>docs/adr/</code> 与 <code>AGENTS.md</code>）</strong></summary>
-
-- `ADR-0001`–`ADR-0011`：数学约定、Monorepo DAG、AI-Native 架构及 M1–M7 基础系统（渲染、物理、PBR、动画、地形、粒子、资产/音频、WebGPU 原型）。
-- `ADR-0012`–`ADR-0028`：ECS、高度场碰撞、通视场、光学折射、黑洞扭曲、水体、Hi-Z SSR、RenderGraph、CSM/体积雾、TAA/球谐 GI、`@ure/vfx`、`@ure/dynamics`、四层地形/GTAO、32 光源 UBO/LUT、`@ure/nav` 与 MOBA 战术输入。
-- `ADR-0029`–`ADR-0068`：WebGPU 全管线特性对等、全应用接入、设备丢失恢复与可选硬件通道计时。
-- `ADR-0069`–`ADR-0080`：动态网格恢复、地形编辑失效、球-盒连续扫掠、零分配空间哈希、初始化取消安全释放、双骨 IK、程序化海天、黑洞测地线/Kerr 盘与纸面颜料合成。
-- `ADR-0081`–`ADR-0097`：图形契约（`0081`）、WebGPU 黑洞/紧缩顶点/重试（`0082`–`0089`）、独立 `GraphicsSession`（`0090`）、轻量化核心（`0091`）、HDR 多次散射 IBL（`0092`）、能力选择与回滚（`0093`）、Compute IBL（`0094`）、BC7/ASTC/ETC2 硬件压缩（`0095`）、`@ure/graphics` 独立库（`0096`）、粒子特化与半分辨率通道（`0097`）。
-- `ADR-0098`–`ADR-0133`：实体 CSG 与空间/材质/音频/资产管线升级、羽毛着色与 128 骨蒙皮（`0107`–`0108`）、异步预热与实时双场景 Reveal（`0110`–`0111`）、着色器扩展与局部裁剪（`0112`–`0113`）、空间声景与 `buildGltfResources`（`0114`–`0115`）、`@ure/graphics/advanced`（`0120`）、AgX/PBR Neutral/薄透镜 DOF/多方向光/局部阴影/3D 纹理体素 IBL（`0122`–`0125`）、WebGL2 懒编译并行预热（`0126`）、离散 LOD 与静态合批（`0127`）、渐进多级 HDR Bloom（`0128`）、深度重投影运动模糊（`0129`）、双端 GPU 实例化 VAT 蒙皮（`0130`）、通用动画关键帧事件（`0131`）、无头世界 HUD/迷雾小地图（`0132`）、`MeshSurfaceSampler` 与双端实例化微卡片/丝状毛发（`0133`）。
-
-</details>
+全部 `140` 篇编号 ADR 的生命周期索引（`Accepted` / `Proposed` / `Deprecated` / `Superseded by ADR-XXXX`）由脚本自动生成，详见 [`docs/adr/INDEX.md`](./docs/adr/INDEX.md)。
 
 ---
 
 ## 贡献与协议
 
-提交修改前请阅读 [`AGENTS.md`](./AGENTS.md)，并确保 `pnpm verify` 零错误通过：
+提交修改前请阅读 [`CONTRIBUTING.md`](./CONTRIBUTING.md) 与 [`AGENTS.md`](./AGENTS.md)，并确保 `pnpm verify` 与 `pnpm check:plan` 零错误通过：
 
 - **不可破坏的不变量**：右手 Y-Up、列主序 `Float32Array`、零全局可变单例、TypeScript Strict（禁止 `any` / `@ts-ignore`）、禁止跨包深路径导入。
-- **ADR 治理**：凡变更核心模块边界、公共契约或后端语义，必须新增 `docs/adr/NNNN-*.md`。
-- **README 迭代规范**：每完成一个阶段，仅需同步更新中英文 README 的 **Zone 1**（基线快照表、最新 4 项滚动窗口、阶段总表对应行），无需重写正文。
+- **ADR 治理**：变更核心模块边界、公共契约或后端语义须新增 `docs/adr/NNNN-*.md` 并使用标准 `- **Status:**` 头部（运行 `node tools/check-adrs.mjs --write-index`）。
+- **应用反哺海关**：严禁将单应用特例结构塞入核心包（如 `@ure/renderer-core`）；详见 [`ADR-0140`](./docs/adr/0140-governance-convergence-and-tier0.md)。
 
-本项目基于 [Apache License, Version 2.0](./LICENSE) 开源。
+本项目基于 [Apache License, Version 2.0](./LICENSE) 开源（附 [`NOTICE`](./NOTICE)）。
 
 ---
 

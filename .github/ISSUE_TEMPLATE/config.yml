@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Architecture & Design Spec (URE-TD-001)
+    url: https://github.com/LiBaiQiYu/Seven-Engine/blob/main/docs/architecture/URE-TD-001.md
+    about: Read the engine architecture and invariants before opening a proposal.
+  - name: Device Coverage Matrix
+    url: https://github.com/LiBaiQiYu/Seven-Engine/blob/main/docs/development/device-coverage-matrix.md
+    about: Check which GPUs and mobile devices are currently verified or pending.

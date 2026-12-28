@@ -1,6 +1,7 @@
 # ADR-0132: 无头世界空间血条飘字与战争迷雾小地图模块
 
-- **状态**: 已采纳（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联**: [ADR-0027](./0027-navigation-world-hud-and-web-audio-backend.md)、[ADR-0120](./0120-graphics-capability-layering.md)
 
 ## 背景

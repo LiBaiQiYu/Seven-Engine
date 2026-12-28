@@ -1,6 +1,7 @@
 # ADR-0110: 公共管线预热 API 与 WebGPU 异步管线编译
 
-- **状态**: 已采纳（2026-12-22）
+- **Status:** Accepted
+- **Date:** 2026-12-22
 - **关联缺口**: `GAP-R02`（见 [feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md)）
 - **关联 ADR**: [ADR-0011](./0011-m7-webgpu-backend-worker-compute-and-mobile-optimization.md)、[ADR-0090](./0090-standalone-graphics-entry.md)、[ADR-0107](./0107-feather-material-and-custom-vertex-streams.md)
 

@@ -1,6 +1,7 @@
 # ADR-0081 · 分离图形算法契约、着色器编译与硬件执行
 
-- **Status** Proposed（设计提案，2026-12-16）
+- **Status:** Proposed
+- **Date:** 2026-12-16
 - **范围** Seven Graphics 研发与验证方式。首个试验为 [G001](../graphics/G001-ggx.md)，不改变当前生产 API 或默认画面。
 - **关联** [ADR-0003](0003-ai-native-low-coupling-and-responsive-architecture.md)、[ADR-0004](0004-m1-rendering-and-subsystem-boundaries.md)、[ADR-0006](0006-m2-pbr-shadows-and-postprocess-architecture.md)、[ADR-0029](0029-webgpu-parity-lab.md)、[长期计划](../architecture/URE-PLAN-001.md)
 

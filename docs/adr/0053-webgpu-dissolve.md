@@ -1,6 +1,7 @@
 # ADR-0053 WebGPU 网格溶解和同步阴影
 
-2026-12-13，已采纳。复用 ADR-0022 的 DissolveParams，延续 ADR-0052 的材质标记。
+- **Status:** Accepted
+  2026-12-13，已采纳。复用 ADR-0022 的 DissolveParams，延续 ADR-0052 的材质标记。
 
 ## 决策
 

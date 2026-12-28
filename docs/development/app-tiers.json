@@ -1,0 +1,159 @@
+{
+  "version": 1,
+  "notes": "登记仓库中全部 17 个 Git 跟踪应用与门户目标（16 个工作区应用 + site 静态门户）。本地若残留未跟踪的 apps/examples/pelican-chronicle/ 构建目录，不属于 Git 跟踪应用。",
+  "targets": [
+    {
+      "id": "seven-world",
+      "path": "apps/seven-world",
+      "packageName": "@seven-world/v1",
+      "tier": "flagship",
+      "ciPolicy": "required",
+      "deploySlug": "seven-world",
+      "description": "Seven World V1 MOBA 旗舰应用（独立开发与发布节奏）"
+    },
+    {
+      "id": "playground",
+      "path": "apps/playground",
+      "packageName": "@ure/playground",
+      "tier": "showcase",
+      "ciPolicy": "required",
+      "deploySlug": "playground",
+      "description": "引擎综合演练场与维度/双端对照入口"
+    },
+    {
+      "id": "atmosphere-showcase",
+      "path": "apps/examples/atmosphere-showcase",
+      "packageName": "@ure/example-atmosphere-showcase",
+      "tier": "showcase",
+      "ciPolicy": "required",
+      "deploySlug": "atmosphere-showcase",
+      "description": "CSM、体积雾、大气与接触阴影 Showcase"
+    },
+    {
+      "id": "elevation-arena",
+      "path": "apps/examples/elevation-arena",
+      "packageName": "@ure/example-elevation-arena",
+      "tier": "showcase",
+      "ciPolicy": "required",
+      "deploySlug": "elevation-arena",
+      "description": "高差竞技场、通视视野与战术输入 Showcase"
+    },
+    {
+      "id": "feather-bird",
+      "path": "apps/examples/feather-bird",
+      "packageName": "@ure/example-feather-bird",
+      "tier": "showcase",
+      "ciPolicy": "required",
+      "deploySlug": "feather-bird",
+      "description": "程序化羽毛、毛发壳层与实时 Reveal Showcase"
+    },
+    {
+      "id": "fluid-ocean",
+      "path": "apps/examples/fluid-ocean",
+      "packageName": "@ure/example-fluid-ocean",
+      "tier": "showcase",
+      "ciPolicy": "required",
+      "deploySlug": "fluid-ocean",
+      "description": "动态海洋、水下光学与瀑布 Showcase"
+    },
+    {
+      "id": "gi-taa-showcase",
+      "path": "apps/examples/gi-taa-showcase",
+      "packageName": "@ure/example-gi-taa-showcase",
+      "tier": "showcase",
+      "ciPolicy": "required",
+      "deploySlug": "gi-taa-showcase",
+      "description": "TAA、球谐光照探针 GI 与电影级后处理 Showcase"
+    },
+    {
+      "id": "nature-showcase",
+      "path": "apps/examples/nature-showcase",
+      "packageName": "@ure/example-nature-showcase",
+      "tier": "showcase",
+      "ciPolicy": "required",
+      "deploySlug": "nature-showcase",
+      "description": "风场、布料、交互草地与风动树木 Showcase"
+    },
+    {
+      "id": "nuc13-explorer",
+      "path": "apps/examples/nuc13-explorer",
+      "packageName": "@ure/example-nuc13-explorer",
+      "tier": "showcase",
+      "ciPolicy": "required",
+      "deploySlug": "nuc13-explorer",
+      "description": "NUC 13 机箱拆解与高精细 glTF 工业展品 Showcase"
+    },
+    {
+      "id": "ssr-showcase",
+      "path": "apps/examples/ssr-showcase",
+      "packageName": "@ure/example-ssr-showcase",
+      "tier": "showcase",
+      "ciPolicy": "required",
+      "deploySlug": "ssr-showcase",
+      "description": "Hi-Z 时域屏幕空间反射与湿润表面 Showcase"
+    },
+    {
+      "id": "three-body",
+      "path": "apps/examples/three-body",
+      "packageName": "@ure/example-three-body",
+      "tier": "showcase",
+      "ciPolicy": "required",
+      "deploySlug": "three-body",
+      "description": "三体轨道、Compute 星尘粒子与热辐射碎块 Showcase"
+    },
+    {
+      "id": "vfx-showcase",
+      "path": "apps/examples/vfx-showcase",
+      "packageName": "@ure/example-vfx-showcase",
+      "tier": "showcase",
+      "ciPolicy": "required",
+      "deploySlug": "vfx-showcase",
+      "description": "元素粒子、HDR 条带、太阳与奇点特效 Showcase"
+    },
+    {
+      "id": "ibl-probe",
+      "path": "apps/examples/ibl-probe",
+      "packageName": "@ure/example-ibl-probe",
+      "tier": "lab",
+      "ciPolicy": "advisory",
+      "deploySlug": null,
+      "description": "IBL 预过滤与体素方向遮蔽实验台"
+    },
+    {
+      "id": "studio-compare",
+      "path": "apps/examples/studio-compare",
+      "packageName": "@ure/example-studio-compare",
+      "tier": "lab",
+      "ciPolicy": "advisory",
+      "deploySlug": null,
+      "description": "CPU / Three.js / WebGL2 / WebGPU 四路对照实验台"
+    },
+    {
+      "id": "pelican-ride",
+      "path": "apps/examples/pelican-ride",
+      "packageName": "@ure/example-pelican-ride",
+      "tier": "lab",
+      "ciPolicy": "advisory",
+      "deploySlug": null,
+      "description": "程序化 2D/正交风味实验台（非必过构建）"
+    },
+    {
+      "id": "the-seven-world",
+      "path": "apps/the-seven-world",
+      "packageName": "@seven-world/game",
+      "tier": "archived",
+      "ciPolicy": "excluded",
+      "deploySlug": null,
+      "description": "旧版第七世界原型（已被 apps/seven-world 替代，退出 CI 必过门禁）"
+    },
+    {
+      "id": "site",
+      "path": "site",
+      "packageName": null,
+      "tier": "portal",
+      "ciPolicy": "static-check",
+      "deploySlug": "site",
+      "description": "项目官网静态门户（site/index.html）"
+    }
+  ]
+}

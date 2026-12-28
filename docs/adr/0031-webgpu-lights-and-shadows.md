@@ -1,6 +1,6 @@
 # ADR-0031 · WebGPU 动态光源与方向光阴影
 
-- 状态：已采纳
+- **Status:** Accepted
 - 日期：2026-12-13
 - 相关决策：[ADR-0020](./0020-csm-contact-shadows-volumetric-fog-and-decals.md)、[ADR-0026](./0026-dynamic-lights-ubo-lut-daynight-and-instanced-meshes.md)、[ADR-0030](./0030-webgpu-forward-mesh.md)
 

@@ -1,6 +1,6 @@
 # ADR-0123: Multi-Directional Lighting (Key + up to 3 Extra Directional Lights)
 
-- **Status**: Accepted
+- **Status:** Accepted
 - **Date**: 2026-12-23
 - **Related**: `GAP-R07`, `ADR-0026`
 

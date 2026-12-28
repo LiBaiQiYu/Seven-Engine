@@ -1,6 +1,6 @@
 # ADR-0043 WebGPU 屏幕空间反射与时域合成
 
-状态：已采用
+- **Status:** Accepted
 
 ## 背景
 

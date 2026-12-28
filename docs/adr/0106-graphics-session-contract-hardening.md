@@ -1,6 +1,7 @@
 # ADR-0106: NUC13 压力样本驱动的 `GraphicsSession` 契约加固
 
-- **状态**：已接受（2026-12-22）
+- **Status:** Accepted
+- **Date:** 2026-12-22
 - **关联**：[ADR-0090](./0090-standalone-graphics-entry.md)、[ADR-0091](./0091-lightweight-core-graphics-path.md)、[ADR-0099](./0099-alpha-mask-shadows-transparent-instancing-srgb-and-bvh.md)、[ADR-0100](./0100-offscreen-hdr-msaa-alpha-to-coverage-and-contact-scale.md)、[ADR-0104](./0104-compute-particles-and-instanced-emissive.md)
 
 ## 背景

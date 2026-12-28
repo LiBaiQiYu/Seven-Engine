@@ -1,6 +1,7 @@
 # ADR-0072 快速球体与静态盒体的可选扫掠
 
-2026-12-14，补充 [ADR-0005](./0005-physics-architecture-and-pluggable-pipeline.md) 与 ADR-0012。适用于 URE-0004。
+- **Status:** Accepted
+  2026-12-14，补充 [ADR-0005](./0005-physics-architecture-and-pluggable-pipeline.md) 与 ADR-0012。适用于 URE-0004。
 
 ## 选择与时序
 

@@ -1,6 +1,7 @@
 # ADR-0108: GPU 蒙皮骨骼上限提升至 128（WebGL2 统一缓冲 + WebGPU 统一缓冲）
 
-- **状态**：已接受（2026-12-22）
+- **Status:** Accepted
+- **Date:** 2026-12-22
 - **关联**：[ADR-0007](./0007-animation-architecture-and-skinning-pipeline.md)、[ADR-0104](./0104-compute-particles-and-instanced-emissive.md)、[ADR-0107](./0107-feather-material-and-custom-vertex-streams.md)
 
 ## 背景

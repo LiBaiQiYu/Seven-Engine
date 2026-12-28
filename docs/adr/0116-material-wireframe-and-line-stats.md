@@ -1,6 +1,7 @@
 # ADR-0116：材质线框开关（`Material.wireframe`）、线网格工具与线图元统计（`GAP-R04` / `GAP-Q02`）
 
-- **状态**：已接受（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联**：[ADR-0111](./0111-custom-render-pass-and-dual-scene-reveal.md)、[feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md)
 
 ## 背景

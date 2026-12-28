@@ -1,5 +1,7 @@
 # ADR-0056 WebGPU 相机朝向 HDR 条带与共享深度
 
+- **Status:** Accepted
+
 ## 背景
 
 VFX 使用 RibbonBatch 提交电弧和拖尾。原有屏幕空间目标规划仅检查 Billboard 批次，导致独立条带请求软交界时没有深度副本。该问题影响两个后端。

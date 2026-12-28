@@ -1,6 +1,6 @@
 # ADR-0135: Dual-Biome `4×2` Terrain Splat Atlas & Image-Faithful Painterly PBR Material Library
 
-- **Status**: Accepted
+- **Status:** Accepted
 - **Date**: 2026-12-26
 - **Scope**: `@ure/renderer-core`, `@ure/renderer-webgpu`, `@ure/renderer-webgl2`, `@seven-world/v1`
 

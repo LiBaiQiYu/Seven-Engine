@@ -1,5 +1,7 @@
 # ADR-0039 · WebGPU 深度投影贴花与战术指示
 
+- **Status:** Accepted
+
 ## 决策
 
 沿用 ADR-0020 的 DecalRenderPass 和 DrawDecalsCommand。由 renderer-core 负责生命周期过滤、排序与投影矩阵，后端在不透明绘制后读取一份全分辨率深度快照。没有可用深度或快照与当前目标相同时跳过绘制。后续水体和折射依赖核心管线更新颜色快照。

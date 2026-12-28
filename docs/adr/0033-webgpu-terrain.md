@@ -1,5 +1,7 @@
 # ADR-0033 · WebGPU 四层地形、悬崖投影与视差遮蔽
 
+- **Status:** Accepted
+
 ## 决策
 
 沿用 ADR-0025 的 TerrainSplatParams。权重、颜色、法线高度三张贴图齐全时选择独立片元入口 `fs_terrain`，管线缓存增加地形位。其余材质继续使用 `fs_main`。两者共享顶点变换、光照、阴影和输出编码。

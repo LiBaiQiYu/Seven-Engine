@@ -1,6 +1,7 @@
 # ADR-0095 · 硬件压缩纹理上传（BC7 / ASTC / ETC2）与能力门控选型
 
-- **Status** Accepted（2026-12-17）
+- **Status:** Accepted
+- **Date:** 2026-12-17
 - **范围** Seven Graphics P10（`URE-0037`）：`@ure/renderer-core` 压缩纹理格式契约与选型器、`@ure/renderer-webgl2` `compressedTexImage2D` 路径、`@ure/renderer-webgpu` 原生块压缩上传与特性自动申请
 - **关联** [ADR-0010](0010-asset-pipeline-ktx2-debug-profiling-and-audio.md)、[ADR-0091](0091-lightweight-core-graphics-path.md)、[ADR-0093](0093-capability-selection-and-replayable-optimization.md)、[P10 实测报告](../graphics/P10-compressed-textures.md)
 

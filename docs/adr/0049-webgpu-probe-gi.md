@@ -1,6 +1,7 @@
 # ADR-0049 WebGPU 球谐光照探针
 
-2026-12-13，已采纳。复用 ADR-0021 的 IrradianceVolume、LightProbeGiConfig 和 renderer-core 图集打包契约。
+- **Status:** Accepted
+  2026-12-13，已采纳。复用 ADR-0021 的 IrradianceVolume、LightProbeGiConfig 和 renderer-core 图集打包契约。
 
 ## 决策
 

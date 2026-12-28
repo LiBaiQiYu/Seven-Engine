@@ -1,5 +1,7 @@
 # ADR-0134 — Terrain Splat Aspect, Shoreline Wetness, Lit River Water & River Cobble Preset
 
+- **Status:** Accepted
+
 ## Status
 
 Accepted (2026-12-26)

@@ -24,8 +24,44 @@ jobs:
         if: "${{ !cancelled() && steps.install.outcome == 'success' }}"
       - run: pnpm check:compat
         if: "${{ !cancelled() && steps.install.outcome == 'success' }}"
-      - run: pnpm build:apps
-        if: "${{ !cancelled() && steps.install.outcome == 'success' }}"
       - name: GPU and device coverage
         if: always()
-        run: echo 'GPU、浏览器与真机结果待验。本作业仅覆盖无头检查和应用构建。' >> "$GITHUB_STEP_SUMMARY"
+        run: echo 'GPU、浏览器与真机结果见 docs/development/device-coverage-matrix.md。本作业仅覆盖无头检查。' >> "$GITHUB_STEP_SUMMARY"
+
+  apps-matrix:
+    needs: headless
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tier: flagship
+            required: true
+            command: pnpm build:apps:flagship
+          - tier: showcase
+            required: true
+            command: pnpm build:apps:showcase
+          - tier: portal
+            required: true
+            command: pnpm build:apps:portal
+          - tier: lab
+            required: false
+            command: pnpm build:apps:lab
+    continue-on-error: ${{ !matrix.required }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.21.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: ${{ matrix.command }}
+      - name: App tier note
+        if: always()
+        run: echo "Tier ${{ matrix.tier }} (required=${{ matrix.required }}). archived (apps/the-seven-world) 已退出 CI 必过门禁。" >> "$GITHUB_STEP_SUMMARY"

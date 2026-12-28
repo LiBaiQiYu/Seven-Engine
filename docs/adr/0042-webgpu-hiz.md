@@ -1,6 +1,6 @@
 # ADR-0042 WebGPU 保守深度金字塔
 
-状态：已采用
+- **Status:** Accepted
 
 ## 背景
 

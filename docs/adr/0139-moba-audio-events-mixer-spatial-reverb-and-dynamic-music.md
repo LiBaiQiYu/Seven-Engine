@@ -1,6 +1,7 @@
 # ADR-0139：MOBA 级游戏音频事件、7 总线混音、优先级声部池、空间混响与动态音乐
 
-- **状态**：已接受（2026-12-27）
+- **Status:** Accepted
+- **Date:** 2026-12-27
 - **关联**：[ADR-0010](./0010-asset-pipeline-ktx2-debug-profiling-and-audio.md)、[ADR-0027](./0027-navigation-world-hud-and-web-audio-backend.md)、[ADR-0114](./0114-spatial-audio-buses-doppler-and-procedural-generators.md)
 
 ## 背景

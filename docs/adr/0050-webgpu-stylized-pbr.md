@@ -1,6 +1,7 @@
 # ADR-0050 WebGPU 风格化 PBR 材质
 
-2026-12-13，已采纳。沿用 ADR-0025 的 StylizedMaterialParams 和现有材质贴图契约。
+- **Status:** Accepted
+  2026-12-13，已采纳。沿用 ADR-0025 的 StylizedMaterialParams 和现有材质贴图契约。
 
 ## 决策
 

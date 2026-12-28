@@ -1,6 +1,7 @@
 # ADR-0113 — 局部世界空间裁剪平面与材质/提交临时覆写（`GAP-R03`）
 
-- **状态**：已采纳（2026-12-22）
+- **Status:** Accepted
+- **Date:** 2026-12-22
 - **关联**：[feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md)（`GAP-R03`）、[ADR-0107](./0107-feather-material-and-custom-vertex-streams.md)、[ADR-0112](./0112-material-shader-extensions.md)
 
 ## 背景

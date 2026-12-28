@@ -1,6 +1,6 @@
 # ADR-0105: `@ure/geometry` 实体 CSG 布尔运算内核（双精度迭代 BSP）
 
-- **状态**: 已采纳
+- **Status:** Accepted
 - **日期**: 2026-12-19
 - **关联范围**: `packages/geometry`
 

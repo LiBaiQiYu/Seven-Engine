@@ -1,6 +1,6 @@
 # ADR-0046 WebGPU 接触阴影与体积雾
 
-状态：已采用
+- **Status:** Accepted
 
 ## 背景
 

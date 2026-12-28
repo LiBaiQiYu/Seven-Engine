@@ -55,14 +55,14 @@ Built from scratch in **TypeScript Strict Mode** with a dual-backend architectur
 
 ### Current Snapshot
 
-| Dimension                   | Verified Baseline                                                                    | Source / Gate                                                                                                                               |
-| :-------------------------- | :----------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Active Stage**            | `P0–P11` closed (`URE-0038`) + `ADR-0097` · Next: SDK docs, Playground & `URE-0009`  | [`HANDOFF.md`](./docs/graphics/HANDOFF.md)                                                                                                  |
-| **Monorepo Scope**          | `22` `@ure/*` packages · `12` apps + `site/` · `0` external runtime deps             | [`tools/check-architecture.mjs`](./tools/check-architecture.mjs)                                                                            |
-| **Core Graphics Footprint** | `23.2 KB` Core GL2 · `37.3 KB` `@ure/graphics` GL2 · `52.2 KB` dual-backend (gzip-9) | [`P6`](./docs/graphics/P6-lightweight.md) · [`P11`](./docs/graphics/P11-standalone-graphics-sdk.md)                                         |
-| **GPU Parity & Perf**       | `0/255` dual-backend diff · `64.3×` Compute IBL · `4.0×` BC7 · `60 FPS` half-res Sun | [`P8`](./docs/graphics/P8-capability-selection.md) · [`ADR-0097`](./docs/adr/0097-particle-shader-specialization-and-half-res-particles.md) |
-| **Automated Verification**  | `203` Vitest suites (`574` tests) · `59` graphics contracts · `0` arch errors        | `pnpm verify` · `pnpm check:plan`                                                                                                           |
-| **Governance Archive**      | `133` ADRs (`ADR-0001`–`ADR-0133`) · `23` API guides · `38` tracked tasks            | [`docs/adr/`](./docs/adr) · [`docs/api/`](./docs/api)                                                                                       |
+| Dimension                   | Verified Baseline                                                                                                                       | Source / Gate                                                                                                            |
+| :-------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
+| **Active Stage**            | `Tier 0` Governance Convergence ([`ADR-0140`](./docs/adr/0140-governance-convergence-and-tier0.md)) · Next: Tier 1 (`URE-0040–41`) & M5 | [`ADR-0140`](./docs/adr/0140-governance-convergence-and-tier0.md)                                                        |
+| **Monorepo Scope**          | `22` `@ure/*` packages · `17` tiered app/portal targets · `0` external runtime deps                                                     | [`app-tiers.json`](./docs/development/app-tiers.json) · [`tools/check-architecture.mjs`](./tools/check-architecture.mjs) |
+| **Core Graphics Footprint** | `23.2 KB` Core GL2 · `37.3 KB` `@ure/graphics` GL2 · `52.2 KB` dual-backend (gzip-9)                                                    | [`P6`](./docs/graphics/P6-lightweight.md) · [`P11`](./docs/graphics/P11-standalone-graphics-sdk.md)                      |
+| **GPU Parity & Perf**       | `0/255` dual-backend diff · `64.3×` Compute IBL · `4.0×` BC7 · `60 FPS` half-res Sun                                                    | [`device-coverage-matrix.md`](./docs/development/device-coverage-matrix.md)                                              |
+| **Automated Verification**  | `check:arch` · `check:graphics` · `check:adrs` · `check:apps` · `check:governance`                                                      | `pnpm verify` · `pnpm check:plan`                                                                                        |
+| **Governance Archive**      | `140` ADRs (`INDEX.md`) · `24` API docs (incl. 5-min quickstart) · `44` tracked tasks                                                   | [`docs/adr/INDEX.md`](./docs/adr/INDEX.md) · [`docs/api/graphics-quickstart.md`](./docs/api/graphics-quickstart.md)      |
 
 ### Recent Iterations (Rolling Latest 4)
 
@@ -368,39 +368,28 @@ pnpm test:p11-graphics-sdk --replay docs/graphics/evidence/P11-graphics-sdk-nvid
 
 Instead of duplicating long lists here, README links directly to the canonical indexes:
 
-| Category                   | Canonical Entrypoints                                                                                                                                                                                         |
-| :------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **AI Collaboration Rules** | [`AGENTS.md`](./AGENTS.md) · [Iteration Manual](./docs/development/agent-iteration.md) · [Task Queue (`engine-tasks.json`)](./docs/development/engine-tasks.json)                                             |
-| **Seven Graphics Track**   | [Roadmap & Boundaries](./docs/graphics/README.md) · [Current Handover (`HANDOFF.md`)](./docs/graphics/HANDOFF.md) · [Evidence Archive](./docs/graphics/evidence)                                              |
-| **Architecture & Plans**   | [`URE-TD-001` Master Spec](./docs/architecture/URE-TD-001.md) · [`URE-PLAN-001`](./docs/architecture/URE-PLAN-001.md) · [`URE-MEMO-001`](./docs/architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md) |
-| **Public API References**  | [`docs/api/`](./docs/api) (23 module & feature guides)                                                                                                                                                        |
-| **Performance Baselines**  | [`docs/performance/`](./docs/performance) (micro-benchmarks, 120-body CPU archive, first-frame datasets)                                                                                                      |
+| Category                   | Canonical Entrypoints                                                                                                                                                                                                                                 |
+| :------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **AI Collaboration Rules** | [`AGENTS.md`](./AGENTS.md) · [Iteration Manual](./docs/development/agent-iteration.md) · [Task Queue (`engine-tasks.json`)](./docs/development/engine-tasks.json) · [Handoff Log](./docs/development/changelog-handoff.md)                            |
+| **Governance & Coverage**  | [`ADR-0140`](./docs/adr/0140-governance-convergence-and-tier0.md) · [ADR Index (`INDEX.md`)](./docs/adr/INDEX.md) · [App Tiers (`app-tiers.json`)](./docs/development/app-tiers.json) · [Device Matrix](./docs/development/device-coverage-matrix.md) |
+| **Seven Graphics Track**   | [Roadmap & Boundaries](./docs/graphics/README.md) · [Current Handover (`HANDOFF.md`)](./docs/graphics/HANDOFF.md) · [5-Min Quickstart](./docs/api/graphics-quickstart.md)                                                                             |
+| **Architecture & Plans**   | [`URE-TD-001` Master Spec](./docs/architecture/URE-TD-001.md) · [`URE-PLAN-001`](./docs/architecture/URE-PLAN-001.md) · [`URE-MEMO-001`](./docs/architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md)                                         |
+| **Public API References**  | [`docs/api/`](./docs/api) (24 module & feature guides, incl. [`graphics-quickstart.md`](./docs/api/graphics-quickstart.md))                                                                                                                           |
+| **Performance Baselines**  | [`docs/performance/`](./docs/performance) (micro-benchmarks, 120-body CPU archive, first-frame datasets)                                                                                                                                              |
 
-<details>
-<summary><strong>ADR Index by Epoch (ADR-0001 ~ ADR-0133 · full list in <code>docs/adr/</code> and <code>AGENTS.md</code>)</strong></summary>
-
-- `ADR-0001`–`ADR-0011`: Math conventions, monorepo DAG, AI-Native architecture, M1–M7 foundation (rendering, physics, PBR, animation, terrain, particles, assets/audio, WebGPU prototype).
-- `ADR-0012`–`ADR-0028`: ECS, heightfield colliders, Viewshed, optical refraction, black hole distortion, water, Hi-Z SSR, RenderGraph, CSM/volumetric fog, TAA/SH GI, `@ure/vfx`, `@ure/dynamics`, stylized terrain/GTAO, 32-light UBO/LUTs, `@ure/nav`, MOBA tactical input.
-- `ADR-0029`–`ADR-0068`: WebGPU dual-backend parity across all rendering passes, apps, device-loss recovery, and optional GPU timestamp queries.
-- `ADR-0069`–`ADR-0080`: Dynamic mesh recovery, terrain edit invalidation, sphere-box sweep, zero-alloc spatial hash, init disposal safety, planar 2-bone IK, procedural seascape, Kerr/Schwarzschild physics, paper pigment synthesis.
-- `ADR-0081`–`ADR-0097`: Graphics contracts (`0081`), WebGPU black hole/packed vertices/retry (`0082`–`0089`), standalone `GraphicsSession` (`0090`), Core Profile (`0091`), HDR multi-scatter IBL (`0092`), capability selection (`0093`), Compute IBL (`0094`), BC7/ASTC/ETC2 compression (`0095`), `@ure/graphics` SDK (`0096`), particle specialization & half-res pass (`0097`).
-- `ADR-0098`–`ADR-0109`: Geometry/spatial ops, alpha-mask/transparent instancing, offscreen MSAA & A2C, Core parity, glTF extension parsing, compute particles, solid CSG, `GraphicsSession` hardening, feather material & custom vertex streams (`0107`), 128-joint GPU skinning (`0108`), glTF `EXT_texture_webp` + `branch.glb` / line-sketch intro (`0109`).
-- `ADR-0110`–`ADR-0125`: Pipeline prewarm/async compilation (`0110`), custom render passes & dual-scene reveal (`0111`), material shader extensions (`0112`), local clipping planes/overrides (`0113`), spatial audio buses/Doppler/PCM generators (`0114`), glTF GPU resource builder (`0115`), wireframe/line stats (`0116`), frame capture (`0117`), alphaMap/vertex alpha (`0118`), worker asset parsing (`0119`), `@ure/graphics/advanced` (`0120`), billboard DOF/depth-write (`0121`), AgX/Neutral/grading/physical DOF (`0122`), multi-directional lights (`0123`), local light shadows (`0124`), 3D textures & voxel IBL occlusion (`0125`).
-- `ADR-0126`–`ADR-0133`: Lazy WebGL2 shader compile & parallel prewarm (`0126`), discrete LOD & full-attribute static batching (`0127`), progressive multi-level HDR Bloom (`0128`), depth-reprojected camera motion blur (`0129`), dual-backend GPU instanced VAT skinning (`0130`), generic animation keyframe events (`0131`), headless world HUD & fog-of-war minimap (`0132`), `MeshSurfaceSampler` & dual-backend GPU instanced surface strands (`0133`).
-
-</details>
+See the auto-generated [`docs/adr/INDEX.md`](./docs/adr/INDEX.md) for the complete lifecycle-tracked list of all `140` ADRs (`Accepted` / `Proposed` / `Deprecated` / `Superseded by ADR-XXXX`).
 
 ---
 
 ## Contributing & License
 
-Before submitting changes, read [`AGENTS.md`](./AGENTS.md) and confirm `pnpm verify` passes with zero errors.
+Before submitting changes, read [`CONTRIBUTING.md`](./CONTRIBUTING.md) and [`AGENTS.md`](./AGENTS.md), and confirm `pnpm verify` and `pnpm check:plan` pass with zero errors.
 
 - **Architecture Invariants**: RHS Y-Up, column-major `Float32Array`, zero global singletons, TypeScript Strict Mode (no `any` / `@ts-ignore`), no cross-package deep imports.
-- **ADR Governance**: Changes to module boundaries, public contracts, or backend semantics require a new `docs/adr/NNNN-*.md`.
-- **README Sync Rule**: When closing a phase, update only **Zone 1** (Snapshot table, Rolling Latest 4, Epoch row) in both `README.md` and `README.zh-CN.md`.
+- **ADR Governance**: Changes to module boundaries, public contracts, or backend semantics require a new `docs/adr/NNNN-*.md` with a canonical `- **Status:**` header (run `node tools/check-adrs.mjs --write-index`).
+- **Upstream Customs**: Do not leak single-app structs into core packages (`@ure/renderer-core`, etc.); see [`ADR-0140`](./docs/adr/0140-governance-convergence-and-tier0.md).
 
-Licensed under the [Apache License, Version 2.0](./LICENSE).
+Licensed under the [Apache License, Version 2.0](./LICENSE) (see [`NOTICE`](./NOTICE)).
 
 ---
 

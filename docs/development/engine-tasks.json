@@ -270,7 +270,7 @@
         "test:device-export"
       ],
       "rollback": "缩回到已验证的支持声明，保留默认兼容后端。",
-      "note": "URE-0009 · Codex · 48ea5ce + 未提交工作区。Windows / NVIDIA 档案、采样入口和操作单已准备。需中端、高端移动真机和第二款实际被浏览器选用的桌面 GPU，复测非零安全区、触摸、旋转、长稳与恢复。",
+      "note": "URE-0009 · 责任人：项目维护者。Windows / NVIDIA 档案、采样入口和操作单已准备。解阻条件：接入中端/高端移动真机及至少一款非 NVIDIA 桌面 GPU（AMD 或 Apple Silicon），复测非零安全区、触摸、旋转、长稳与恢复；详见 docs/development/device-coverage-matrix.md。",
       "evidence": "docs/development/ure-0009-device-coverage.md"
     },
     {
@@ -421,7 +421,7 @@
       "id": "URE-0015",
       "title": "G001 · 在真实双后端重放 GGX 法线分布偏差",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "建立数学参考、可复用断言与生产路径线性读回。先记录低粗糙度偏差，不更换算法、不改变默认画面、不引入新编译器。",
       "paths": [
@@ -454,7 +454,7 @@
       ],
       "checks": ["verify", "check:graphics", "test:ggx", "test:parity"],
       "rollback": "停用实验探针，恢复现有生产路径，保留基线、原始输入和差异报告。",
-      "note": "URE-0015 · 2026-12-16，cff6d56 加 P0/P1 工作区。Intel 两端各 90167 点，两轮采集逐位一致，符合旧式，均偏离标准。已保存原始值、测试与限制。test:parity 在 TAA 超限，见 URE-0017。后续公式修正另行评审。",
+      "note": "URE-0015 · 2026-12-16，cff6d56 加 P0/P1 工作区。Intel 两端各 90167 点，两轮采集逐位一致，符合旧式，均偏离标准。已保存原始值、测试与限制。test:parity 在 TAA 超限，见 URE-0017。后续公式修正另行评审。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/G001-ggx.md"
     },
     {
@@ -489,7 +489,7 @@
       "id": "URE-0017",
       "title": "定位 Intel 双端画面对照第 290 步 TAA 像素差异",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "隔离 TAA 回归。先在 629×393、DPR 1 复测两端的当前帧、历史帧、运动与深度。与 G001 数学修正分开，不放宽门槛。",
       "paths": [
@@ -531,14 +531,14 @@
       ],
       "checks": ["verify", "test:parity", "test:lattice", "test:ggx", "check:plan"],
       "rollback": "恢复双端地形、云、水、贴花和湿润遮罩的旧哈希，保留失败样本与阈值。",
-      "note": "URE-0017 · 2026-12-16，cff6d56 加 P1 工作区。本机正式代码通过 659 步，最大超限比例为第 545 步 submerged 的 0.3564%，材质采样最大差 10。两端各 65,536 个格点均与 CPU 逐位一致。GGX 各 90,167 点通过旧式基线，仍偏离标准，端间最大绝对差约 0.0005722。待复核纹理分布变化与跨设备表现。",
+      "note": "URE-0017 · 2026-12-16，cff6d56 加 P1 工作区。本机正式代码通过 659 步，最大超限比例为第 545 步 submerged 的 0.3564%，材质采样最大差 10。两端各 65,536 个格点均与 CPU 逐位一致。GGX 各 90,167 点通过旧式基线，仍偏离标准，端间最大绝对差约 0.0005722。待复核纹理分布变化与跨设备表现。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/development/ure-0017-lattice.md"
     },
     {
       "id": "URE-0018",
       "title": "同尺寸渲染器重建时隔离 TAA 历史与上一帧相机",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "按 ADR-0047 核对颜色、深度输入更换后的历史有效位与相机，保留同尺寸缓冲。",
       "paths": [
@@ -554,14 +554,14 @@
       ],
       "checks": ["verify", "check:plan", "test:parity"],
       "rollback": "撤销 WebGL2 输入纹理身份判断并保留回归反例。",
-      "note": "URE-0018 · 2026-12-16，cff6d56 加 URE-0017 工作区。Intel 重建后超限像素 257 降至 0，659 步通过。待跨设备复核。",
+      "note": "URE-0018 · 2026-12-16，cff6d56 加 URE-0017 工作区。Intel 重建后超限像素 257 降至 0，659 步通过。待跨设备复核。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/development/ure-0018-taa-history.md"
     },
     {
       "id": "URE-0019",
       "title": "修正 PBR 各向同性 GGX 法线分布的峰值和归一性",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "沿用 G001，替换直接光 D，检查半精度写入、材质球和运动高光，保留历史证据。",
       "paths": [
@@ -588,14 +588,14 @@
       ],
       "checks": ["verify", "check:plan", "test:ggx", "test:ggx-sweep", "test:parity", "test:ride"],
       "rollback": "成组恢复历史 D、颜色输出和旧探针提取，保留两版归档。",
-      "note": "URE-0019 · 2026-12-16，cff6d56 加 URE-0018 工作区。Intel 两端各 90167 点通过标准诊断，659 步通过。待复核高光抗闪烁与跨设备成本。",
+      "note": "URE-0019 · 2026-12-16，cff6d56 加 URE-0018 工作区。Intel 两端各 90167 点通过标准诊断，659 步通过。待复核高光抗闪烁与跨设备成本。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/development/ure-0019-ggx.md"
     },
     {
       "id": "URE-0020",
       "title": "几何法线镜面高光滤波与双端运动验收",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "保持 G001 的标准 D，独立估计直接光需要的最小宽度，记录低光移动测试及局限。",
       "paths": [
@@ -622,14 +622,14 @@
       ],
       "checks": ["verify", "check:plan", "test:specular-aa", "test:parity", "test:ride"],
       "rollback": "两个后端的 specularAlphaFloor 返回 0，保留生产 GGX 和回归反例。",
-      "note": "URE-0020 · 2026-12-16，cff6d56 加 URE-0019 工作区。Intel 两端各 842 点通过，最大峰值跳变 113 降到 27，659 步通过。线性 HDR 多采样参考与 GPU 开销已由 URE-0021 补齐，跨厂商设备待查。",
+      "note": "URE-0020 · 2026-12-16，cff6d56 加 URE-0019 工作区。Intel 两端各 842 点通过，最大峰值跳变 113 降到 27，659 步通过。线性 HDR 多采样参考与 GPU 开销已由 URE-0021 补齐，跨厂商设备待查。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/development/ure-0020-specular-aa.md"
     },
     {
       "id": "URE-0021",
       "title": "建立 Specular AA 线性 HDR 多采样参考、远景亮斑评估与 GPU 开销基线",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "建立独立 Float64 线性 HDR 多采样参考与双后端 RGBA32F/rgba32float 探针，定量对比未滤波、当前几何滤波与系数敏感性，不改生产着色器与原始归档。",
       "paths": [
@@ -651,14 +651,14 @@
       ],
       "checks": ["verify", "check:plan", "check:graphics", "test:specular-hdr"],
       "rollback": "移除新增线性 HDR 参考工具、测试页与归档引用，保留 URE-0019/0020 生产路径与既有归档。",
-      "note": "URE-0021 · 2026-12-16，cff6d56 加 URE-0020 工作区。Intel WebGL2/WebGPU 7 组用例共 1155 帧实测：2v 将中近距与平移线性辐射误差压至 0.41–0.63（未滤波 81–3119）、hdrRmse 降 8–258 倍，双端显示差 <= 0.28/255，512² 满屏 GPU 增量 +8.2/+9.7 µs；量化证实远景强光 ldrArea50 扩张 3.4 倍（1.1→3.7 px）。维持 2v 默认并暂不加质量开关，跨厂商待验。",
+      "note": "URE-0021 · 2026-12-16，cff6d56 加 URE-0020 工作区。Intel WebGL2/WebGPU 7 组用例共 1155 帧实测：2v 将中近距与平移线性辐射误差压至 0.41–0.63（未滤波 81–3119）、hdrRmse 降 8–258 倍，双端显示差 <= 0.28/255，512² 满屏 GPU 增量 +8.2/+9.7 µs；量化证实远景强光 ldrArea50 扩张 3.4 倍（1.1→3.7 px）。维持 2v 默认并暂不加质量开关，跨厂商待验。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/development/ure-0021-specular-hdr-ref.md"
     },
     {
       "id": "URE-0022",
       "title": "Seven Graphics P2 · 建立四路同步对照实验台（CPU / Three.js / WebGL2 / WebGPU）",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "在 @ure/example-studio-compare 新增 lab.html 多页入口与自动化四路采集合约，统一固定样本、同步机位、差异热力图与数值表，保留原收音机示例与生产渲染默认值。",
       "paths": [
@@ -686,14 +686,14 @@
       ],
       "checks": ["verify", "check:plan", "check:graphics", "test:graphics-lab"],
       "rollback": "移除 lab.html、src/lab-* 与 tools/graphics/test-graphics-lab.mjs 等新增入口，保留原收音机对照页与 P0/P1 证据。",
-      "note": "URE-0022 · 2026-12-16，cff6d56 加 P0/P1 工作区。Intel 256×256 四路实测 4 组固定样本全通过：Seven GL2 vs GPU maxDiff = 0..1/255（PSNR 82–99.99 dB）；encoding-greyscale 精确隔离 gamma 2.2 与 Three.js 分段 sRGB（差 8/255，Three vs CPU sRGB MAE 0.571→0.284）；金属与阶梯样本清晰区分 BRDF/多重散射与 Specular AA 差异。跨厂商待验。",
+      "note": "URE-0022 · 2026-12-16，cff6d56 加 P0/P1 工作区。Intel 256×256 四路实测 4 组固定样本全通过：Seven GL2 vs GPU maxDiff = 0..1/255（PSNR 82–99.99 dB）；encoding-greyscale 精确隔离 gamma 2.2 与 Three.js 分段 sRGB（差 8/255，Three vs CPU sRGB MAE 0.571→0.284）；金属与阶梯样本清晰区分 BRDF/多重散射与 Specular AA 差异。跨厂商待验。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/development/ure-0022-graphics-lab.md"
     },
     {
       "id": "URE-0023",
       "title": "G002 · 建立 Schlick 菲涅耳数学契约、统一 WGSL 多项式并双端无损读回",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "按 P0/G001 模板建立 G002 契约、Float64 参考与双端无损读回；将 WebGPU 直接光与环境光菲涅耳统一为具名精确五次多项式，不改水面/艺术化菲涅耳与默认视觉行为。",
       "paths": [
@@ -720,14 +720,14 @@
       ],
       "checks": ["verify", "check:plan", "check:graphics", "test:fresnel", "test:graphics-lab"],
       "rollback": "恢复 wgsl-pbr.ts 与 wgsl-stylized.ts 的内联 pow(..., 5.0)，保留 G002 契约与反例。",
-      "note": "URE-0023 · 2026-12-16，cff6d56 加 P0–P2 工作区。Intel WebGL2/WebGPU 各 41,050 点通过 G002 标准：nonFinite/outOfRange/nonMonotonic 均为 0，最大绝对误差 2.78e-7 / 2.63e-7，相对误差 4.61e-7，双端最大差 5.96e-8（1 ULP）；P2 Graphics Lab 四路回归零退化。跨厂商待验。",
+      "note": "URE-0023 · 2026-12-16，cff6d56 加 P0–P2 工作区。Intel WebGL2/WebGPU 各 41,050 点通过 G002 标准：nonFinite/outOfRange/nonMonotonic 均为 0，最大绝对误差 2.78e-7 / 2.63e-7，相对误差 4.61e-7，双端最大差 5.96e-8（1 ULP）；P2 Graphics Lab 四路回归零退化。跨厂商待验。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/G002-fresnel.md"
     },
     {
       "id": "URE-0024",
       "title": "G003 · 建立 Smith 可见性契约、归档旧掠射崩塌反例并升级双端高度相关 Smith GGX",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "按 P0/G001 模板建立 G003 契约与 Float64 参考，保留旧可分离 Schlick-GGX 反例；同步升级 WebGL2、WebGPU 直接光 PBR/清漆及 P2 Lab 参考至 Heitz 2014 高度相关 Smith GGX 可见性，保留独立水面模型。",
       "paths": [
@@ -768,14 +768,14 @@
         "test:parity"
       ],
       "rollback": "恢复 shader-chunks.ts、stylized-pbr-chunk.ts 与 wgsl-pbr.ts 中的旧 geometrySmith/geometry 及 4*nv*nl 钳制，保留两版 G003 归档。",
-      "note": "URE-0024 · 2026-12-16，cff6d56 加 P0–P3(G002) 工作区。Intel WebGL2/WebGPU 各 4,032 点通过 G003 标准：最大相对误差 1.84e-7、端间 1.67e-7；P2 Lab 金属球超 10/255 降 10 倍（0.168%→0.017%），阶梯 PSNR +1.19 dB；test:specular-aa 与 659 步 parity（临时 300s 超时，最差 0.2270%）全通过。跨厂商待验。",
+      "note": "URE-0024 · 2026-12-16，cff6d56 加 P0–P3(G002) 工作区。Intel WebGL2/WebGPU 各 4,032 点通过 G003 标准：最大相对误差 1.84e-7、端间 1.67e-7；P2 Lab 金属球超 10/255 降 10 倍（0.168%→0.017%），阶梯 PSNR +1.19 dB；test:specular-aa 与 659 步 parity（临时 300s 超时，最差 0.2270%）全通过。跨厂商待验。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/G003-smith.md"
     },
     {
       "id": "URE-0025",
       "title": "G004 / G005 · 建立 Cook–Torrance BRDF 与 Lambert 漫反射契约并修复半金属偏色",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "建立 G004/G005 机器可读契约、Float64 参考与双端无损读回；归档旧版半金属黄铜偏色反例（kD=(1-F)*(1-m) 导致 G>R），同步升级 WebGL2、WebGPU（直接光/解析 IBL/GI/地形）与 P2 Lab 参考至 glTF 2.0 无色电介质 fDiel 混合模型。",
       "paths": [
@@ -817,14 +817,14 @@
         "test:parity"
       ],
       "rollback": "恢复 WebGL2/WebGPU 着色器中的 kD=(1-F)*(1-metallic)，保留新旧两版 G004 归档与契约测试。",
-      "note": "URE-0025 · 2026-12-16，cff6d56 加 P0–P3(G003) 工作区。Intel WebGL2/WebGPU 48 通道通过 glTF 2.0 标准：最大相对误差 2.42e-5、互易 <= 1.11e-7、端间 3.32e-7；brass-offpeak 恢复暖金铜色；P2 Lab 粗糙度阶梯对 Three.js 超 10/255 降 12.6 倍（6.311%→0.499%，PSNR 37.25→43.08 dB）；test:specular-aa 与 659 步 parity（临时 300s 超时，最差 0.2270%）全通过。跨厂商待验。",
+      "note": "URE-0025 · 2026-12-16，cff6d56 加 P0–P3(G003) 工作区。Intel WebGL2/WebGPU 48 通道通过 glTF 2.0 标准：最大相对误差 2.42e-5、互易 <= 1.11e-7、端间 3.32e-7；brass-offpeak 恢复暖金铜色；P2 Lab 粗糙度阶梯对 Three.js 超 10/255 降 12.6 倍（6.311%→0.499%，PSNR 37.25→43.08 dB）；test:specular-aa 与 659 步 parity（临时 300s 超时，最差 0.2270%）全通过。跨厂商待验。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/G004-G005-brdf-lambert.md"
     },
     {
       "id": "URE-0026",
       "title": "G006 · 建立 IEC 61966-2-1 分段 sRGB 契约、消除暗部偏差并统一双端编解码",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "建立 G006 机器可读契约、Float64 参考与双端无损读回；归档旧版 pow(1/2.2)/pow(2.2) 近似反例，将 WebGL2、WebGPU 输出编码与贴图解码及 P2 Lab 默认 CPU 参考同步升级至 IEC 61966-2-1 分段 sRGB，保留自定义 gamma != 2.2（含 gamma = 1.0 线性直通）。",
       "paths": [
@@ -877,14 +877,14 @@
         "test:parity"
       ],
       "rollback": "恢复 WebGL2/WebGPU 着色器中的 pow(..., 1.0/gamma) 与 pow(..., 2.2)，切回 lab-core 默认 gamma22，保留新旧两份 G006 归档与契约测试。",
-      "note": "URE-0026 · 2026-12-16，fb3cffc 加本地 ADR-0082~0089 工作区。NVIDIA RTX 4080 双端各 12,336 点通过 IEC 61966-2-1 标准：编码误差 <= 1.86e-7、解码 2.88e-7、往返与端间 3.58e-7；P2 Lab encoding-greyscale 对 Three.js r180 降至 0/255（99.99 dB）；659 步 parity 全通过（最差 0.1367%，最大材质差 2）。跨厂商与移动真机待验。",
+      "note": "URE-0026 · 2026-12-16，fb3cffc 加本地 ADR-0082~0089 工作区。NVIDIA RTX 4080 双端各 12,336 点通过 IEC 61966-2-1 标准：编码误差 <= 1.86e-7、解码 2.88e-7、往返与端间 3.58e-7；P2 Lab encoding-greyscale 对 Three.js r180 降至 0/255（99.99 dB）；659 步 parity 全通过（最差 0.1367%，最大材质差 2）。跨厂商与移动真机待验。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/G006-srgb.md"
     },
     {
       "id": "URE-0027",
       "title": "G007 · 建立法线矩阵数学契约、修复实例化剪切偏转与奇异退化 NaN",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "建立 G007 机器可读契约、Float64 参考与双端无损读回；归档旧版实例化 m*(n/scaleSq) 在剪切变换偏转 61.93–88.22 度及奇异矩阵输出 NaN 的反例；将 WebGL2 与 WebGPU 实例化顶点着色器升级至精确逆转置 normalMatrixFromMat3，并核对 9-float 与 std140 12-float 布局一致性。",
       "paths": [
@@ -915,14 +915,14 @@
       ],
       "checks": ["verify", "check:plan", "check:graphics", "test:normal-matrix", "test:parity"],
       "rollback": "恢复 instanced-mesh-shader.ts 与 wgsl-pbr.ts 中的旧 scaleSq 近似，保留新旧两份 G007 归档与契约测试。",
-      "note": "URE-0027 · 2026-12-16，fb3cffc 加本地 ADR-0082~0089 与 G006 工作区。NVIDIA RTX 4080 双端各 90 浮点通过精确逆转置契约：最大分量误差 1.08e-7、正交误差 <= 5.47e-8、最大角度误差 3.4e-6 度、零 NaN、端间 1.19e-7（1 ULP）；659 步 parity 全通过（最差 0.1367%，最大材质差 2）。跨厂商待验。",
+      "note": "URE-0027 · 2026-12-16，fb3cffc 加本地 ADR-0082~0089 与 G006 工作区。NVIDIA RTX 4080 双端各 90 浮点通过精确逆转置契约：最大分量误差 1.08e-7、正交误差 <= 5.47e-8、最大角度误差 3.4e-6 度、零 NaN、端间 1.19e-7（1 ULP）；659 步 parity 全通过（最差 0.1367%，最大材质差 2）。跨厂商待验。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/G007-normal-matrix.md"
     },
     {
       "id": "URE-0028",
       "title": "G008 · 建立相机投影与线性深度重建契约并修复大近远比远平面灾难性抵消",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "建立 G008 机器可读契约、Float64 参考与双端无损读回；验证 minus-one-to-one 与 zero-to-one 硬件深度一致；归档旧版 2*n*f/(f+n-(2z-1)*(f-n)) 在宽范围相机远平面误差 9.76e-4 的灾难性抵消反例，将 WebGL2 与 WebGPU 线性深度函数升级至无抵消形式 (n*f)/(f*(1-z)+n*z)。",
       "paths": [
@@ -952,14 +952,14 @@
       ],
       "checks": ["verify", "check:plan", "check:graphics", "test:projection", "test:parity"],
       "rollback": "恢复 shader-chunks.ts 与 wgsl-common.ts 中的旧 2*n*f/(f+n-ndc*(f-n)) 表达式，保留新旧两份 G008 归档与契约测试。",
-      "note": "URE-0028 · 2026-12-16，fb3cffc 加本地 ADR-0082~0089 与 G006–G007 工作区。NVIDIA RTX 4080 双端各 768 点通过无抵消线性深度契约：最大相对误差从 9.76e-4 降至 1.43e-7（提升 6,825 倍），端间从 4.48e-4 降至 2.03e-7（提升 2,205 倍）；659 步 parity 全通过（最差 0.1367%，最大材质差 2）。跨厂商待验。",
+      "note": "URE-0028 · 2026-12-16，fb3cffc 加本地 ADR-0082~0089 与 G006–G007 工作区。NVIDIA RTX 4080 双端各 768 点通过无抵消线性深度契约：最大相对误差从 9.76e-4 降至 1.43e-7（提升 6,825 倍），端间从 4.48e-4 降至 2.03e-7（提升 2,205 倍）；659 步 parity 全通过（最差 0.1367%，最大材质差 2）。跨厂商待验。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/G008-projection.md"
     },
     {
       "id": "URE-0029",
       "title": "G009 · 建立 Reinhard 与 ACES 色调映射契约、统一双端具名实现并防护极端 HDR 溢出",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "建立 G009 机器可读契约、Float64 参考与双端无损读回；将 WebGL2 与 WebGPU 主渲染和后处理统一至共享具名 toneMapReinhard / toneMapAces 并为 ACES 增加 65504.0 上限防止 Float32 极端 HDR 溢出 NaN。",
       "paths": [
@@ -989,14 +989,14 @@
       ],
       "checks": ["verify", "check:plan", "check:graphics", "test:tonemap", "test:parity"],
       "rollback": "恢复主渲染与后处理内联表达式，保留 G009 归档与契约测试。",
-      "note": "URE-0029 · 2026-12-16，fb3cffc 加本地 ADR-0082~0089 与 G006–G008 工作区。NVIDIA RTX 4080 双端各 3,156 点通过：Reinhard 最大误差 1.00e-7、ACES <= 1.85e-7、端间 1.79e-7、极端 1e20 零 NaN；659 步 parity 全通过（最差 0.1367%，最大材质差 2）。跨厂商待验。",
+      "note": "URE-0029 · 2026-12-16，fb3cffc 加本地 ADR-0082~0089 与 G006–G008 工作区。NVIDIA RTX 4080 双端各 3,156 点通过：Reinhard 最大误差 1.00e-7、ACES <= 1.85e-7、端间 1.79e-7、极端 1e20 零 NaN；659 步 parity 全通过（最差 0.1367%，最大材质差 2）。跨厂商待验。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/G009-tonemap.md"
     },
     {
       "id": "URE-0030",
       "title": "G010 · 建立白炉测试契约，量化单次散射能量损失并对照多次散射补偿（P3 闭环）",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "建立 G010 机器可读契约、Float64 Hammersley GGX 重要性采样白炉参考与双端无损读回；直接调用生产 WebGL2/WebGPU BRDF 量化单次散射损失曲线并对照 Turquin 多次散射能量补偿，完成 P3 阶段闭环。",
       "paths": [
@@ -1021,14 +1021,14 @@
       ],
       "checks": ["verify", "check:plan", "check:graphics", "test:furnace"],
       "rollback": "移除 G010 契约与探针即可无损回退（未修改生产着色器）。",
-      "note": "URE-0030 · 2026-12-17，fb3cffc 加本地 ADR-0082~0089 与 G006–G009 工作区。NVIDIA RTX 4080 双端 60 点通过：生产单次散射误差 <= 2.60e-6、多次散射补偿误差 1.19e-7、端间 4.35e-6；P3（G002–G010）全阶段闭环。跨厂商待验。",
+      "note": "URE-0030 · 2026-12-17，fb3cffc 加本地 ADR-0082~0089 与 G006–G009 工作区。NVIDIA RTX 4080 双端 60 点通过：生产单次散射误差 <= 2.60e-6、多次散射补偿误差 1.19e-7、端间 4.35e-6；P3（G002–G010）全阶段闭环。跨厂商待验。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/G010-white-furnace.md"
     },
     {
       "id": "URE-0031",
       "title": "P4 · 着色器编译工具选择实测对照（Hand-written vs WGSL+Naga vs Slang）",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "在统一 G001–G009 数学核心、带 UBO 与 2D 贴图的 PBR 材质及含 workgroupBarrier 的不支持反例上，实测对比手写 GLSL/WGSL、WGSL + Naga 31.0.1 与 Slang 2026.24.1 的精度、资源绑定、体积、编译与 RTX 4080 硬件 GPU 耗时，保留未通过样本并给出 P5–P6 选型结论。",
       "paths": [
@@ -1056,14 +1056,14 @@
       ],
       "checks": ["verify", "check:plan", "check:graphics", "test:p4-compilers"],
       "rollback": "移除 tools/graphics/p4-*、apps/playground/tests/p4-compilers.html 与 P4 文档即可无损回退（未修改生产渲染代码）。",
-      "note": "URE-0031 · 2026-12-17，基于 dbb6e87。NVIDIA RTX 4080 双端实测：手写双端体积最小（gzip 2,021 B）继续作为 P5–P6 默认基线；WGSL + Naga 31.0.1（5.33 MB、15.2 ms、gzip 2,699 B、0/255 一致）胜出成为唯一离线 AOT 单源候选；Slang 2026.24.1（116.97 MB）直出不支持 glsl_300_es 且两段式转译慢 20.9x、产物大 2.1x，暂不采用。P4 闭环，下一步 P5。",
+      "note": "URE-0031 · 2026-12-17，基于 dbb6e87。NVIDIA RTX 4080 双端实测：手写双端体积最小（gzip 2,021 B）继续作为 P5–P6 默认基线；WGSL + Naga 31.0.1（5.33 MB、15.2 ms、gzip 2,699 B、0/255 一致）胜出成为唯一离线 AOT 单源候选；Slang 2026.24.1（116.97 MB）直出不支持 glsl_300_es 且两段式转译慢 20.9x、产物大 2.1x，暂不采用。P4 闭环，下一步 P5。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/P4-shader-compilers.md"
     },
     {
       "id": "URE-0032",
       "title": "P5 · 提炼 Seven Graphics 独立创建、绘制、恢复与释放入口",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "在既有 @ure/renderer-core、@ure/renderer-webgl2 与 @ure/renderer-webgpu 中提炼脱离 Engine 生命周期的独立图形会话 API（创建、有序候选回退与审计、尺寸/画质同步、绘制/校验绘制、上下文/设备丢失恢复、初始化取消与幂等释放），将调频收音机静物与 P2 Graphics Lab 迁移至该入口并保持全部既有调用者零破坏。",
       "paths": [
@@ -1109,14 +1109,14 @@
         "test:graphics-lab"
       ],
       "rollback": "恢复 studio-compare 入口并移除新增 standalone/graphics-session 导出与 P5 探针即可无损回退，既有 Engine 模块与调用者零受影响。",
-      "note": "URE-0032 · 2026-12-17，基于 76b054a。Intel(R) Graphics (0x0000A7AA) 实测：调频收音机 69,872 三角形脱离 Engine 运行，独立 GL2 vs Engine GL2、独立 GPU vs GL2、WebGL2 上下文恢复、WebGPU 自动设备恢复及同画布 GPU->GL2 回退五项均达 0/255；P2 Graphics Lab 四样本 gl2-gpu 0/255；check:arch（21 既有警告）、check:graphics（50/50）、typecheck、lint、Vitest（118 文件 350/350）、check:compat（7/7）与 build:apps（13/13）全通过。P5 闭环，下一步 P6。",
+      "note": "URE-0032 · 2026-12-17，基于 76b054a。Intel(R) Graphics (0x0000A7AA) 实测：调频收音机 69,872 三角形脱离 Engine 运行，独立 GL2 vs Engine GL2、独立 GPU vs GL2、WebGL2 上下文恢复、WebGPU 自动设备恢复及同画布 GPU->GL2 回退五项均达 0/255；P2 Graphics Lab 四样本 gl2-gpu 0/255；check:arch（21 既有警告）、check:graphics（50/50）、typecheck、lint、Vitest（118 文件 350/350）、check:compat（7/7）与 build:apps（13/13）全通过。P5 闭环，下一步 P6。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/P5-standalone-entry.md"
     },
     {
       "id": "URE-0033",
       "title": "P6 · 轻量化核心渲染路径（分离必需资源与可选通道并建立固定入口基线）",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "在既有 @ure/renderer-core、@ure/renderer-webgl2 与 @ure/renderer-webgpu 中新增并行的 Core Profile（CoreRenderer / createCoreGraphicsSession / WebGL2CoreBackend / WebGPUCoreBackend / 共享 browser-device）并为 7 个基础与渲染包声明 sideEffects: false，使最小 PBR 静物不再打包或编译地形、水体、奇点、Kerr、黑洞及可选特效通道，同时保持全量路径与全部 13 个应用零破坏。",
       "paths": [
@@ -1174,14 +1174,14 @@
         "test:p6-lightweight"
       ],
       "rollback": "移除新增 core-* / webgl2-core-* / webgpu-core-* 文件与 P6 探针即可无损回退，既有全量渲染路径与 13 个应用不受影响。",
-      "note": "URE-0033 · 2026-12-17，基于 76b054a + P5 工作区。Vite 6.4.6/gzip-9 实测：Core WebGL2 23,211 B（-82.1% vs Full 129,533 B，小 Three.js 117,674 B 5.1x）、Core WebGPU 26,118 B（-76.1% vs Full 109,496 B，小 Three.js 4.5x），18 类无关专项模块零渗漏；Intel(R) Graphics (0x0000A7AA) 实测：WebGL2 冷启动 36,308ms(38 prog)->327ms(1 prog) 快 111x，WebGPU 冷启动 2,948ms->322ms(1 mod) 快 9.2x；最小立方体与 69,872 三角形收音机全项 0/255 一致且零校验错误。P6 闭环，下一步 P7。",
+      "note": "URE-0033 · 2026-12-17，基于 76b054a + P5 工作区。Vite 6.4.6/gzip-9 实测：Core WebGL2 23,211 B（-82.1% vs Full 129,533 B，小 Three.js 117,674 B 5.1x）、Core WebGPU 26,118 B（-76.1% vs Full 109,496 B，小 Three.js 4.5x），18 类无关专项模块零渗漏；Intel(R) Graphics (0x0000A7AA) 实测：WebGL2 冷启动 36,308ms(38 prog)->327ms(1 prog) 快 111x，WebGPU 冷启动 2,948ms->322ms(1 mod) 快 9.2x；最小立方体与 69,872 三角形收音机全项 0/255 一致且零校验错误。P6 闭环，下一步 P7。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/P6-lightweight.md"
     },
     {
       "id": "URE-0034",
       "title": "Seven Graphics P7：HDR 立方体贴图、GGX 预过滤、BRDF LUT 与多次散射 IBL",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "按 ADR-0092 实现 .hdr (RGBE) 编解码、rgba16f 与 6 面 Mipmap Cubemap 契约、可 Tree-Shake CPU 烘焙器（GGX 预过滤 + L2 SH + 高度相关 Smith BRDF LUT）及 WebGL2/WebGPU 双端 Fdez-Agüera (2019) 多次散射 IBL，在白炉、材质球、69,872 三角形调频收音机与海岸场景真机验收。",
       "paths": [
@@ -1257,14 +1257,14 @@
         "test:p7-hdr-ibl"
       ],
       "rollback": "未绑定 envMap 自动回退既有解析 IBL；移除 hdr-parser/ibl-bake/mesh-cubemap 与着色器 u_hasEnvMap/iblParams 分支即可完整回退。",
-      "note": "URE-0034 · 2026-12-17，基于 76b054a + P5/P6 工作区。Intel(R) Graphics (0x0000A7AA) 实测：.hdr RLE (14,655 B) -> 64x6x5 rgba16f cubemap + 64px BRDF LUT + L2 SH 烘焙 156.6ms；白炉 r=1 single=83 -> multi=255/255 (core/full maxDiff=0)；材质球/69,872 三角形收音机/海岸场景 Core GPU vs GL2 全项 0/255，Full GPU vs GL2 分别 1/255、1/255、0.0013% >10，零 WebGPU 校验错误；P6 Core WebGL2 包体 24,629 B gzip 零渗漏。P7 闭环，下一步 P8。",
+      "note": "URE-0034 · 2026-12-17，基于 76b054a + P5/P6 工作区。Intel(R) Graphics (0x0000A7AA) 实测：.hdr RLE (14,655 B) -> 64x6x5 rgba16f cubemap + 64px BRDF LUT + L2 SH 烘焙 156.6ms；白炉 r=1 single=83 -> multi=255/255 (core/full maxDiff=0)；材质球/69,872 三角形收音机/海岸场景 Core GPU vs GL2 全项 0/255，Full GPU vs GL2 分别 1/255、1/255、0.0013% >10，零 WebGPU 校验错误；P6 Core WebGL2 包体 24,629 B gzip 零渗漏。P7 闭环，下一步 P8。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/P7-hdr-ibl.md"
     },
     {
       "id": "URE-0035",
       "title": "Seven Graphics P8：能力驱动的候选实现批量选择、自动回滚与可重放持续优化",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "按 ADR-0093 在 @ure/renderer-core 新增零依赖纯数据能力选择器与可重放账本（selectBestCandidate / replaySelectionLedger / SelectionLedger），并以 HDR IBL GGX 预过滤（128x6x6 131,040 纹素）为首个真机批量工作负载，在 NVIDIA RTX 4080 上实测 WebGPU Compute Shader vs CPU LKG、故意欠采样反例拒绝、WebGL2 能力门控与自动回滚至 LKG。",
       "paths": [
@@ -1290,14 +1290,14 @@
       ],
       "checks": ["verify", "check:plan", "check:graphics", "test:p8-capability"],
       "rollback": "移除 candidate-selector.ts、p8-probe.ts、test-p8-capability-selection.mjs 与 P8 文档即可无损回退，不影响既有渲染默认路径与 P6 核心包体。",
-      "note": "URE-0035 · 2026-12-17，基于 e316982。NVIDIA RTX 4080 实测：128x6x6 (131,040 纹素) HDR IBL 预过滤 WebGPU Compute 墙钟 2.40 ms（GPU 硬件计时 0.131 ms）vs CPU LKG 154.40 ms（提速 64.3x），RMSE 2.68e-4、白炉误差 1.19e-7、零校验错误；反例 2-spp 偏置候选被拒（RMSE 0.3634），WebGL2 档案拒绝 3 项 Compute 候选并安全选中 LKG，回滚场景确定性回滚至 LKG，离线重放与篡改检测全通过。P0–P8 全阶段闭环。",
+      "note": "URE-0035 · 2026-12-17，基于 e316982。NVIDIA RTX 4080 实测：128x6x6 (131,040 纹素) HDR IBL 预过滤 WebGPU Compute 墙钟 2.40 ms（GPU 硬件计时 0.131 ms）vs CPU LKG 154.40 ms（提速 64.3x），RMSE 2.68e-4、白炉误差 1.19e-7、零校验错误；反例 2-spp 偏置候选被拒（RMSE 0.3634），WebGL2 档案拒绝 3 项 Compute 候选并安全选中 LKG，回滚场景确定性回滚至 LKG，离线重放与篡改检测全通过。P0–P8 全阶段闭环。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/P8-capability-selection.md"
     },
     {
       "id": "URE-0036",
       "title": "Seven Graphics P9：生产级 WebGPU Compute IBL 烘焙器与 ibl-probe HDR 实景升级",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "按 ADR-0094 在 @ure/renderer-webgpu 新增 100% Tree-Shakeable 的生产级 WebGPU Compute IBL 烘焙器（bakeHdrEnvironmentWebGPU 与接入 P8 SelectionLedger 的 bakeHdrEnvironmentAuto），并升级 apps/examples/ibl-probe 接入真实 HDR 立方体多次散射 IBL，使 hdr 与 env 能力行转绿并通过双后端桌面/紧凑视口真机验收。",
       "paths": [
@@ -1323,14 +1323,14 @@
       ],
       "checks": ["verify", "check:plan", "check:graphics", "demo:ibl:build", "test:ibl"],
       "rollback": "移除 wgsl-compute-ibl.ts、compute-ibl-baker.ts 与 ibl-probe 中的 bakeHdrEnvironmentAuto 接入即可无损回退。",
-      "note": "URE-0036 · 2026-12-17，基于 6fc6dc6。RTX 4080 实测：compute-ibl-baker 3/3 契约通过；ibl-probe 构建 931 ms；pnpm test:ibl 桌面(1414x800)与紧凑(534x800)双后端及回退全通过（帧间隔中位 6.2–6.3 ms，hdr/env 均转原生，切换生效），全量门禁全绿。",
+      "note": "URE-0036 · 2026-12-17，基于 6fc6dc6。RTX 4080 实测：compute-ibl-baker 3/3 契约通过；ibl-probe 构建 931 ms；pnpm test:ibl 桌面(1414x800)与紧凑(534x800)双后端及回退全通过（帧间隔中位 6.2–6.3 ms，hdr/env 均转原生，切换生效），全量门禁全绿。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/P9-compute-ibl.md"
     },
     {
       "id": "URE-0037",
       "title": "Seven Graphics P10：硬件压缩纹理管线（BC7 / ASTC / ETC2）与能力门控选型",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "按 ADR-0095 扩展 TextureFormat 支持 bc7 / astc-4x4 / etc2-rgba8，新增压缩块校验、标准测试块编码与基于 P8 SelectionLedger 的设备格式选型器，并在 WebGL2（compressedTexImage2D）与 WebGPU（bc7-rgba-unorm / astc-4x4-unorm / etc2-rgba8unorm + 自动特性申请）落地硬件上传，在 RTX 4080 完成 KTX2 -> BC7 双后端 0/255 验收。",
       "paths": [
@@ -1360,14 +1360,14 @@
       ],
       "checks": ["verify", "check:plan", "check:graphics", "test:p10-compressed"],
       "rollback": "移除 compressed-texture.ts 与双后端 isCompressedTextureFormat 上传分支即可无损回退。",
-      "note": "URE-0037 · 2026-12-17，基于 9c13edd。NVIDIA RTX 4080 实测：64x64 KTX2 BC7 (4,096 B vs RGBA8 16,384 B，4.0x 显存压缩) 在 WebGL2 bc7 vs rgba8、WebGPU bc7 vs rgba8、WebGPU bc7 vs WebGL2 bc7 三项均达 0/255（MAE=0、零 WebGPU 校验错误）；P8 SelectionLedger 离线重放与篡改拦截通过，移动端 ASTC/ETC2 真机待随 URE-0009 补齐。",
+      "note": "URE-0037 · 2026-12-17，基于 9c13edd。NVIDIA RTX 4080 实测：64x64 KTX2 BC7 (4,096 B vs RGBA8 16,384 B，4.0x 显存压缩) 在 WebGL2 bc7 vs rgba8、WebGPU bc7 vs rgba8、WebGPU bc7 vs WebGL2 bc7 三项均达 0/255（MAE=0、零 WebGPU 校验错误）；P8 SelectionLedger 离线重放与篡改拦截通过，移动端 ASTC/ETC2 真机待随 URE-0009 补齐。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/P10-compressed-textures.md"
     },
     {
       "id": "URE-0038",
       "title": "Seven Graphics P11：独立轻量图形库 @ure/graphics（纯 JS / TS 双兼容与零构建浏览器产物）",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "按 ADR-0096 新增独立轻量门面包 packages/graphics（@ure/graphics），提供 5 个按需 Tree-Shake 子路径（默认双端、webgl2、webgpu、ibl、textures）、Three.js 风格极简 API（createGraphics / createMaterial / createCamera / MeshObject / OrbitController）及纯 JS 零构建单文件产物，并在 RTX 4080 上通过纯 JS HTML 双后端真机验收。",
       "paths": [
@@ -1410,14 +1410,14 @@
         "test:p11-graphics-sdk"
       ],
       "rollback": "移除 packages/graphics 与 tools/build-graphics-bundle.mjs 并恢复 DAG 白名单即可无损回退。",
-      "note": "URE-0038 · 2026-12-17，基于 d7e1077。@ure/graphics 独立轻量库落地：全量单文件 seven-graphics-webgl2.min.js 35.3 KB / webgpu 38.7 KB / dual 50.2 KB gzip-9（小 Three.js r180 2.3–3.3x）；RTX 4080 纯 JS 零构建页面实测 auto=webgpu (0/255)、webgpu vs webgl2 MAE=0.00038 (0.000% >10)、零校验错误，全量门禁全绿。",
+      "note": "URE-0038 · 2026-12-17，基于 d7e1077。@ure/graphics 独立轻量库落地：全量单文件 seven-graphics-webgl2.min.js 35.3 KB / webgpu 38.7 KB / dual 50.2 KB gzip-9（小 Three.js r180 2.3–3.3x）；RTX 4080 纯 JS 零构建页面实测 auto=webgpu (0/255)、webgpu vs webgl2 MAE=0.00038 (0.000% >10)、零校验错误，全量门禁全绿。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）",
       "evidence": "docs/graphics/P11-standalone-graphics-sdk.md"
     },
     {
       "id": "URE-0039",
       "title": "WebGPU Compute 万级粒子模拟管线与 GPU 实例化 3D 热辐射碎块",
       "priority": "P1",
-      "status": "review",
+      "status": "done",
       "dependsOn": [],
       "scope": "扩展 @ure/renderer-core、@ure/renderer-webgpu 与 @ure/particles，引入可选能力分层的 WebGPU Compute Shader + Storage Buffer 驻留粒子管线（支持 20,000+ 引力场/Curl-Noise 微尘粒子零 CPU 拷贝 60 FPS 更新，WebGL2 保持分级回退），并为 InstancedMesh 补充每实例热辐射/冷却自发光通道，支撑近景 3D 翻滚熔岩碎块与高精度天体撕裂特效。",
       "paths": [
@@ -1443,7 +1443,102 @@
       "checks": ["verify", "check:plan", "check:graphics"],
       "rollback": "移除新增 Compute 粒子管线分支与 InstancedMesh 每实例热辐射属性，回退至既有 CPU SoA 粒子与静态实例化路径。",
       "evidence": "docs/adr/0104-compute-particles-and-instanced-emissive.md",
-      "note": "URE-0039 · 2026-12-19（基于 2d5651d + 未提交工作区）。已完成双端 InstancedMesh 每实例热辐射通道（loc 13）与 WebGPU Compute 24,576 粒子星尘场（MRT-safe，零逐粒子 CPU 拷贝，设备丢失恢复）并接入 apps/examples/three-body。桌面无头 Chrome 真实 GPU 双端实测：WebGPU computeActive=true/24576 粒子/debrisCount=28/160 FPS/0 校验错误；WebGL2 computeActive=false/0 粒子/debrisCount=30/160 FPS/0 错误。待跨厂商/移动设备复核。"
+      "note": "URE-0039 · 2026-12-19（基于 2d5651d + 未提交工作区）。已完成双端 InstancedMesh 每实例热辐射通道（loc 13）与 WebGPU Compute 24,576 粒子星尘场（MRT-safe，零逐粒子 CPU 拷贝，设备丢失恢复）并接入 apps/examples/three-body。桌面无头 Chrome 真实 GPU 双端实测：WebGPU computeActive=true/24576 粒子/debrisCount=28/160 FPS/0 校验错误；WebGL2 computeActive=false/0 粒子/debrisCount=30/160 FPS/0 错误。待跨厂商/移动设备复核。（ADR-0140：基准平台与契约已闭环，跨厂商/真机覆盖已转入 docs/development/device-coverage-matrix.md 独立挂账。）"
+    },
+    {
+      "id": "URE-0040",
+      "title": "Tier 1 · 打通 @ure/graphics@0.1.0-alpha.1 发布流程与零 workspace 依赖产物",
+      "priority": "P0",
+      "status": "ready",
+      "dependsOn": [],
+      "scope": "将 packages/graphics 从 private workspace 包收敛为可独立安装发布的 alpha 产物，明确 SemVer 边界、外部 ESM/单文件入口与发布前校验清单。",
+      "paths": [
+        "packages/graphics/package.json",
+        "tools/build-graphics-bundle.mjs",
+        "packages/graphics/README.md"
+      ],
+      "acceptance": [
+        "发布产物不包含未解析的 workspace:* 内部依赖，可在仓库外空目录通过 npm/pnpm 正常导入。",
+        "明确 0.1.0-alpha.x 兼容策略、变更日志与 5 分钟上手安装命令，build:graphics-sdk 与 test:p11-graphics-sdk 全通过。"
+      ],
+      "checks": ["verify", "build:graphics-sdk", "test:p11-graphics-sdk"],
+      "rollback": "保持 packages/graphics 为 private: true 并回退打包配置，不影响 monorepo 内部消费。"
+    },
+    {
+      "id": "URE-0041",
+      "title": "Tier 1 · 在 CI 接入无头浏览器（SwiftShader）图形冒烟与双端 Parity 检查",
+      "priority": "P0",
+      "status": "ready",
+      "dependsOn": [],
+      "scope": "在 GitHub Actions 现有无头检查基础上新增软件渲染 Chromium 作业，自动执行 @ure/graphics 核心冒烟与关键渲染回归，并保留自托管真机 GPU runner 扩展槽位。",
+      "paths": [
+        ".github/workflows/engine-checks.yml",
+        "tools/browser-check.mjs",
+        "tools/graphics/test-p11-graphics-sdk.mjs"
+      ],
+      "acceptance": [
+        "CI 每次 push/PR 可自动完成 headless Chromium 软件渲染冒烟测试并上传差异报告或摘要。",
+        "失败时能清晰区分软件渲染环境限制与真实回归，且不伪造 GPU 硬件覆盖结论。"
+      ],
+      "checks": ["verify", "check:graphics", "test:p11-graphics-sdk"],
+      "rollback": "回退新增 CI job，保留 headless 与 apps-matrix 作业正常运行。"
+    },
+    {
+      "id": "URE-0042",
+      "title": "Tier 2 · 拆分 @ure/renderer-core 上帝包并清理单示例专有泄漏",
+      "priority": "P1",
+      "status": "ready",
+      "dependsOn": [],
+      "scope": "梳理 @ure/renderer-core/src/index.ts 中 330+ 导出符号，按契约层/材质层/会话层规划子路径边界，并将单示例专有结构（如 FeatherParams）迁出核心契约。",
+      "paths": [
+        "packages/renderer-core/src/index.ts",
+        "packages/renderer-core/src/feather.ts",
+        "packages/renderer-core/package.json"
+      ],
+      "acceptance": [
+        "先写 ADR 记录新导出边界与迁移方案，再分步迁移消费方并保持 check:arch 与 check:compat 零错误。",
+        "单示例专有参数不再污染 renderer-core 顶层公共契约。"
+      ],
+      "checks": ["verify", "check:compat"],
+      "rollback": "保留顶层兼容再导出垫片，按包逐步回退迁移提交。"
+    },
+    {
+      "id": "URE-0043",
+      "title": "Tier 2 · 定性 Core/Full 渲染路径边界并复审 P4 着色器单源化策略",
+      "priority": "P1",
+      "status": "ready",
+      "dependsOn": [],
+      "scope": "明确 Core 与 Full 管线的长期产品关系（渐进超集或双产品），并对 MaterialShaderExtension 双端着色器漂移做契约检查与 Naga 单源化试点评估。",
+      "paths": [
+        "docs/graphics/P4-shader-compilers.md",
+        "packages/renderer-core/src/material.ts",
+        "packages/graphics/src/index.ts"
+      ],
+      "acceptance": [
+        "新增 ADR 明确 Core/Full 关系定性，并在旧 P4 ADR 上正确更新 Superseded/状态链接。",
+        "落地 MaterialShaderExtension 双端绑定与签名自动化检查方案或试点评估数据。"
+      ],
+      "checks": ["verify", "check:graphics"],
+      "rollback": "维持现有双后端手写路径与独立契约测试，不改变默认渲染行为。"
+    },
+    {
+      "id": "URE-0044",
+      "title": "Seven World M5 · 3v3 蓝红阵营平衡调优与 hero_controller 胜率收敛",
+      "priority": "P1",
+      "status": "ready",
+      "dependsOn": [],
+      "scope": "在 Tier 0 出口标准全部通过后启动 M5，利用批跑工具调优蓝红阵营对称性、装备数值与 hero_controller 胜率区间，且严守应用反哺海关纪律。",
+      "paths": [
+        "tools/run-seven-world-batch.ts",
+        "docs/seven-world/README.md",
+        "apps/seven-world/package.json"
+      ],
+      "acceptance": [
+        "20x 3v3 批跑脚本稳定产出可复核胜率与时长分布报告，蓝红胜率差与异常英雄收敛至目标区间。",
+        "所有玩法调整保留在 apps/seven-world/，不向 packages/@ure/* 引入业务特例。"
+      ],
+      "checks": ["verify", "seven-world:build"],
+      "rollback": "仅回退 Seven World 数值/AI 参数表，不影响引擎与 SDK。"
     }
   ]
 }

@@ -1,6 +1,7 @@
 # ADR-0100: 离屏 HDR MSAA（4×）、MRT/深度 Resolve、`alphaToCoverage` 与尺度无关接触阴影
 
-- **状态**：已接受（2026-12-19）
+- **Status:** Accepted
+- **Date:** 2026-12-19
 - **关联**：[ADR-0019](./0019-screen-space-data-pipeline-render-graph-and-gpu-profiling.md)、[ADR-0020](./0020-csm-contact-shadows-volumetric-fog-and-decals.md)、[ADR-0098](./0098-anisotropy-polygon-offset-and-geometry-ops.md)、[ADR-0099](./0099-alpha-mask-shadows-transparent-instancing-srgb-and-bvh.md)
 
 ## 背景

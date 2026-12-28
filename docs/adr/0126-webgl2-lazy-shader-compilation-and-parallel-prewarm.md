@@ -1,6 +1,7 @@
 # ADR-0126: WebGL2 内置着色器延迟编译与 `KHR_parallel_shader_compile` 并行预热
 
-- **状态**: 已采纳（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联**: [ADR-0110](./0110-pipeline-prewarm-and-async-compilation.md)、[ADR-0081](./0081-graphics-contracts.md)
 
 ## 背景

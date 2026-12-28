@@ -1,6 +1,6 @@
 # ADR-0027: 零 GC 寻路避障子系统 `@ure/nav`、世界空间血条飘字与 Web Audio 空间音频后端（Phase 9）
 
-- **状态**：已采纳（Implemented）
+- **Status:** Accepted
 - **日期**：2026-12-11
 - **关联文档**：[URE-TD-001](../architecture/URE-TD-001.md)（§16、§23）、[AGENTS.md](../../AGENTS.md)、[ADR-0010](./0010-asset-pipeline-ktx2-debug-profiling-and-audio.md)、[ADR-0013](./0013-animation-fsm-terrain-los-and-world-overlay-mask.md)
 

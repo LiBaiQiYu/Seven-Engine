@@ -1,6 +1,7 @@
 # ADR-0115：通用 glTF → GPU 资源构建器（`GAP-A01`）
 
-- **状态**：已接受（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联**：[ADR-0010](./0010-asset-pipeline-ktx2-debug-profiling-and-audio.md)、[ADR-0103](./0103-gltf-pbr-extensions-and-vertex-attributes.md)、[ADR-0109](./0109-gltf-ext-texture-webp-and-branch-glb.md)、[feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md)
 
 ## 背景

@@ -1,6 +1,7 @@
 # ADR-0096 · 独立轻量图形门面包 `@ure/graphics`（JS / TS 双兼容与子路径按需导出）
 
-- **Status** Accepted（2026-12-17）
+- **Status:** Accepted
+- **Date:** 2026-12-17
 - **范围** Seven Graphics P11（`URE-0038`）：新增顶层门面包 `packages/graphics`（`@ure/graphics`）、5 个按需子路径导出、浏览器单文件纯 JS 产物构建脚本 `tools/build-graphics-bundle.mjs`
 - **关联** [ADR-0002](0002-monorepo-conventions.md)、[ADR-0090](0090-standalone-graphics-entry.md)、[ADR-0091](0091-lightweight-core-graphics-path.md)、[ADR-0092](0092-hdr-cubemap-ibl-and-multiscatter.md)、[ADR-0094](0094-webgpu-compute-ibl-production-pipeline.md)、[ADR-0095](0095-compressed-textures-and-capability-selection.md)、[P11 实测报告](../graphics/P11-standalone-graphics-sdk.md)
 

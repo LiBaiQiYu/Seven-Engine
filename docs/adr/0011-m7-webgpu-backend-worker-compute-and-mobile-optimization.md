@@ -1,6 +1,6 @@
 # ADR-0011: M7 WebGPU 后端原型、Worker 后台计算管线与移动端自适应优化架构
 
-- **状态**: 已采纳 (Accepted)
+- **Status:** Accepted
 - **日期**: 2026-12-09
 - **关联文档**: [URE-TD-001 §19–§20 & §23 M7](../architecture/URE-TD-001.md)、[ADR-0001](./0001-math-conventions.md)、[ADR-0004](./0004-m1-rendering-and-subsystem-boundaries.md)
 

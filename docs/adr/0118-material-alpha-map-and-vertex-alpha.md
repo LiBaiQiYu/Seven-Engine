@@ -1,6 +1,7 @@
 # ADR-0118 — 材质独立透明贴图（`alphaMap`）与可选顶点 Alpha（`useVertexAlpha`）
 
-- **状态**：已采纳（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联缺口**：[feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md) `GAP-M03`
 - **相关契约**：`packages/renderer-webgpu/tests/unlit-parity.contract.test.ts`（`GAP-M02`）
 

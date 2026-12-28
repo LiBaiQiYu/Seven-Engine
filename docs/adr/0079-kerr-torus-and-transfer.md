@@ -1,6 +1,7 @@
 # ADR-0079 · Kerr 固定背景、三维磁流体与辐射输运
 
-2026-12-16 · 已采用。保留 [ADR-0078](0078-null-geodesics-and-viscous-disk.md) 的薄盘路径。星环默认使用自旋 a/M = 0.8。
+- **Status:** Accepted
+  2026-12-16 · 已采用。保留 [ADR-0078](0078-null-geodesics-and-viscous-disk.md) 的薄盘路径。星环默认使用自旋 a/M = 0.8。
 
 ## 数值域与职责
 

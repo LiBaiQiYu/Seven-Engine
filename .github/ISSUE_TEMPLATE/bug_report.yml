@@ -1,0 +1,43 @@
+name: Bug Report
+description: Report a reproducible bug, rendering artifact, or backend mismatch
+labels: ['bug']
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem Summary
+      description: Clear description of what happened vs. what you expected.
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Active Backend
+      options:
+        - WebGPU
+        - WebGL2
+        - Auto (fell back to WebGL2)
+        - Headless / Node (no GPU)
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS / Browser / GPU
+      placeholder: e.g. Windows 11 / Chrome 158 / NVIDIA RTX 4080
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: Package or App
+      placeholder: e.g. @ure/graphics, apps/seven-world, apps/examples/fluid-ocean
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Steps & Console Output
+      placeholder: Steps to reproduce, error logs, or screenshot links.
+    validations:
+      required: true

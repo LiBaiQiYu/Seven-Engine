@@ -1,6 +1,7 @@
 # ADR-0102: Core 渲染路径对齐（材质/MSAA）与 `@ure/graphics` 门面补齐
 
-- **状态**：已接受（2026-12-19）
+- **Status:** Accepted
+- **Date:** 2026-12-19
 - **关联**：[ADR-0091](./0091-lightweight-core-graphics-path.md)、[ADR-0096](./0096-standalone-graphics-library-package.md)、[ADR-0100](./0100-offscreen-hdr-msaa-alpha-to-coverage-and-contact-scale.md)
 
 ## 决策

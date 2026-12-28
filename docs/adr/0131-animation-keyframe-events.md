@@ -1,6 +1,7 @@
 # ADR-0131: 通用动画关键帧事件系统
 
-- **状态**: 已采纳（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联**: [ADR-0007](./0007-animation-architecture-and-skinning-pipeline.md)、[ADR-0013](./0013-animation-fsm-terrain-los-and-world-overlay-mask.md)
 
 ## 背景

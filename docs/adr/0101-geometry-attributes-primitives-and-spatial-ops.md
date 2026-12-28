@@ -1,6 +1,7 @@
 # ADR-0101: `@ure/geometry` 扩展顶点属性、参数化体素、拓扑工具与空间加速升级
 
-- **状态**：已接受（2026-12-19）
+- **Status:** Accepted
+- **Date:** 2026-12-19
 - **关联**：[ADR-0098](./0098-anisotropy-polygon-offset-and-geometry-ops.md)、[ADR-0099](./0099-alpha-mask-shadows-transparent-instancing-srgb-and-bvh.md)
 
 ## 决策

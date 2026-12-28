@@ -1,6 +1,6 @@
 # ADR-0136: Obstacle-Deflected River Flow Advection, Canopy Occlusion, Submerged Light Scattering & `@ure/graphics` Facade Expansion
 
-- **Status**: Accepted
+- **Status:** Accepted
 - **Date**: 2026-12-26
 - **Scope**: `@ure/water`, `@ure/renderer-core`, `@ure/renderer-webgpu`, `@ure/renderer-webgl2`, `@ure/graphics`, `@seven-world/v1`
 

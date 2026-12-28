@@ -1,6 +1,6 @@
 # ADR-0122: AgX / Khronos PBR Neutral Tone Mapping, White-Balance RGB, Lift/Gamma/Gain Grading & Physical DOF
 
-- **Status**: Accepted
+- **Status:** Accepted
 - **Date**: 2026-12-23
 - **Related**: `GAP-R06`, `ADR-0021`, `G009`
 

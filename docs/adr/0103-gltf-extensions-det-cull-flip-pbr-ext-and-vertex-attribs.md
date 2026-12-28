@@ -1,6 +1,7 @@
 # ADR-0103: glTF 扩展解析、运行期负缩放剔除翻转、顶点属性与 PBR 扩展
 
-- **状态**：已接受（2026-12-19）
+- **Status:** Accepted
+- **Date:** 2026-12-19
 - **关联**：[ADR-0098](./0098-anisotropy-polygon-offset-and-geometry-ops.md)、[ADR-0100](./0100-offscreen-hdr-msaa-alpha-to-coverage-and-contact-scale.md)、[ADR-0101](./0101-geometry-attributes-primitives-and-spatial-ops.md)
 
 ## 决策

@@ -1,6 +1,7 @@
 # ADR-0119 — 后台线程池异步资产解析（`AsyncAssetParser` / GLB & KTX2）
 
-- **状态**：已采纳（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联缺口**：[feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md) `GAP-A03`
 
 ## 背景

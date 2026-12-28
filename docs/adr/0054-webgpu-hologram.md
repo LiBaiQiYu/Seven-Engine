@@ -1,5 +1,7 @@
 # ADR-0054 WebGPU 网格全息投影
 
+- **Status:** Accepted
+
 ## 背景
 
 ADR-0022 的 HologramParams 已由 WebGL2 和 vfx-showcase 使用。透明度随观察方向和动画变化，需要在片元阶段计算。

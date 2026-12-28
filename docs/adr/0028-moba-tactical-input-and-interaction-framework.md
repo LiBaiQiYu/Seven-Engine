@@ -1,6 +1,6 @@
 # ADR-0028: 可复用 MOBA / RTS 语义输入与战术交互框架（`@ure/input`）
 
-- 状态：Accepted
+- **Status:** Accepted
 - 日期：2026-12-11
 - 关联规范：[URE-TD-001 §17](../architecture/URE-TD-001.md)、[ADR-0004](./0004-m1-rendering-and-subsystem-boundaries.md)、[MOBA Input API 参考](../api/moba-input-interaction.md)
 

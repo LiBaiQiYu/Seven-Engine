@@ -1,6 +1,6 @@
 # ADR-0019: Unified Screen-Space Data Pipeline, Lightweight Render Graph, Transparent Sorting & GPU Pass Profiling (Phase 1)
 
-- **Status**: Accepted
+- **Status:** Accepted
 - **Date**: 2026-12-10
 - **Related**: URE-TD-001 (§9.1, §9.4, §18.3, §19.1), ADR-0006, ADR-0014, ADR-0015, ADR-0016, ADR-0017, ADR-0018
 

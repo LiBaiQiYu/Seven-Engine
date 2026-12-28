@@ -1,6 +1,6 @@
 # ADR-0041 WebGPU 表面附件与贴花混合
 
-状态：已采用
+- **Status:** Accepted
 
 ## 背景
 

@@ -1,6 +1,7 @@
 # ADR-0047 WebGPU 时域抗锯齿、相机运动矢量与 CAS 锐化
 
-2026-12-13，已采纳。沿用 ADR-0021 和 renderer-core 的 PostProcessTaaInput，不增加公共 API。
+- **Status:** Accepted
+  2026-12-13，已采纳。沿用 ADR-0021 和 renderer-core 的 PostProcessTaaInput，不增加公共 API。
 
 ## 决策
 

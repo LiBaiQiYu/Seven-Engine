@@ -1,6 +1,7 @@
 # ADR-0129: 深度重投影相机运动模糊
 
-- **状态**: 已采纳（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联**: [ADR-0021](./0021-taa-motion-vectors-light-probes-sh-and-cinematic-postfx.md)、[ADR-0122](./0122-postprocess-agx-neutral-grading-and-physical-dof.md)、[URE-MEMO-001 §3.2](../architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md)
 
 ## 背景

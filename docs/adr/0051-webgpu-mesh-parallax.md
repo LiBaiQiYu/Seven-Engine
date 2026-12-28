@@ -1,6 +1,7 @@
 # ADR-0051 WebGPU 普通网格视差遮蔽
 
-2026-12-13，已采纳。沿用 renderer-core 的 ParallaxParams。地形继续使用 ADR-0033 的图集路径，风格化材质沿用 ADR-0050。
+- **Status:** Accepted
+  2026-12-13，已采纳。沿用 renderer-core 的 ParallaxParams。地形继续使用 ADR-0033 的图集路径，风格化材质沿用 ADR-0050。
 
 ## 决策
 

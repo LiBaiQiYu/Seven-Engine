@@ -1,6 +1,7 @@
 # ADR-0120 — `@ure/graphics` 能力分层与 `@ure/graphics/advanced` 高级子路径
 
-- **状态**：已采纳（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联缺口**：[feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md) `GAP-G01`
 
 ## 背景

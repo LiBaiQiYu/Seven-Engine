@@ -116,9 +116,16 @@
     "demo:m0": "tsx tests/integration/m0-minimal-demo.ts",
     "verify": "pnpm check:arch && pnpm check:graphics && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test",
     "check:cpu-archive": "node --test tools/cpu-report.test.mjs tools/cpu-archive.test.mjs && node tools/replay-cpu-archive.mjs",
-    "check:plan": "node tools/engine-plan.mjs --check && node --test tools/engine-plan.test.mjs",
+    "check:plan": "node tools/engine-plan.mjs --check && node --test tools/engine-plan.test.mjs && pnpm check:adrs && pnpm check:apps && pnpm check:governance",
+    "check:adrs": "node tools/check-adrs.mjs --check && node --test tools/check-adrs.test.mjs",
+    "check:apps": "node tools/check-app-tiers.mjs --check && node --test tools/check-app-tiers.test.mjs",
+    "check:governance": "node tools/check-governance.mjs && node --test tools/check-governance.test.mjs",
     "check:compat": "tsc -b packages/core && node --test tools/architecture.test.mjs tools/compatibility.test.mjs",
-    "build:apps": "pnpm --filter \"./apps/**\" -r --workspace-concurrency=2 --no-bail run build",
+    "build:apps": "node tools/build-apps.mjs --tier=required",
+    "build:apps:flagship": "node tools/build-apps.mjs --tier=flagship",
+    "build:apps:showcase": "node tools/build-apps.mjs --tier=showcase",
+    "build:apps:lab": "node tools/build-apps.mjs --tier=lab",
+    "build:apps:portal": "node tools/build-apps.mjs --tier=portal",
     "check:clean": "node tools/clean-check.mjs"
   },
   "devDependencies": {

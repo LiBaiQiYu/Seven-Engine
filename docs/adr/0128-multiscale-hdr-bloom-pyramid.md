@@ -1,6 +1,7 @@
 # ADR-0128: 多级 HDR Bloom 金字塔
 
-- **状态**: 已采纳（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联**: [ADR-0006](./0006-m2-pbr-shadows-and-postprocess-architecture.md)、[URE-MEMO-001 §3.2](../architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md)
 
 ## 背景

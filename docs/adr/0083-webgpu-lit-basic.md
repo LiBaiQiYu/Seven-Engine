@@ -1,5 +1,7 @@
 # ADR-0083 WebGPU 基础光照材质
 
+- **Status:** Accepted
+
 ## 背景
 
 `Material` 允许在无光照、基础光照和 PBR 间切换。现有示例主要使用 PBR，常规对照未发现 WebGPU 将 `lit-basic` 当作 PBR 绘制的问题。WebGL2 的普通和蒙皮网格使用 Blinn–Phong，实例批次固定使用 PBR。

@@ -1,6 +1,7 @@
 # ADR-0114：空间音频总线、多普勒效应、空气吸收/背向遮蔽与自定义程序化 PCM 生成器
 
-- **状态**：已接受（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联**：[ADR-0010](./0010-asset-pipeline-ktx2-debug-profiling-and-audio.md)、[ADR-0027](./0027-navigation-world-hud-and-web-audio-backend.md)
 
 ## 背景

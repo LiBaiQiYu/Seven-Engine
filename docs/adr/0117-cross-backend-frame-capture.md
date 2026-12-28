@@ -1,6 +1,7 @@
 # ADR-0117 — 跨后端帧抓取与异步像素回读接口（`captureFrame`）
 
-- **状态**：已采纳（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联缺口**：[feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md) `GAP-R05`
 
 ## 背景

@@ -1,6 +1,7 @@
 # ADR-0130: GPU 实例化骨骼动画纹理蒙皮（Bone-Palette VAT）
 
-- **状态**: 已采纳（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联**: [ADR-0007](./0007-animation-architecture-and-skinning-pipeline.md)、[ADR-0026](./0026-dynamic-lights-ubo-lut-daynight-and-instanced-meshes.md)、[ADR-0108](./0108-gpu-skinning-128-joints.md)
 
 ## 背景

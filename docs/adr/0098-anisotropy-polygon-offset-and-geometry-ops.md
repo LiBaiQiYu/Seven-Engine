@@ -1,6 +1,7 @@
 # ADR-0098: 纹理各向异性过滤、材质深度偏移与 `@ure/geometry` 基础建模工具集
 
-- **状态**：已接受（2026-12-19）
+- **Status:** Accepted
+- **Date:** 2026-12-19
 - **关联**：[ADR-0006](./0006-m2-pbr-shadows-and-postprocess-architecture.md)、[ADR-0091](./0091-lightweight-core-graphics-path.md)、[ADR-0092](./0092-hdr-cubemap-ibl-and-multiscatter.md)
 
 ## 背景

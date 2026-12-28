@@ -1,6 +1,7 @@
 # ADR-0090 · Seven Graphics 独立图形入口（创建、绘制、恢复与释放）
 
-- **Status** Accepted（2026-12-17）
+- **Status:** Accepted
+- **Date:** 2026-12-17
 - **范围** `@ure/renderer-core`、`@ure/renderer-webgl2`、`@ure/renderer-webgpu` 与独立图形示例（`apps/examples/studio-compare`）
 - **关联** [ADR-0004](0004-m1-rendering-and-subsystem-boundaries.md)、[ADR-0011](0011-m7-webgpu-backend-worker-compute-and-mobile-optimization.md)、[ADR-0066](0066-webgpu-playground-and-device-recovery.md)、[ADR-0067](0067-webgpu-world-and-app-recovery.md)、[ADR-0074](0074-disposal-during-initialization.md)、[ADR-0081](0081-graphics-contracts.md)
 

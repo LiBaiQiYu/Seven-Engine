@@ -1,6 +1,6 @@
 # ADR-0030 · WebGPU 静态网格与基础 PBR
 
-- 状态：已采纳
+- **Status:** Accepted
 - 日期：2026-12-13
 - 关联：[ADR-0006](./0006-m2-pbr-shadows-and-postprocess-architecture.md)、[ADR-0029](./0029-webgpu-parity-lab.md)
 

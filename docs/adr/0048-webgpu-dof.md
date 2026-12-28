@@ -1,6 +1,7 @@
 # ADR-0048 WebGPU 线性 HDR 景深
 
-2026-12-13，已采纳。沿用 ADR-0021 的 PostProcessConfig 和 ADR-0047 的 TAA 输入。
+- **Status:** Accepted
+  2026-12-13，已采纳。沿用 ADR-0021 的 PostProcessConfig 和 ADR-0047 的 TAA 输入。
 
 ## 决策
 

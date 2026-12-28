@@ -1,6 +1,7 @@
 # ADR-0111: 公开自定义 `RenderPass` 编排与双场景实时 Overlay / Reveal 管线
 
-- **状态**: 已采纳（2026-12-22）
+- **Status:** Accepted
+- **Date:** 2026-12-22
 - **关联缺口**: `GAP-R01`（见 [feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md)）
 - **关联 ADR**: [ADR-0019](./0019-screen-space-data-pipeline-render-graph-and-gpu-profiling.md)、[ADR-0100](./0100-offscreen-hdr-msaa-alpha-to-coverage-and-contact-scale.md)、[ADR-0110](./0110-pipeline-prewarm-and-async-compilation.md)
 

@@ -1,5 +1,7 @@
 # ADR-0035 · WebGPU HDR 合成与抗锯齿
 
+- **Status:** Accepted
+
 ## 决策
 
 沿用 Renderer Core 的 PostProcessConfig 与主场景颜色附件。先结束主渲染，再以单独的命令缓冲顺序提交全屏绘制，防止同时读写同一纹理。主场景保持线性 HDR，最终合成仅做一次输出编码。

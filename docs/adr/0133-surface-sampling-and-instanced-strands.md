@@ -1,6 +1,6 @@
 # ADR-0133: 表面面积加权采样 `MeshSurfaceSampler` 与双后端 GPU 实例化微卡片/丝状毛发管线
 
-- **状态**：已采纳（Implemented）
+- **Status:** Accepted
 - **日期**：2026-12-23
 - **关联文档**：[feather-bird-port-gaps.md](../graphics/feather-bird-port-gaps.md)（`GAP-A02`）、[ADR-0112](./0112-material-shader-extensions.md)、[ADR-0120](./0120-graphics-capability-layering.md)、[ADR-0127](./0127-render-lod-and-static-batching.md)
 

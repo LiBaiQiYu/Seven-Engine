@@ -1,6 +1,7 @@
 # ADR-0127: 离散 LOD 选择与静态网格合批
 
-- **状态**: 已采纳（2026-12-23）
+- **Status:** Accepted
+- **Date:** 2026-12-23
 - **关联**: [ADR-0106](./0106-graphics-session-contract-hardening.md)、[URE-MEMO-001 §3.1–3.2](../architecture/URE-MEMO-001-gap-analysis-and-webgpu-roadmap.md)
 
 ## 背景

@@ -1,6 +1,6 @@
 # ADR-0044 WebGPU 湿润表面与反射示例
 
-状态：已采用
+- **Status:** Accepted
 
 ## 背景
 

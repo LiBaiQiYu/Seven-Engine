@@ -28,7 +28,12 @@ import {
   tickVorticesStep,
   type VisionDayNightMode,
 } from './vortex-and-pulses';
-import { MINION_ARCHETYPES, SUMMON_ARCHETYPES, TIDAL_BLESSING_BUFF, type MinionKind } from '../data/items-defs';
+import {
+  MINION_ARCHETYPES,
+  SUMMON_ARCHETYPES,
+  TIDAL_BLESSING_BUFF,
+  type MinionKind,
+} from '../data/items-defs';
 import type { FastTravelDestDef, FastTravelGateDef } from '../data/map-blueprint';
 import {
   type AbilityExecContext,
@@ -38,10 +43,7 @@ import {
   handlePostDamageEffects,
   tryCastUnitAbility,
 } from './ability-executor';
-import {
-  findStructureAttackSlot,
-  findUnitAttackSlot,
-} from './attack-positioning';
+import { findStructureAttackSlot, findUnitAttackSlot } from './attack-positioning';
 import {
   ATTACK_WINDUP_BREAK_BUFFER,
   STRUCTURE_WINDUP_BREAK_BUFFER,
@@ -57,12 +59,7 @@ import {
 import { AugmentSystem } from './augment-system';
 import { type CombatEvent, resolveDamage } from './combat-resolver';
 import { EconomySystem } from './economy-system';
-import {
-  type HeroTravelPhase,
-  SIM_DT,
-  SIM_HZ,
-  VISION_MAX_ELEVATION_GAIN,
-} from './m0-sandbox';
+import { type HeroTravelPhase, SIM_DT, SIM_HZ, VISION_MAX_ELEVATION_GAIN } from './m0-sandbox';
 import type { CompiledMap } from './map-compiler';
 import { MINION_BOUNTY_GOLD, MINION_BOUNTY_XP, MinionWaveSystem } from './minion-wave-system';
 import { type NavTelemetry, NavigationSystem } from './navigation-system';
@@ -97,11 +94,7 @@ import {
 } from './stats-and-modifiers';
 import { StructureSystem } from './structure-system';
 import { stepTacticalAi } from './tactical-ai';
-import {
-  tickDelayedAoesStep,
-  tickUnitDisplacements,
-  tickZonesStep,
-} from './unit-motion';
+import { tickDelayedAoesStep, tickUnitDisplacements, tickZonesStep } from './unit-motion';
 
 export { SIM_DT, SIM_HZ };
 export type {
@@ -1042,7 +1035,15 @@ export class SimWorld {
       targetY: impactY,
       targetZ: impactZ,
     });
-    this.applyStructureDamage(attacker, structureId, attacker.stats.attackDamage, false, impactX, impactY, impactZ);
+    this.applyStructureDamage(
+      attacker,
+      structureId,
+      attacker.stats.attackDamage,
+      false,
+      impactX,
+      impactY,
+      impactZ,
+    );
   }
 
   private applyStructureDamage(
@@ -1866,7 +1867,13 @@ export class SimWorld {
       }
       return;
     }
-    if (victim.isSummon && this.matchLoop && killer && killer.team !== victim.team && killer.economy) {
+    if (
+      victim.isSummon &&
+      this.matchLoop &&
+      killer &&
+      killer.team !== victim.team &&
+      killer.economy
+    ) {
       killer.economy.gold += 12;
       if (killer.economy.addXp(16)) this.emitLevelUp(killer);
       this.visionDirty = true;
@@ -2178,7 +2185,9 @@ export class SimWorld {
 
       hero.hasAttackSlot = false;
       if (hero.attackMoveTarget && hero.waypointIndex >= hero.waypoints.length) {
-        if (Math.hypot(hero.attackMoveTarget.x - hero.x, hero.attackMoveTarget.z - hero.z) <= 0.65) {
+        if (
+          Math.hypot(hero.attackMoveTarget.x - hero.x, hero.attackMoveTarget.z - hero.z) <= 0.65
+        ) {
           hero.attackMoveTarget = null;
           hero.behaviorState = 'idle';
         } else {
@@ -2238,8 +2247,8 @@ export class SimWorld {
       if (isLast && d < 0.45) {
         speed = Math.max(0.8, speed * (d / 0.45));
       }
-      out.vx = (wp.x - u.x) / d * speed;
-      out.vz = (wp.z - u.z) / d * speed;
+      out.vx = ((wp.x - u.x) / d) * speed;
+      out.vz = ((wp.z - u.z) / d) * speed;
       out.desiredYaw = null; // follow movement heading while running!
       return;
     }

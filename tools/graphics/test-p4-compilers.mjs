@@ -406,22 +406,36 @@ function compileAll() {
     handwritten: {
       pbrGlslCombined: byteStats(HANDWRITTEN_PBR_GLSL_VS + '\n' + HANDWRITTEN_PBR_GLSL_FS),
       pbrWgsl: byteStats(pbrWgsl),
-      pbrDualTotal: byteStats(HANDWRITTEN_PBR_GLSL_VS + '\n' + HANDWRITTEN_PBR_GLSL_FS + '\n' + pbrWgsl),
+      pbrDualTotal: byteStats(
+        HANDWRITTEN_PBR_GLSL_VS + '\n' + HANDWRITTEN_PBR_GLSL_FS + '\n' + pbrWgsl,
+      ),
     },
     'wgsl-naga': {
-      pbrGlslCombined: byteStats(bundle.candidates['wgsl-naga'].pbr.glslVs + '\n' + bundle.candidates['wgsl-naga'].pbr.glslFs),
+      pbrGlslCombined: byteStats(
+        bundle.candidates['wgsl-naga'].pbr.glslVs +
+          '\n' +
+          bundle.candidates['wgsl-naga'].pbr.glslFs,
+      ),
       pbrGlslVsUncompactedBytes: bundle.candidates['wgsl-naga'].pbr.glslVsUncompactedBytes,
       pbrGlslVsCompactedBytes: byteStats(bundle.candidates['wgsl-naga'].pbr.glslVs).rawBytes,
       pbrWgsl: byteStats(pbrWgsl),
       pbrDualTotal: byteStats(
-        bundle.candidates['wgsl-naga'].pbr.glslVs + '\n' + bundle.candidates['wgsl-naga'].pbr.glslFs + '\n' + pbrWgsl,
+        bundle.candidates['wgsl-naga'].pbr.glslVs +
+          '\n' +
+          bundle.candidates['wgsl-naga'].pbr.glslFs +
+          '\n' +
+          pbrWgsl,
       ),
     },
     'slang-naga': {
       pbrGlslCombined: byteStats(
-        bundle.candidates['slang-naga'].pbr.glslVs + '\n' + bundle.candidates['slang-naga'].pbr.glslFs,
+        bundle.candidates['slang-naga'].pbr.glslVs +
+          '\n' +
+          bundle.candidates['slang-naga'].pbr.glslFs,
       ),
-      pbrWgslCombined: byteStats(bundle.candidates.slang.pbr.wgslVs + '\n' + bundle.candidates.slang.pbr.wgslFs),
+      pbrWgslCombined: byteStats(
+        bundle.candidates.slang.pbr.wgslVs + '\n' + bundle.candidates.slang.pbr.wgslFs,
+      ),
       pbrDualTotal: byteStats(
         bundle.candidates['slang-naga'].pbr.glslVs +
           '\n' +
@@ -440,9 +454,19 @@ function compileAll() {
 export function checkP4Report(report) {
   assert.equal(report.schemaVersion, P4_SCHEMA_VERSION);
   assert.ok(report.browser?.webgl2?.device && report.browser?.webgpu?.device);
-  assert.equal(report.browser.webgl2.negativeSlangRawGlsl.ok, false, 'Slang raw GLSL must fail on WebGL2');
-  assert.ok(report.negative.nagaComputeEs300.exitCode !== 0, 'Naga must reject compute shader for ES 3.00');
-  assert.ok(report.negative.slangGlslEs300.exitCode !== 0, 'Slang must reject unknown glsl_300_es profile');
+  assert.equal(
+    report.browser.webgl2.negativeSlangRawGlsl.ok,
+    false,
+    'Slang raw GLSL must fail on WebGL2',
+  );
+  assert.ok(
+    report.negative.nagaComputeEs300.exitCode !== 0,
+    'Naga must reject compute shader for ES 3.00',
+  );
+  assert.ok(
+    report.negative.slangGlslEs300.exitCode !== 0,
+    'Slang must reject unknown glsl_300_es profile',
+  );
 
   for (const name of ['handwritten', 'wgsl-naga', 'slang-naga']) {
     const m = report.browser.webgl2.math[name];
@@ -453,7 +477,10 @@ export function checkP4Report(report) {
       `webgl2 ${name} worstRel too high: ${m.worstRel} modes=${JSON.stringify(m.modes.filter((x) => x.maxRel >= 5e-4))}`,
     );
     const p = report.browser.webgl2.pbr[name];
-    assert.ok(p.vsHandwritten.maxAbsDiff <= 2, `webgl2 ${name} PBR diff too high: ${p.vsHandwritten.maxAbsDiff}`);
+    assert.ok(
+      p.vsHandwritten.maxAbsDiff <= 2,
+      `webgl2 ${name} PBR diff too high: ${p.vsHandwritten.maxAbsDiff}`,
+    );
   }
   for (const name of ['handwritten', 'slang']) {
     const m = report.browser.webgpu.math[name];
@@ -461,7 +488,10 @@ export function checkP4Report(report) {
     assert.equal(m.nonFinite, 0, `webgpu ${name} produced non-finite`);
     assert.ok(m.worstRel < 5e-4, `webgpu ${name} worstRel too high: ${m.worstRel}`);
     const p = report.browser.webgpu.pbr[name];
-    assert.ok(p.vsHandwritten.maxAbsDiff <= 2, `webgpu ${name} PBR diff too high: ${p.vsHandwritten.maxAbsDiff}`);
+    assert.ok(
+      p.vsHandwritten.maxAbsDiff <= 2,
+      `webgpu ${name} PBR diff too high: ${p.vsHandwritten.maxAbsDiff}`,
+    );
   }
   for (const [k, v] of Object.entries(report.browser.crossPeer)) {
     assert.ok(Number.isFinite(v) && v < 1e-4, `crossPeer ${k} too high: ${v}`);
@@ -526,7 +556,18 @@ async function main() {
   const dest = outPath || join(distDir, `P4-compilers-${Date.now()}.json`);
   writeFileSync(dest, JSON.stringify(report, null, 2) + '\n', 'utf8');
   console.log('P4 evaluation passed! Saved to:', dest);
-  console.log(JSON.stringify({ toolchains: report.toolchains, transpileMs: report.transpileMs, sizes: report.sizes, crossPeer: report.browser.crossPeer }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        toolchains: report.toolchains,
+        transpileMs: report.transpileMs,
+        sizes: report.sizes,
+        crossPeer: report.browser.crossPeer,
+      },
+      null,
+      2,
+    ),
+  );
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

@@ -1,10 +1,7 @@
 import { FlowField } from '@ure/nav';
 import type { TeamId } from '../data/game-mode';
 import { MINION_ARCHETYPES, type MinionKind } from '../data/items-defs';
-import {
-  findStructureAttackSlot,
-  findUnitAttackSlot,
-} from './attack-positioning';
+import { findStructureAttackSlot, findUnitAttackSlot } from './attack-positioning';
 import {
   ATTACK_WINDUP_BREAK_BUFFER,
   STRUCTURE_WINDUP_BREAK_BUFFER,

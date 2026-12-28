@@ -88,9 +88,9 @@ describe('candidate-selector contract (P8 / ADR-0093)', () => {
 
     expect(ledger.selectedId).toBe('webgpu-compute-ibl-v1');
     expect(ledger.rolledBack).toBe(false);
-    expect(ledger.evaluations.find((e) => e.candidateId === 'webgpu-compute-ibl-fast-bad-v1')?.status).toBe(
-      'failed-correctness',
-    );
+    expect(
+      ledger.evaluations.find((e) => e.candidateId === 'webgpu-compute-ibl-fast-bad-v1')?.status,
+    ).toBe('failed-correctness');
     expect(ledger.evaluations.find((e) => e.candidateId === 'webgpu-subgroup-ibl-v1')?.status).toBe(
       'rejected-capability',
     );
@@ -165,7 +165,10 @@ describe('candidate-selector contract (P8 / ADR-0093)', () => {
 
     expect(ledger.selectedId).toBe('cpu-ibl-baker-v1');
     expect(ledger.rolledBack).toBe(true);
-    expect(ledger.rolledBackFrom).toEqual(['webgpu-compute-ibl-v1', 'webgpu-compute-ibl-fast-bad-v1']);
+    expect(ledger.rolledBackFrom).toEqual([
+      'webgpu-compute-ibl-v1',
+      'webgpu-compute-ibl-fast-bad-v1',
+    ]);
     expect(replaySelectionLedger(ledger, POLICY).ok).toBe(true);
   });
 

@@ -181,9 +181,22 @@ async function runWebGpuComputePrefilter(
     size: source.data.byteLength,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
   });
-  device.queue.writeBuffer(srcBuf, 0, source.data.buffer, source.data.byteOffset, source.data.byteLength);
+  device.queue.writeBuffer(
+    srcBuf,
+    0,
+    source.data.buffer,
+    source.data.byteOffset,
+    source.data.byteLength,
+  );
 
-  const mipSpecs: { size: number; roughness: number; byteLen: number; paramBuf: GPUBuffer; dstBuf: GPUBuffer; bg: GPUBindGroup }[] = [];
+  const mipSpecs: {
+    size: number;
+    roughness: number;
+    byteLen: number;
+    paramBuf: GPUBuffer;
+    dstBuf: GPUBuffer;
+    bg: GPUBindGroup;
+  }[] = [];
   for (let mip = 0; mip < mipLevels; mip++) {
     const size = Math.max(1, baseSize >> mip);
     const roughness = mipLevels > 1 ? mip / (mipLevels - 1) : 0;
@@ -219,7 +232,10 @@ async function runWebGpuComputePrefilter(
 
   const querySet = hasTimestamp ? device.createQuerySet({ type: 'timestamp', count: 2 }) : null;
   const resolveBuf = hasTimestamp
-    ? device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC })
+    ? device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
+      })
     : null;
   const tsReadBuf = hasTimestamp
     ? device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
@@ -401,11 +417,7 @@ export async function runP8HardwareProbe(): Promise<P8HardwareReport> {
   const gpuProfile: CapabilityProfile = {
     backend: 'webgpu',
     device: gpuName,
-    features: [
-      'webgpu',
-      'compute-shader',
-      ...(hasTimestamp ? ['timestamp-query'] : []),
-    ],
+    features: ['webgpu', 'compute-shader', ...(hasTimestamp ? ['timestamp-query'] : [])],
   };
 
   // Fixed deterministic HDR sources

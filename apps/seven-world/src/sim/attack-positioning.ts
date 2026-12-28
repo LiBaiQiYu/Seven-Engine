@@ -1,8 +1,5 @@
 import type { StructurePlacementDef } from '../data/map-blueprint';
-import {
-  getUnitAttackRangeToStructure,
-  getUnitAttackRangeToUnit,
-} from './attack-targeting';
+import { getUnitAttackRangeToStructure, getUnitAttackRangeToUnit } from './attack-targeting';
 import { type CompiledMap, STRUCTURE_NAV_CLEARANCE } from './map-compiler';
 import type { SimUnit } from './sim-types';
 
@@ -65,7 +62,10 @@ export function findStructureAttackSlot(
   const curDist = Math.hypot(attacker.x - stDef.x, attacker.z - stDef.z);
 
   const ringR = isRanged
-    ? Math.max(minSafeRadius + 0.4, Math.min(maxRange - 0.3, curDist > minSafeRadius + 0.4 ? curDist : maxRange - 0.6))
+    ? Math.max(
+        minSafeRadius + 0.4,
+        Math.min(maxRange - 0.3, curDist > minSafeRadius + 0.4 ? curDist : maxRange - 0.6),
+      )
     : Math.min(maxRange, Math.max(minSafeRadius, stDef.radius + attacker.radius + 1.05));
 
   let bestX = attacker.x;
@@ -175,7 +175,10 @@ export function findUnitAttackSlot(
     if (!map.isWalkable(cx, cz)) continue;
     const occ = scoreSlotOccupancy(attacker, cx, cz, allUnits, target.id);
     let score = Math.hypot(cx - attacker.x, cz - attacker.z) * 0.5 + occ * 4.0;
-    if (attacker.hasAttackSlot && Math.hypot(cx - attacker.attackSlotX, cz - attacker.attackSlotZ) < 1.1) {
+    if (
+      attacker.hasAttackSlot &&
+      Math.hypot(cx - attacker.attackSlotX, cz - attacker.attackSlotZ) < 1.1
+    ) {
       score -= 0.9;
     }
     if (score < bestScore) {

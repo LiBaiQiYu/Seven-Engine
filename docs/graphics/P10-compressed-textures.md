@@ -20,13 +20,13 @@
 - **KTX2 → BC7 往返与显存压缩**：`64×64` 纹理 `RGBA8 = 16,384 B` → `BC7 = 4,096 B`（KTX2 容器 `4,200 B`），实现 **`4.0×`** 显存与带宽压缩。
 - **WebGPU 校验错误**：`webgpuRgba8 = []`，`webgpuBc7 = []`（零错误）。
 
-| 验证项 | 预期 | RTX 4080 实测 | 结论 |
-| --- | --- | --- | --- |
-| **P8 能力选型（WebGPU / WebGL2）** | 均选中 `bc7`（`4×` 压缩） | `selectedId = bc7`（离线重放一致） | 通过 |
-| **P8 能力选型（无压缩扩展档案）** | 拒绝 3 项压缩格式，回退 `rgba8` LKG | `selectedId = rgba8`（3 项 `rejected-capability`） | 通过 |
-| **WebGL2 `bc7` vs `rgba8`** | `maxDiff <= 1/255` | **`maxDiff = 0/255`**（`MAE = 0`、`0.000% >10`） | 通过 |
-| **WebGPU `bc7` vs `rgba8`** | `maxDiff <= 1/255` | **`maxDiff = 0/255`**（`MAE = 0`、`0.000% >10`） | 通过 |
-| **WebGPU `bc7` vs WebGL2 `bc7`** | `maxDiff <= 1/255` | **`maxDiff = 0/255`**（`MAE = 0`、`0.000% >10`） | 通过 |
+| 验证项                             | 预期                                | RTX 4080 实测                                      | 结论 |
+| ---------------------------------- | ----------------------------------- | -------------------------------------------------- | ---- |
+| **P8 能力选型（WebGPU / WebGL2）** | 均选中 `bc7`（`4×` 压缩）           | `selectedId = bc7`（离线重放一致）                 | 通过 |
+| **P8 能力选型（无压缩扩展档案）**  | 拒绝 3 项压缩格式，回退 `rgba8` LKG | `selectedId = rgba8`（3 项 `rejected-capability`） | 通过 |
+| **WebGL2 `bc7` vs `rgba8`**        | `maxDiff <= 1/255`                  | **`maxDiff = 0/255`**（`MAE = 0`、`0.000% >10`）   | 通过 |
+| **WebGPU `bc7` vs `rgba8`**        | `maxDiff <= 1/255`                  | **`maxDiff = 0/255`**（`MAE = 0`、`0.000% >10`）   | 通过 |
+| **WebGPU `bc7` vs WebGL2 `bc7`**   | `maxDiff <= 1/255`                  | **`maxDiff = 0/255`**（`MAE = 0`、`0.000% >10`）   | 通过 |
 
 ## 3. 复验与回退
 

@@ -51,10 +51,7 @@ describe('Seven World M2 — full match loop (waves, towers, runes, shop, victor
     // Outer_1 without enemy minions takes 0.35x backdoor-reduced damage.
     const bdRes = ss.applyDamage('red_outer_1', 200, []);
     expect(bdRes.backdoorActive).toBe(true);
-    expect(bdRes.applied).toBeCloseTo(
-      200 * BACKDOOR_DAMAGE_MULTIPLIER * computeMitigation(36),
-      2,
-    );
+    expect(bdRes.applied).toBeCloseTo(200 * BACKDOOR_DAMAGE_MULTIPLIER * computeMitigation(36), 2);
 
     // Destroy red_outer_1 through SimWorld -> awards gold, opens 10s airdrop, frees nav cell.
     const world = new SimWorld(map, 'blue', 99, { matchLoop: true });
@@ -119,17 +116,47 @@ describe('Seven World M2 — full match loop (waves, towers, runes, shop, victor
     world.economy.gold = 5000;
 
     // Inside fountain/shop courtyard: buying allowed.
-    world.enqueueCommand({ tick: 0, actorId: 0, kind: 'buyItem', payload: { itemId: 'item_force_staff' } });
-    world.enqueueCommand({ tick: 0, actorId: 0, kind: 'buyItem', payload: { itemId: 'item_purifier_locket' } });
+    world.enqueueCommand({
+      tick: 0,
+      actorId: 0,
+      kind: 'buyItem',
+      payload: { itemId: 'item_force_staff' },
+    });
+    world.enqueueCommand({
+      tick: 0,
+      actorId: 0,
+      kind: 'buyItem',
+      payload: { itemId: 'item_purifier_locket' },
+    });
     // 3rd active item must be rejected (max 2 active items).
-    world.enqueueCommand({ tick: 0, actorId: 0, kind: 'buyItem', payload: { itemId: 'item_rift_gauntlet' } });
+    world.enqueueCommand({
+      tick: 0,
+      actorId: 0,
+      kind: 'buyItem',
+      payload: { itemId: 'item_rift_gauntlet' },
+    });
     world.step();
     expect(world.economy.slots.length).toBe(2);
 
     // Passive items fill up to 4 slots; 5th rejected.
-    world.enqueueCommand({ tick: 1, actorId: 0, kind: 'buyItem', payload: { itemId: 'item_longsword' } });
-    world.enqueueCommand({ tick: 1, actorId: 0, kind: 'buyItem', payload: { itemId: 'item_cloth_armor' } });
-    world.enqueueCommand({ tick: 1, actorId: 0, kind: 'buyItem', payload: { itemId: 'item_ruby_crystal' } });
+    world.enqueueCommand({
+      tick: 1,
+      actorId: 0,
+      kind: 'buyItem',
+      payload: { itemId: 'item_longsword' },
+    });
+    world.enqueueCommand({
+      tick: 1,
+      actorId: 0,
+      kind: 'buyItem',
+      payload: { itemId: 'item_cloth_armor' },
+    });
+    world.enqueueCommand({
+      tick: 1,
+      actorId: 0,
+      kind: 'buyItem',
+      payload: { itemId: 'item_ruby_crystal' },
+    });
     world.step();
     expect(world.economy.slots.length).toBe(4);
 
@@ -152,7 +179,12 @@ describe('Seven World M2 — full match loop (waves, towers, runes, shop, victor
 
     // Dead hero IS allowed to sell/buy (modified death-spend).
     world.getPlayer().alive = false;
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'sellItem', payload: { slotIndex: 3 } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'sellItem',
+      payload: { slotIndex: 3 },
+    });
     world.step();
     expect(world.economy.slots.length).toBe(3);
   });
@@ -163,18 +195,33 @@ describe('Seven World M2 — full match loop (waves, towers, runes, shop, victor
 
     // Unlock red_nexus via DAG toggles (ARAM rule: BOTH twin base towers must fall).
     for (const id of ['red_outer_1', 'red_outer_2', 'red_inner_1', 'red_crystal', 'red_base_1']) {
-      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id } });
+      world.enqueueCommand({
+        tick: world.tick,
+        actorId: 0,
+        kind: 'toggleStructure',
+        payload: { id },
+      });
       world.step();
     }
     expect(world.isStructureVulnerable('red_nexus')).toBe(false);
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'red_base_2' } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'toggleStructure',
+      payload: { id: 'red_base_2' },
+    });
     world.step();
     const nexus = world.structures.getState('red_nexus');
     expect(nexus?.vulnerable).toBe(true);
     if (!nexus) return;
     nexus.hp = 10;
 
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'teleport', payload: { x: 118, z: 0 } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'teleport',
+      payload: { x: 118, z: 0 },
+    });
     world.enqueueCommand({
       tick: world.tick,
       actorId: 0,

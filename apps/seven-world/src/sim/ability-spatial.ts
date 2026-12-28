@@ -508,7 +508,12 @@ export function evaluateAbilityPreview(
       validity = 'invalid-target';
     }
   } else if (spec.targetFilter === 'enemy-unit') {
-    if (hoveredUnit && hoveredUnit.alive && hoveredUnit.team !== caster.team && !hoveredUnit.inStasis) {
+    if (
+      hoveredUnit &&
+      hoveredUnit.alive &&
+      hoveredUnit.team !== caster.team &&
+      !hoveredUnit.inStasis
+    ) {
       targetUnitId = hoveredUnit.id;
       targetUnitX = hoveredUnit.x;
       targetUnitZ = hoveredUnit.z;

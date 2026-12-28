@@ -32,9 +32,9 @@ describe('WebGPU Compute IBL Baker contract (P9 / ADR-0094)', () => {
     expect(res.backendUsed).toBe('cpu-lkg');
     expect(res.ledger.selectedId).toBe('cpu-ibl-baker-v1');
     expect(res.ledger.rolledBack).toBe(false);
-    expect(res.ledger.evaluations.find((e) => e.candidateId === 'webgpu-compute-ibl-v1')?.status).toBe(
-      'rejected-capability',
-    );
+    expect(
+      res.ledger.evaluations.find((e) => e.candidateId === 'webgpu-compute-ibl-v1')?.status,
+    ).toBe('rejected-capability');
     expect(res.baked.prefilteredCubemap.mips).toHaveLength(3);
   });
 

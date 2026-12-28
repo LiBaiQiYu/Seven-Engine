@@ -47,11 +47,7 @@ export interface CandidateBudgetPolicy {
 }
 
 export type CandidateEvalStatus =
-  | 'passed'
-  | 'rejected-capability'
-  | 'failed-runtime'
-  | 'failed-correctness'
-  | 'failed-budget';
+  'passed' | 'rejected-capability' | 'failed-runtime' | 'failed-correctness' | 'failed-budget';
 
 export interface CandidateEvaluation {
   readonly candidateId: string;
@@ -133,19 +129,36 @@ function evaluateOne(
 ): CandidateEvaluation {
   const missing = findMissingCapabilities(spec.requiredCapabilities, profile.features);
   if (missing.length > 0) {
-    return makeEval(spec, 'rejected-capability', `missing required capabilities: ${missing.join(', ')}`, missing);
+    return makeEval(
+      spec,
+      'rejected-capability',
+      `missing required capabilities: ${missing.join(', ')}`,
+      missing,
+    );
   }
   if (!m) {
     return makeEval(spec, 'failed-runtime', 'missing measurement for eligible candidate', []);
   }
   if (m.revision !== spec.revision) {
-    return makeEval(spec, 'failed-runtime', `revision mismatch: spec=${spec.revision} measurement=${m.revision}`, [], m);
+    return makeEval(
+      spec,
+      'failed-runtime',
+      `revision mismatch: spec=${spec.revision} measurement=${m.revision}`,
+      [],
+      m,
+    );
   }
   if (m.runtimeError) {
     return makeEval(spec, 'failed-runtime', `runtime error: ${m.runtimeError}`, [], m);
   }
   if (!policy.allowNonFinite && m.nonFiniteCount > 0) {
-    return makeEval(spec, 'failed-correctness', `non-finite outputs detected (${m.nonFiniteCount})`, [], m);
+    return makeEval(
+      spec,
+      'failed-correctness',
+      `non-finite outputs detected (${m.nonFiniteCount})`,
+      [],
+      m,
+    );
   }
   if (!Number.isFinite(m.primaryError) || m.primaryError > policy.maxPrimaryError) {
     return makeEval(
@@ -175,7 +188,13 @@ function evaluateOne(
     return makeEval(spec, 'failed-budget', `invalid costMs: ${m.costMs}`, [], m);
   }
   if (policy.maxCostMs !== undefined && m.costMs > policy.maxCostMs) {
-    return makeEval(spec, 'failed-budget', `costMs ${m.costMs} exceeds budget ${policy.maxCostMs}`, [], m);
+    return makeEval(
+      spec,
+      'failed-budget',
+      `costMs ${m.costMs} exceeds budget ${policy.maxCostMs}`,
+      [],
+      m,
+    );
   }
   return makeEval(spec, 'passed', 'passed capability, correctness, and budget gates', [], m);
 }
@@ -196,7 +215,9 @@ export function selectBestCandidate(input: SelectCandidateInput): SelectionLedge
   }
   const lkgSpecs = input.candidates.filter((c) => c.isLastKnownGood);
   if (lkgSpecs.length !== 1 || !lkgSpecs[0]) {
-    throw new Error(`selectBestCandidate requires exactly one lastKnownGood candidate, got ${lkgSpecs.length}`);
+    throw new Error(
+      `selectBestCandidate requires exactly one lastKnownGood candidate, got ${lkgSpecs.length}`,
+    );
   }
   const lkgSpec = lkgSpecs[0];
 
@@ -212,7 +233,9 @@ export function selectBestCandidate(input: SelectCandidateInput): SelectionLedge
   );
   const passed = evaluations.filter((e) => e.status === 'passed').sort(comparePassing);
   const failedNonLkg = evaluations
-    .filter((e) => !e.isLastKnownGood && e.status !== 'passed' && e.status !== 'rejected-capability')
+    .filter(
+      (e) => !e.isLastKnownGood && e.status !== 'passed' && e.status !== 'rejected-capability',
+    )
     .map((e) => e.candidateId);
   const lkgEval = evaluations.find((e) => e.isLastKnownGood);
 

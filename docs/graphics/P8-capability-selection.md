@@ -23,19 +23,19 @@
 
 ### 2.1 场景一：WebGPU 能力档案（`webgpuOptimal`）
 
-| 候选 ID | 版本 | 能力要求 | 实测状态 | RMSE（vs CPU LKG） | 白炉误差 | 最大绝对差 | 墙钟耗时 | 决策 |
-| --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
-| `cpu-ibl-baker-v1`（**LKG**） | `p7-lkg` | `[]` | `passed` | `0` | `0` | `0` | `154.40 ms` | 通过（回退基线） |
-| **`webgpu-compute-ibl-v1`** | `p8-compute-32spp` | `webgpu, compute-shader` | **`passed`** | **`2.68e-4`** | **`1.19e-7`** | `0.00391` | **`2.40 ms`** | **当选（64.3×）** |
-| `webgpu-compute-ibl-fast-bad-v1` | `p8-bad-2spp-biased` | `webgpu, compute-shader` | `failed-correctness` | `0.3634` | `0.2800` | `3.1346` | `3.20 ms` | 拒绝（超误差限） |
-| `webgpu-subgroup-ibl-v1` | `p8-subgroups-exp` | `+ subgroups-f16-experimental` | `rejected-capability` | — | — | — | — | 拒绝（缺能力） |
+| 候选 ID                          | 版本                 | 能力要求                       | 实测状态              | RMSE（vs CPU LKG） |      白炉误差 | 最大绝对差 |      墙钟耗时 | 决策              |
+| -------------------------------- | -------------------- | ------------------------------ | --------------------- | -----------------: | ------------: | ---------: | ------------: | ----------------- |
+| `cpu-ibl-baker-v1`（**LKG**）    | `p7-lkg`             | `[]`                           | `passed`              |                `0` |           `0` |        `0` |   `154.40 ms` | 通过（回退基线）  |
+| **`webgpu-compute-ibl-v1`**      | `p8-compute-32spp`   | `webgpu, compute-shader`       | **`passed`**          |      **`2.68e-4`** | **`1.19e-7`** |  `0.00391` | **`2.40 ms`** | **当选（64.3×）** |
+| `webgpu-compute-ibl-fast-bad-v1` | `p8-bad-2spp-biased` | `webgpu, compute-shader`       | `failed-correctness`  |           `0.3634` |      `0.2800` |   `3.1346` |     `3.20 ms` | 拒绝（超误差限）  |
+| `webgpu-subgroup-ibl-v1`         | `p8-subgroups-exp`   | `+ subgroups-f16-experimental` | `rejected-capability` |                  — |             — |          — |             — | 拒绝（缺能力）    |
 
 ### 2.2 场景二与三：WebGL2 能力门控与自动回滚验证
 
-| 场景账本 | 设备档案 | 预期行为 | 实测结果 | 离线重放 |
-| --- | --- | --- | --- | --- |
-| `webgl2CapabilityGate` | WebGL2 (`ANGLE RTX 4080`) | 拒绝全部 3 个 Compute 候选，无崩溃选中 CPU LKG | `selectedId = cpu-ibl-baker-v1`，`3` 项 `rejected-capability`，`rolledBack = false` | 通过 |
-| `rollbackToLkg` | WebGPU（新候选运行时失败 + 反例超误差） | 确定性回滚至上一个通过验收的 LKG | `selectedId = cpu-ibl-baker-v1`，`rolledBack = true`，`rolledBackFrom = [webgpu-compute-ibl-v1, webgpu-compute-ibl-fast-bad-v1]` | 通过 |
+| 场景账本               | 设备档案                                | 预期行为                                       | 实测结果                                                                                                                         | 离线重放 |
+| ---------------------- | --------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `webgl2CapabilityGate` | WebGL2 (`ANGLE RTX 4080`)               | 拒绝全部 3 个 Compute 候选，无崩溃选中 CPU LKG | `selectedId = cpu-ibl-baker-v1`，`3` 项 `rejected-capability`，`rolledBack = false`                                              | 通过     |
+| `rollbackToLkg`        | WebGPU（新候选运行时失败 + 反例超误差） | 确定性回滚至上一个通过验收的 LKG               | `selectedId = cpu-ibl-baker-v1`，`rolledBack = true`，`rolledBackFrom = [webgpu-compute-ibl-v1, webgpu-compute-ibl-fast-bad-v1]` | 通过     |
 
 离线重放测试（[p8-capability-selection.test.mjs](../../tools/graphics/p8-capability-selection.test.mjs)）同时验证：篡改归档账本中的 `selectedId` 或放宽 `maxPrimaryError` 均会被 `replaySelectionLedger` 明确拒绝。
 

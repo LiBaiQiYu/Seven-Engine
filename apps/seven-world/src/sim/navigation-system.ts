@@ -36,7 +36,11 @@ function turnToward(current: number, target: number, maxStep: number): number {
 }
 
 export class NavigationSystem {
-  private readonly rvo = new RvoCrowdSolver({ timeHorizon: 0.9, neighborDist: 4.5, sampleSteps: 8 });
+  private readonly rvo = new RvoCrowdSolver({
+    timeHorizon: 0.9,
+    neighborDist: 4.5,
+    sampleSteps: 8,
+  });
   private readonly agentPool: RvoAgentInput[] = [];
   private readonly movableUnits: SimUnit[] = [];
   private readonly prefVx = new Float32Array(256);
@@ -103,10 +107,7 @@ export class NavigationSystem {
 
     const hasValidPath =
       u.waypointIndex < u.waypoints.length && u.pathNavVersion === this.map.navGrid.version;
-    if (
-      hasValidPath &&
-      Math.hypot(goalX - u.pathGoalX, goalZ - u.pathGoalZ) <= threshold
-    ) {
+    if (hasValidPath && Math.hypot(goalX - u.pathGoalX, goalZ - u.pathGoalZ) <= threshold) {
       this.telemetry.cacheHits++;
       u.pendingRepath = false;
       return true;
@@ -160,8 +161,14 @@ export class NavigationSystem {
   }
 
   private bucketCoord(wx: number, wz: number): number {
-    const gx = Math.max(0, Math.min(this.gridW - 1, Math.floor((wx - this.map.navGrid.originX) / BUCKET_CELL_SIZE)));
-    const gz = Math.max(0, Math.min(this.gridH - 1, Math.floor((wz - this.map.navGrid.originZ) / BUCKET_CELL_SIZE)));
+    const gx = Math.max(
+      0,
+      Math.min(this.gridW - 1, Math.floor((wx - this.map.navGrid.originX) / BUCKET_CELL_SIZE)),
+    );
+    const gz = Math.max(
+      0,
+      Math.min(this.gridH - 1, Math.floor((wz - this.map.navGrid.originZ) / BUCKET_CELL_SIZE)),
+    );
     return gz * this.gridW + gx;
   }
 
@@ -174,7 +181,10 @@ export class NavigationSystem {
     dt: number,
     travelActive: boolean,
     budgetState: { astarUsed: number },
-    getPreferredVelocity: (u: SimUnit, out: { vx: number; vz: number; desiredYaw: number | null }) => void,
+    getPreferredVelocity: (
+      u: SimUnit,
+      out: { vx: number; vz: number; desiredYaw: number | null },
+    ) => void,
     onIntegratePlayerTravel: (hero: SimUnit, dt: number) => void,
     onCheckPlayerGateArrival: (hero: SimUnit) => void,
     onVisionMoved: () => void,
@@ -199,8 +209,16 @@ export class NavigationSystem {
         active.push(u);
         continue;
       }
-      if (u.pendingRepath && !u.dashState && !u.knockbackState && budgetState.astarUsed < MAX_ASTAR_PER_TICK) {
-        this.requestPath(u, u.pathGoalX, u.pathGoalZ, budgetState, { priority: 'normal', repathThreshold: 0.05 });
+      if (
+        u.pendingRepath &&
+        !u.dashState &&
+        !u.knockbackState &&
+        budgetState.astarUsed < MAX_ASTAR_PER_TICK
+      ) {
+        this.requestPath(u, u.pathGoalX, u.pathGoalZ, budgetState, {
+          priority: 'normal',
+          repathThreshold: 0.05,
+        });
       }
       if (
         u.waypointIndex < u.waypoints.length &&
@@ -208,7 +226,10 @@ export class NavigationSystem {
         !u.isPlayer &&
         budgetState.astarUsed < MAX_ASTAR_PER_TICK
       ) {
-        this.requestPath(u, u.pathGoalX, u.pathGoalZ, budgetState, { priority: 'normal', repathThreshold: 0.01 });
+        this.requestPath(u, u.pathGoalX, u.pathGoalZ, budgetState, {
+          priority: 'normal',
+          repathThreshold: 0.01,
+        });
       }
       active.push(u);
     }
@@ -388,8 +409,14 @@ export class NavigationSystem {
         continue;
       }
 
-      const cx = Math.max(0, Math.min(gw - 1, Math.floor((a.x - this.map.navGrid.originX) / BUCKET_CELL_SIZE)));
-      const cz = Math.max(0, Math.min(gh - 1, Math.floor((a.z - this.map.navGrid.originZ) / BUCKET_CELL_SIZE)));
+      const cx = Math.max(
+        0,
+        Math.min(gw - 1, Math.floor((a.x - this.map.navGrid.originX) / BUCKET_CELL_SIZE)),
+      );
+      const cz = Math.max(
+        0,
+        Math.min(gh - 1, Math.floor((a.z - this.map.navGrid.originZ) / BUCKET_CELL_SIZE)),
+      );
 
       let sepX = 0;
       let sepZ = 0;
@@ -416,7 +443,11 @@ export class NavigationSystem {
                 if (dSq < minRSq) {
                   const dist = Math.sqrt(dSq);
                   const overlap = minR - dist;
-                  const weight = allyHeroPassingMinion ? 1.4 : a.isMinion && b.isHero && a.team === b.team ? 6.5 : 6.0;
+                  const weight = allyHeroPassingMinion
+                    ? 1.4
+                    : a.isMinion && b.isHero && a.team === b.team
+                      ? 6.5
+                      : 6.0;
                   if (dist > 1e-4) {
                     sepX += (rx / dist) * overlap * weight;
                     sepZ += (rz / dist) * overlap * weight;
@@ -508,7 +539,10 @@ export class NavigationSystem {
       u.z = rz;
       return;
     }
-    if (!this.map.isWalkable(u.x, u.z) && this.map.navGrid.clampToWalkable(u.x, u.z, this.clampScratch, 6)) {
+    if (
+      !this.map.isWalkable(u.x, u.z) &&
+      this.map.navGrid.clampToWalkable(u.x, u.z, this.clampScratch, 6)
+    ) {
       u.x = this.clampScratch.x;
       u.z = this.clampScratch.z;
     }

@@ -47,7 +47,9 @@ export function computeVisionRadii(
   } else if (modeOverride === 'night') {
     nightFactor = 1.0;
   } else if (matchLoop) {
-    const cyc = ((simTimeSec % VISION_CYCLE_DURATION_SEC) + VISION_CYCLE_DURATION_SEC) % VISION_CYCLE_DURATION_SEC;
+    const cyc =
+      ((simTimeSec % VISION_CYCLE_DURATION_SEC) + VISION_CYCLE_DURATION_SEC) %
+      VISION_CYCLE_DURATION_SEC;
     if (cyc >= 270 && cyc < 330) {
       nightFactor = (cyc - 270) / 60;
     } else if (cyc >= 330 && cyc < 570) {
@@ -57,11 +59,14 @@ export function computeVisionRadii(
     }
   }
   return {
-    heroRadius: HERO_DAY_VISION_RADIUS + (HERO_NIGHT_VISION_RADIUS - HERO_DAY_VISION_RADIUS) * nightFactor,
+    heroRadius:
+      HERO_DAY_VISION_RADIUS + (HERO_NIGHT_VISION_RADIUS - HERO_DAY_VISION_RADIUS) * nightFactor,
     minionRadius:
-      MINION_DAY_VISION_RADIUS + (MINION_NIGHT_VISION_RADIUS - MINION_DAY_VISION_RADIUS) * nightFactor,
+      MINION_DAY_VISION_RADIUS +
+      (MINION_NIGHT_VISION_RADIUS - MINION_DAY_VISION_RADIUS) * nightFactor,
     summonRadius:
-      SUMMON_DAY_VISION_RADIUS + (SUMMON_NIGHT_VISION_RADIUS - SUMMON_DAY_VISION_RADIUS) * nightFactor,
+      SUMMON_DAY_VISION_RADIUS +
+      (SUMMON_NIGHT_VISION_RADIUS - SUMMON_DAY_VISION_RADIUS) * nightFactor,
     nightFactor,
     isNight: nightFactor >= 0.5,
   };
@@ -124,11 +129,7 @@ export function isCasterChannelBroken(caster: SimUnit | undefined, vortexId: num
  * - Inner capture (`dist <= controlRadius`): full channel-aura suppression + tight orbital spin
  * All displacements strictly respect `map.isWalkable` so cliff-edge casts never trap units in void.
  */
-export function tickVorticesStep(
-  ctx: AbilityExecContext,
-  vortices: SimVortex[],
-  dt: number,
-): void {
+export function tickVorticesStep(ctx: AbilityExecContext, vortices: SimVortex[], dt: number): void {
   for (let i = vortices.length - 1; i >= 0; i--) {
     const v = vortices[i];
     if (!v) continue;
@@ -184,12 +185,7 @@ export function tickVorticesStep(
             ctx.cancelUnitChannel(u);
           }
           const newlyCaptured = !v.capturedUnitIds.has(u.id);
-          u.modifiers.applyModifier(
-            BLACK_HOLE_CAPTURE_DEBUFF,
-            v.sourceId,
-            0,
-            ctx.simTimeSec,
-          );
+          u.modifiers.applyModifier(BLACK_HOLE_CAPTURE_DEBUFF, v.sourceId, 0, ctx.simTimeSec);
           if (newlyCaptured) {
             v.capturedUnitIds.add(u.id);
             ctx.pendingEvents.push({
@@ -316,8 +312,7 @@ export function tickPeriodicPulsesStep(
         ctx.pendingEvents,
         {
           tick: ctx.tickCount,
-          onPostDamageHook: (ev, hpDealt) =>
-            handlePostDamageEffects(ctx, ev, hpDealt, src, target),
+          onPostDamageHook: (ev, hpDealt) => handlePostDamageEffects(ctx, ev, hpDealt, src, target),
         },
       );
       if (target.alive && p.pulseModifier) {

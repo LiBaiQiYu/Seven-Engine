@@ -1,7 +1,11 @@
 import type { NavPoint2D } from '@ure/nav';
 import type { ViewshedObserver } from '@ure/terrain';
 import type { SimCommand, TeamId } from '../data/game-mode';
-import type { FastTravelDestDef, FastTravelGateDef, StructurePlacementDef } from '../data/map-blueprint';
+import type {
+  FastTravelDestDef,
+  FastTravelGateDef,
+  StructurePlacementDef,
+} from '../data/map-blueprint';
 import { type CompiledMap, STRUCTURE_NAV_CLEARANCE, type ZoneKind } from './map-compiler';
 
 /** Pure headless 30Hz deterministic M0 sandbox world (Layer 2: zero DOM / zero renderer deps). */
@@ -220,7 +224,9 @@ export class M0SandboxWorld {
         if (this.travelPhase === 'flying') continue;
         const requestedId = typeof cmd.payload.gateId === 'string' ? cmd.payload.gateId : '';
         const gate = this.map.blueprint.fastTravelGates.find((g) =>
-          requestedId ? g.id === requestedId && g.team === this.activeTeam : g.team === this.activeTeam,
+          requestedId
+            ? g.id === requestedId && g.team === this.activeTeam
+            : g.team === this.activeTeam,
         );
         if (!gate) continue;
         const dest = this.resolveGateDestination(gate);
@@ -408,7 +414,10 @@ export class M0SandboxWorld {
 
     if (this.pendingGateId) {
       const gate = this.map.blueprint.fastTravelGates.find((g) => g.id === this.pendingGateId);
-      if (gate && Math.hypot(this.heroX - gate.x, this.heroZ - gate.z) <= gate.interactRadius + 0.4) {
+      if (
+        gate &&
+        Math.hypot(this.heroX - gate.x, this.heroZ - gate.z) <= gate.interactRadius + 0.4
+      ) {
         const dest = this.resolveGateDestination(gate);
         if (dest) this.startGateChannel(gate, dest);
         else this.pendingGateId = null;

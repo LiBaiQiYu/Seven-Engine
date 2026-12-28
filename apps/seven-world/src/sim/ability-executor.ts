@@ -7,11 +7,7 @@ import {
   GRIEVOUS_WOUNDS_DEBUFF,
 } from '../data/items-defs';
 import type { AugmentSystem } from './augment-system';
-import {
-  isUnitHitByCircle,
-  isUnitHitByCone,
-  isUnitHitByLine,
-} from './ability-spatial';
+import { isUnitHitByCircle, isUnitHitByCone, isUnitHitByLine } from './ability-spatial';
 import { type CombatEvent, type DamageEvent, resolveDamage } from './combat-resolver';
 import type { CompiledMap } from './map-compiler';
 import { resolveDashEndpoint } from './sim-geometry';
@@ -460,7 +456,19 @@ export function executeAbilityPrimitives(
       const dmgAmt = scaleAbilityAmount(prim.damage, caster, prim.apRatio, prim.bonusAdRatio);
       for (const u of ctx.units) {
         if (!u.alive || u.team === caster.team) continue;
-        if (!isUnitHitByCone(caster.x, caster.z, dirX, dirZ, prim.range, prim.halfAngleRad, u.x, u.z, u.radius)) {
+        if (
+          !isUnitHitByCone(
+            caster.x,
+            caster.z,
+            dirX,
+            dirZ,
+            prim.range,
+            prim.halfAngleRad,
+            u.x,
+            u.z,
+            u.radius,
+          )
+        ) {
           continue;
         }
         const res = resolveDamage(
@@ -483,8 +491,7 @@ export function executeAbilityPrimitives(
           ctx.pendingEvents,
           {
             tick: ctx.tickCount,
-            onPostDamageHook: (ev, hpDealt) =>
-              handlePostDamageEffects(ctx, ev, hpDealt, caster, u),
+            onPostDamageHook: (ev, hpDealt) => handlePostDamageEffects(ctx, ev, hpDealt, caster, u),
           },
         );
         if (u.alive && prim.onHitModifier) {
@@ -515,7 +522,20 @@ export function executeAbilityPrimitives(
       );
       for (const u of ctx.units) {
         if (!u.alive || u.team === caster.team) continue;
-        if (isUnitHitByLine(caster.x, caster.z, dirX, dirZ, prim.range, halfW, -0.4, u.x, u.z, u.radius)) {
+        if (
+          isUnitHitByLine(
+            caster.x,
+            caster.z,
+            dirX,
+            dirZ,
+            prim.range,
+            halfW,
+            -0.4,
+            u.x,
+            u.z,
+            u.radius,
+          )
+        ) {
           const res = resolveDamage(
             {
               sourceUnitId: caster.id,
@@ -571,16 +591,8 @@ export function executeAbilityPrimitives(
       }
     } else if (prim.kind === 'delayed-aoe') {
       const clamped = Math.min(dist, ability.range);
-      const ax = hasDisplacement
-        ? landX
-        : ability.range > 0
-          ? caster.x + dirX * clamped
-          : caster.x;
-      const az = hasDisplacement
-        ? landZ
-        : ability.range > 0
-          ? caster.z + dirZ * clamped
-          : caster.z;
+      const ax = hasDisplacement ? landX : ability.range > 0 ? caster.x + dirX * clamped : caster.x;
+      const az = hasDisplacement ? landZ : ability.range > 0 ? caster.z + dirZ * clamped : caster.z;
       ctx.delayedAoes.push({
         id: ctx.nextAoeId(),
         sourceId: caster.id,
@@ -930,7 +942,20 @@ export function executeAbilityPrimitives(
       let firstHit: SimUnit | null = null;
       for (const u of ctx.units) {
         if (!u.alive || u.team === caster.team) continue;
-        if (!isUnitHitByLine(caster.x, caster.z, dirX, dirZ, prim.range, halfW, 0.4, u.x, u.z, u.radius)) {
+        if (
+          !isUnitHitByLine(
+            caster.x,
+            caster.z,
+            dirX,
+            dirZ,
+            prim.range,
+            halfW,
+            0.4,
+            u.x,
+            u.z,
+            u.radius,
+          )
+        ) {
           continue;
         }
         const rx = u.x - caster.x;
@@ -957,8 +982,7 @@ export function executeAbilityPrimitives(
           ctx.pendingEvents,
           {
             tick: ctx.tickCount,
-            onPostDamageHook: (ev, hpDealt) =>
-              handlePostDamageEffects(ctx, ev, hpDealt, caster, u),
+            onPostDamageHook: (ev, hpDealt) => handlePostDamageEffects(ctx, ev, hpDealt, caster, u),
           },
         );
         if (u.alive && prim.onHitModifier) {

@@ -287,9 +287,9 @@ describe('Seven World — Enigma (谜团), Black Hole Vortex & Upgraded Vision',
     const afterStun = world.step();
     expect(afterStun.vortices.length).toBe(0);
     expect(player.channelState).toBeNull();
-    expect(afterStun.combatEvents.some((ev) => ev.kind === 'vortexCollapse' && ev.interrupted)).toBe(
-      true,
-    );
+    expect(
+      afterStun.combatEvents.some((ev) => ev.kind === 'vortexCollapse' && ev.interrupted),
+    ).toBe(true);
   });
 
   it('D (Void Shift) blinks across cliff parapet and applies void shield', () => {

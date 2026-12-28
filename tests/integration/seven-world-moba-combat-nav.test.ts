@@ -47,10 +47,18 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
     expect(vanQAim.endZ).toBeGreaterThan(4.4);
     expect(vanQAim.endZ).toBeLessThan(6.5);
 
-    const world = new SimWorld(map, 'blue', 101, { matchLoop: false, playerHeroId: 'hero_vanguard' });
+    const world = new SimWorld(map, 'blue', 101, {
+      matchLoop: false,
+      playerHeroId: 'hero_vanguard',
+    });
     world.enqueueCommand({ tick: 0, actorId: 0, kind: 'teleport', payload: { x: 0, z: 2.0 } });
     world.step();
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'castAbility', payload: { slot: 'q', targetX: 0, targetZ: 18.0 } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'castAbility',
+      payload: { slot: 'q', targetX: 0, targetZ: 18.0 },
+    });
     let hitWallZ: number | null = null;
     for (let i = 0; i < 20; i++) {
       const snap = world.step();
@@ -74,20 +82,32 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
     expect(vanRAim.hitWall).toBe(false);
     expect(vanRAim.endZ).toBeLessThan(-6.5);
 
-    const wDash = new SimWorld(map, 'blue', 102, { matchLoop: false, playerHeroId: 'hero_vanguard' });
+    const wDash = new SimWorld(map, 'blue', 102, {
+      matchLoop: false,
+      playerHeroId: 'hero_vanguard',
+    });
     wDash.enqueueCommand({ tick: 0, actorId: 0, kind: 'teleport', payload: { x: 0, z: 2.0 } });
     wDash.step();
-    wDash.enqueueCommand({ tick: wDash.tick, actorId: 0, kind: 'castAbility', payload: { slot: 'r', targetX: 0, targetZ: -10.0 } });
+    wDash.enqueueCommand({
+      tick: wDash.tick,
+      actorId: 0,
+      kind: 'castAbility',
+      payload: { slot: 'r', targetX: 0, targetZ: -10.0 },
+    });
     for (let i = 0; i < 20; i++) wDash.step();
     expect(Math.abs(wDash.getPlayer().z - vanRAim.endZ)).toBeLessThanOrEqual(0.05);
 
     // 4. Compound abilities expose primary damage/control radius + secondary reveal/AOE radius.
-    const conRSpec = deriveAbilityTargetingSpec(controller.abilities.find((a) => a.slot === 'r') as AbilityDef);
+    const conRSpec = deriveAbilityTargetingSpec(
+      controller.abilities.find((a) => a.slot === 'r') as AbilityDef,
+    );
     expect(conRSpec.kind).toBe('circle');
     expect(conRSpec.radius).toBeCloseTo(5.2, 2);
     expect(conRSpec.secondaryRadius).toBeCloseTo(10, 2);
 
-    const assWSpec = deriveAbilityTargetingSpec(assassin.abilities.find((a) => a.slot === 'w') as AbilityDef);
+    const assWSpec = deriveAbilityTargetingSpec(
+      assassin.abilities.find((a) => a.slot === 'w') as AbilityDef,
+    );
     expect(assWSpec.kind).toBe('dash');
     expect(assWSpec.secondaryRadius).toBeCloseTo(3.2, 2);
 
@@ -101,10 +121,23 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
     const encWSpec = deriveAbilityTargetingSpec(encW);
     expect(encWSpec.kind).toBe('unit-target');
     expect(encWSpec.targetFilter).toBe('ally-hero');
-    const badPrev = evaluateAbilityPreview(map, { x: 0, z: 0, yaw: 0, team: 'blue' }, encWSpec, 0, false, 4, 0, null);
+    const badPrev = evaluateAbilityPreview(
+      map,
+      { x: 0, z: 0, yaw: 0, team: 'blue' },
+      encWSpec,
+      0,
+      false,
+      4,
+      0,
+      null,
+    );
     expect(badPrev.validity).toBe('invalid-target');
 
-    const wEnc = new SimWorld(map, 'blue', 103, { matchLoop: true, aiHeroes: true, playerHeroId: 'hero_enchanter' });
+    const wEnc = new SimWorld(map, 'blue', 103, {
+      matchLoop: true,
+      aiHeroes: true,
+      playerHeroId: 'hero_enchanter',
+    });
     const ally = wEnc.getAllUnits().find((u) => u.isHero && u.team === 'blue' && !u.isPlayer);
     expect(ally).toBeDefined();
     if (ally) {
@@ -122,10 +155,18 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
     }
 
     // 7. Stunning during cast-point windup interrupts castState without consuming cooldown.
-    const wInt = new SimWorld(map, 'blue', 104, { matchLoop: false, playerHeroId: 'hero_controller' });
+    const wInt = new SimWorld(map, 'blue', 104, {
+      matchLoop: false,
+      playerHeroId: 'hero_controller',
+    });
     wInt.enqueueCommand({ tick: 0, actorId: 0, kind: 'teleport', payload: { x: -10, z: 0 } });
     wInt.step();
-    wInt.enqueueCommand({ tick: wInt.tick, actorId: 0, kind: 'castAbility', payload: { slot: 'q', targetX: 0, targetZ: 0 } });
+    wInt.enqueueCommand({
+      tick: wInt.tick,
+      actorId: 0,
+      kind: 'castAbility',
+      payload: { slot: 'q', targetX: 0, targetZ: 0 },
+    });
     wInt.step();
     expect(wInt.getPlayer().castState).not.toBeNull();
     wInt.applyModifierToUnit(1, STUN_STARFALL_DEBUFF, 102);
@@ -136,7 +177,10 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
 
   it('scales attack windup/backswing with attack speed, supports attack-cancel & orb-walk, and enforces minion windup before firing', () => {
     const map = compileMap(ARENA_V1_BLUEPRINT);
-    const world = new SimWorld(map, 'blue', 201, { matchLoop: false, playerHeroId: 'hero_marksman' });
+    const world = new SimWorld(map, 'blue', 201, {
+      matchLoop: false,
+      playerHeroId: 'hero_marksman',
+    });
     const hero = world.getPlayer();
     const baseTimings = getEffectiveAttackTimings(hero);
 
@@ -161,9 +205,19 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
     expect(fastTimings.windupSec).toBeLessThan(baseTimings.windupSec);
 
     // Move during windup cancels windup AND refunds cooldown (no shot fired).
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'teleport', payload: { x: -12, z: 0 } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'teleport',
+      payload: { x: -12, z: 0 },
+    });
     world.step();
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'attackUnit', payload: { targetId: 102 } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'attackUnit',
+      payload: { targetId: 102 },
+    });
     world.step();
     expect(hero.attackPhase).toBe('windup');
     world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'move', payload: { x: -18, z: 0 } });
@@ -181,7 +235,11 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
     let sawDamageAfter = false;
     for (let i = 0; i < 40; i++) {
       wMin.step();
-      if (bMin.attackPhase === 'windup' && rMin.hp === rHpStart && wMin.projectileSystem.active.length === 0) {
+      if (
+        bMin.attackPhase === 'windup' &&
+        rMin.hp === rHpStart &&
+        wMin.projectileSystem.active.length === 0
+      ) {
         sawWindupBeforeDamage = true;
       }
       if (rMin.hp < rHpStart) {
@@ -223,7 +281,11 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
       if (proj && st.hp === hp0) {
         sawLaunchWithNoDamage = true;
       }
-      if (snap.combatEvents.some((e) => e.kind === 'structureHit' && e.structureId === 'red_outer_1' && e.isRanged)) {
+      if (
+        snap.combatEvents.some(
+          (e) => e.kind === 'structureHit' && e.structureId === 'red_outer_1' && e.isRanged,
+        )
+      ) {
         sawStructureHit = true;
         break;
       }
@@ -239,7 +301,9 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
     let sawMidFlightDestroySafe = false;
     for (let i = 0; i < 30; i++) {
       const snap = siegeWorld.step();
-      const shell = snap.projectiles.find((p) => p.kind === 'siege-shell' && p.targetStructureId === 'red_outer_1');
+      const shell = snap.projectiles.find(
+        (p) => p.kind === 'siege-shell' && p.targetStructureId === 'red_outer_1',
+      );
       if (shell) {
         sawSiegeShell = true;
         // Destroy tower while shell is still in flight -> must dissipate cleanly without error.
@@ -305,7 +369,12 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
     const enemy = chaseWorld.getAllUnits().find((u) => u.isHero && u.team === 'red');
     expect(enemy).toBeDefined();
     if (enemy) {
-      chaseWorld.enqueueCommand({ tick: 0, actorId: 0, kind: 'teleport', payload: { x: -24, z: 0 } });
+      chaseWorld.enqueueCommand({
+        tick: 0,
+        actorId: 0,
+        kind: 'teleport',
+        payload: { x: -24, z: 0 },
+      });
       chaseWorld.step();
       enemy.x = -12;
       enemy.z = 0;
@@ -324,7 +393,10 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
         }
         chaseWorld.step();
       }
-      const distAfter = Math.hypot(chaseWorld.getPlayer().x - enemy.x, chaseWorld.getPlayer().z - enemy.z);
+      const distAfter = Math.hypot(
+        chaseWorld.getPlayer().x - enemy.x,
+        chaseWorld.getPlayer().z - enemy.z,
+      );
       expect(distAfter).toBeLessThan(getUnitAttackRangeToUnit(chaseWorld.getPlayer(), enemy) + 5.0);
     }
 
@@ -376,7 +448,12 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
       aiHeroes: false,
       playerHeroId: 'hero_marksman',
     });
-    marksmanWorld.enqueueCommand({ tick: 0, actorId: 0, kind: 'teleport', payload: { x: 0, z: 0 } });
+    marksmanWorld.enqueueCommand({
+      tick: 0,
+      actorId: 0,
+      kind: 'teleport',
+      payload: { x: 0, z: 0 },
+    });
     marksmanWorld.step();
     const daySnap = marksmanWorld.getSnapshot();
     expect(daySnap.heroVisionRadius).toBeCloseTo(21.0, 2);
@@ -401,7 +478,12 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
       aiHeroes: false,
       playerHeroId: 'hero_assassin',
     });
-    assassinWorld.enqueueCommand({ tick: 0, actorId: 0, kind: 'teleport', payload: { x: 0, z: 0 } });
+    assassinWorld.enqueueCommand({
+      tick: 0,
+      actorId: 0,
+      kind: 'teleport',
+      payload: { x: 0, z: 0 },
+    });
     assassinWorld.enqueueCommand({
       tick: 0,
       actorId: 0,
@@ -445,7 +527,12 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
       const id = chain[i] as string;
       expect(world.isStructureVulnerable(id)).toBe(true);
       expect(world.isStructureVulnerable('red_nexus')).toBe(false);
-      world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id } });
+      world.enqueueCommand({
+        tick: world.tick,
+        actorId: 0,
+        kind: 'toggleStructure',
+        payload: { id },
+      });
       world.step();
     }
 
@@ -456,13 +543,23 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
     expect(world.structures.applyDamage('red_nexus', 500, []).applied).toBe(0);
 
     // Destroy ONLY red_base_1 -> nexus must STILL be locked and immune to damage.
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'red_base_1' } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'toggleStructure',
+      payload: { id: 'red_base_1' },
+    });
     world.step();
     expect(world.isStructureVulnerable('red_nexus')).toBe(false);
     expect(world.structures.applyDamage('red_nexus', 500, []).applied).toBe(0);
 
     // Destroy red_base_2 as well -> nexus unlocks!
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'red_base_2' } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'toggleStructure',
+      payload: { id: 'red_base_2' },
+    });
     world.step();
     expect(world.isStructureVulnerable('red_nexus')).toBe(true);
 
@@ -488,14 +585,20 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
     hero.z = 0;
     for (let i = 0; i < 150; i++) {
       const shots = peacefulWorld.structures.tick(1 / SIM_HZ, [hero], byId);
-      expect(shots.filter((s) => s.structureId === 'red_crystal' || s.structureId === 'red_nexus').length).toBe(0);
+      expect(
+        shots.filter((s) => s.structureId === 'red_crystal' || s.structureId === 'red_nexus')
+          .length,
+      ).toBe(0);
       expect(redCrystal.targetUnitId).toBeNull();
       expect(redNexus.targetUnitId).toBeNull();
     }
     hero.x = redNexus.def.x - 3;
     for (let i = 0; i < 150; i++) {
       const shots = peacefulWorld.structures.tick(1 / SIM_HZ, [hero], byId);
-      expect(shots.filter((s) => s.structureId === 'red_crystal' || s.structureId === 'red_nexus').length).toBe(0);
+      expect(
+        shots.filter((s) => s.structureId === 'red_crystal' || s.structureId === 'red_nexus')
+          .length,
+      ).toBe(0);
       expect(redCrystal.targetUnitId).toBeNull();
       expect(redNexus.targetUnitId).toBeNull();
     }

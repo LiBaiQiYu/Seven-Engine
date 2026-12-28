@@ -1,9 +1,4 @@
-import type {
-  ModifierDef,
-  StatBlock,
-  StatKey,
-  StatusFlag,
-} from '../data/combat-defs';
+import type { ModifierDef, StatBlock, StatKey, StatusFlag } from '../data/combat-defs';
 
 /** Stat pipeline, modifier container, shields, hard-CC cap/DR, and 2-tier dispel (Layer 2: headless). */
 
@@ -259,10 +254,7 @@ export class ModifierContainer {
     });
   }
 
-  public absorbShieldDamage(
-    incoming: number,
-    bonusVsShieldMultiplier = 1.0,
-  ): ShieldAbsorbResult {
+  public absorbShieldDamage(incoming: number, bonusVsShieldMultiplier = 1.0): ShieldAbsorbResult {
     if (incoming <= 0 || this.shields.length === 0) {
       return { absorbed: 0, remainingDamage: Math.max(0, incoming), brokenIds: [] };
     }

@@ -123,7 +123,15 @@ export function buildMathGrid(): MathGrid {
   const expected = new Float64Array(width * height);
 
   const f32 = Math.fround;
-  const set = (row: number, col: number, x: number, y: number, z: number, w: number, fn: (fx: number, fy: number, fz: number) => number) => {
+  const set = (
+    row: number,
+    col: number,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    fn: (fx: number, fy: number, fz: number) => number,
+  ) => {
     const idx = row * width + col;
     const fx = f32(x);
     const fy = f32(y);
@@ -162,11 +170,17 @@ export function buildMathGrid(): MathGrid {
 
     // Row 4: G006 sRGB encode (i<16) / decode (i>=16), including threshold neighbors
     if (i < 16) {
-      const vals = [0, 0.0005, 0.0031308, 0.003131, 0.01, 0.05, 0.1, 0.18, 0.25, 0.4, 0.5, 0.65, 0.8, 0.9, 0.98, 1.0];
+      const vals = [
+        0, 0.0005, 0.0031308, 0.003131, 0.01, 0.05, 0.1, 0.18, 0.25, 0.4, 0.5, 0.65, 0.8, 0.9, 0.98,
+        1.0,
+      ];
       const v = at(vals, i);
       set(4, i, v, 0, 0, 0, (fx) => linearToSrgb64(fx));
     } else {
-      const vals = [0, 0.01, 0.04044, 0.04045, 0.04046, 0.08, 0.15, 0.25, 0.35, 0.5, 0.6, 0.7, 0.8, 0.9, 0.97, 1.0];
+      const vals = [
+        0, 0.01, 0.04044, 0.04045, 0.04046, 0.08, 0.15, 0.25, 0.35, 0.5, 0.6, 0.7, 0.8, 0.9, 0.97,
+        1.0,
+      ];
       const v = at(vals, i - 16);
       set(4, i, v, 1, 0, 0, (fx) => srgbToLinear64(fx));
     }
@@ -180,7 +194,10 @@ export function buildMathGrid(): MathGrid {
     set(6, i, d, 0.1, 2000.0, 0, (fx, fy, fz) => linearizeDepth64(fx, fy, fz));
 
     // Row 7: G009 Tonemap Reinhard (i<16) / ACES (i>=16) including 1e20 overflow guard
-    const hdr = at([0, 0.05, 0.18, 0.5, 1, 2, 5, 10, 25, 50, 100, 500, 1000, 10000, 65504, 1e20], i % 16);
+    const hdr = at(
+      [0, 0.05, 0.18, 0.5, 1, 2, 5, 10, 25, 50, 100, 500, 1000, 10000, 65504, 1e20],
+      i % 16,
+    );
     if (i < 16) {
       set(7, i, hdr, 0, 0, 0, (fx) => toneMapReinhard64(fx));
     } else {
@@ -197,7 +214,10 @@ export interface ModeErrorSummary {
   nonFinite: number;
 }
 
-export function evaluateMathOutputs(values: Float32Array, expected: Float64Array): {
+export function evaluateMathOutputs(
+  values: Float32Array,
+  expected: Float64Array,
+): {
   modes: ModeErrorSummary[];
   worstAbs: number;
   worstRel: number;

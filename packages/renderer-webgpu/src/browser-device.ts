@@ -87,7 +87,11 @@ export async function openWebGpuDevice(
   const request = (source: BrowserAdapterLike) => {
     const features: string[] = [];
     if (timing && source.features?.has('timestamp-query')) features.push('timestamp-query');
-    for (const f of ['texture-compression-bc', 'texture-compression-astc', 'texture-compression-etc2']) {
+    for (const f of [
+      'texture-compression-bc',
+      'texture-compression-astc',
+      'texture-compression-etc2',
+    ]) {
       if (source.features?.has(f)) features.push(f);
     }
     return features.length > 0

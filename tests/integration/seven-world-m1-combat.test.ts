@@ -342,7 +342,12 @@ describe('Seven World M1 — 30Hz deterministic combat kernel', () => {
     expect(dummy.hp).toBeLessThan(dummyHpBeforeE);
 
     // Apply slow + stun on hero; R clears slow (basic) & adds shield & dashes across bridge parapet to north river!
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'teleport', payload: { x: 0, z: 2.0 } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'teleport',
+      payload: { x: 0, z: 2.0 },
+    });
     world.step();
     world.applyModifierToUnit(1, SLOW_BOLT_DEBUFF, 102);
     world.enqueueCommand({
@@ -372,15 +377,30 @@ describe('Seven World M1 — 30Hz deterministic combat kernel', () => {
     expect(hero.hp).toBeCloseTo(940, 1);
 
     // Orb-walking: moving during attack backswing cancels backswing immediately.
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'teleport', payload: { x: -10, z: 0 } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'teleport',
+      payload: { x: -10, z: 0 },
+    });
     world.step();
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'attackUnit', payload: { targetId: 102 } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'attackUnit',
+      payload: { targetId: 102 },
+    });
     let sawBackswing = false;
     for (let i = 0; i < 20; i++) {
       world.step();
       if (hero.attackPhase === 'backswing') {
         sawBackswing = true;
-        world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'move', payload: { x: -16, z: 0 } });
+        world.enqueueCommand({
+          tick: world.tick,
+          actorId: 0,
+          kind: 'move',
+          payload: { x: -16, z: 0 },
+        });
         world.step();
         expect(hero.attackPhase).toBe('idle');
         break;
@@ -394,9 +414,24 @@ describe('Seven World M1 — 30Hz deterministic combat kernel', () => {
       const w = new SimWorld(compileMap(ARENA_V1_BLUEPRINT), 'blue', 123456);
       w.enqueueCommand({ tick: 0, actorId: 0, kind: 'teleport', payload: { x: -24, z: 0 } });
       w.enqueueCommand({ tick: 1, actorId: 0, kind: 'attackUnit', payload: { targetId: 101 } });
-      w.enqueueCommand({ tick: 8, actorId: 0, kind: 'castAbility', payload: { slot: 'q', targetX: -18, targetZ: -2.8 } });
-      w.enqueueCommand({ tick: 25, actorId: 0, kind: 'castAbility', payload: { slot: 'w', targetX: -18, targetZ: -6 } });
-      w.enqueueCommand({ tick: 40, actorId: 0, kind: 'castAbility', payload: { slot: 'e', targetX: -6, targetZ: 0.5 } });
+      w.enqueueCommand({
+        tick: 8,
+        actorId: 0,
+        kind: 'castAbility',
+        payload: { slot: 'q', targetX: -18, targetZ: -2.8 },
+      });
+      w.enqueueCommand({
+        tick: 25,
+        actorId: 0,
+        kind: 'castAbility',
+        payload: { slot: 'w', targetX: -18, targetZ: -6 },
+      });
+      w.enqueueCommand({
+        tick: 40,
+        actorId: 0,
+        kind: 'castAbility',
+        payload: { slot: 'e', targetX: -6, targetZ: 0.5 },
+      });
       for (let i = 0; i < 90; i++) w.step();
       return w.computeStateHash();
     };

@@ -73,7 +73,12 @@ describe('Seven World M0 — MapBlueprint compiler & headless 30Hz sandbox', () 
     expect(map.isWalkable(-70, 0)).toBe(false);
 
     // Destroy outer_1 -> obstacle removed & outer_2 unlocked.
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'blue_outer_1' } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'toggleStructure',
+      payload: { id: 'blue_outer_1' },
+    });
     world.step();
     expect(world.isStructureAlive('blue_outer_1')).toBe(false);
     expect(map.isWalkable(-36, 0)).toBe(true);
@@ -81,33 +86,58 @@ describe('Seven World M0 — MapBlueprint compiler & headless 30Hz sandbox', () 
     expect(world.isStructureVulnerable('blue_inner_1')).toBe(false);
 
     // Destroy outer_2 -> unlocks inner_1.
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'blue_outer_2' } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'toggleStructure',
+      payload: { id: 'blue_outer_2' },
+    });
     world.step();
     expect(map.isWalkable(-70, 0)).toBe(true);
     expect(world.isStructureVulnerable('blue_inner_1')).toBe(true);
 
     // Destroy inner_1 -> unlocks crystal (twin base towers still locked).
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'blue_inner_1' } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'toggleStructure',
+      payload: { id: 'blue_inner_1' },
+    });
     world.step();
     expect(world.isStructureVulnerable('blue_crystal')).toBe(true);
     expect(world.isStructureVulnerable('blue_base_1')).toBe(false);
     expect(world.isStructureVulnerable('blue_base_2')).toBe(false);
 
     // Destroy crystal -> unlocks both twin Nexus turrets (nexus still locked).
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'blue_crystal' } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'toggleStructure',
+      payload: { id: 'blue_crystal' },
+    });
     world.step();
     expect(world.isStructureVulnerable('blue_base_1')).toBe(true);
     expect(world.isStructureVulnerable('blue_base_2')).toBe(true);
     expect(world.isStructureVulnerable('blue_nexus')).toBe(false);
 
     // LoL ARAM rule ('all'): destroying only ONE twin tower keeps nexus locked!
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'blue_base_1' } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'toggleStructure',
+      payload: { id: 'blue_base_1' },
+    });
     world.step();
     expect(world.isStructureVulnerable('blue_base_2')).toBe(true);
     expect(world.isStructureVulnerable('blue_nexus')).toBe(false);
 
     // Destroying BOTH twin towers unlocks the main nexus crystal.
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'blue_base_2' } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'toggleStructure',
+      payload: { id: 'blue_base_2' },
+    });
     world.step();
     expect(world.isStructureVulnerable('blue_nexus')).toBe(true);
   });
@@ -257,26 +287,51 @@ describe('Seven World M0 — MapBlueprint compiler & headless 30Hz sandbox', () 
     const world = new M0SandboxWorld(map, 'blue');
     expect(world.resolveGateDestination(gate)?.requiredStructureId).toBe('blue_outer_1');
 
-    world.enqueueCommand({ tick: 0, actorId: 0, kind: 'toggleStructure', payload: { id: 'blue_outer_1' } });
+    world.enqueueCommand({
+      tick: 0,
+      actorId: 0,
+      kind: 'toggleStructure',
+      payload: { id: 'blue_outer_1' },
+    });
     world.step();
     expect(world.resolveGateDestination(gate)?.requiredStructureId).toBe('blue_outer_2');
 
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'blue_outer_2' } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'toggleStructure',
+      payload: { id: 'blue_outer_2' },
+    });
     world.step();
     expect(world.resolveGateDestination(gate)?.requiredStructureId).toBe('blue_inner_1');
 
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'blue_inner_1' } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'toggleStructure',
+      payload: { id: 'blue_inner_1' },
+    });
     world.step();
     expect(world.resolveGateDestination(gate)?.requiredStructureId).toBe('blue_crystal');
 
-    world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'toggleStructure', payload: { id: 'blue_crystal' } });
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'toggleStructure',
+      payload: { id: 'blue_crystal' },
+    });
     world.step();
     expect(world.resolveGateDestination(gate)).toBeNull();
 
     // Test full deterministic flight sequence on a fresh world (0.45s channel + 1.25s flight = 51 ticks).
     const runGateFlight = (): { apexY: number; endX: number; endZ: number; hash: number } => {
       const w = new M0SandboxWorld(compileMap(ARENA_V1_BLUEPRINT), 'blue');
-      w.enqueueCommand({ tick: 0, actorId: 0, kind: 'teleport', payload: { x: gate.x, z: gate.z } });
+      w.enqueueCommand({
+        tick: 0,
+        actorId: 0,
+        kind: 'teleport',
+        payload: { x: gate.x, z: gate.z },
+      });
       w.enqueueCommand({ tick: 0, actorId: 0, kind: 'useGate', payload: { gateId: gate.id } });
       let apexY = -Infinity;
       for (let i = 0; i < 70; i++) {

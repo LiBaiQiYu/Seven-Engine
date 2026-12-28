@@ -311,7 +311,11 @@ export class NavGrid {
       if (!this.isWorldWalkable(px, pz)) return false;
       const idx = this.worldToCellZ(pz) * this.width + this.worldToCellX(px);
       if ((this.baseCost[idx] ?? 0) > maxAllowedCost) return false;
-      if (clearance > 1e-4 && (!this.isWorldWalkable(px + nx, pz + nz) || !this.isWorldWalkable(px - nx, pz - nz))) return false;
+      if (
+        clearance > 1e-4 &&
+        (!this.isWorldWalkable(px + nx, pz + nz) || !this.isWorldWalkable(px - nx, pz - nz))
+      )
+        return false;
     }
     return true;
   }

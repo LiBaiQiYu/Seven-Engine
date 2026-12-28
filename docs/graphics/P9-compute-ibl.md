@@ -17,13 +17,13 @@
 
 ## 2. RTX 4080 真机验收结果
 
-| 验收项 | 命令 | 实测结果 | 结论 |
-| --- | --- | --- | --- |
-| `ibl-probe` 生产构建 | `pnpm demo:ibl:build` | `tsc --noEmit && vite build` `931 ms` 零错误 | 通过 |
-| `ibl-probe` 双后端桌面回归（`1414×800`） | `pnpm test:ibl` | WebGL2 + WebGPU（Compute HDR IBL）+ 回退全通过；`hdr`/`env` 🟢 原生、`hdrEnv` 切换生效；帧间隔中位 `6.3 ms` / P95 `6.4 ms` | 通过 |
-| `ibl-probe` 双后端紧凑视口回归（`534×800`） | `pnpm test:ibl` | WebGL2 + WebGPU + 回退全通过；帧间隔中位 `6.2–6.3 ms` / P95 `6.3–6.4 ms` | 通过 |
-| Compute IBL 能力门控与回滚契约 | `vitest run compute-ibl-baker.contract.test.ts` | 3/3 通过（WGSL 校验、WebGL2 能力门控、WebGPU 异常自动回滚 LKG） | 通过 |
-| 工程与图形全量门禁 | `check:plan`、`check:graphics`、`check:arch`、`typecheck`、`lint`、`test` | 全绿，P6 Core 包体零渗漏 | 通过 |
+| 验收项                                      | 命令                                                                      | 实测结果                                                                                                                   | 结论 |
+| ------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `ibl-probe` 生产构建                        | `pnpm demo:ibl:build`                                                     | `tsc --noEmit && vite build` `931 ms` 零错误                                                                               | 通过 |
+| `ibl-probe` 双后端桌面回归（`1414×800`）    | `pnpm test:ibl`                                                           | WebGL2 + WebGPU（Compute HDR IBL）+ 回退全通过；`hdr`/`env` 🟢 原生、`hdrEnv` 切换生效；帧间隔中位 `6.3 ms` / P95 `6.4 ms` | 通过 |
+| `ibl-probe` 双后端紧凑视口回归（`534×800`） | `pnpm test:ibl`                                                           | WebGL2 + WebGPU + 回退全通过；帧间隔中位 `6.2–6.3 ms` / P95 `6.3–6.4 ms`                                                   | 通过 |
+| Compute IBL 能力门控与回滚契约              | `vitest run compute-ibl-baker.contract.test.ts`                           | 3/3 通过（WGSL 校验、WebGL2 能力门控、WebGPU 异常自动回滚 LKG）                                                            | 通过 |
+| 工程与图形全量门禁                          | `check:plan`、`check:graphics`、`check:arch`、`typecheck`、`lint`、`test` | 全绿，P6 Core 包体零渗漏                                                                                                   | 通过 |
 
 ## 3. 回退与下一步
 

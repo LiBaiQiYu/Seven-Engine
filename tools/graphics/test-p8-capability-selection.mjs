@@ -36,7 +36,11 @@ function restoreNonFinite(ledger) {
 export function checkP8Report(report) {
   assert.equal(report.schemaVersion, 1);
   assert.equal(report.seed, 20261217);
-  assert.deepEqual(report.validationErrors, [], `WebGPU validation errors: ${report.validationErrors}`);
+  assert.deepEqual(
+    report.validationErrors,
+    [],
+    `WebGPU validation errors: ${report.validationErrors}`,
+  );
 
   for (const key of ['webgl2', 'webgpu']) {
     const dev = report.devices?.[key]?.device;
@@ -71,10 +75,7 @@ export function checkP8Report(report) {
   // 3. Scenario 2: WebGL2 rejects all WebGPU compute candidates cleanly and selects CPU LKG
   assert.equal(gl2Gate.selectedId, 'cpu-ibl-baker-v1');
   assert.equal(gl2Gate.rolledBack, false);
-  assert.equal(
-    gl2Gate.evaluations.filter((e) => e.status === 'rejected-capability').length,
-    3,
-  );
+  assert.equal(gl2Gate.evaluations.filter((e) => e.status === 'rejected-capability').length, 3);
 
   // 4. Scenario 3: Rollback restores CPU LKG when new candidates fail runtime/correctness
   assert.equal(rollback.selectedId, 'cpu-ibl-baker-v1');

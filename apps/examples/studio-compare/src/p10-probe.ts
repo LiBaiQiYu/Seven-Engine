@@ -57,7 +57,10 @@ function buildCheckerboardTextures(): { rgba8: Uint8Array; bc7: Uint8Array; ktx2
   return { rgba8, bc7: new Uint8Array(parsedLevel0), ktx2Bytes: containerBuf.byteLength };
 }
 
-function compareImages(a: Uint8Array, b: Uint8Array): {
+function compareImages(
+  a: Uint8Array,
+  b: Uint8Array,
+): {
   activePixels: number;
   maxDiff: number;
   mae: number;
@@ -208,22 +211,40 @@ export async function runP10HardwareProbe(): Promise<P10HardwareReport> {
   const glDevice = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : 'unknown';
   const glComp = probeWebGL2CompressedFormats(gl);
   gl.getExtension('WEBGL_lose_context')?.loseContext();
-  if (!glDevice || SOFTWARE_RE.test(glDevice)) throw new Error(`Software WebGL2 rejected: ${glDevice}`);
+  if (!glDevice || SOFTWARE_RE.test(glDevice))
+    throw new Error(`Software WebGL2 rejected: ${glDevice}`);
 
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter) throw new Error('WebGPU adapter unavailable');
   const info = adapter.info;
-  const gpuDevice = [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ').trim();
+  const gpuDevice = [info.vendor, info.architecture, info.device, info.description]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
   if (!gpuDevice || info.isFallbackAdapter || SOFTWARE_RE.test(gpuDevice)) {
     throw new Error(`Software WebGPU rejected: ${gpuDevice}`);
   }
-  const gpuComp = ['texture-compression-bc', 'texture-compression-astc', 'texture-compression-etc2'].filter((f) =>
-    adapter.features.has(f),
-  );
+  const gpuComp = [
+    'texture-compression-bc',
+    'texture-compression-astc',
+    'texture-compression-etc2',
+  ].filter((f) => adapter.features.has(f));
 
-  const gl2Profile: CapabilityProfile = { backend: 'webgl2', device: glDevice, features: ['webgl2', ...glComp] };
-  const gpuProfile: CapabilityProfile = { backend: 'webgpu', device: gpuDevice, features: ['webgpu', ...gpuComp] };
-  const fallbackProfile: CapabilityProfile = { backend: 'webgl2', device: 'uncompressed-fallback-profile', features: ['webgl2'] };
+  const gl2Profile: CapabilityProfile = {
+    backend: 'webgl2',
+    device: glDevice,
+    features: ['webgl2', ...glComp],
+  };
+  const gpuProfile: CapabilityProfile = {
+    backend: 'webgpu',
+    device: gpuDevice,
+    features: ['webgpu', ...gpuComp],
+  };
+  const fallbackProfile: CapabilityProfile = {
+    backend: 'webgl2',
+    device: 'uncompressed-fallback-profile',
+    features: ['webgl2'],
+  };
 
   const gpuSel = selectCompressedTextureFormat(gpuProfile);
   const gl2Sel = selectCompressedTextureFormat(gl2Profile);

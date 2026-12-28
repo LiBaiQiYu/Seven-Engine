@@ -518,7 +518,9 @@ export class VoxelRigRenderer {
           ? this.glowGoldMat
           : this.glowVioletMat;
       const channelShake = u.channeling ? Math.sin(simTimeSec * 36) * 0.06 : 0;
-      const armPitch = u.channeling ? -2.35 + channelShake : -0.45 + Math.sin(simTimeSec * 3) * 0.12;
+      const armPitch = u.channeling
+        ? -2.35 + channelShake
+        : -0.45 + Math.sin(simTimeSec * 3) * 0.12;
       const scaleEni = 1.12;
 
       this.qYaw.fromAxisAngle(Vector3.UP, uyaw);
@@ -563,7 +565,12 @@ export class VoxelRigRenderer {
       this.mLocal.compose({ x: 0, y: 0.56, z: 0 }, this.qChild, Vector3.ONE);
       const headW = this.allocMatrix().multiplyMatrices(this.mTorso, this.mLocal);
       out.push({ mesh: this.headMesh, material: bodyMat, worldMatrix: headW, castShadow: true });
-      out.push({ mesh: this.eyesMesh, material: this.glowCyanMat, worldMatrix: headW, castShadow: false });
+      out.push({
+        mesh: this.eyesMesh,
+        material: this.glowCyanMat,
+        worldMatrix: headW,
+        castShadow: false,
+      });
 
       // Floating arms raised wide during Black Hole channel
       this.qChild.fromEuler(armPitch, 0, -0.35 - (u.channeling ? 0.25 : 0));
@@ -613,8 +620,18 @@ export class VoxelRigRenderer {
       out.push({ mesh: this.torsoMesh, material: eidMat, worldMatrix: tW, castShadow: true });
       this.mLocal.compose({ x: 0, y: 0.5, z: 0 }, this.qLocal, Vector3.ONE);
       const hW = this.allocMatrix().multiplyMatrices(this.mTorso, this.mLocal);
-      out.push({ mesh: this.headMesh, material: this.glowVioletMat, worldMatrix: hW, castShadow: false });
-      out.push({ mesh: this.eyesMesh, material: this.glowCyanMat, worldMatrix: hW, castShadow: false });
+      out.push({
+        mesh: this.headMesh,
+        material: this.glowVioletMat,
+        worldMatrix: hW,
+        castShadow: false,
+      });
+      out.push({
+        mesh: this.eyesMesh,
+        material: this.glowCyanMat,
+        worldMatrix: hW,
+        castShadow: false,
+      });
       return;
     }
 

@@ -2,8 +2,15 @@ import { createSphereGeometry } from '@ure/geometry';
 import { Matrix4, Vector3 } from '@ure/math';
 import { buildMathGrid, evaluateMathOutputs } from './p4-compilers-model.ts';
 
-const { document, navigator, performance, setTimeout, GPUBufferUsage, GPUTextureUsage, GPUMapMode } =
-  globalThis;
+const {
+  document,
+  navigator,
+  performance,
+  setTimeout,
+  GPUBufferUsage,
+  GPUTextureUsage,
+  GPUMapMode,
+} = globalThis;
 const SOFTWARE_RE = /unknown|software|swiftshader|llvmpipe|warp|basic render/i;
 
 function buildSphereData() {
@@ -212,7 +219,17 @@ async function runWebGL2(bundle, grid, sphere, albedoTex) {
   gl.bindTexture(gl.TEXTURE_2D, inTex);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, grid.width, grid.height, 0, gl.RGBA, gl.FLOAT, grid.rgba);
+  gl.texImage2D(
+    gl.TEXTURE_2D,
+    0,
+    gl.RGBA32F,
+    grid.width,
+    grid.height,
+    0,
+    gl.RGBA,
+    gl.FLOAT,
+    grid.rgba,
+  );
 
   const outTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, outTex);
@@ -277,7 +294,17 @@ async function runWebGL2(bundle, grid, sphere, albedoTex) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, albedoTex.size, albedoTex.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, albedoTex.data);
+  gl.texImage2D(
+    gl.TEXTURE_2D,
+    0,
+    gl.RGBA,
+    albedoTex.size,
+    albedoTex.size,
+    0,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    albedoTex.data,
+  );
 
   const pbrProgs = {};
   const pbrMeta = {};
@@ -344,7 +371,10 @@ async function runWebGL2(bundle, grid, sphere, albedoTex) {
 
   const pbrResults = {};
   for (const name of candNames) {
-    const diff = name === 'handwritten' ? { maxAbsDiff: 0, rmse: 0, over1Pct: 0 } : comparePixels(pbrPixels[name], pbrPixels.handwritten);
+    const diff =
+      name === 'handwritten'
+        ? { maxAbsDiff: 0, rmse: 0, over1Pct: 0 }
+        : comparePixels(pbrPixels[name], pbrPixels.handwritten);
     pbrResults[name] = {
       ...pbrMeta[name],
       vsHandwritten: diff,
@@ -379,7 +409,10 @@ async function runWebGPU(bundle, grid, sphere, albedoTex) {
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter) throw Error('WebGPU adapter unavailable');
   const info = adapter.info;
-  const deviceName = [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ').trim();
+  const deviceName = [info.vendor, info.architecture, info.device, info.description]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
   if (!deviceName || info.isFallbackAdapter || SOFTWARE_RE.test(deviceName)) {
     throw Error('Software WebGPU rejected: ' + deviceName);
   }
@@ -394,12 +427,10 @@ async function runWebGPU(bundle, grid, sphere, albedoTex) {
     format: 'rgba32float',
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
   });
-  device.queue.writeTexture(
-    { texture: inTex },
-    grid.rgba,
-    { bytesPerRow: grid.width * 16 },
-    [grid.width, grid.height],
-  );
+  device.queue.writeTexture({ texture: inTex }, grid.rgba, { bytesPerRow: grid.width * 16 }, [
+    grid.width,
+    grid.height,
+  ]);
   const outTex = device.createTexture({
     size: [grid.width, grid.height],
     format: 'rgba32float',
@@ -440,13 +471,20 @@ async function runWebGPU(bundle, grid, sphere, albedoTex) {
     pass.setBindGroup(0, bg);
     pass.draw(3);
     pass.end();
-    enc.copyTextureToBuffer({ texture: outTex }, { buffer: readBuf, bytesPerRow }, [grid.width, grid.height]);
+    enc.copyTextureToBuffer({ texture: outTex }, { buffer: readBuf, bytesPerRow }, [
+      grid.width,
+      grid.height,
+    ]);
     device.queue.submit([enc.finish()]);
     await readBuf.mapAsync(GPUMapMode.READ);
     const mapped = new Uint8Array(readBuf.getMappedRange());
     const vals = new Float32Array(grid.width * grid.height);
     for (let y = 0; y < grid.height; y++) {
-      const row = new Float32Array(mapped.buffer, mapped.byteOffset + y * bytesPerRow, grid.width * 4);
+      const row = new Float32Array(
+        mapped.buffer,
+        mapped.byteOffset + y * bytesPerRow,
+        grid.width * 4,
+      );
       for (let x = 0; x < grid.width; x++) vals[y * grid.width + x] = row[x * 4];
     }
     readBuf.unmap();
@@ -553,7 +591,12 @@ async function runWebGPU(bundle, grid, sphere, albedoTex) {
     const enc = device.createCommandEncoder();
     const pass = enc.beginRenderPass({
       colorAttachments: [
-        { view: colorTex.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0.05, 0.06, 0.08, 1] },
+        {
+          view: colorTex.createView(),
+          loadOp: 'clear',
+          storeOp: 'store',
+          clearValue: [0.05, 0.06, 0.08, 1],
+        },
       ],
       depthStencilAttachment: {
         view: depthTex.createView(),
@@ -568,7 +611,11 @@ async function runWebGPU(bundle, grid, sphere, albedoTex) {
     pass.setIndexBuffer(ibo, 'uint32');
     pass.drawIndexed(sphere.indices.length);
     pass.end();
-    enc.copyTextureToBuffer({ texture: colorTex }, { buffer: pxReadBuf, bytesPerRow: 512 * 4 }, [512, 512]);
+    enc.copyTextureToBuffer(
+      { texture: colorTex },
+      { buffer: pxReadBuf, bytesPerRow: 512 * 4 },
+      [512, 512],
+    );
     device.queue.submit([enc.finish()]);
     await pxReadBuf.mapAsync(GPUMapMode.READ);
     pbrPixels[name] = new Uint8Array(pxReadBuf.getMappedRange()).slice();
@@ -580,15 +627,26 @@ async function runWebGPU(bundle, grid, sphere, albedoTex) {
   if (hasTimestamp) {
     const DRAWS = 64;
     const qs = device.createQuerySet({ type: 'timestamp', count: 2 });
-    const resolveBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
-    const mapBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const resolveBuf = device.createBuffer({
+      size: 16,
+      usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
+    });
+    const mapBuf = device.createBuffer({
+      size: 16,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
     for (let r = 0; r < 5; r++) {
       for (const name of wgslCands) {
         const enc = device.createCommandEncoder();
         for (let d = 0; d < DRAWS; d++) {
           const passDesc = {
             colorAttachments: [
-              { view: colorTex.createView(), loadOp: d === 0 ? 'clear' : 'load', storeOp: 'store', clearValue: [0.05, 0.06, 0.08, 1] },
+              {
+                view: colorTex.createView(),
+                loadOp: d === 0 ? 'clear' : 'load',
+                storeOp: 'store',
+                clearValue: [0.05, 0.06, 0.08, 1],
+              },
             ],
             depthStencilAttachment: {
               view: depthTex.createView(),
@@ -629,7 +687,10 @@ async function runWebGPU(bundle, grid, sphere, albedoTex) {
 
   const pbrResults = {};
   for (const name of wgslCands) {
-    const diff = name === 'handwritten' ? { maxAbsDiff: 0, rmse: 0, over1Pct: 0 } : comparePixels(pbrPixels[name], pbrPixels.handwritten);
+    const diff =
+      name === 'handwritten'
+        ? { maxAbsDiff: 0, rmse: 0, over1Pct: 0 }
+        : comparePixels(pbrPixels[name], pbrPixels.handwritten);
     pbrResults[name] = {
       compileMs: compileTimes[name],
       vsHandwritten: diff,

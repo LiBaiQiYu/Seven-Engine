@@ -66,7 +66,9 @@ describe('compressed-texture contract (P10 / ADR-0095)', () => {
     });
     expect(fallback.format).toBe('rgba8');
     expect(fallback.vramCompressionRatio).toBe(1);
-    expect(fallback.ledger.evaluations.filter((e) => e.status === 'rejected-capability')).toHaveLength(3);
+    expect(
+      fallback.ledger.evaluations.filter((e) => e.status === 'rejected-capability'),
+    ).toHaveLength(3);
     expect(replaySelectionLedger(fallback.ledger).ok).toBe(true);
   });
 });

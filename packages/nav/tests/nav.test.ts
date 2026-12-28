@@ -179,8 +179,28 @@ describe('@ure/nav: NavGrid, A* + String Pulling, Dynamic Obstacles, FlowField &
     for (let t = 0; t < 60; t++) {
       solver.computeVelocities(
         [
-          { id: 'a', x: a.x, z: a.z, vx: a.vx, vz: a.vz, prefVx: 3.0, prefVz: -a.z, radius: 0.55, maxSpeed: 3.2 },
-          { id: 'b', x: b.x, z: b.z, vx: b.vx, vz: b.vz, prefVx: -3.0, prefVz: -b.z, radius: 0.55, maxSpeed: 3.2 },
+          {
+            id: 'a',
+            x: a.x,
+            z: a.z,
+            vx: a.vx,
+            vz: a.vz,
+            prefVx: 3.0,
+            prefVz: -a.z,
+            radius: 0.55,
+            maxSpeed: 3.2,
+          },
+          {
+            id: 'b',
+            x: b.x,
+            z: b.z,
+            vx: b.vx,
+            vz: b.vz,
+            prefVx: -3.0,
+            prefVz: -b.z,
+            radius: 0.55,
+            maxSpeed: 3.2,
+          },
         ],
         out,
       );
@@ -206,7 +226,17 @@ describe('@ure/nav: NavGrid, A* + String Pulling, Dynamic Obstacles, FlowField &
     solver.computeVelocities(
       [
         { id: 'idle', x: 0, z: 0, vx: 0, vz: 0, prefVx: 0, prefVz: 0, radius: 0.6, maxSpeed: 3.0 },
-        { id: 'mover', x: 0.4, z: 0, vx: -1, vz: 0, prefVx: -2, prefVz: 0, radius: 0.6, maxSpeed: 3.0 },
+        {
+          id: 'mover',
+          x: 0.4,
+          z: 0,
+          vx: -1,
+          vz: 0,
+          prefVx: -2,
+          prefVz: 0,
+          radius: 0.6,
+          maxSpeed: 3.0,
+        },
       ],
       out,
     );

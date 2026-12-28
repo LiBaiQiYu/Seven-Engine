@@ -238,9 +238,7 @@ export class ProjectileSystem {
         p.x = p.startX + (p.endX - p.startX) * progress;
         p.z = p.startZ + (p.endZ - p.startZ) * progress;
         p.y =
-          p.startY +
-          (p.endY - p.startY) * progress +
-          4 * p.arcHeight * progress * (1 - progress);
+          p.startY + (p.endY - p.startY) * progress + 4 * p.arcHeight * progress * (1 - progress);
 
         if (progress >= 1) {
           ctx.pendingEvents.push({
@@ -256,7 +254,15 @@ export class ProjectileSystem {
           });
           if (st && st.alive && st.vulnerable) {
             const src = p.sourceId > 0 ? (ctx.unitsById.get(p.sourceId) ?? null) : null;
-            onStructureImpact(src, p.sourceId, p.targetStructureId, p.damage, p.endX, p.endY, p.endZ);
+            onStructureImpact(
+              src,
+              p.sourceId,
+              p.targetStructureId,
+              p.damage,
+              p.endX,
+              p.endY,
+              p.endZ,
+            );
           }
           this.releaseAt(i);
         }
@@ -298,11 +304,13 @@ export class ProjectileSystem {
         p.traveled += moveDist;
         const ty = target.y + (target.isHero ? 1.05 : 0.78);
         const tArc = Math.min(1, p.traveled / Math.max(0.01, p.totalDist));
-        p.y =
-          p.startY + (ty - p.startY) * tArc + 4 * p.arcHeight * tArc * (1 - tArc);
+        p.y = p.startY + (ty - p.startY) * tArc + 4 * p.arcHeight * tArc * (1 - tArc);
 
         const hitR = target.radius + p.radius;
-        if (distToSegmentSq(target.x, target.z, p.prevX, p.prevZ, p.x, p.z) <= hitR * hitR || distToTarget <= stepDist + 0.15) {
+        if (
+          distToSegmentSq(target.x, target.z, p.prevX, p.prevZ, p.x, p.z) <= hitR * hitR ||
+          distToTarget <= stepDist + 0.15
+        ) {
           this.resolveUnitHit(ctx, p, target);
           this.releaseAt(i);
         } else if (p.traveled >= p.maxRange) {
@@ -396,7 +404,8 @@ export class ProjectileSystem {
       ctx.pendingEvents,
       {
         tick: ctx.tickCount,
-        onPostDamageHook: (ev, hpDealt) => handlePostDamageEffects(ctx, ev, hpDealt, src, hitTarget),
+        onPostDamageHook: (ev, hpDealt) =>
+          handlePostDamageEffects(ctx, ev, hpDealt, src, hitTarget),
       },
     );
     if (!res.missed && hitTarget.alive && p.onHitModifier) {

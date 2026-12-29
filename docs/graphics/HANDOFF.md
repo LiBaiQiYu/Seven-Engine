@@ -1,5 +1,16 @@
 # Seven Engine · AI 开发交接
 
+## 2026-12-28 收口交接 · Tier 0 治理收敛、全绿基线与 `@seven-engine/graphics@0.1.0-alpha`（`URE-0040`）
+
+- **当前基线**：`dev-7w` 与 `main` 均同步于 `bbf631c`（已打标签 `@seven-engine/graphics@0.1.0-alpha`；另有历史标签 `v0.1.0-alpha.1`、`@seven-engine/graphics@0.1.0-alpha.1`），完整项目交接流水见 [changelog-handoff.md](../development/changelog-handoff.md)。
+- **Tier 0 治理收敛（`3516b17`，[ADR-0140](../adr/0140-governance-convergence-and-tier0.md)）**：清零 24 张积压 `review` 并解耦至 [device-coverage-matrix.md](../development/device-coverage-matrix.md)；全部编号 ADR 统一 `- **Status:**` 状态头并自动生成 [INDEX.md](../adr/INDEX.md)；17 个应用/站点目标登记 [app-tiers.json](../development/app-tiers.json) 接入 CI `apps-matrix`；`AGENTS.md` 瘦身至 `6,528` bytes；`LICENSE` 恢复官方逐字 Apache-2.0 并补齐 `NOTICE`、`CONTRIBUTING.md`、Issue 模板与 [5 分钟上手指南](../api/graphics-quickstart.md)。
+- **全绿 CI 基线（`2060108` + `106993f`）**：`.gitattributes` 补齐 `* text=auto eol=lf` 并保护二进制，清理 37 个真实 Prettier 差异文件（消除 Windows CRLF 假阳性）；根因修复 `sampleWeatheredWood` 板缝断崖（`uBorder`: `33.75 → 3.22`）并对齐 WebGL2 地形 POM `footprint` LOD 淡出契约断言。
+- **`URE-0040` 自包含发布包（`9d9ff0f` → `4ec8473` → `bbf631c`，[ADR-0141](../adr/0141-graphics-alpha-single-package-distribution.md)）**：对外 npm scope 定为 **`@seven-engine/graphics@0.1.0-alpha`**（内部 22 个工作区包继续保持 `@ure/*` `private: true`）；产出 `dist/npm/seven-engine-graphics-0.1.0-alpha.tgz`（`779,736 B`，零 `workspace:*`、零运行时依赖、`6` 个共享 chunk ESM 子路径 + `5` 个 `./cdn/*` 单文件 + `198` 份 AST 重写 `.d.ts`）。通过干净房间离线 `npm install`、原生 Node ESM、双模式严格 `tsc --skipLibCheck false` 与 RTX 4080 无头 Chrome 双后端冒烟（`unique=243`，0 错误），已接入 CI `headless`。验收证据见 [URE-0040-alpha-release.md](./URE-0040-alpha-release.md)。
+- **全量门禁**：`check:arch` 0 error · `check:graphics` **59/59**（0 skipped）· `typecheck` / `lint` / `prettier --check --end-of-line auto .` PASS · `vitest` **226/226 文件（686/686 用例）** · `check:plan` PASS（44 任务：`39` done / `1` blocked / `4` ready，141 ADRs，17 应用目标）· `check:compat` 7/7 · `check:graphics-pack` PASS。
+- **待办 / 下一步**：
+  1. 公网 npm 尚未上线（`npm view @seven-engine/graphics` 返回 `404`），待维护者在本机通过 **2FA** 手动执行 `npm publish ./dist/npm/seven-engine-graphics-0.1.0-alpha.tgz --tag alpha --access public --registry=https://registry.npmjs.org`。
+  2. 队列下一首选单线任务为 **`URE-0041`**（CI 接入 SwiftShader 无头浏览器冒烟），其余 **`URE-0042`–`URE-0044`**（拆 `renderer-core`、Core/Full 与 P4 复审、Seven World M5 平衡）保持 `ready`。
+
 ## 2026-12-23 增量交接 · 官网 13 场景收口 + Seven World 新专项启动（分支 `dev-7w`）
 
 - **官网与示例收口（基线 `codex/webgpu-iteration` @ `daf35ae`）**：官网 `https://ure-engine.pages.dev` 扩容至 13 个线上场景（`#12 羽毛蜂鸟`、`#13 NUC 13 机箱拆解`），`tools/deploy-cloudflare.mjs` 已收录 `nuc13-explorer`；`apps/examples/nuc13-explorer` 页面及元数据统一修正为官方写法 **`MiniMax M4`** 并重部署 `https://ure-nuc13-explorer.pages.dev`（`a3692a2f`）。注：官网封面图 `site/img/nuc13-explorer.png` 仍为上一版截图，如需同步左上角 `MiniMax M4` 字样可后续补截。

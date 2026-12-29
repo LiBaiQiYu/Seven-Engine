@@ -1,7 +1,7 @@
 # Seven World — 试玩与无头批跑调优日志
 
-> **文档状态**：`v0.2 Active (M3 Exit)`  
-> **运行入口**：`npx tsx tools/run-seven-world-batch.ts <matches> <teamSize> <maxMatchSec> <seed>`（基于 [batch-runner.ts](../../apps/seven-world/src/sim/batch-runner.ts)）
+> **文档状态**：`v0.3 Active (M5)`  
+> **运行入口**：`npx tsx tools/run-seven-world-batch.ts <matches> <teamSize> <maxMatchSec> <seed> [--json <path>]`（基于 [batch-runner.ts](../../apps/seven-world/src/sim/batch-runner.ts)）
 
 ---
 
@@ -56,3 +56,49 @@
 1. **排查 Blue/Red 严重失衡（`Blue 14 | Red 1`）**：核查 `units` 遍历顺序、AI 目标同分打破规则、泉水/兵线对称性与 `pickDistinctHero` 偏置。
 2. **继续抬升 `hero_controller` 与法系装备胜率（当前 `11.1%`）**：提高法师基础移速/前中期冷却或降低延迟 AOE 引爆时间。
 3. **进一步激活浅滩战斗占比（当前 `2.6%`）**：当前符印拾取量翻倍（`8.45/局`），但实际团战仍多发生于桥面；评估将浅滩符印改为更强攻城/推进核心事件或增加桥面侧翼切口。
+
+---
+
+## 4. M5 实测批跑与平衡收敛（2026-12-30 · URE-0044）
+
+### 4.1 定位并修复的结构性对称性与数值 Bug（零 `packages/@ure/*` 改动）
+
+1. **`initEntities` 独立洗牌**：`sim-world.ts` 蓝红两队改用独立 Fisher-Yates 洗牌；移除 `aiAllHeroes` 模式下蓝方 slot 0 的 A* 优先级特权。
+2. **`reverseOrder` 奇偶帧翻转 + 4-tick 周期翻转 `aiReverseOrder`**：`minions.tickCombat`、`structures.tick` 与 `tickCombatActions` 按奇偶帧翻转；同时针对 `tactical-ai.ts` 的 4-tick 交错调度 `(ctx.tick + slotIndex) % 4 === 0`，修复原 `tickCount & 1` 对同一 `slotIndex` 永远不变导致 `enemyTeam` 恒后行动、`0ms` 躲延迟 AOE 的隐藏优势，改用 `aiReverseOrder = ((this.tickCount >> 2) & 1) === 1`（修复前 `initialTeam='blue'` / `'red'` A/B `20×450s` 实验证实 `enemyTeam` 稳定多拿 `+1.3` 击杀/局）。
+3. **`MinionWaveSystem` 交替刷兵**：`spawnWave` 按 `waveIndex % 2` 交替 `['blue', 'red']` 与 `['red', 'blue']`。
+4. **`StructureSystem` 独立双队仇恨槽**：将原共享单一 `heroAggroTeam/UnitId/Timer` 拆分为 `heroAggro.blue` 与 `heroAggro.red`，避免同帧互攻覆盖对方塔仇恨。
+5. **`navigation-system.ts` 人类优先判定收口**：所有 A* 优先级、`repathThreshold` 与 `navGrid.version` 自动重寻路判定统一改为 `u.isPlayer && !u.isAi`，确保 `aiAllHeroes: true` 下 6 名 AI 完全一致。
+6. **`findAllyTarget` 自施法双倍叠加修复**：`ability-executor.ts` 在 `explicitTargetId` 分支排除 `u.id !== caster.id`，`tactical-ai.ts` 防御施法改传 `targetId: null`。此前 `hero_enchanter` 对自己触发 `ally-shield/ally-heal` + `shield/heal` 双倍叠加，叠加 3 件生命装与高生命强化导致其在 70 局诊断样本中出现 **`27–0` 非镜像全胜**（`30×1200` `12–0`、`40×900` `15–0`，团队总治疗 `56,742` vs `21,382`，平均最大生命 `3,072` 高于 `hero_vanguard` 的 `3,054`）。
+
+### 4.2 数值与出装/强化调优（`heroes-defs.ts` / `items-defs.ts` / `augments-defs.ts`）
+
+- **`hero_controller`**：加快 `W/R` 延迟 AOE 引爆并扩大 `con_r_pulse.radius` (`5.2 → 5.6`)，`con_d_blink` 保持 `blink` 为首原语并新增基础驱散与 `145 + 0.4 AP` 护盾。
+- **`hero_enchanter`**：下调基础 `maxHp` (`970 → 880`)、`armor` (`32 → 25`)、`magicResist` (`34 → 26`)、`cooldownHaste` (`16 → 10`)，调整 `preferredItems` 减少无脑堆血，下调 `W/E/R/D` 护盾/治疗与提高冷却（`enc_r_sanctuary` `14.5s → 20.0s`，`duration 4s → 3s`，`healPerTick 34 → 20`）。
+- **`hero_marksman` / `hero_bruiser`**：`hero_marksman` 温和抬升生存与输出（`maxHp 1010 → 1060`、`AD 84 → 88`、`AS 1.32 → 1.38`、`Q 145 → 158`、`R 32 → 38 / CD 12.5s → 11.0s`）；`hero_bruiser` 保留 `maxHp = 1300` 并微调 `bru_d_grit` 续航（`CD 8.5s → 9.5s`、`heal 190 → 145`、`shield 175 → 135`）。
+- **装备与续航强化**：强化 `item_stasis_hourglass` (`+42 AP / +12 Haste`)、`item_amplifying_tome` (`+26 AP`)、`item_rift_gauntlet` (`+14 AD`)；收敛 `aug_t1_mending_dew`、`aug_t2_sanctuary_pulse`、`aug_t3_immortal_choir`（`ICD 4s → 5s` 与生命/回复数值）。
+
+### 4.3 批跑前后对比（3v3，全 AI）
+
+| 批次              | 配置                      | Blue   | Red    | Timeouts | `blueShareOfDecided` | `avgFirstTower` | `avgRunes` | `shallowDmgShare` | `avgWallSlams` |
+| ----------------- | ------------------------- | ------ | ------ | -------- | -------------------- | --------------- | ---------- | ----------------- | -------------- |
+| M4 基线           | `20×900s, seed=20261226`  | 14     | 1      | 5        | `93.3%`              | `118.25s`       | `8.45`     | `2.6%`            | `17.55`        |
+| M5 调优前         | `30×1200s, seed=20261226` | 14     | 9      | 7        | `60.9%`              | —               | —          | —                 | —              |
+| **M5 最终 A**     | `20×900s, seed=20261226`  | 5      | 5      | 10       | **`50.0%`**          | `169.93s`       | `10.50`    | `3.9%`            | `14.10`        |
+| **M5 最终 B**     | `30×1200s, seed=20261226` | 10     | 12     | 8        | **`45.5%`**          | `176.64s`       | `12.63`    | `3.8%`            | `17.13`        |
+| **M5 最终 C**     | `30×1200s, seed=100001`   | 11     | 11     | 8        | **`50.0%`**          | `228.31s`       | `12.77`    | `3.3%`            | `18.53`        |
+| **M5 合并 60 局** | `B + C (60×1200s)`        | **21** | **23** | **16**   | **`47.7%`**          | `202.47s`       | `12.70`    | `3.54%`           | `17.83`        |
+
+### 4.4 七名英雄胜率收敛（已分胜负局 `dec%`）
+
+| 英雄              | M4 `20×900` (`all%`) | M5 前 `30×1200` (`all%`)            | M5 最终 B (`30×1200`, `dec%`) | M5 合并 60 局 (`dec%` / `all%`)    |
+| ----------------- | -------------------- | ----------------------------------- | ----------------------------- | ---------------------------------- |
+| `hero_bruiser`    | `25.0%`              | `21.7%`                             | `66.7%` (`14/21`)             | **`65.9%`** (`27/41`, `50.0% all`) |
+| `hero_enchanter`  | `60.9%`              | `61.5%` _(修复前一度 `80–92% dec`)_ | `62.5%` (`15/24`)             | **`64.4%`** (`29/45`, `46.0% all`) |
+| `hero_enigma`     | —                    | `45.8%`                             | `42.9%` (`6/14`)              | **`53.1%`** (`17/32`, `40.5% all`) |
+| `hero_assassin`   | `44.0%`              | `41.4%`                             | `52.6%` (`10/19`)             | **`51.2%`** (`21/41`, `35.0% all`) |
+| `hero_vanguard`   | `47.4%`              | `35.0%`                             | `38.9%` (`7/18`)              | **`37.1%`** (`13/35`, `27.1% all`) |
+| `hero_controller` | `11.1%`              | `21.4%`                             | **`43.8%`** (`7/16`)          | **`36.1%`** (`13/36`, `26.0% all`) |
+| `hero_marksman`   | `26.3%`              | `40.0%`                             | `35.0%` (`7/20`)              | **`35.3%`** (`12/34`, `27.9% all`) |
+
+- **结论**：全部 7 名英雄在 60 局合并池均落入 **`35.3%–65.9%`** 区间，彻底消除 `hero_enchanter` 的 `27–0` 畸高胜率与 `hero_controller` 的 `11.1%` 洼地；蓝红总胜率 **`47.7%`**（`20×900` 与 `30×1200 seed=100001` 均为 **`50.0%`**）；浅滩交战占比提升至 **`3.54%`**（符印争夺 `12.70/局`）。
+- **备注**：`hero_controller` 在 `30×1200 seed=20261226` 为 `43.8%`，60 局合并为 `36.1%`（距理想参考线 `38%` 仅差 1 局波动，未为 `n=36` 噪声继续过拟合）。

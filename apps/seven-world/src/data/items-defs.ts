@@ -177,10 +177,11 @@ export const M2_ITEMS: readonly ItemDef[] = [
     label: '裂隙护手',
     tier: 2,
     cost: 1250,
-    description: '+300 生命 +26 护甲 · 主动：范围震荡减速 (16s)',
+    description: '+300 生命 +26 护甲 +14 攻击力 · 主动：范围震荡减速 (16s)',
     stats: [
       { stat: 'maxHp', op: 'add', value: 300 },
       { stat: 'armor', op: 'add', value: 26 },
+      { stat: 'attackDamage', op: 'add', value: 14 },
     ],
     active: {
       id: 'active_rift_gauntlet',
@@ -196,7 +197,7 @@ export const M2_ITEMS: readonly ItemDef[] = [
           kind: 'delayed-aoe',
           radius: 4.5,
           delaySec: 0.15,
-          damage: 90,
+          damage: 125,
           damageType: 'magical',
           onHitModifier: SLOW_BOLT_DEBUFF,
         },
@@ -219,8 +220,8 @@ export const M2_ITEMS: readonly ItemDef[] = [
     label: '增幅典籍',
     tier: 1,
     cost: 400,
-    description: '+20 法强',
-    stats: [{ stat: 'abilityPower', op: 'add', value: 20 }],
+    description: '+26 法强',
+    stats: [{ stat: 'abilityPower', op: 'add', value: 26 }],
   },
   {
     id: 'item_blink_dagger',
@@ -250,10 +251,11 @@ export const M2_ITEMS: readonly ItemDef[] = [
     label: '金身沙漏',
     tier: 2,
     cost: 1300,
-    description: '+32 法强 +22 护甲 · 主动：2s 金身无敌凝滞 (28s)',
+    description: '+42 法强 +22 护甲 +12 急速 · 主动：2s 金身无敌凝滞 (28s)',
     stats: [
-      { stat: 'abilityPower', op: 'add', value: 32 },
+      { stat: 'abilityPower', op: 'add', value: 42 },
       { stat: 'armor', op: 'add', value: 22 },
+      { stat: 'cooldownHaste', op: 'add', value: 12 },
     ],
     active: {
       id: 'active_stasis_hourglass',

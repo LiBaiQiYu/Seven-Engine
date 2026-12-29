@@ -101,8 +101,9 @@ export class NavigationSystem {
     budgetState: { astarUsed: number },
     options: RequestPathOptions = {},
   ): boolean {
-    const priority = options.priority ?? (u.isPlayer ? 'player' : 'normal');
-    const threshold = options.repathThreshold ?? (u.isPlayer ? 0.35 : 0.75);
+    const isHumanPlayer = u.isPlayer && !u.isAi;
+    const priority = options.priority ?? (isHumanPlayer ? 'player' : 'normal');
+    const threshold = options.repathThreshold ?? (isHumanPlayer ? 0.35 : 0.75);
     this.telemetry.pathRequests++;
 
     const hasValidPath =
@@ -223,7 +224,7 @@ export class NavigationSystem {
       if (
         u.waypointIndex < u.waypoints.length &&
         u.pathNavVersion !== this.map.navGrid.version &&
-        !u.isPlayer &&
+        !(u.isPlayer && !u.isAi) &&
         budgetState.astarUsed < MAX_ASTAR_PER_TICK
       ) {
         this.requestPath(u, u.pathGoalX, u.pathGoalZ, budgetState, {
@@ -360,7 +361,7 @@ export class NavigationSystem {
             this.telemetry.stuckRecoveries++;
             u.pathNavVersion = -1; // force fresh A*
             this.requestPath(u, u.targetX, u.targetZ, budgetState, {
-              priority: u.isPlayer ? 'player' : 'normal',
+              priority: u.isPlayer && !u.isAi ? 'player' : 'normal',
               repathThreshold: 0.01,
             });
           }

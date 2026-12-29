@@ -2,6 +2,28 @@
 
 > 自 2026-12-28（[ADR-0140](../adr/0140-governance-convergence-and-tier0.md)）起，每轮交接流水统一追加到本文件，禁止继续堆入根目录 AGENTS.md（硬上限 <= 10 KB）。
 
+## 2026-12-30 · URE-0044（Seven World M5 · 3v3 对称性与七英雄平衡收敛）
+
+- 严格遵守 [ADR-0140](../adr/0140-governance-convergence-and-tier0.md) 海关纪律，全部改动限定于 `apps/seven-world/`、`tools/run-seven-world-batch.ts`、`tests/integration/` 与 `docs/`，**`packages/@ure/*` 零业务侵入**。
+- 修复三类隐藏根因：① `findAllyTarget` 排除自身 + `tactical-ai.ts` 防御施法改传 `targetId: null`（消除 `hero_enchanter` 诊断样本中 `27–0` 非镜像全胜的双倍自盾/自疗 bug）；② `sim-world.ts` `aiReverseOrder = ((tickCount >> 2) & 1)` 修复 4-tick 交错调度下的 `enemyTeam` 恒后行动相位优势（`20×450s` A/B 实验曾稳定多拿 `+1.3` 击杀/局）；③ `structure-system.ts` 拆分为 `blue/red` 独立塔仇恨槽、`navigation-system.ts` 统一 `u.isPlayer && !u.isAi`、`minion-wave-system.ts` 交替刷兵、双队独立 Fisher-Yates 洗牌。
+- 完成 `hero_controller` / `hero_enchanter` / `hero_marksman` / `hero_bruiser` 及法系/续航装备与强化调优，批跑器新增 `decidedPicks`、`blueShareOfDecided` 与 `--json`；60 局合并（`30×1200 seed=20261226` + `30×1200 seed=100001`）：`Blue 21 | Red 23 | Timeouts 16`（**`47.7%`**，`20×900` 与 `s2` 均 **`50.0%`**），全 7 英雄收敛至 **`35.3%–65.9%` dec**（`hero_enchanter` → `64.4%`，`hero_controller` `11.1%` → `43.8%` / 60 局 `36.1%`）。证据见 [ure-0044-seven-world-m5-balance.md](./ure-0044-seven-world-m5-balance.md) 与 [05-playtest-tuning-log.md](../seven-world/05-playtest-tuning-log.md)。
+
+## 2026-12-30 · URE-0043（Core/Full 双层边界与 P4 着色器单源化/漂移门禁复审）
+
+- 决策记录：[ADR-0143](../adr/0143-core-full-boundary-and-p4-shader-parity.md)（取代 [ADR-0081](../adr/0081-graphics-contracts.md)，全仓 143 篇 ADR 中 `Proposed = 0`）。
+- 明确 Core/Full 双层产品边界，新增零 Core 膨胀单向升级桥 `coreMaterialToMaterialOptions`（`@ure/renderer-core/session`）与 `promoteCoreMaterial`（`@ure/renderer-core/material`、`@ure/graphics/advanced`）。
+- 实测 `naga-cli 31.0.1` `array<vec4f, 8>` 扩展核试点（`17.16 ms`，gzip `+61.6%`，UBO 按阶段拆分），维持手写 GLSL ES 3.00 + WGSL 为默认基线并将 `wgsl-pbr-ext.ts` 未接线漂移透明挂账。
+- 落地 `auditShaderExtension` / `assertShaderExtensionParity` 静态审计、修复 WebGL2 `UNLIT_FRAGMENT_SHADER` `extLocalY` 漂移，补齐双端宿主钩子契约测试及 `seven-world` / `feather-bird` 9 个生产扩展零错误审计。
+- 门禁全绿：`verify`（228/228 文件、697/697 用例、`check:graphics` 60/60）、`check:compat`（10/10）、`check:graphics-pack`（`781,753 B`，`202 .d.ts`）；证据见 [ure-0043-core-full-and-p4-review.md](./ure-0043-core-full-and-p4-review.md)。
+
+## 2026-12-30 · URE-0042（拆分 `@ure/renderer-core` 子路径与隔离单示例契约）
+
+- 决策记录：[ADR-0142](../adr/0142-renderer-core-subpath-boundaries-and-example-quarantine.md)（`docs/adr/INDEX.md` 已更新至 142 ADRs）。
+- 拆分 6 个声明式子路径（`contract` / `material` / `pipeline` / `session` / `procedural` / `experimental`），根入口 `src/index.ts` 瘦身为 5 个稳定子路径兼容垫片并排除 `experimental`。
+- `Material` 新增 `MaterialExtensionToken<T>` 实例扩展槽，`SkyConfig` 新增 `extensions`，将 `feather` 与 `sky-backdrops` 隔离至 `@ure/renderer-core/experimental`（发布包 `.d.ts` 闭包断言零泄漏）。
+- 升级 `check-architecture.mjs`、`architecture.test.mjs`、`pack-graphics-npm.mjs`、`test-graphics-pack.mjs`、`vitest.config.ts` 及 16 个 `vite.config.ts`；迁移 `@ure/graphics`、`@ure/vfx`、双后端入口、`feather-bird`、`pelican-ride` 与相关测试。
+- 门禁全绿：`verify`（227/227 文件、691/691 用例、`check:graphics` 60/60）、`check:compat`（10/10）、`check:graphics-pack`（`778,966 B`）、`build:apps`（12/12）；证据见 [ure-0042-renderer-core-split.md](./ure-0042-renderer-core-split.md)。
+
 ## 2026-12-30 · URE-0041（CI 无头 Chromium SwiftShader 图形冒烟与双端 Parity）
 
 - `packages/renderer-webgpu/src/browser-device.ts` 新增 `formatWebGpuAdapterName()`，避免软件适配器被简写成厂商名（SwiftShader 实测 `google swiftshader`，RTX 4080 实测 `nvidia lovelace`）。

@@ -15,6 +15,7 @@ export interface BatchOptions {
 export interface StatCounter {
   picks: number;
   wins: number;
+  decidedPicks?: number;
 }
 
 export interface BatchReport {
@@ -123,24 +124,28 @@ export function runHeadlessBatch(options: BatchOptions): BatchReport {
 
     for (const u of lastSnap.units) {
       if (!u.isHero) continue;
-      const won = winnerTeam !== null && u.team === winnerTeam;
+      const decided = winnerTeam !== null;
+      const won = decided && u.team === winnerTeam;
       if (u.heroId) {
-        const hs = heroStats[u.heroId] ?? { picks: 0, wins: 0 };
+        const hs = heroStats[u.heroId] ?? { picks: 0, wins: 0, decidedPicks: 0 };
         hs.picks++;
+        if (decided) hs.decidedPicks = (hs.decidedPicks ?? 0) + 1;
         if (won) hs.wins++;
         heroStats[u.heroId] = hs;
       }
       for (const augId of u.augmentIds) {
-        const as = augmentStats[augId] ?? { picks: 0, wins: 0 };
+        const as = augmentStats[augId] ?? { picks: 0, wins: 0, decidedPicks: 0 };
         as.picks++;
+        if (decided) as.decidedPicks = (as.decidedPicks ?? 0) + 1;
         if (won) as.wins++;
         augmentStats[augId] = as;
       }
       const simUnit = world.getUnit(u.id);
       if (simUnit?.economy) {
         for (const slot of simUnit.economy.slots) {
-          const is = itemStats[slot.item.id] ?? { picks: 0, wins: 0 };
+          const is = itemStats[slot.item.id] ?? { picks: 0, wins: 0, decidedPicks: 0 };
           is.picks++;
+          if (decided) is.decidedPicks = (is.decidedPicks ?? 0) + 1;
           if (won) is.wins++;
           itemStats[slot.item.id] = is;
         }

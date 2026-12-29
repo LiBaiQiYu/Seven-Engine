@@ -347,10 +347,26 @@ export class SimWorld {
     this.redKills = 0;
     this.cancelPendingOrChannel(false);
 
+    const shuffleRoster = (): HeroDef[] => {
+      const pool = [...HERO_ROSTER];
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = this.rng.nextInt(0, i);
+        const a = pool[i];
+        const b = pool[j];
+        if (a && b) {
+          pool[i] = b;
+          pool[j] = a;
+        }
+      }
+      return pool;
+    };
+    const allyPool = this.aiAllHeroes ? shuffleRoster() : null;
+    const enemyPool = this.aiAllHeroes ? shuffleRoster() : null;
+
     const playerHeroDef = this.selectedPlayerHeroId
       ? HEROES_BY_ID.get(this.selectedPlayerHeroId)
-      : this.aiAllHeroes
-        ? HERO_ROSTER[this.rng.nextInt(0, HERO_ROSTER.length - 1)]
+      : allyPool
+        ? allyPool[0]
         : this.aiHeroes
           ? HERO_ROSTER[0]
           : undefined;
@@ -362,9 +378,10 @@ export class SimWorld {
     if (this.aiHeroes) {
       const enemyTeam: TeamId = team === 'blue' ? 'red' : 'blue';
       const usedAlly = new Set<string>(playerHeroDef ? [playerHeroDef.id] : []);
-      const allyStartOffset = this.aiAllHeroes ? this.rng.nextInt(0, HERO_ROSTER.length - 1) : 0;
       for (let slot = 1; slot < this.mode.teamSize; slot++) {
-        const hd = this.pickDistinctHero(usedAlly, slot + allyStartOffset);
+        const allyPick = allyPool?.[slot];
+        const hd =
+          allyPick && !usedAlly.has(allyPick.id) ? allyPick : this.pickDistinctHero(usedAlly, slot);
         usedAlly.add(hd.id);
         const ally = this.createAiHeroUnit(this.nextAiHeroId++, team, hd);
         this.units.push(ally);
@@ -372,9 +389,12 @@ export class SimWorld {
         this.placeUnitAtTeamSpawn(ally, team, slot);
       }
       const usedEnemy = new Set<string>();
-      const enemyStartOffset = this.aiAllHeroes ? this.rng.nextInt(0, HERO_ROSTER.length - 1) : 1;
       for (let slot = 0; slot < this.mode.teamSize; slot++) {
-        const hd = this.pickDistinctHero(usedEnemy, slot + enemyStartOffset);
+        const enemyPick = enemyPool?.[slot];
+        const hd =
+          enemyPick && !usedEnemy.has(enemyPick.id)
+            ? enemyPick
+            : this.pickDistinctHero(usedEnemy, slot + 1);
         usedEnemy.add(hd.id);
         const enemy = this.createAiHeroUnit(this.nextAiHeroId++, enemyTeam, hd);
         this.units.push(enemy);
@@ -564,6 +584,7 @@ export class SimWorld {
 
     if (this.matchState === 'playing') {
       const overloadActive = this.simTimeSec >= this.mode.overloadStartSec;
+      const reverseOrder = (this.tickCount & 1) === 1;
       const execCtx = this.makeExecCtx();
 
       // 2. Timers, economy, augments, waves, objectives, and structures
@@ -598,9 +619,10 @@ export class SimWorld {
           },
           this.minionsEnabled,
           overloadActive,
+          reverseOrder,
         );
 
-        const towerShots = this.structures.tick(SIM_DT, this.units, this.unitsById);
+        const towerShots = this.structures.tick(SIM_DT, this.units, this.unitsById, reverseOrder);
         for (let i = 0; i < towerShots.length; i++) {
           const shot = towerShots[i];
           if (!shot) continue;
@@ -735,14 +757,27 @@ export class SimWorld {
             }
           },
         };
+        const aiHeroesList: { unit: SimUnit; slotIndex: number }[] = [];
+        let blueSlot = 0;
+        let redSlot = 0;
         for (let i = 0; i < this.units.length; i++) {
           const u = this.units[i];
-          if (u && u.isAi && u.isHero) stepTacticalAi(u, aiCtx);
+          if (!u || !u.isHero) continue;
+          const slotIndex = u.team === 'blue' ? blueSlot++ : redSlot++;
+          if (u.isAi) aiHeroesList.push({ unit: u, slotIndex });
+        }
+        const aiReverseOrder = ((this.tickCount >> 2) & 1) === 1;
+        const aStart = aiReverseOrder ? aiHeroesList.length - 1 : 0;
+        const aEnd = aiReverseOrder ? -1 : aiHeroesList.length;
+        const aStep = aiReverseOrder ? -1 : 1;
+        for (let i = aStart; i !== aEnd; i += aStep) {
+          const entry = aiHeroesList[i];
+          if (entry) stepTacticalAi(entry.unit, aiCtx, entry.slotIndex);
         }
       }
 
       // 3. Hero combat actions (all heroes)
-      this.tickCombatActions(SIM_DT);
+      this.tickCombatActions(SIM_DT, reverseOrder);
 
       // 4. Displacements (dash/knockback) + Unified Navigation & RVO crowd steering (heroes + minions)
       tickUnitDisplacements(execCtx, SIM_DT);
@@ -1958,9 +1993,12 @@ export class SimWorld {
     }
   }
 
-  private tickCombatActions(dt: number): void {
+  private tickCombatActions(dt: number, reverseOrder = false): void {
     const execCtx = this.makeExecCtx();
-    for (let i = 0; i < this.units.length; i++) {
+    const start = reverseOrder ? this.units.length - 1 : 0;
+    const end = reverseOrder ? -1 : this.units.length;
+    const step = reverseOrder ? -1 : 1;
+    for (let i = start; i !== end; i += step) {
       const hero = this.units[i];
       if (!hero || !hero.isHero) continue;
       if (!hero.alive) {
@@ -2119,7 +2157,7 @@ export class SimWorld {
               hero.attackMoveTarget.x,
               hero.attackMoveTarget.z,
               this.tickBudget,
-              { priority: hero.isPlayer ? 'player' : 'normal' },
+              { priority: hero.isPlayer && !this.aiAllHeroes ? 'player' : 'normal' },
             );
           }
           continue;
@@ -2138,7 +2176,7 @@ export class SimWorld {
           hero.behaviorState = 'approaching';
           const slot = findStructureAttackSlot(this.map, hero, st.def, this.units);
           this.navigation.requestPath(hero, slot.x, slot.z, this.tickBudget, {
-            priority: hero.isPlayer ? 'player' : 'normal',
+            priority: hero.isPlayer && !this.aiAllHeroes ? 'player' : 'normal',
             repathThreshold: 1.0,
           });
         }
@@ -2157,7 +2195,7 @@ export class SimWorld {
               hero.attackMoveTarget.x,
               hero.attackMoveTarget.z,
               this.tickBudget,
-              { priority: hero.isPlayer ? 'player' : 'normal' },
+              { priority: hero.isPlayer && !this.aiAllHeroes ? 'player' : 'normal' },
             );
           }
           continue;
@@ -2176,7 +2214,7 @@ export class SimWorld {
           hero.behaviorState = 'approaching';
           const slot = findUnitAttackSlot(this.map, hero, target, this.units);
           this.navigation.requestPath(hero, slot.x, slot.z, this.tickBudget, {
-            priority: hero.isPlayer ? 'player' : 'normal',
+            priority: hero.isPlayer && !this.aiAllHeroes ? 'player' : 'normal',
             repathThreshold: 1.25,
           });
         }
@@ -2196,7 +2234,7 @@ export class SimWorld {
             hero.attackMoveTarget.x,
             hero.attackMoveTarget.z,
             this.tickBudget,
-            { priority: hero.isPlayer ? 'player' : 'normal' },
+            { priority: hero.isPlayer && !this.aiAllHeroes ? 'player' : 'normal' },
           );
           hero.behaviorState = 'moving';
         }

@@ -1502,7 +1502,7 @@
       "id": "URE-0042",
       "title": "Tier 2 · 拆分 @ure/renderer-core 上帝包并清理单示例专有泄漏",
       "priority": "P1",
-      "status": "ready",
+      "status": "done",
       "dependsOn": [],
       "scope": "梳理 @ure/renderer-core/src/index.ts 中 330+ 导出符号，按契约层/材质层/会话层规划子路径边界，并将单示例专有结构（如 FeatherParams）迁出核心契约。",
       "paths": [
@@ -1515,13 +1515,15 @@
         "单示例专有参数不再污染 renderer-core 顶层公共契约。"
       ],
       "checks": ["verify", "check:compat"],
-      "rollback": "保留顶层兼容再导出垫片，按包逐步回退迁移提交。"
+      "rollback": "保留顶层兼容再导出垫片，按包逐步回退迁移提交。",
+      "note": "URE-0042 · 2026-12-30（起点 65ae99b）。新增 ADR-0142，拆分 6 个声明式子路径（contract/material/pipeline/session/procedural/experimental），根入口瘦身为 5 个稳定子路径聚合垫片；Material 新增 MaterialExtensionToken<T>，SkyConfig 新增 extensions，将 feather-bird/pelican-ride 单示例契约隔离至 @ure/renderer-core/experimental；升级 check-architecture、pack-graphics-npm 与 16 个 Vite 配置；迁移 graphics/vfx/双后端入口与相关示例/测试。verify (227/227, 691 tests, check:graphics 60/60)、check:compat (10/10)、check:graphics-pack (778,966 B, 零隔离泄漏)、build:apps (12/12) 全通过。",
+      "evidence": "docs/development/ure-0042-renderer-core-split.md"
     },
     {
       "id": "URE-0043",
       "title": "Tier 2 · 定性 Core/Full 渲染路径边界并复审 P4 着色器单源化策略",
       "priority": "P1",
-      "status": "ready",
+      "status": "done",
       "dependsOn": [],
       "scope": "明确 Core 与 Full 管线的长期产品关系（渐进超集或双产品），并对 MaterialShaderExtension 双端着色器漂移做契约检查与 Naga 单源化试点评估。",
       "paths": [
@@ -1534,13 +1536,15 @@
         "落地 MaterialShaderExtension 双端绑定与签名自动化检查方案或试点评估数据。"
       ],
       "checks": ["verify", "check:graphics"],
-      "rollback": "维持现有双后端手写路径与独立契约测试，不改变默认渲染行为。"
+      "rollback": "维持现有双后端手写路径与独立契约测试，不改变默认渲染行为。",
+      "note": "URE-0043 · 2026-12-30（接续 URE-0042）。新增 ADR-0143 并把 ADR-0081 标记为 Superseded by ADR-0143（143 ADRs, Proposed=0）；明确 Core/Full 双层产品边界与 coreMaterialToMaterialOptions/promoteCoreMaterial 单向无损升级桥；记录 naga-cli 31.0.1 扩展核试点（17.16ms, gzip +61.6%, 拆分 UBO 块名，维持手写基线并透明挂账 wgsl-pbr-ext.ts）；落地 auditShaderExtension/assertShaderExtensionParity、修复 WebGL2 UNLIT_FRAGMENT_SHADER v_localY 漂移，并通过双端宿主钩子测试与 9 个生产扩展零错误审计。verify (228/228, 697 tests, check:graphics 60/60)、check:compat (10/10)、check:graphics-pack (781,753 B, 202 .d.ts) 全通过。",
+      "evidence": "docs/development/ure-0043-core-full-and-p4-review.md"
     },
     {
       "id": "URE-0044",
       "title": "Seven World M5 · 3v3 蓝红阵营平衡调优与 hero_controller 胜率收敛",
       "priority": "P1",
-      "status": "ready",
+      "status": "done",
       "dependsOn": [],
       "scope": "在 Tier 0 出口标准全部通过后启动 M5，利用批跑工具调优蓝红阵营对称性、装备数值与 hero_controller 胜率区间，且严守应用反哺海关纪律。",
       "paths": [
@@ -1553,7 +1557,9 @@
         "所有玩法调整保留在 apps/seven-world/，不向 packages/@ure/* 引入业务特例。"
       ],
       "checks": ["verify", "seven-world:build"],
-      "rollback": "仅回退 Seven World 数值/AI 参数表，不影响引擎与 SDK。"
+      "rollback": "仅回退 Seven World 数值/AI 参数表，不影响引擎与 SDK。",
+      "note": "URE-0044 · 2026-12-30（接续 URE-0043，严守 packages/@ure/* 零改动）。修复 findAllyTarget 双倍自盾/自疗（消除 hero_enchanter 70 局非镜像 27-0 全胜）、aiReverseOrder 4-tick 相位偏置（消除 enemyTeam +1.3 击杀/局优势）、StructureSystem 双队独立 heroAggro、navigation-system isPlayer&&!isAi、兵线交替刷兵与双队独立 Fisher-Yates 洗牌；调优 hero_controller/hero_enchanter/hero_marksman/hero_bruiser 与法系/续航装备强化；批跑器新增 decidedPicks/blueShareOfDecided/--json。60 局合并 Blue 21|Red 23|Timeouts 16（47.7%，20x900 与 s2 均 50.0%），全 7 英雄 35.3%-65.9% dec（controller 43.8%/36.1%，enchanter 64.4%）；verify (229/229, 702 tests) 与 check:compat (10/10) 全通过。",
+      "evidence": "docs/development/ure-0044-seven-world-m5-balance.md"
     }
   ]
 }

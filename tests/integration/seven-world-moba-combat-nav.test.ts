@@ -102,7 +102,7 @@ describe('Seven World MOBA Core — Indicators, Attack FSM, Building Projectiles
       controller.abilities.find((a) => a.slot === 'r') as AbilityDef,
     );
     expect(conRSpec.kind).toBe('circle');
-    expect(conRSpec.radius).toBeCloseTo(5.2, 2);
+    expect(conRSpec.radius).toBeCloseTo(5.6, 2);
     expect(conRSpec.secondaryRadius).toBeCloseTo(10, 2);
 
     const assWSpec = deriveAbilityTargetingSpec(

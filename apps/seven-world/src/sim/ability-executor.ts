@@ -246,6 +246,7 @@ function findAllyTarget(
         u.alive &&
         u.isHero &&
         u.team === caster.team &&
+        u.id !== caster.id &&
         !u.modifiers.hasFlag('stasis') &&
         Math.hypot(u.x - caster.x, u.z - caster.z) <= range + u.radius
       ) {

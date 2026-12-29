@@ -160,7 +160,7 @@ function isOffensiveAbility(ab: AbilityDef): boolean {
   );
 }
 
-export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
+export function stepTacticalAi(u: SimUnit, ctx: AiContext, slotIndex = 0): void {
   if (!u.isAi || !u.isHero) return;
 
   // Always auto-pick augments & shop while dead or alive.
@@ -172,8 +172,8 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
 
   if ((ctx.simTimeSec ?? 99) < 1.8) return;
   if (!u.alive || u.travelPhase === 'flying' || u.dashState || u.knockbackState) return;
-  // Stagger AI ticks deterministically per unit id.
-  if ((ctx.tick + u.id * 2) % 4 !== 0) return;
+  // Stagger AI ticks symmetrically per team slot so Blue slot k and Red slot k share cadence.
+  if ((ctx.tick + slotIndex) % 4 !== 0) return;
 
   const hpRatio = u.hp / Math.max(1, u.stats.maxHp);
   const dirToHome = u.team === 'blue' ? -1 : 1;
@@ -188,7 +188,7 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
     const d = Math.hypot(dx, dz);
     if (d <= aoe.radius + u.radius + 0.8) {
       const ex = d > 0.1 ? dx / d : dirToHome;
-      const ez = d > 0.1 ? dz / d : u.id % 2 === 0 ? 1 : -1;
+      const ez = d > 0.1 ? dz / d : slotIndex % 2 === 0 ? 1 : -1;
       const dashSlot = pickEscapeDashSlot(u);
       if (dashSlot) {
         ctx.onCastAbility(u, dashSlot, u.x + ex * 7, u.z + ez * 7, null);
@@ -213,9 +213,16 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
   if (hpRatio < 0.32) {
     const defSlot = pickDefensiveSlot(u);
     if (defSlot) {
-      ctx.onCastAbility(u, defSlot, u.x, u.z, u.id);
+      ctx.onCastAbility(u, defSlot, u.x, u.z, null);
     }
     const nearThreat = pickBestTargetHero(u, ctx.units, 14);
+    if (!defSlot && nearThreat && Math.hypot(nearThreat.x - u.x, nearThreat.z - u.z) <= 9.5) {
+      const escSlot = pickEscapeDashSlot(u);
+      if (escSlot) {
+        ctx.onCastAbility(u, escSlot, homeX, 0, null);
+        return;
+      }
+    }
     const activeSlots = u.economy?.getActiveSlotIndices() ?? [];
     for (let i = 0; i < activeSlots.length; i++) {
       const sIdx = activeSlots[i];
@@ -248,7 +255,7 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
   if (hpRatio < 0.65) {
     const defSlot = pickDefensiveSlot(u);
     if (defSlot) {
-      ctx.onCastAbility(u, defSlot, u.x, u.z, u.id);
+      ctx.onCastAbility(u, defSlot, u.x, u.z, null);
     }
   }
 
@@ -274,7 +281,7 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
     }
     const enemyNearRune = pickBestTargetHero(u, ctx.units, 14);
     if (enemyNearRune) {
-      engageTarget(u, enemyNearRune, ctx);
+      engageTarget(u, enemyNearRune, ctx, slotIndex);
       return;
     }
     ctx.onMove(u, rune.x, rune.z);
@@ -291,7 +298,7 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
     Math.abs(u.z) < 8 &&
     !pickBestTargetHero(u, ctx.units, 16)
   ) {
-    const flankZ = u.id % 2 === 0 ? -15.5 : 15.5;
+    const flankZ = slotIndex % 2 === 0 ? -15.5 : 15.5;
     ctx.onMove(u, u.x + -dirToHome * 8, flankZ);
     return;
   }
@@ -315,7 +322,7 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
         }
       }
     }
-    engageTarget(u, enemyHero, ctx);
+    engageTarget(u, enemyHero, ctx, slotIndex);
     return;
   }
 
@@ -355,26 +362,42 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext): void {
       return;
     }
     if (dStruct > vulnStruct.def.attackRange + 5.5) {
-      const zBias = ((u.id % 3) - 1) * 2.2;
+      const zBias = ((slotIndex % 3) - 1) * 2.2;
       ctx.onMove(u, vulnStruct.def.x + dirToHome * (vulnStruct.def.attackRange + 4.5), zBias);
     } else {
       ctx.onMove(
         u,
         vulnStruct.def.x + dirToHome * (vulnStruct.def.attackRange + 6.0),
-        (u.id % 2 === 0 ? 1 : -1) * 4,
+        (slotIndex % 2 === 0 ? 1 : -1) * 4,
       );
     }
   }
 }
 
-function engageTarget(u: SimUnit, target: SimUnit, ctx: AiContext): void {
+function engageTarget(u: SimUnit, target: SimUnit, ctx: AiContext, slotIndex = 0): void {
   const dist = Math.hypot(target.x - u.x, target.z - u.z);
   const homeDir = u.team === 'blue' ? -1 : 1;
+  const hpRatio = u.hp / Math.max(1, u.stats.maxHp);
 
   // Ranged kiting / spacing: step back between attacks when enemy closes in.
   if (u.stats.attackRange > 4.2 && u.attackCooldown > 0.15 && dist < u.stats.attackRange * 0.55) {
-    ctx.onMove(u, u.x + homeDir * 4.5, u.z + (u.id % 2 === 0 ? 1.5 : -1.5));
+    ctx.onMove(u, u.x + homeDir * 4.5, u.z + (slotIndex % 2 === 0 ? 1.5 : -1.5));
     return;
+  }
+
+  // Healthy melee gap-close dash onto targets outside immediate swing reach.
+  if (u.stats.attackRange <= 3.5 && hpRatio > 0.45 && dist >= 4.0) {
+    for (let i = 0; i < SLOTS_OFFENSE.length; i++) {
+      const slot = SLOTS_OFFENSE[i];
+      if (!slot || (u.abilityCooldowns.get(slot) ?? 0) > 0) continue;
+      const ab = u.abilities.get(slot);
+      if (!ab || !ab.primitives.some((p) => p.kind === 'dash')) continue;
+      const effRange = ab.range > 0 ? ab.range : 8.0;
+      if (dist <= effRange * 0.96) {
+        ctx.onCastAbility(u, slot, target.x, target.z, target.id);
+        return;
+      }
+    }
   }
 
   // Predictive skillshot lead based on target's last-tick velocity.

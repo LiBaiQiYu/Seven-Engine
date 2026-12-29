@@ -83,6 +83,7 @@ export class MinionWaveSystem {
     handlers: MinionAttackHandlers,
     spawnEnabled: boolean,
     overloadActive = false,
+    reverseOrder = false,
   ): void {
     this.ensureFlowFields();
 
@@ -93,7 +94,10 @@ export class MinionWaveSystem {
       this.nextWaveAtSec = simTimeSec + interval;
     }
 
-    for (let i = 0; i < units.length; i++) {
+    const start = reverseOrder ? units.length - 1 : 0;
+    const end = reverseOrder ? -1 : units.length;
+    const step = reverseOrder ? -1 : 1;
+    for (let i = start; i !== end; i += step) {
       const m = units[i];
       if (!m || !m.alive || (!m.isMinion && !m.isSummon)) continue;
 
@@ -188,12 +192,15 @@ export class MinionWaveSystem {
       }
       if (!targetUnit) {
         let bestUnitDist = MINION_ACQUIRE_RANGE;
-        for (let j = 0; j < units.length; j++) {
+        const jStart = reverseOrder ? units.length - 1 : 0;
+        const jEnd = reverseOrder ? -1 : units.length;
+        const jStep = reverseOrder ? -1 : 1;
+        for (let j = jStart; j !== jEnd; j += jStep) {
           const cand = units[j];
           if (!isValidAttackTargetUnit(m, cand, this.map, units, false)) continue;
           if (isUnitBrushStealthedFromTeam(cand, m.team, units, this.map)) continue;
           const d = Math.hypot(cand.x - m.x, cand.z - m.z);
-          if (d <= bestUnitDist) {
+          if (d < bestUnitDist || (targetUnit === null && d <= bestUnitDist)) {
             bestUnitDist = d;
             targetUnit = cand;
           }
@@ -364,7 +371,7 @@ export class MinionWaveSystem {
     handlers: MinionAttackHandlers,
   ): void {
     const includeSiege = waveIndex % 3 === 0;
-    const teams: readonly TeamId[] = ['blue', 'red'];
+    const teams: readonly TeamId[] = waveIndex % 2 === 1 ? ['blue', 'red'] : ['red', 'blue'];
     for (const team of teams) {
       const sign = team === 'blue' ? -1 : 1;
       const meleeX = sign * 101.0;

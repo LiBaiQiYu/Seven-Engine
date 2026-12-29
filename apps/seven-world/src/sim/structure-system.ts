@@ -58,9 +58,10 @@ function getAggroPriority(u: SimUnit): number {
 export class StructureSystem {
   private readonly states: StructureRuntimeState[] = [];
   private readonly byId = new Map<string, StructureRuntimeState>();
-  private heroAggroTeam: TeamId | null = null;
-  private heroAggroUnitId: number | null = null;
-  private heroAggroTimer = 0;
+  private readonly heroAggro: Record<TeamId, { unitId: number | null; timer: number }> = {
+    blue: { unitId: null, timer: 0 },
+    red: { unitId: null, timer: 0 },
+  };
 
   public constructor(private readonly map: CompiledMap) {
     this.reset();
@@ -69,9 +70,10 @@ export class StructureSystem {
   public reset(): void {
     this.states.length = 0;
     this.byId.clear();
-    this.heroAggroTeam = null;
-    this.heroAggroUnitId = null;
-    this.heroAggroTimer = 0;
+    this.heroAggro.blue.unitId = null;
+    this.heroAggro.blue.timer = 0;
+    this.heroAggro.red.unitId = null;
+    this.heroAggro.red.timer = 0;
 
     for (const def of this.map.blueprint.structures) {
       const combat = STRUCTURE_COMBAT_STATS[def.kind];
@@ -122,9 +124,8 @@ export class StructureSystem {
   }
 
   public notifyHeroAggro(attackerUnit: SimUnit, victimTeam: TeamId): void {
-    this.heroAggroUnitId = attackerUnit.id;
-    this.heroAggroTeam = victimTeam;
-    this.heroAggroTimer = 2.0;
+    this.heroAggro[victimTeam].unitId = attackerUnit.id;
+    this.heroAggro[victimTeam].timer = 2.0;
   }
 
   public toggleStructure(id: string): boolean {
@@ -207,17 +208,26 @@ export class StructureSystem {
     dt: number,
     units: readonly SimUnit[],
     unitsById: ReadonlyMap<number, SimUnit>,
+    reverseOrder = false,
   ): StructureFireEvent[] {
-    if (this.heroAggroTimer > 0) {
-      this.heroAggroTimer -= dt;
-      if (this.heroAggroTimer <= 0) {
-        this.heroAggroUnitId = null;
-        this.heroAggroTeam = null;
+    for (const team of ['blue', 'red'] as const) {
+      const aggro = this.heroAggro[team];
+      if (aggro.timer > 0) {
+        aggro.timer -= dt;
+        if (aggro.timer <= 0) {
+          aggro.unitId = null;
+          aggro.timer = 0;
+        }
       }
     }
 
     const shots: StructureFireEvent[] = [];
-    for (const st of this.states) {
+    const sStart = reverseOrder ? this.states.length - 1 : 0;
+    const sEnd = reverseOrder ? -1 : this.states.length;
+    const sStep = reverseOrder ? -1 : 1;
+    for (let sIdx = sStart; sIdx !== sEnd; sIdx += sStep) {
+      const st = this.states[sIdx];
+      if (!st) continue;
       if (!st.alive) {
         st.targetUnitId = null;
         st.heatTargetUnitId = null;
@@ -240,9 +250,10 @@ export class StructureSystem {
       if (st.attackTimer > 0) st.attackTimer = Math.max(0, st.attackTimer - dt);
 
       const range = st.def.attackRange;
-      // Validate hero aggro switch first.
-      if (this.heroAggroTeam === st.def.team && this.heroAggroUnitId !== null) {
-        const aggroUnit = unitsById.get(this.heroAggroUnitId);
+      // Validate hero aggro switch first (per-team independent slot).
+      const aggro = this.heroAggro[st.def.team];
+      if (aggro.unitId !== null) {
+        const aggroUnit = unitsById.get(aggro.unitId);
         if (aggroUnit && aggroUnit.alive && aggroUnit.team !== st.def.team) {
           if (Math.hypot(aggroUnit.x - st.def.x, aggroUnit.z - st.def.z) <= range) {
             st.targetUnitId = aggroUnit.id;
@@ -268,7 +279,10 @@ export class StructureSystem {
         let best: SimUnit | null = null;
         let bestPrio = -1;
         let bestDist = Infinity;
-        for (let i = 0; i < units.length; i++) {
+        const uStart = reverseOrder ? units.length - 1 : 0;
+        const uEnd = reverseOrder ? -1 : units.length;
+        const uStep = reverseOrder ? -1 : 1;
+        for (let i = uStart; i !== uEnd; i += uStep) {
           const u = units[i];
           if (!u || !u.alive || u.team === st.def.team) continue;
           const d = Math.hypot(u.x - st.def.x, u.z - st.def.z);

@@ -1,5 +1,13 @@
 name: Engine checks
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_gpu_hardware:
+        description: 'Run optional real-GPU parity suite on [self-hosted, gpu] runner'
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -26,9 +34,81 @@ jobs:
         if: "${{ !cancelled() && steps.install.outcome == 'success' }}"
       - run: pnpm check:graphics-pack
         if: "${{ !cancelled() && steps.install.outcome == 'success' }}"
+      - run: pnpm check:ci-smoke
+        if: "${{ !cancelled() && steps.install.outcome == 'success' }}"
       - name: GPU and device coverage
         if: always()
         run: echo 'GPU、浏览器与真机结果见 docs/development/device-coverage-matrix.md。本作业仅覆盖无头检查。' >> "$GITHUB_STEP_SUMMARY"
+
+  browser-smoke:
+    needs: headless
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.21.0
+      - run: pnpm install --frozen-lockfile
+      - name: Ensure Chromium / Chrome executable
+        run: |
+          CHROME="$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+          if [ -z "$CHROME" ]; then
+            sudo apt-get update
+            sudo apt-get install -y chromium-browser
+            CHROME="$(command -v chromium-browser || command -v chromium || true)"
+          fi
+          echo "Using browser: $CHROME"
+          "$CHROME" --version || true
+          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
+      - name: Run SwiftShader headless browser smoke & parity subset
+        env:
+          URE_BROWSER_SOFTWARE: '1'
+        run: pnpm test:ci-smoke -- --out dist/ci-smoke/swiftshader-smoke-report.json --summary dist/ci-smoke/swiftshader-smoke-summary.md
+      - name: Upload SwiftShader smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: swiftshader-browser-smoke
+          path: dist/ci-smoke
+          if-no-files-found: warn
+          retention-days: 14
+
+  gpu-hardware:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_gpu_hardware == true }}
+    runs-on: [self-hosted, gpu]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.21.0
+      - run: pnpm install --frozen-lockfile
+      - name: Run strict real-GPU P11 standalone SDK check
+        run: pnpm test:p11-graphics-sdk -- --out dist/gpu-hardware/P11-hardware-report.json
+      - name: Run full dual-backend parity suite
+        run: pnpm test:parity
+      - name: Upload hardware GPU evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpu-hardware-evidence
+          path: dist/gpu-hardware
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Hardware coverage note
+        if: always()
+        run: echo '自托管真机 GPU 验证结果需人工复核后同步至 docs/development/device-coverage-matrix.md。' >> "$GITHUB_STEP_SUMMARY"
 
   apps-matrix:
     needs: headless

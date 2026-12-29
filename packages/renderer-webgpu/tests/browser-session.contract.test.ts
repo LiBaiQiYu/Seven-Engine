@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { CapabilityRegistry } from '@ure/core';
 import { openWebGpuSession } from '../src';
+import { formatWebGpuAdapterName } from '../src/browser-device';
 import { createMockWebGpuDevice } from './mock-device';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -92,4 +93,37 @@ it('keeps a rejected replacement retryable and releases a device delivered after
   session.dispose();
   await recovery;
   expect(next.device.destroy).toHaveBeenCalledOnce();
+});
+
+it('formats software fallback WebGPU adapter names honestly while preserving hardware labels', () => {
+  const req = async () => browserDevice().device;
+  expect(
+    formatWebGpuAdapterName(
+      {
+        requestDevice: req,
+        isFallbackAdapter: true,
+        info: { vendor: 'google', architecture: 'swiftshader', description: '' },
+      },
+      'bgra8unorm',
+    ),
+  ).toBe('google swiftshader');
+  expect(
+    formatWebGpuAdapterName(
+      {
+        requestDevice: req,
+        isFallbackAdapter: true,
+        info: { vendor: 'generic', description: '' },
+      },
+      'bgra8unorm',
+    ),
+  ).toBe('generic (software fallback)');
+  expect(
+    formatWebGpuAdapterName(
+      {
+        requestDevice: req,
+        info: { vendor: 'nvidia', description: 'NVIDIA GeForce RTX 4080' },
+      },
+      'bgra8unorm',
+    ),
+  ).toBe('NVIDIA GeForce RTX 4080');
 });

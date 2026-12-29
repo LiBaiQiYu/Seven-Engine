@@ -1470,20 +1470,33 @@
       "id": "URE-0041",
       "title": "Tier 1 · 在 CI 接入无头浏览器（SwiftShader）图形冒烟与双端 Parity 检查",
       "priority": "P0",
-      "status": "ready",
+      "status": "done",
       "dependsOn": [],
       "scope": "在 GitHub Actions 现有无头检查基础上新增软件渲染 Chromium 作业，自动执行 @ure/graphics 核心冒烟与关键渲染回归，并保留自托管真机 GPU runner 扩展槽位。",
       "paths": [
         ".github/workflows/engine-checks.yml",
         "tools/browser-check.mjs",
-        "tools/graphics/test-p11-graphics-sdk.mjs"
+        "tools/graphics/test-p11-graphics-sdk.mjs",
+        "tools/ci-browser-smoke-model.mjs",
+        "tools/ci-browser-smoke.mjs",
+        "tools/ci-browser-smoke.test.mjs",
+        "apps/examples/studio-compare/tests/p11-graphics-js.html",
+        "packages/renderer-webgpu/src/browser-device.ts"
       ],
       "acceptance": [
         "CI 每次 push/PR 可自动完成 headless Chromium 软件渲染冒烟测试并上传差异报告或摘要。",
         "失败时能清晰区分软件渲染环境限制与真实回归，且不伪造 GPU 硬件覆盖结论。"
       ],
-      "checks": ["verify", "check:graphics", "test:p11-graphics-sdk"],
-      "rollback": "回退新增 CI job，保留 headless 与 apps-matrix 作业正常运行。"
+      "checks": [
+        "verify",
+        "check:graphics",
+        "check:ci-smoke",
+        "test:ci-smoke",
+        "test:p11-graphics-sdk"
+      ],
+      "rollback": "回退新增 CI job，保留 headless 与 apps-matrix 作业正常运行。",
+      "note": "URE-0041 · 2026-12-30（起点 3748809）。落地 formatWebGpuAdapterName 诚实标识软件适配器、browser-check.mjs 跨平台 SwiftShader 启动与 stderr 诊断、P11 v2 双模式校验（保留 v1 归档重放）、tools/ci-browser-smoke* 统一冒烟与环境/回归分类、CI browser-smoke 作业及 workflow_dispatch 可选 [self-hosted, gpu] 槽位。本地实测 Chrome 159 SwiftShader（--require-webgpu）：P11 maxDiff=1 (>10=0.0000%)、Playground 6 步全通过（maxDelta=1, worst>10=0.0197% @ 4:post），hardwareGpuVerified=false；RTX 4080 真机严格模式 P11 通过（nvidia lovelace, maxDiff=7, >10=0.0000%）。待推送后复核 ubuntu-latest CI 实跑。",
+      "evidence": "docs/development/ure-0041-ci-swiftshader-smoke.md"
     },
     {
       "id": "URE-0042",

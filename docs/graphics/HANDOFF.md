@@ -1,5 +1,12 @@
 # Seven Engine · AI 开发交接
 
+## 2026-12-30 增量交接 · `URE-0041` CI 无头 Chromium SwiftShader 冒烟与双端 Parity
+
+- **进度**：`URE-0041` 已完成本地验证并转入 `done`（未提交，基线 `3748809`）；详见 [ure-0041-ci-swiftshader-smoke.md](../development/ure-0041-ci-swiftshader-smoke.md) 与 [changelog-handoff.md](../development/changelog-handoff.md)。
+- **关键改动**：WebGPU `formatWebGpuAdapterName()` 诚实标识软件适配器；`tools/browser-check.mjs` 支持跨平台 SwiftShader 启动与 stderr 诊断；P11 保留 v1 归档校验并新增 v2 真机/软件双模式校验；新增 `tools/ci-browser-smoke*`（区分 `env-limitation` vs `regression`）与 CI `browser-smoke` 作业 + 可选 `[self-hosted, gpu]` 槽位。
+- **本地实测（Chrome 159）**：SwiftShader `--require-webgpu` 双后端通过（`google swiftshader`, P11 `maxDiff=1`, Playground 6 步 `worst>10=0.0197%`, `hardwareGpuVerified=false`）；RTX 4080 严格模式 P11 通过（`nvidia lovelace`, `maxDiff=7`）。
+- **下一步**：推送后复核 GitHub Actions `ubuntu-latest` `browser-smoke` 实跑；队列下一单线任务为 **`URE-0042`**（拆分 `@ure/renderer-core`）。
+
 ## 2026-12-28 收口交接 · Tier 0 治理收敛、全绿基线与 `@seven-engine/graphics@0.1.0-alpha`（`URE-0040`）
 
 - **当前基线**：`dev-7w` 与 `main` 均同步于 `bbf631c`（已打标签 `@seven-engine/graphics@0.1.0-alpha`；另有历史标签 `v0.1.0-alpha.1`、`@seven-engine/graphics@0.1.0-alpha.1`），完整项目交接流水见 [changelog-handoff.md](../development/changelog-handoff.md)。

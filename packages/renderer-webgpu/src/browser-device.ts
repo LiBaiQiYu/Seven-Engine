@@ -10,9 +10,35 @@ export interface BrowserDeviceLike extends GpuDeviceLike {
 }
 
 interface BrowserAdapterLike {
+  readonly isFallbackAdapter?: boolean;
   features?: { has(name: string): boolean };
   requestDevice(options?: { requiredFeatures: string[] }): Promise<BrowserDeviceLike>;
-  info?: { description?: string; vendor?: string };
+  info?: {
+    description?: string;
+    vendor?: string;
+    architecture?: string;
+    device?: string;
+    isFallbackAdapter?: boolean;
+  };
+}
+
+const SOFTWARE_ADAPTER_RE = /software|swiftshader|llvmpipe|warp|fallback/i;
+
+/** Format a human-readable WebGPU adapter label without masking software fallbacks. */
+export function formatWebGpuAdapterName(adapter: BrowserAdapterLike, fallback: string): string {
+  const info = adapter.info;
+  const base =
+    info?.description?.trim() ||
+    [info?.vendor, info?.architecture || info?.device]
+      .map((part) => part?.trim())
+      .filter((part): part is string => Boolean(part))
+      .join(' ') ||
+    fallback;
+  const isFallback = Boolean(adapter.isFallbackAdapter || info?.isFallbackAdapter);
+  if (isFallback && !SOFTWARE_ADAPTER_RE.test(base)) {
+    return `${base} (software fallback)`;
+  }
+  return base;
 }
 
 interface BrowserGpuLike {
@@ -111,7 +137,7 @@ export async function openWebGpuDevice(
     throw new Error('无法创建 WebGPU 画布');
   }
 
-  let adapterName = adapter.info?.description || adapter.info?.vendor || presentationFormat;
+  let adapterName = formatWebGpuAdapterName(adapter, presentationFormat);
   let closed = false;
   const watch = (current: BrowserDeviceLike) => {
     current.addEventListener('uncapturederror', (event) => {
@@ -136,7 +162,7 @@ export async function openWebGpuDevice(
       watch(replacement);
       return {
         device: replacement,
-        adapter: next.info?.description || next.info?.vendor || presentationFormat,
+        adapter: formatWebGpuAdapterName(next, presentationFormat),
       };
     },
     commitReplacement(nextDevice: BrowserDeviceLike, nextAdapter: string) {

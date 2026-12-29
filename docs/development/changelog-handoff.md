@@ -2,6 +2,13 @@
 
 > 自 2026-12-28（[ADR-0140](../adr/0140-governance-convergence-and-tier0.md)）起，每轮交接流水统一追加到本文件，禁止继续堆入根目录 AGENTS.md（硬上限 <= 10 KB）。
 
+## 2026-12-30 · URE-0041（CI 无头 Chromium SwiftShader 图形冒烟与双端 Parity）
+
+- `packages/renderer-webgpu/src/browser-device.ts` 新增 `formatWebGpuAdapterName()`，避免软件适配器被简写成厂商名（SwiftShader 实测 `google swiftshader`，RTX 4080 实测 `nvidia lovelace`）。
+- 扩展 `tools/browser-check.mjs`（跨平台 Chrome 查找、`buildBrowserLaunchArgs` SwiftShader/Linux CI 参数、4 KB stderr 尾部诊断、空 `runner` 不注入脚本）与 `p11-graphics-js.html` / `test-p11-graphics-sdk.mjs`（保留 `schemaVersion: 1` 归档校验，新增 `schemaVersion: 2` 区分真机与软件渲染，绝不伪造 `hardwareGpuVerified`）。
+- 新增 `tools/ci-browser-smoke-model.mjs`、`tools/ci-browser-smoke.mjs` 与 `tools/ci-browser-smoke.test.mjs`（`check:ci-smoke` / `test:ci-smoke`），区分 `env-limitation` 与 `regression`；`.github/workflows/engine-checks.yml` 新增 `browser-smoke` 作业与可选 `workflow_dispatch` `[self-hosted, gpu]` 真机槽位。
+- 本地实测（Chrome 159）：SwiftShader `--require-webgpu` 通过（P11 `maxDiff=1`、`>10=0.0000%`；Playground 6 步 `maxDelta=1`、`worst>10=0.0197%` @ `4:post`），RTX 4080 严格模式 P11 通过（`maxDiff=7`、`>10=0.0000%`）。证据见 [ure-0041-ci-swiftshader-smoke.md](./ure-0041-ci-swiftshader-smoke.md)。
+
 ## 2026-12-28 · URE-0040（`@seven-engine/graphics@0.1.0-alpha` 单包自包含发布产物）
 
 - 决策记录：[ADR-0141](../adr/0141-graphics-alpha-single-package-distribution.md)，拍板单包自包含分发（对外 npm scope **`@seven-engine/graphics`**，`publishConfig.access = "public"`，零 `dependencies` / 零 `workspace:*`），22 个内部工作区包继续保持 `@ure/*` `private: true`。

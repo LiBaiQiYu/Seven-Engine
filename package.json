@@ -54,6 +54,8 @@
     "pack:graphics": "pnpm build && node tools/pack-graphics-npm.mjs",
     "check:graphics-pack": "pnpm build && node tools/test-graphics-pack.mjs",
     "test:p11-graphics-sdk": "node tools/graphics/test-p11-graphics-sdk.mjs",
+    "test:ci-smoke": "node tools/ci-browser-smoke.mjs",
+    "check:ci-smoke": "node --test tools/ci-browser-smoke.test.mjs",
     "test:parity": "node tools/test-parity.mjs",
     "demo:lab": "pnpm --filter @ure/example-studio-compare dev -- --open /lab.html",
     "demo:parity": "pnpm --filter @ure/playground dev --open /parity.html",

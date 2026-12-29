@@ -18,6 +18,30 @@
       } from '../../../../dist/graphics-sdk/seven-graphics.min.js';
 
       const status = document.getElementById('status');
+      const allowSoftware = new URLSearchParams(location.search).get('software') === '1';
+      const consoleErrors = [];
+      const origConsoleError = console.error.bind(console);
+      console.error = (...args) => {
+        consoleErrors.push(args.map((a) => String(a)).join(' '));
+        origConsoleError(...args);
+      };
+      window.addEventListener('error', (event) => {
+        consoleErrors.push(String(event.error?.stack ?? event.message ?? event));
+      });
+      window.addEventListener('unhandledrejection', (event) => {
+        consoleErrors.push(String(event.reason?.stack ?? event.reason ?? event));
+      });
+
+      const MISSING_ADAPTER_RE = /未提供 WebGPU|没有可用的 WebGPU 适配器|no available|adapter/i;
+
+      function countUniqueColors(pixels) {
+        const seen = new Set();
+        for (let i = 0; i < pixels.length; i += 4) {
+          const key = ((pixels[i] >> 3) << 10) | ((pixels[i + 1] >> 3) << 5) | (pixels[i + 2] >> 3);
+          seen.add(key);
+        }
+        return seen.size;
+      }
 
       async function renderWithMode(backend) {
         const canvas = document.createElement('canvas');
@@ -71,6 +95,7 @@
             deviceInfo: gfx.deviceInfo,
             fallbackUsed: gfx.fallbackUsed,
             drawCalls: stats.drawCalls,
+            uniqueColors: countUniqueColors(pixels),
             validationErrors,
             pixels,
           };
@@ -104,30 +129,57 @@
 
       try {
         const autoRes = await renderWithMode('auto');
-        const gpuRes = await renderWithMode('webgpu');
+        let gpuRes = null;
+        let webgpuUnavailableReason = null;
+        try {
+          gpuRes = await renderWithMode('webgpu');
+        } catch (err) {
+          const msg = String(err?.message ?? err);
+          if (allowSoftware && MISSING_ADAPTER_RE.test(msg)) {
+            webgpuUnavailableReason = msg;
+          } else {
+            throw err;
+          }
+        }
         const gl2Res = await renderWithMode('webgl2');
+
+        const parity = {};
+        if (gpuRes) {
+          parity.webgpuVsWebgl2 = compare(gpuRes.pixels, gl2Res.pixels);
+          parity.autoVsWebgpu = compare(autoRes.pixels, gpuRes.pixels);
+        }
+        if (autoRes.backendId === 'webgl2') {
+          parity.autoVsWebgl2 = compare(autoRes.pixels, gl2Res.pixels);
+        }
+
         const report = {
-          schemaVersion: 1,
+          schemaVersion: 2,
           timestamp: new Date().toISOString(),
+          executionEnvironment: allowSoftware ? 'software-swiftshader' : 'hardware',
+          hardwareGpuVerified: !allowSoftware,
           autoBackend: autoRes.backendId,
           autoFallbackUsed: autoRes.fallbackUsed,
+          webgpuUnavailableReason,
           devices: {
             webgl2: gl2Res.deviceInfo,
-            webgpu: gpuRes.deviceInfo,
+            webgpu: gpuRes?.deviceInfo ?? null,
           },
           drawCalls: {
             auto: autoRes.drawCalls,
-            webgpu: gpuRes.drawCalls,
+            webgpu: gpuRes?.drawCalls ?? null,
             webgl2: gl2Res.drawCalls,
+          },
+          uniqueColors: {
+            auto: autoRes.uniqueColors,
+            webgpu: gpuRes?.uniqueColors ?? null,
+            webgl2: gl2Res.uniqueColors,
           },
           validationErrors: {
             auto: autoRes.validationErrors,
-            webgpu: gpuRes.validationErrors,
+            webgpu: gpuRes?.validationErrors ?? [],
           },
-          parity: {
-            webgpuVsWebgl2: compare(gpuRes.pixels, gl2Res.pixels),
-            autoVsWebgpu: compare(autoRes.pixels, gpuRes.pixels),
-          },
+          consoleErrors,
+          parity,
         };
         status.textContent = JSON.stringify(report, null, 2);
         await fetch('/__result/pass', { method: 'POST', body: JSON.stringify(report) });

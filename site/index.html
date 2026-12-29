@@ -13,7 +13,7 @@
     <meta property="og:title" content="URE / Seven Engine — 浏览器实时 3D 引擎与独立图形库" />
     <meta
       property="og:description"
-      content="使用 TypeScript 开发的浏览器实时 3D 引擎：WebGL2 / WebGPU 双后端、@ure/graphics 独立图形库、零运行时依赖、133 篇 ADR 与可重放图形契约测试。"
+      content="使用 TypeScript 开发的浏览器实时 3D 引擎：WebGL2 / WebGPU 双后端、@seven-engine/graphics@0.1.0-alpha 独立图形库、零运行时依赖、143 篇 ADR 与 60 项可重放图形契约测试。"
     />
     <meta property="og:image" content="img/scene-seven.webp" />
     <link rel="icon" type="image/png" sizes="64x64" href="img/favicon-64.png" />
@@ -146,11 +146,11 @@
             </div>
             <div>
               <dt><span lang="en">Core / SDK</span><span lang="zh-CN">核心 / 图形库</span></dt>
-              <dd>23.2 / 37.3 KB gz</dd>
+              <dd>23.2 / 40.9 KB gz</dd>
             </div>
             <div>
               <dt><span lang="en">ADRs</span><span lang="zh-CN">架构决策</span></dt>
-              <dd>133</dd>
+              <dd>143</dd>
             </div>
             <div>
               <dt><span lang="en">Runtime deps</span><span lang="zh-CN">第三方依赖</span></dt>
@@ -304,7 +304,7 @@
               href="https://ure-seven-world.pages.dev"
               target="_blank"
               rel="noopener noreferrer"
-              title="Seven World 0.1.0 Alpha · 裂潮峡谷：独立 3v3 MOBA 原型，7 英雄、24 强化、双端渲染、动态水体与火焰、Enigma 黑洞与空间音频"
+              title="Seven World 0.1.0 Alpha · 裂潮峡谷：M5 3v3 对称与七英雄平衡收敛（60 局 47.7%）、24 强化、双端水体与火焰、Enigma 黑洞与 7 总线空间音频"
             >
               <img
                 src="img/seven-world.jpg"
@@ -547,13 +547,17 @@
               <p class="sec-sub">
                 <span lang="en"
                   >Need only 3D PBR rendering without ECS, physics, or terrain?
-                  <code>@ure/graphics</code> ships a WebGPU-first (WebGL2 fallback) JS/TS facade
-                  with runtime input validation and five single-file ES2022 browser bundles.</span
+                  <code>@seven-engine/graphics@0.1.0-alpha</code> ships a self-contained
+                  WebGPU-first (WebGL2 fallback) JS/TS tarball (<code>781.8 KB</code>,
+                  <code>202 .d.ts</code>) with zero runtime dependencies and five single-file ES2022
+                  CDN bundles.</span
                 >
                 <span lang="zh-CN"
-                  >只需轻量化 3D / PBR 渲染而无需 ECS、物理或地形模块？<code>@ure/graphics</code>
-                  提供 WebGPU 优先（自动回退 WebGL2）的纯 JS / TS 接口、完整运行期参数防护与 5
-                  份零构建浏览器单文件产物。</span
+                  >只需轻量化 3D / PBR 渲染而无需 ECS、物理或地形模块？<code
+                    >@seven-engine/graphics@0.1.0-alpha</code
+                  >
+                  提供零运行时依赖的自包含单包产物（<code>781.8 KB</code>、<code>202 .d.ts</code
+                  >）、WebGPU 优先（自动回退 WebGL2）接口与 5 份零构建浏览器单文件 CDN 产物。</span
                 >
               </p>
             </div>
@@ -594,7 +598,7 @@
               <div class="sdk-code-foot">
                 <a
                   class="sdk-link"
-                  href="https://github.com/LiBaiQiYu/Seven-Engine/blob/codex/webgpu-iteration/packages/graphics/README.md"
+                  href="https://github.com/LiBaiQiYu/Seven-Engine/blob/main/packages/graphics/README.md"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -604,7 +608,7 @@
                 </a>
                 <a
                   class="sdk-link"
-                  href="https://github.com/LiBaiQiYu/Seven-Engine/blob/codex/webgpu-iteration/packages/graphics/examples/hello-js.html"
+                  href="https://github.com/LiBaiQiYu/Seven-Engine/blob/main/packages/graphics/examples/hello-js.html"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -614,7 +618,7 @@
                 </a>
                 <a
                   class="sdk-link"
-                  href="https://github.com/LiBaiQiYu/Seven-Engine/blob/codex/webgpu-iteration/docs/graphics/P11-standalone-graphics-sdk.md"
+                  href="https://github.com/LiBaiQiYu/Seven-Engine/blob/main/docs/graphics/P11-standalone-graphics-sdk.md"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -628,40 +632,40 @@
             <div class="sdk-spec">
               <div class="sdk-bundles" aria-label="Standalone subpath bundles">
                 <div class="sdk-bundle-row">
-                  <code>@ure/graphics</code>
-                  <span class="sdk-size">52.2 KB gz</span>
+                  <code>@seven-engine/graphics</code>
+                  <span class="sdk-size">79.0 KB gz</span>
                   <span class="sdk-desc">
-                    <span lang="en">Dual-backend (WebGPU → WebGL2 fallback), PBR, geometry, camera &amp; orbit</span>
-                    <span lang="zh-CN">双后端（WebGPU 优先自动回退 WebGL2）、PBR、几何、相机与轨道控制</span>
+                    <span lang="en">Dual-backend CDN single-file (WebGPU → WebGL2 fallback); npm tarball 781.8 KB / 202 .d.ts</span>
+                    <span lang="zh-CN">双后端单文件 CDN（WebGPU 优先回退 WebGL2）；npm tarball 781.8 KB / 202 .d.ts</span>
                   </span>
                 </div>
                 <div class="sdk-bundle-row">
-                  <code>@ure/graphics/webgl2</code>
-                  <span class="sdk-size">37.3 KB gz</span>
+                  <code>@seven-engine/graphics/webgl2</code>
+                  <span class="sdk-size">40.9 KB gz</span>
                   <span class="sdk-desc">
                     <span lang="en">WebGL2-only single-file bundle (zero WebGPU code)</span>
                     <span lang="zh-CN">纯 WebGL2 单文件产物（零 WebGPU 代码）</span>
                   </span>
                 </div>
                 <div class="sdk-bundle-row">
-                  <code>@ure/graphics/webgpu</code>
-                  <span class="sdk-size">40.7 KB gz</span>
+                  <code>@seven-engine/graphics/webgpu</code>
+                  <span class="sdk-size">44.6 KB gz</span>
                   <span class="sdk-desc">
                     <span lang="en">WebGPU-only single-file bundle (zero WebGL2 code)</span>
                     <span lang="zh-CN">纯 WebGPU 单文件产物（零 WebGL2 代码）</span>
                   </span>
                 </div>
                 <div class="sdk-bundle-row">
-                  <code>@ure/graphics/ibl</code>
-                  <span class="sdk-size">11.0 KB gz</span>
+                  <code>@seven-engine/graphics/ibl</code>
+                  <span class="sdk-size">10.8 KB gz</span>
                   <span class="sdk-desc">
                     <span lang="en">Radiance .hdr parser, CPU &amp; 64.3× WebGPU Compute IBL baker</span>
                     <span lang="zh-CN">Radiance .hdr 解析、CPU 与 64.3× WebGPU Compute IBL 烘焙器</span>
                   </span>
                 </div>
                 <div class="sdk-bundle-row">
-                  <code>@ure/graphics/textures</code>
-                  <span class="sdk-size">3.8 KB gz</span>
+                  <code>@seven-engine/graphics/textures</code>
+                  <span class="sdk-size">13.6 KB gz</span>
                   <span class="sdk-desc">
                     <span lang="en">KTX2 parser, BC7 / ASTC / ETC2 capability selector &amp; upload</span>
                     <span lang="zh-CN">KTX2 解析、BC7 / ASTC / ETC2 压缩格式选择与硬件直传</span>
@@ -748,14 +752,19 @@
                 The full engine includes ECS, physics, terrain, water, animation, navigation,
                 particles, and audio modules. <code>@ure/graphics</code> and Core Profile can run
                 standalone WebGL2 and WebGPU sessions without an Engine instance (<code>23.2 KB</code>
-                minimal Core GL2, <code>37.3 KB</code> single-file JS SDK), with <code>64.3×</code>
-                WebGPU Compute IBL and <code>4.0×</code> BC7/ASTC/ETC2 hardware texture compression.
+                minimal Core GL2, <code>40.9 KB</code> WebGL2 CDN bundle in
+                <code>@seven-engine/graphics@0.1.0-alpha</code>), with one-way Core-to-Full
+                promotion (<code>promoteCoreMaterial</code>), <code>64.3×</code> WebGPU Compute IBL,
+                and <code>4.0×</code> BC7/ASTC/ETC2 hardware texture compression.
               </p>
               <p class="pr-body" lang="zh-CN">
                 完整引擎包含 ECS、物理、地形、水体、动画、导航、粒子与音频模块。<code>@ure/graphics</code>
                 与 Core Profile 支持脱离 Engine 独立运行 WebGL2 / WebGPU 会话（最小 Core WebGL2
-                <code>23.2 KB</code>、单文件 JS 图形库 <code>37.3 KB</code>），并提供
-                <code>64.3×</code> WebGPU Compute IBL 与 <code>4.0×</code> BC7/ASTC/ETC2 硬件纹理压缩。
+                <code>23.2 KB</code>、<code>@seven-engine/graphics@0.1.0-alpha</code> WebGL2 单文件
+                CDN <code>40.9 KB</code>），支持无损单向 Core → Full 升级（<code
+                  >promoteCoreMaterial</code
+                >）、<code>64.3×</code> WebGPU Compute IBL 与 <code>4.0×</code> BC7/ASTC/ETC2
+                硬件纹理压缩。
               </p>
             </li>
             <li>
@@ -820,15 +829,18 @@
                 <span lang="zh-CN">可检查的架构约束</span>
               </h3>
               <p class="pr-body" lang="en">
-                All 22 <code>@ure/*</code> packages follow a one-way dependency allowlist.
+                All 22 <code>@ure/*</code> packages follow a one-way dependency allowlist with
+                declared subpath exports (6 subpaths in <code>@ure/renderer-core</code>,
+                <code>ADR-0142</code>) and upstream customs discipline (<code>ADR-0140</code>).
                 Cross-package deep imports, mutable global singletons, <code>any</code>, and
                 <code>@ts-ignore</code> are rejected by <code>check:arch</code>; file size and
                 package boundaries are checked against explicit thresholds.
               </p>
               <p class="pr-body" lang="zh-CN">
-                22 个 <code>@ure/*</code> 包遵循单向依赖白名单。跨包深层导入、全局可变单例、<code
-                  >any</code
+                22 个 <code>@ure/*</code> 包遵循单向依赖白名单、声明式子路径导出（<code
+                  >@ure/renderer-core</code
                 >
+                共 6 个子路径，<code>ADR-0142</code>）与应用反哺海关纪律（<code>ADR-0140</code>）。未声明深层导入、全局可变单例、<code>any</code>
                 与 <code>@ts-ignore</code> 会被 <code>check:arch</code>
                 拒绝；单文件规模与包边界设有明确阈值。
               </p>
@@ -840,15 +852,17 @@
                 <span lang="zh-CN">可追溯的设计与交接记录</span>
               </h3>
               <p class="pr-body" lang="en">
-                97 ADRs record interfaces, responsibilities, and key trade-offs.
-                <code>engine-tasks.json</code> stores task status, acceptance criteria, and evidence
-                links. <code>HANDOFF.md</code> summarizes the current baseline, verification
-                commands, and open items.
+                143 lifecycle-tracked ADRs (<code>Proposed = 0</code>, indexed in
+                <code>docs/adr/INDEX.md</code>) record interfaces, responsibilities, and key
+                trade-offs. <code>engine-tasks.json</code> stores task status and evidence links;
+                <code>AGENTS.md</code> stays <code>&lt;= 10 KB</code> while history lives in
+                <code>changelog-handoff.md</code>.
               </p>
               <p class="pr-body" lang="zh-CN">
-                97 篇 ADR 记录接口、职责与关键取舍。<code>engine-tasks.json</code>
-                保存任务状态、验收条件与证据链接，<code>HANDOFF.md</code>
-                汇总当前基线、验证命令与未完成事项。
+                143 篇带生命周期状态的 ADR（<code>Proposed = 0</code>，自动索引于
+                <code>docs/adr/INDEX.md</code>）记录接口、职责与关键取舍。<code>engine-tasks.json</code>
+                保存任务状态、验收条件与证据链接，<code>AGENTS.md</code> 硬上限
+                <code>&lt;= 10 KB</code>，历史交接统一归档于 <code>changelog-handoff.md</code>。
               </p>
             </li>
             <li>
@@ -943,13 +957,21 @@
                 <b lang="zh-CN">双端图形层</b>
               </span>
               <p lang="en">
-                <code>@ure/renderer-core</code> defines the shared interfaces, implemented by
-                WebGL2 and WebGPU backends with Compute IBL, BC7/ASTC/ETC2 textures, particle
-                shader specialization, half-res transparent passes, and automatic device recovery.
+                <code>@ure/renderer-core</code> exposes 6 declarative subpaths
+                (<code>contract</code> / <code>material</code> / <code>pipeline</code> /
+                <code>session</code> / <code>procedural</code> / <code>experimental</code>),
+                implemented by WebGL2 and WebGPU backends with Core-to-Full promotion,
+                <code>auditShaderExtension</code> parity gates (<code>ADR-0142</code> /
+                <code>ADR-0143</code>), Compute IBL, BC7/ASTC/ETC2 textures, and device recovery.
               </p>
               <p lang="zh-CN">
-                <code>@ure/renderer-core</code> 定义统一接口，由 WebGL2 与 WebGPU 后端分别实现，涵盖
-                Compute IBL、BC7/ASTC/ETC2 压缩纹理、粒子着色器特化、半分辨率透明粒子与设备丢失自动恢复。
+                <code>@ure/renderer-core</code> 按 6 个声明式子路径组织（<code>contract</code> /
+                <code>material</code> / <code>pipeline</code> / <code>session</code> /
+                <code>procedural</code> / <code>experimental</code>），由 WebGL2 与 WebGPU
+                双后端实现，支持 Core→Full 升级、<code>auditShaderExtension</code> 双端一致性审计（<code
+                  >ADR-0142</code
+                >
+                / <code>ADR-0143</code>）、Compute IBL、BC7/ASTC/ETC2 压缩纹理与设备丢失自动恢复。
               </p>
             </div>
             <div class="band">
@@ -1199,25 +1221,93 @@
             </div>
 
             <div class="milestone">
+              <span class="ms-code">ADR-0134–0139</span>
+              <span class="stage-tag is-done">
+                <span lang="en">Done</span><span lang="zh-CN">已完成</span>
+              </span>
+              <div class="ms-body">
+                <h3>
+                  <span lang="en"
+                    >Seven World V1 0.1.0 Alpha, M5 balance &amp; dielectric water/audio stack</span
+                  >
+                  <span lang="zh-CN"
+                    >Seven World V1 0.1.0 Alpha、M5 平衡收敛与介电水体/空间音频体系</span
+                  >
+                </h3>
+                <p lang="en">
+                  Shipped dual-biome <code>4×2</code> terrain atlas, <code>WaterFlowField</code>
+                  river advection, dielectric Fresnel-GGX water with 9 debug views, procedural
+                  braziers, Enigma + black hole lensing, and 7-bus <code>@ure/audio</code> HRTF
+                  spatialization. Seven World M5 (<code>URE-0044</code>) resolved all 3v3 symmetry
+                  bugs and converged 60-match decided wins to Blue <code>47.7%</code> (7 heroes
+                  <code>35.3%–65.9%</code>).
+                </p>
+                <p lang="zh-CN">
+                  落地双阵营 <code>4×2</code> 地形图集、<code>WaterFlowField</code> 河道流场、介电
+                  Fresnel-GGX 水体与 9 视图诊断、程序化双壳火焰、谜团黑洞透镜与 7 总线
+                  <code>@ure/audio</code> HRTF 空间音频；M5（<code>URE-0044</code>）清零 3v3
+                  对称性缺陷，60 局合并蓝红胜率收敛至 <code>47.7%</code>（全 7 英雄
+                  <code>35.3%–65.9%</code>）。
+                </p>
+              </div>
+            </div>
+
+            <div class="milestone">
+              <span class="ms-code">ADR-0140–0143</span>
+              <span class="stage-tag is-done">
+                <span lang="en">Done</span><span lang="zh-CN">已完成</span>
+              </span>
+              <div class="ms-body">
+                <h3>
+                  <span lang="en"
+                    >Tier 0 governance, alpha tarball, CI SwiftShader &amp; renderer-core
+                    boundaries</span
+                  >
+                  <span lang="zh-CN"
+                    >Tier 0 治理收敛、Alpha 自包含打包、CI SwiftShader 与渲染核心拆分</span
+                  >
+                </h3>
+                <p lang="en">
+                  Converged 143 ADRs (<code>Proposed = 0</code>, <code>Tasks 44 Eligible 0</code>),
+                  packaged self-contained <code>@seven-engine/graphics@0.1.0-alpha</code>
+                  (<code>781.8 KB</code> tarball, <code>202 .d.ts</code>), added headless Chromium
+                  SwiftShader dual-backend CI smoke (<code>URE-0041</code>), split
+                  <code>@ure/renderer-core</code> into 6 subpaths with experimental quarantine
+                  (<code>URE-0042</code>), and landed Core/Full promotion &amp; shader parity audit
+                  (<code>URE-0043</code>).
+                </p>
+                <p lang="zh-CN">
+                  完成 143 篇 ADR 治理收敛（<code>Proposed = 0</code>、<code>Tasks 44 Eligible 0</code>）、<code>@seven-engine/graphics@0.1.0-alpha</code>
+                  自包含打包（<code>781.8 KB</code>、<code>202 .d.ts</code>）、CI 无头 Chromium
+                  SwiftShader 双端冒烟（<code>URE-0041</code>）、<code>@ure/renderer-core</code> 6
+                  子路径拆分与单示例隔离（<code>URE-0042</code>），以及 Core/Full 边界定性与
+                  <code>auditShaderExtension</code> 双端漂移门禁（<code>URE-0043</code>）。
+                </p>
+              </div>
+            </div>
+
+            <div class="milestone">
               <span class="ms-code">Next</span>
               <span class="stage-tag is-next">
                 <span lang="en">Next</span><span lang="zh-CN">下一步</span>
               </span>
               <div class="ms-body">
                 <h3>
-                  <span lang="en">Interactive API docs, zero-backend Playground, and device matrix</span>
-                  <span lang="zh-CN">API 交互文档、纯前端 Playground 与多设备实测矩阵</span>
+                  <span lang="en"
+                    >npm public publish, interactive Playground &amp; physical device matrix</span
+                  >
+                  <span lang="zh-CN">npm 2FA 公开发布、交互式 Playground 与真机设备矩阵</span>
                 </h3>
                 <p lang="en">
-                  Build structured API documentation for <code>@ure/graphics</code>, a static
-                  browser Playground (sandboxed iframe + shareable URL hash, zero backend),
-                  Render/Physics/Scene Inspectors, physical mobile &amp; second-GPU verification
-                  (<code>URE-0009</code>), and npm/CDN publishing.
+                  Publish <code>@seven-engine/graphics@0.1.0-alpha</code> publicly after maintainer
+                  2FA, ship an interactive zero-backend browser Playground &amp; Render/Physics/Scene
+                  Inspectors, and close physical mobile &amp; second-GPU verification
+                  (<code>URE-0009</code>).
                 </p>
                 <p lang="zh-CN">
-                  完善 <code>@ure/graphics</code> 结构化 API 文档与纯前端在线 Playground（零后端
-                  iframe 沙盒 + URL Hash 分享）、Render / Physics / Scene Inspector、物理移动设备与第二款桌面
-                  GPU 实测（<code>URE-0009</code>）及 npm / CDN 独立发包。
+                  待维护者完成 2FA 公网发布 <code>@seven-engine/graphics@0.1.0-alpha</code>，建设零后端在线交互
+                  Playground 与 Render / Physics / Scene Inspector，并补齐物理移动设备与第二款桌面
+                  GPU 真机矩阵验证（<code>URE-0009</code>）。
                 </p>
               </div>
             </div>
@@ -1258,13 +1348,13 @@
               <b>23.2<span>KB</span></b>
               <p lang="en">
                 Gzip-9 size of minimal PBR in Core WebGL2 (82% smaller than Full). Standalone
-                <code>@ure/graphics</code> single-file browser bundles are 37.3 KB (GL2), 40.7 KB
-                (GPU), and 52.2 KB (dual-backend).
+                <code>@seven-engine/graphics@0.1.0-alpha</code> single-file CDN bundles are 40.9 KB
+                (WebGL2), 44.6 KB (WebGPU), and 79.0 KB (dual-backend).
               </p>
               <p lang="zh-CN">
                 最小 PBR 的 Core WebGL2 包体（gzip-9，较全量减少 82%）；独立
-                <code>@ure/graphics</code> 单文件产物为 37.3 KB（WebGL2）、40.7 KB（WebGPU）与
-                52.2 KB（双后端）。
+                <code>@seven-engine/graphics@0.1.0-alpha</code> 单文件 CDN 产物为 40.9
+                KB（WebGL2）、44.6 KB（WebGPU）与 79.0 KB（双后端）。
               </p>
             </div>
             <div class="fact">
@@ -1292,27 +1382,28 @@
               </p>
             </div>
             <div class="fact">
-              <b>133<span>ADR</span></b>
+              <b>143<span>ADR</span></b>
               <p lang="en">
-                Architecture decision records covering math conventions, module boundaries, render
-                pipelines, <code>@ure/graphics</code>, device recovery, instanced VAT/strands, and
-                particle optimization.
+                Lifecycle-tracked architecture decisions (<code>Proposed = 0</code>) covering math,
+                governance convergence, <code>renderer-core</code> subpaths, Core/Full parity,
+                dielectric water, 7-bus spatial audio, and device recovery.
               </p>
               <p lang="zh-CN">
-                涵盖数学约定、模块边界、双后端管线、<code>@ure/graphics</code>
-                独立库、设备恢复、实例化 VAT/微卡片与粒子管线的 133 篇架构决策记录。
+                143 篇带生命周期状态的架构决策记录（<code>Proposed = 0</code>），涵盖数学约定、治理收敛、<code>renderer-core</code>
+                子路径、Core/Full 边界、介电水体、7 总线空间音频与设备恢复。
               </p>
             </div>
             <div class="fact">
-              <b>59<span lang="en">contracts</span><span lang="zh-CN">项契约</span></b>
+              <b>60<span lang="en">contracts</span><span lang="zh-CN">项契约</span></b>
               <p lang="en">
                 Graphics math and pipeline contracts replayed offline by
-                <code>pnpm check:graphics</code>, alongside 203 Vitest suites (574 tests) and
-                full-repo app build checks.
+                <code>pnpm check:graphics</code>, alongside 229 Vitest suites (702 tests), 10 compat
+                checks, clean-room tarball validation, CI SwiftShader smoke, and 12/12 app builds.
               </p>
               <p lang="zh-CN">
-                <code>pnpm check:graphics</code> 离线重放的 59 项图形契约与历史反例，另含 203 个
-                Vitest 测试套件（574 条用例）与全仓应用构建校验。
+                <code>pnpm check:graphics</code> 离线重放的 60 项图形契约与历史反例，另含 229 个
+                Vitest 套件（702 条用例）、10 项兼容回归、干净房间 tarball 校验、CI SwiftShader
+                冒烟与 12/12 应用构建。
               </p>
             </div>
             <div class="fact">

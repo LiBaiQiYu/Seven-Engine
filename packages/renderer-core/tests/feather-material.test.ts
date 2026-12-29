@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { Material } from '@ure/renderer-core/material';
 import {
   FEATHER_LIFT_COUNT,
   FEATHER_PALETTE_COUNT,
   FEATHER_SHADOW_FLOATS,
   FEATHER_UNIFORM_FLOATS,
-  Material,
   cloneFeatherParams,
+  createFeatherMaterial,
   createFeatherParams,
+  getFeatherParams,
+  isFeatherMaterial,
   packFeatherUniforms,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/experimental';
 
 describe('Feather material model (ADR-0107)', () => {
   it('creates identity defaults and deep-clones feather parameters', () => {
@@ -39,9 +42,8 @@ describe('Feather material model (ADR-0107)', () => {
   });
 
   it('constructs a double-sided alpha-to-coverage feather material and clones it safely', () => {
-    const mat = new Material({
+    const mat = createFeatherMaterial({
       id: 'plumage',
-      shadingModel: 'feather',
       feather: {
         fluff: 0.15,
         lift: new Float32Array([0.1, 0.2, 0, 0, 0, 0, 0, 0]),
@@ -50,25 +52,28 @@ describe('Feather material model (ADR-0107)', () => {
         flash: 1.4,
       },
     });
-    expect(mat.isFeather).toBe(true);
+    expect(isFeatherMaterial(mat)).toBe(true);
     expect(mat.alphaMode).toBe('opaque');
     expect(mat.alphaToCoverage).toBe(true);
     expect(mat.cullMode).toBe('none');
     expect(mat.castShadow).toBe(true);
     expect(mat.receiveShadow).toBe(true);
-    expect(mat.feather?.fluff).toBe(0.15);
-    expect(mat.feather?.lift[1] ?? 0).toBeCloseTo(0.2, 6);
-    expect(mat.feather?.wingSpread).toEqual([0.25, 0.75]);
+    const matFeather = getFeatherParams(mat);
+    expect(matFeather?.fluff).toBe(0.15);
+    expect(matFeather?.lift[1] ?? 0).toBeCloseTo(0.2, 6);
+    expect(matFeather?.wingSpread).toEqual([0.25, 0.75]);
     expect(mat.getPipelineState().alphaToCoverage).toBe(true);
     const twin = mat.clone('plumage-copy');
-    expect(twin.feather).not.toBe(mat.feather);
-    expect(twin.feather?.lift).not.toBe(mat.feather?.lift);
-    expect(twin.feather?.palette).not.toBe(mat.feather?.palette);
-    if (twin.feather) twin.feather.lift[0] = 9;
-    expect(mat.feather?.lift[0] ?? 0).toBeCloseTo(0.1, 6);
-    expect(() => mat.clone({ feather: { flash: 0.5 } })).not.toThrow();
-    expect(mat.clone({ feather: { flash: 0.5 } }).feather?.flash).toBe(0.5);
-    const single = new Material({ id: 'single', shadingModel: 'feather', doubleSided: false });
+    const twinFeather = getFeatherParams(twin);
+    expect(twinFeather).not.toBe(matFeather);
+    expect(twinFeather?.lift).not.toBe(matFeather?.lift);
+    expect(twinFeather?.palette).not.toBe(matFeather?.palette);
+    if (twinFeather) twinFeather.lift[0] = 9;
+    expect(matFeather?.lift[0] ?? 0).toBeCloseTo(0.1, 6);
+    const plain = new Material({ id: 'plain' });
+    expect(isFeatherMaterial(plain)).toBe(false);
+    expect(getFeatherParams(plain)).toBeNull();
+    const single = createFeatherMaterial({ id: 'single', doubleSided: false });
     expect(single.cullMode).toBe('back');
   });
 

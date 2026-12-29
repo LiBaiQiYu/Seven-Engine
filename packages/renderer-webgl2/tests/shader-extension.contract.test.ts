@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  SHADER_EXT_FRAGMENT_VARS,
+  SHADER_EXT_VERTEX_VARS,
   createDefaultEnvironment,
   createShaderExtension,
   type BackendPrewarmPlan,
@@ -13,6 +15,7 @@ import {
   patchGlslFragmentShader,
   patchGlslInstancedVertexShader,
   patchGlslShadowVertexShader,
+  patchGlslUnlitFragmentShader,
   patchGlslVertexShader,
 } from '../src/gl-shader-ext';
 import { selectBuiltInProgramKeysForPlan } from '../src/gl-prewarm-plan';
@@ -293,5 +296,37 @@ describe('WebGL2 MaterialShaderExtension contract (ADR-0112)', () => {
     expect(bindBufferBaseCalls).toEqual([
       { target: 0x8a11, index: SKINNING_UBO_BINDING, buffer: ubo },
     ]);
+  });
+
+  it('exposes every canonical vertex/fragment hook variable including unlit v_localY (ADR-0143)', () => {
+    const probe = createShaderExtension({
+      id: 'gl.parity-probe',
+      glsl: { vertexTransform: '/*__VS__*/', fragmentSurface: '/*__FS__*/' },
+    });
+    const verts = [
+      ['shared', patchGlslVertexShader(SHARED_VERTEX_SHADER, probe)],
+      ['instanced', patchGlslInstancedVertexShader(INSTANCED_MESH_VERTEX_SHADER, probe)],
+      ['shadow', patchGlslShadowVertexShader(SHADOW_DEPTH_VERTEX_SHADER, probe)],
+    ] as const;
+    for (const [label, src] of verts) {
+      for (const v of SHADER_EXT_VERTEX_VARS) {
+        expect(src, `WebGL2 ${label} missing ${v}`).toMatch(new RegExp(`\\b${v}\\b`));
+      }
+      expect(src, `WebGL2 ${label} missing u_ext`).toContain('u_ext');
+    }
+    const frags = [
+      ['pbr', patchGlslFragmentShader(PBR_FRAGMENT_SHADER, probe)],
+      ['unlit', patchGlslUnlitFragmentShader(UNLIT_FRAGMENT_SHADER, probe)],
+    ] as const;
+    for (const [label, src] of frags) {
+      for (const v of SHADER_EXT_FRAGMENT_VARS) {
+        expect(src, `WebGL2 ${label} missing ${v}`).toMatch(new RegExp(`\\b${v}\\b`));
+      }
+      expect(src, `WebGL2 ${label} missing u_ext`).toContain('u_ext');
+    }
+    expect(UNLIT_FRAGMENT_SHADER).toContain('in float v_localY;');
+    expect(patchGlslUnlitFragmentShader(UNLIT_FRAGMENT_SHADER, probe)).toContain(
+      'float extLocalY = v_localY;',
+    );
   });
 });

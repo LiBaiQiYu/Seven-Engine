@@ -1,6 +1,13 @@
 import type { PerspectiveCamera } from '@ure/camera';
 import type { QualityTier } from '@ure/core';
 import type { Mesh } from '@ure/geometry';
+import type {
+  CubemapDesc,
+  CubemapHandle,
+  MeshHandle,
+  TextureDesc,
+  TextureHandle,
+} from '@ure/renderer-core/contract';
 import {
   type CoreBackendCandidate,
   type CoreEnvironment,
@@ -8,13 +15,8 @@ import {
   type CoreGraphicsSession,
   type CoreMaterial,
   type CoreRenderItem,
-  type CubemapDesc,
-  type CubemapHandle,
-  type MeshHandle,
-  type TextureDesc,
-  type TextureHandle,
   createCoreGraphicsSession,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/session';
 import {
   type ColorInput,
   type MeshObjectOptions,

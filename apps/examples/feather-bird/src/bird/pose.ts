@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from '@ure/math';
-import type { FeatherParams } from '@ure/renderer-core';
+import type { FeatherParams } from '@ure/renderer-core/experimental';
 import type { Rig, Side } from './rig';
 import { requireBone, requireRest, SIDES, sideSign } from './rig';
 import { LID } from './parts';

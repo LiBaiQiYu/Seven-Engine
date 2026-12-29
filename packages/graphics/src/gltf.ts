@@ -10,12 +10,9 @@ import {
   parseGlb,
   toGltfMaterialOptions,
 } from '@ure/assets';
-import {
-  type ForwardRenderer,
-  Material,
-  type MeshHandle,
-  type TextureHandle,
-} from '@ure/renderer-core';
+import type { MeshHandle, TextureHandle } from '@ure/renderer-core/contract';
+import { Material } from '@ure/renderer-core/material';
+import type { ForwardRenderer } from '@ure/renderer-core/pipeline';
 
 export interface BuildGlbResourcesOptions extends BuildGltfResourcesOptions {
   /** Optional asset ID override when fetching from a URL. */

@@ -206,6 +206,42 @@ if (!fs.existsSync(packagesDir)) {
     .map((d) => d.name);
 
   const packageDepGraph = new Map();
+  const declaredSubpaths = new Map();
+
+  // Pre-pass: collect declared package.json exports subpaths so cross-package imports
+  // of declared subpaths are permitted while undeclared deep imports stay forbidden.
+  for (const folder of pkgFolders) {
+    const pkgDir = path.join(packagesDir, folder);
+    const pkgJsonPath = path.join(pkgDir, 'package.json');
+    if (!fs.existsSync(pkgJsonPath)) continue;
+    const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
+    const pkgName = pkgJson.name;
+    if (!pkgName) continue;
+    const subpaths = new Set();
+    const exportsField = pkgJson.exports;
+    if (exportsField && typeof exportsField === 'object' && !Array.isArray(exportsField)) {
+      for (const [key, entry] of Object.entries(exportsField)) {
+        if (key === '.' || key.includes('*') || !key.startsWith('./')) continue;
+        subpaths.add(key);
+        const importTarget =
+          typeof entry === 'string'
+            ? entry
+            : entry && typeof entry === 'object' && typeof entry.import === 'string'
+              ? entry.import
+              : null;
+        if (importTarget && importTarget.startsWith('./dist/') && importTarget.endsWith('.js')) {
+          const relTs = importTarget.slice('./dist/'.length, -'.js'.length) + '.ts';
+          const srcTarget = path.join(pkgDir, 'src', relTs);
+          if (!fs.existsSync(srcTarget)) {
+            errors.push(
+              `[Exports] ${pkgName} declares subpath "${key}" -> "${importTarget}", but missing source "${path.relative(rootDir, srcTarget).replace(/\\/g, '/')}".`,
+            );
+          }
+        }
+      }
+    }
+    declaredSubpaths.set(pkgName, subpaths);
+  }
 
   for (const folder of pkgFolders) {
     const pkgDir = path.join(packagesDir, folder);
@@ -299,9 +335,12 @@ if (!fs.existsSync(packagesDir)) {
           const parts = spec.split('/');
           const targetPkg = `${parts[0]}/${parts[1]}`;
           if (parts.length > 2) {
-            errors.push(
-              `[DeepImport] ${relFile} imports internal path "${spec}". Use "${targetPkg}".`,
-            );
+            const subpath = `./${parts.slice(2).join('/')}`;
+            if (!declaredSubpaths.get(targetPkg)?.has(subpath)) {
+              errors.push(
+                `[DeepImport] ${relFile} imports internal path "${spec}". Use "${targetPkg}" or a declared subpath.`,
+              );
+            }
           }
           if (!allowedInternal.has(targetPkg)) {
             errors.push(`[DAG] ${relFile} imports disallowed package "${targetPkg}".`);

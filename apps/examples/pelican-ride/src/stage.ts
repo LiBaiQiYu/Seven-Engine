@@ -3,7 +3,8 @@ import { createScroll, createForeground } from './scroll';
 import { ease } from './rock-route';
 import { OrthographicCamera } from '@ure/camera';
 import type { EngineContext } from '@ure/core';
-import { createPointLight, RENDERER_TOKEN } from '@ure/renderer-core';
+import { RENDERER_TOKEN, createPointLight } from '@ure/renderer-core/pipeline';
+import { getSkySeascape, setSkySeascape, setSkySingularity } from '@ure/renderer-core/experimental';
 import { createLandscape } from './landscape';
 import { createRider } from './rider';
 import { RideMotion, type Era } from './motion';
@@ -123,7 +124,7 @@ export async function createStage(ctx: EngineContext, signal: AbortSignal) {
       Object.assign(env.sun.direction, atSea ? seaLight : steamEra ? hallLight : spaceLight);
       if (!inOrbit) {
         steam.leaveOrbit();
-        env.sky.singularity = undefined;
+        setSkySingularity(env.sky, undefined);
       }
       const heat = ease(time, 60, 69) * 0.48 + ease(time, 70, 74) * 0.52;
       amber.g = 0.96 - 0.46 * heat;
@@ -132,7 +133,7 @@ export async function createStage(ctx: EngineContext, signal: AbortSignal) {
       env.sky.cloudsEnabled = atSea;
       env.sky.cloudTime = coast.seconds;
       env.sky.cloudShadowStrength = atSea ? 0.17 : 0;
-      if (!atSea) env.sky.seascape = undefined;
+      if (!atSea) setSkySeascape(env.sky, undefined);
       env.ambient.intensity = atSea ? 0.65 : steamEra ? 0.62 : 0.68;
       Object.assign(groundLight, atSea ? bounce : baseline);
       const wide = vp.safeWidth / vp.safeHeight;
@@ -176,7 +177,7 @@ export async function createStage(ctx: EngineContext, signal: AbortSignal) {
           header,
         );
         // Keep the disc below chapter navigation even as the camera rises.
-        const sea = env.sky.seascape;
+        const sea = getSkySeascape(env.sky);
         if (sea) {
           const topLimit = header + 0.04;
           sea.sunHeight = Math.min(sea.sunHeight, Math.max(0.075, sea.horizon - topLimit));

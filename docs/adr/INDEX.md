@@ -2,8 +2,8 @@
 
 > 本文件由 `node tools/check-adrs.mjs --write-index` 自动生成，勿手改。状态规范见 [ADR-0140](./0140-governance-convergence-and-tier0.md)。
 
-- 总计：**141** 篇编号 ADR
-- Accepted：**139** · Proposed：**1** · Deprecated：**0** · Superseded：**1**
+- 总计：**143** 篇编号 ADR
+- Accepted：**141** · Proposed：**0** · Deprecated：**0** · Superseded：**2**
 
 | 编号 | 状态 | 标题 |
 | :--- | :--- | :--- |
@@ -87,7 +87,7 @@
 | [ADR-0078](./0078-null-geodesics-and-viscous-disk.md) | `Accepted` | Schwarzschild 光线积分与黏性薄盘 |
 | [ADR-0079](./0079-kerr-torus-and-transfer.md) | `Accepted` | Kerr 固定背景、三维磁流体与辐射输运 |
 | [ADR-0080](./0080-paper-pigment-and-coastal-water.md) | `Accepted` | 纸面合成、湿颜料与正交海面 |
-| [ADR-0081](./0081-graphics-contracts.md) | `Proposed` | 分离图形算法契约、着色器编译与硬件执行 |
+| [ADR-0081](./0081-graphics-contracts.md) | `Superseded by ADR-0143` | 分离图形算法契约、着色器编译与硬件执行 |
 | [ADR-0082](./0082-webgpu-black-hole.md) | `Accepted` | WebGPU 黑洞引力透镜与吸积盘 |
 | [ADR-0083](./0083-webgpu-lit-basic.md) | `Accepted` | WebGPU 基础光照材质 |
 | [ADR-0084](./0084-webgpu-mesh-topology.md) | `Accepted` | WebGPU 网格图元与可选顶点属性 |
@@ -148,3 +148,5 @@
 | [ADR-0139](./0139-moba-audio-events-mixer-spatial-reverb-and-dynamic-music.md) | `Accepted` | MOBA 级游戏音频事件、7 总线混音、优先级声部池、空间混响与动态音乐 |
 | [ADR-0140](./0140-governance-convergence-and-tier0.md) | `Accepted` | 治理收敛、任务/覆盖解耦与 Tier 0 出口标准 |
 | [ADR-0141](./0141-graphics-alpha-single-package-distribution.md) | `Accepted` | `@seven-engine/graphics` Alpha 单包自包含分发与零 `workspace:*` 产物 |
+| [ADR-0142](./0142-renderer-core-subpath-boundaries-and-example-quarantine.md) | `Accepted` | `@ure/renderer-core` 子路径边界拆分与单示例契约隔离 |
+| [ADR-0143](./0143-core-full-boundary-and-p4-shader-parity.md) | `Accepted` | Core/Full 双层产品边界与 P4 着色器单源化/漂移门禁复审 |

@@ -1,4 +1,5 @@
-import type { Material } from '@ure/renderer-core';
+import type { Material } from '@ure/renderer-core/material';
+import { getFeatherParams } from '@ure/renderer-core/experimental';
 import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
 
 /**
@@ -10,7 +11,7 @@ export function uploadFeatherUniforms(
   prog: CompiledGlProgram,
   mat: Material,
 ): void {
-  const f = mat.feather;
+  const f = getFeatherParams(mat);
   if (!f) return;
   const u = (name: string) => getCachedUniformLocation(gl, prog, name);
   gl.uniform4f(u('u_featherParams'), f.fluff, f.gorget, f.crest, f.flash);

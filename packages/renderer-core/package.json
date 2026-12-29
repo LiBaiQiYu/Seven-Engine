@@ -11,6 +11,30 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./contract": {
+      "types": "./dist/entries/contract.d.ts",
+      "import": "./dist/entries/contract.js"
+    },
+    "./material": {
+      "types": "./dist/entries/material.d.ts",
+      "import": "./dist/entries/material.js"
+    },
+    "./pipeline": {
+      "types": "./dist/entries/pipeline.d.ts",
+      "import": "./dist/entries/pipeline.js"
+    },
+    "./session": {
+      "types": "./dist/entries/session.d.ts",
+      "import": "./dist/entries/session.js"
+    },
+    "./procedural": {
+      "types": "./dist/entries/procedural.d.ts",
+      "import": "./dist/entries/procedural.js"
+    },
+    "./experimental": {
+      "types": "./dist/entries/experimental.d.ts",
+      "import": "./dist/entries/experimental.js"
     }
   },
   "files": [

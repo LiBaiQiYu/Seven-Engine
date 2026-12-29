@@ -16,12 +16,14 @@ import {
   BILLBOARD_INSTANCE_FLOATS,
   type BillboardShadingMode,
   type InstancedBillboardBatch,
-  Material,
   type MeshHandle,
-  type RenderSubmissionItem,
+} from '@ure/renderer-core/contract';
+import {
+  Material,
   createDissolveParams,
   createSubsurfaceParams,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/material';
+import type { RenderSubmissionItem } from '@ure/renderer-core/pipeline';
 import type { VfxParticleTrack, VfxShardTrack } from './types';
 import { type ParticleState, emitVfxParticleTrack } from './vfx-tracks';
 

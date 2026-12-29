@@ -1,5 +1,11 @@
-import { packDiskDensity, packKerrVolume } from '@ure/renderer-core';
-import { toneMappingModeToInt, type DrawSkyCommand } from '@ure/renderer-core';
+import type { DrawSkyCommand } from '@ure/renderer-core/contract';
+import { toneMappingModeToInt } from '@ure/renderer-core/pipeline';
+import {
+  getSkySeascape,
+  getSkySingularity,
+  packDiskDensity,
+  packKerrVolume,
+} from '@ure/renderer-core/experimental';
 import {
   GPU_BUFFER_USAGE,
   compilePipelineAsync,
@@ -148,14 +154,14 @@ export class SkyPass {
     d[40] = !command.applyOutputEncoding ? -1 : toneMappingModeToInt(post.toneMapping);
     d[41] = post.exposure;
     d[42] = post.gamma;
-    const sea = sky.seascape;
+    const sea = getSkySeascape(sky);
     d[44] = sea?.aspect ?? 0;
     d[45] = sea?.horizon ?? 0;
     d[46] = sea?.sunX ?? 0;
     d[47] = sea?.sunHeight ?? 0;
     d[48] = sea?.seconds ?? 0;
     d[49] = sea?.drift ?? 0;
-    const lens = sky.singularity;
+    const lens = getSkySingularity(sky);
     d[52] = lens?.aspect ?? 0;
     d[53] = lens?.centerX ?? 0;
     d[54] = lens?.centerY ?? 0;

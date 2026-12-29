@@ -1,5 +1,5 @@
 import { type EngineContext, type EngineModule, createModuleToken } from '@ure/core';
-import { RENDERER_TOKEN } from '@ure/renderer-core';
+import { RENDERER_TOKEN } from '@ure/renderer-core/pipeline';
 import { VfxManager } from './vfx-manager';
 
 export const VFX_TOKEN = createModuleToken<VfxManager>(

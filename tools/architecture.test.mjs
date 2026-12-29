@@ -54,3 +54,79 @@ for (const [name, source, expected, optionalDependencies] of [
       assert.ok(run.stderr.includes('[' + expected + '] packages/camera/src/index.ts'), run.stderr);
   });
 }
+
+for (const [name, source, expected] of [
+  [
+    'declared subpath on allowed dependency passes',
+    "import { value } from '@ure/core/subpath'; export const out = value;",
+  ],
+  [
+    'undeclared subpath on allowed dependency fails DeepImport',
+    "import { value } from '@ure/core/private'; export const out = value;",
+    'DeepImport',
+  ],
+  [
+    'declared subpath on disallowed dependency fails DAG',
+    "import { value } from '@ure/physics/subpath'; export const out = value;",
+    'DAG',
+  ],
+]) {
+  test(name, (t) => {
+    const dir = mkdtempSync(join(root, 'node_modules', 'ure-arch-sub-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const cam = join(dir, 'packages', 'camera');
+    const core = join(dir, 'packages', 'core');
+    const phys = join(dir, 'packages', 'physics');
+    mkdirSync(join(cam, 'src'), { recursive: true });
+    mkdirSync(join(core, 'src'), { recursive: true });
+    mkdirSync(join(phys, 'src'), { recursive: true });
+    mkdirSync(join(dir, 'tools'));
+    copyFileSync(
+      join(root, 'tools/check-architecture.mjs'),
+      join(dir, 'tools/check-architecture.mjs'),
+    );
+    writeFileSync(
+      join(core, 'package.json'),
+      JSON.stringify({
+        name: '@ure/core',
+        exports: {
+          '.': { types: './dist/index.d.ts', import: './dist/index.js' },
+          './subpath': { types: './dist/subpath.d.ts', import: './dist/subpath.js' },
+        },
+      }),
+    );
+    writeFileSync(join(core, 'README.md'), '# Core');
+    writeFileSync(join(core, 'src/index.ts'), 'export const rootVal = 1;');
+    writeFileSync(join(core, 'src/subpath.ts'), 'export const value = 2;');
+    writeFileSync(
+      join(phys, 'package.json'),
+      JSON.stringify({
+        name: '@ure/physics',
+        exports: {
+          '.': { types: './dist/index.d.ts', import: './dist/index.js' },
+          './subpath': { types: './dist/subpath.d.ts', import: './dist/subpath.js' },
+        },
+      }),
+    );
+    writeFileSync(join(phys, 'README.md'), '# Physics');
+    writeFileSync(join(phys, 'src/index.ts'), 'export const p = 1;');
+    writeFileSync(join(phys, 'src/subpath.ts'), 'export const value = 3;');
+    writeFileSync(
+      join(cam, 'package.json'),
+      JSON.stringify({
+        name: '@ure/camera',
+        dependencies: { '@ure/core': 'workspace:*' },
+      }),
+    );
+    writeFileSync(join(cam, 'README.md'), '# Camera');
+    writeFileSync(join(cam, 'src/index.ts'), source);
+    const run = spawnSync(process.execPath, ['tools/check-architecture.mjs'], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.equal(run.status, expected ? 1 : 0, run.stderr || run.stdout);
+    if (expected) {
+      assert.ok(run.stderr.includes('[' + expected + '] packages/camera/src/index.ts'), run.stderr);
+    }
+  });
+}

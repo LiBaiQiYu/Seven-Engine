@@ -1,5 +1,6 @@
 import { Color, type ColorLike, clamp } from '@ure/math';
 import type { TextureHandle } from './handles';
+import type { MaterialOptions } from './material-types';
 import type {
   AlphaMode,
   BlendMode,
@@ -181,4 +182,50 @@ export class CoreMaterial {
       ...(this.alphaToCoverage ? { alphaToCoverage: true } : {}),
     };
   }
+}
+
+/**
+ * Losslessly project a `CoreMaterial` into Full `MaterialOptions` without importing `Material`
+ * or any Full-pipeline module into the lightweight Core bundle (ADR-0143).
+ */
+export function coreMaterialToMaterialOptions(mat: CoreMaterial): MaterialOptions {
+  return {
+    id: mat.id,
+    shadingModel: mat.shadingModel,
+    alphaMode: mat.alphaMode,
+    blendMode: mat.blendMode,
+    alphaCutoff: mat.alphaCutoff,
+    alphaToCoverage: mat.alphaToCoverage,
+    cullMode: mat.cullMode,
+    depthTest: mat.depthTest,
+    depthWrite: mat.depthWrite,
+    depthCompare: mat.depthCompare,
+    baseColor: {
+      r: mat.baseColor.r,
+      g: mat.baseColor.g,
+      b: mat.baseColor.b,
+      a: mat.baseColor.a,
+    },
+    emissiveColor: {
+      r: mat.emissive.r,
+      g: mat.emissive.g,
+      b: mat.emissive.b,
+      a: 1,
+    },
+    metallic: mat.metallic,
+    roughness: mat.roughness,
+    normalScale: mat.normalScale,
+    occlusionStrength: mat.occlusionStrength,
+    uvScale: [mat.uvScale[0], mat.uvScale[1]],
+    uvOffset: [mat.uvOffset[0], mat.uvOffset[1]],
+    polygonOffsetFactor: mat.polygonOffsetFactor,
+    polygonOffsetUnits: mat.polygonOffsetUnits,
+    baseColorTexture: mat.baseColorTexture,
+    normalTexture: mat.normalTexture,
+    metallicRoughnessTexture: mat.metallicRoughnessTexture,
+    occlusionTexture: mat.occlusionTexture,
+    emissiveTexture: mat.emissiveTexture,
+    castShadow: mat.castShadow,
+    receiveShadow: mat.receiveShadow,
+  };
 }

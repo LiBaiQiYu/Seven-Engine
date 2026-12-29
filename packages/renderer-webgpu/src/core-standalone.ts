@@ -2,7 +2,7 @@ import type {
   CoreBackendAdapter,
   CoreBackendCandidate,
   GraphicsAbortSignal,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/session';
 import { openWebGpuDevice } from './browser-device';
 import type { OpenWebGPUGraphicsBackendOptions } from './standalone';
 import { WebGPUCoreBackend } from './webgpu-core-backend';

@@ -7,19 +7,26 @@ export {
   type Ktx2Container,
 } from '@ure/assets';
 export {
-  BLIGHT_TERRAIN_ATLAS_LAYERS,
   COMPRESSED_TEXTURE_CAPABILITY,
+  type SelectTextureFormatResult,
+  compressedBlockBytes,
+  compressedTextureByteLength,
+  encodeSolidAstc4x4Block,
+  encodeSolidBc7Block,
+  encodeSolidEtc2Rgba8Block,
+  isCompressedTextureFormat,
+  selectCompressedTextureFormat,
+} from '@ure/renderer-core/contract';
+export {
+  BLIGHT_TERRAIN_ATLAS_LAYERS,
   type DualBiomeTerrainAtlasTextureSet,
   type ProceduralMaterialPreset,
   type ProceduralPbrTextureSet,
   type ProceduralSurfaceSample,
   SANCTUARY_TERRAIN_ATLAS_LAYERS,
-  type SelectTextureFormatResult,
   type TerrainAtlasTextureSet,
   type TerrainLayerQuad,
   type WaterNormalMapOptions,
-  compressedBlockBytes,
-  compressedTextureByteLength,
   createBevelNormalMapDesc,
   createCheckerTextureDesc,
   createDualBiomeTerrainAtlasTextures,
@@ -27,13 +34,8 @@ export {
   createProceduralPbrTextures,
   createTerrainAtlasTextures,
   createWaterNormalMapDesc,
-  encodeSolidAstc4x4Block,
-  encodeSolidBc7Block,
-  encodeSolidEtc2Rgba8Block,
   evaluateProceduralEmissiveSample,
   evaluateProceduralMaterialSample,
   getPresetNormalStrength,
-  isCompressedTextureFormat,
-  selectCompressedTextureFormat,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/procedural';
 export { probeWebGL2CompressedFormats } from '@ure/renderer-webgl2';

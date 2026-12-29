@@ -1,10 +1,11 @@
-import type {
-  BackendPrewarmMeshEntry,
-  BackendPrewarmPlan,
-  PrewarmResult,
-  RenderEnvironment,
-} from '@ure/renderer-core';
-import { createEmptyPrewarmResult } from '@ure/renderer-core';
+import {
+  type BackendPrewarmMeshEntry,
+  type BackendPrewarmPlan,
+  type PrewarmResult,
+  createEmptyPrewarmResult,
+} from '@ure/renderer-core/contract';
+import type { RenderEnvironment } from '@ure/renderer-core/pipeline';
+import { isFeatherMaterial } from '@ure/renderer-core/experimental';
 import type { BillboardPass } from './billboard-pass';
 import type { GpuDeviceLike } from './gpu-types';
 import type { MainFrame } from './main-frame';
@@ -49,7 +50,7 @@ function prewarmMeshEntry(
   if (!entry.instanced && m.isWater && m.water) return Promise.resolve([]);
   const indices =
     entry.primitiveIndex !== undefined ? [entry.primitiveIndex] : rec.primitives.map((_, i) => i);
-  const feather = !entry.instanced && m.shadingModel === 'feather';
+  const feather = !entry.instanced && isFeatherMaterial(m);
   const distortion = !entry.instanced && m.isDistortion;
   const lens = !entry.instanced && m.isRefractive;
   const terrain = !lens && !distortion && m.shadingModel === 'pbr' && m.isTerrainSplat;

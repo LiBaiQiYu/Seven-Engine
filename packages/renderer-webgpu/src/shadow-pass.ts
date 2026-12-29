@@ -1,19 +1,24 @@
 import type { PassTimer } from './pass-timer';
 import type { VertexStreams } from './vertex-streams';
 import {
-  CLIPPING_UNIFORM_FLOATS,
-  FEATHER_UNIFORM_FLOATS,
-  SHADER_EXT_UNIFORM_FLOATS,
-  packClippingPlanes,
-  packFeatherUniforms,
   type BackendPrewarmMeshEntry,
   type DrawInstancedShadowCommand,
   type DrawShadowCasterCommand,
-  type MaterialShaderExtension,
-  type RenderEnvironment,
   type ShadowMapHandle,
-  type ShadowViewportRect,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/contract';
+import {
+  CLIPPING_UNIFORM_FLOATS,
+  SHADER_EXT_UNIFORM_FLOATS,
+  type MaterialShaderExtension,
+  packClippingPlanes,
+} from '@ure/renderer-core/material';
+import type { RenderEnvironment, ShadowViewportRect } from '@ure/renderer-core/pipeline';
+import {
+  FEATHER_UNIFORM_FLOATS,
+  getFeatherParams,
+  isFeatherMaterial,
+  packFeatherUniforms,
+} from '@ure/renderer-core/experimental';
 import { packFoliageWind, WIND_FLOATS } from './foliage-wind';
 import { MeshTexture } from './mesh-texture';
 import { packShaderExtUniforms, resolveWgslShadowModule } from './shader-ext-wgsl';
@@ -118,7 +123,8 @@ export class ShadowPass {
         ? (this.store.textures.get(batch.vatTexture.id) ?? null)
         : null;
     const mat = source.material;
-    const feather = !batch && mat?.shadingModel === 'feather';
+    const featherParams = !batch && mat ? getFeatherParams(mat) : null;
+    const feather = featherParams !== null;
     const layout = feather
       ? skin
         ? primitive.layout.featherSkinned
@@ -214,8 +220,8 @@ export class ShadowPass {
     let uploadData: Float32Array = this.scratch;
     let uploadFloats = cut || mask ? ShadowPass.BASE_FLOATS : 32;
     const hasShadowExt = Boolean(ext && ext.affectsShadow !== false && ext.wgsl?.vertexTransform);
-    if (feather && mat?.feather) {
-      packFeatherUniforms(this.uniformData, ShadowPass.FEATHER_OFFSET, mat.feather);
+    if (featherParams) {
+      packFeatherUniforms(this.uniformData, ShadowPass.FEATHER_OFFSET, featherParams);
     }
     if (hasShadowExt) {
       packShaderExtUniforms(this.uniformData, ShadowPass.EXT_OFFSET, ext);
@@ -340,7 +346,7 @@ export class ShadowPass {
     const indices =
       entry.primitiveIndex !== undefined ? [entry.primitiveIndex] : rec.primitives.map((_, i) => i);
     const mat = entry.material;
-    const feather = !entry.instanced && mat.shadingModel === 'feather';
+    const feather = !entry.instanced && isFeatherMaterial(mat);
     const cut =
       Boolean(mat.dissolve && mat.dissolve.progress > 0.001) ||
       Boolean(mat.clippingPlanes?.length && mat.clipShadows !== false);

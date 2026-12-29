@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { VERTEX_ATTRIBUTE_LOCATIONS } from '@ure/geometry';
-import { MAX_GPU_SKIN_JOINTS, createFeatherParams } from '@ure/renderer-core';
+import { MAX_GPU_SKIN_JOINTS } from '@ure/renderer-core/contract';
+import { createFeatherParams } from '@ure/renderer-core/experimental';
 import { Vector3 } from '@ure/math';
 import { AudioSystem, MockAudioBackend } from '@ure/audio';
 import { createBird } from '../../apps/examples/feather-bird/src/bird';

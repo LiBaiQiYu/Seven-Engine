@@ -34,7 +34,12 @@ import type {
 import type { ClearOptions, RenderPipelineState } from './pipeline-state';
 import type { RenderCameraView } from './render-backend';
 
-export { CoreMaterial, type CoreMaterialOptions, type CoreShadingModel } from './core-material';
+export {
+  CoreMaterial,
+  type CoreMaterialOptions,
+  type CoreShadingModel,
+  coreMaterialToMaterialOptions,
+} from './core-material';
 
 export interface CorePostProcessConfig {
   enabled: boolean;

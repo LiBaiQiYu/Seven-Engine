@@ -1,14 +1,16 @@
 import { WIND_FLOATS } from './foliage-wind';
 import {
-  CLIPPING_UNIFORM_FLOATS,
-  FEATHER_UNIFORM_FLOATS,
-  SHADER_EXT_UNIFORM_FLOATS,
-  toneMappingModeToInt,
   type DrawInstancedGrassCommand,
   type DrawInstancedMeshCommand,
   type DrawPrimitiveCommand,
+} from '@ure/renderer-core/contract';
+import {
+  CLIPPING_UNIFORM_FLOATS,
+  SHADER_EXT_UNIFORM_FLOATS,
   type TerrainSplatParams,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/material';
+import { toneMappingModeToInt } from '@ure/renderer-core/pipeline';
+import { FEATHER_UNIFORM_FLOATS } from '@ure/renderer-core/experimental';
 
 export const MESH_FLOATS = 168;
 export const TERRAIN_FLOATS = MESH_FLOATS + 20;

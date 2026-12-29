@@ -1,7 +1,8 @@
 import './style.css';
 import { Engine, LogLevel, ScheduledFrameDriver, type ViewportInput } from '@ure/core';
 import { AUDIO_TOKEN, AudioModule, WebAudioBackend } from '@ure/audio';
-import { RENDERER_TOKEN, RendererModule } from '@ure/renderer-core';
+import { RENDERER_TOKEN, RendererModule } from '@ure/renderer-core/pipeline';
+import { getFeatherParams } from '@ure/renderer-core/experimental';
 import { Vector3 } from '@ure/math';
 import { exampleBackend } from '../../example-backend';
 import { PALETTES } from './bird/palettes';
@@ -504,7 +505,7 @@ async function main(): Promise<void> {
       };
     }
     if (params.has('noflash')) {
-      const f = b.featherMaterial.feather;
+      const f = getFeatherParams(b.featherMaterial);
       if (f) {
         f.flash = 0;
         f.glint = 0;
@@ -682,7 +683,7 @@ async function main(): Promise<void> {
           );
 
           // --- settings workbench -------------------------------------------------
-          const featherParams = info.bird.featherMaterial.feather;
+          const featherParams = getFeatherParams(info.bird.featherMaterial);
           const flash0 = featherParams?.flash ?? 1;
           const glint0 = featherParams?.glint ?? 1;
           const toneMap: Record<string, ToneMappingSetting> = {

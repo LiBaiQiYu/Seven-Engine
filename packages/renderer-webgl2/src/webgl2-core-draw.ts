@@ -1,11 +1,10 @@
 import type { ViewportMetrics } from '@ure/core';
+import type { RenderPipelineState, TextureHandle } from '@ure/renderer-core/contract';
 import type {
   CoreDrawPrimitiveCommand,
   CoreDrawShadowCommand,
   CorePostProcessConfig,
-  RenderPipelineState,
-  TextureHandle,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/session';
 import {
   CORE_PBR_FRAGMENT_SHADER,
   CORE_POST_FRAGMENT_SHADER,

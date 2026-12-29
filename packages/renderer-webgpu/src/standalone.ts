@@ -1,11 +1,13 @@
 import type {
   EnvironmentBakeOptions,
   EnvironmentBakeResult,
+  HdrEnvironmentSource,
+} from '@ure/renderer-core/pipeline';
+import type {
   GraphicsAbortSignal,
   GraphicsBackendAdapter,
   GraphicsBackendCandidate,
-  HdrEnvironmentSource,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/session';
 import { openWebGpuSession } from './browser-session';
 import { bakeHdrEnvironmentAuto } from './compute-ibl-baker';
 

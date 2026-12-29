@@ -4,6 +4,7 @@ import type {
   ShadowViewportRect,
 } from '@ure/renderer-core';
 import { uploadFoliageWindUniforms } from './foliage-wind-chunk';
+import { isFeatherMaterial } from '@ure/renderer-core/experimental';
 import { uploadFeatherUniforms } from './gl-feather-uniforms';
 import { uploadClippingUniforms } from './gl-clipping';
 import type { GlBuiltInResources } from './gl-programs';
@@ -82,7 +83,7 @@ export function executeDrawShadowCaster(
   const prim = store.meshes.get(command.mesh.id)?.primitives[command.primitiveIndex];
   if (!prim) return;
 
-  const featherShadow = command.material?.shadingModel === 'feather';
+  const featherShadow = Boolean(command.material && isFeatherMaterial(command.material));
   const ext = command.material?.shaderExtension;
   const useExtShadow =
     !featherShadow &&

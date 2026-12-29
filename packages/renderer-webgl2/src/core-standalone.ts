@@ -1,4 +1,4 @@
-import type { CoreBackendAdapter, CoreBackendCandidate } from '@ure/renderer-core';
+import type { CoreBackendAdapter, CoreBackendCandidate } from '@ure/renderer-core/session';
 import type { WebGL2BackendOptions } from './webgl2-backend';
 import { WebGL2CoreBackend } from './webgl2-core-backend';
 

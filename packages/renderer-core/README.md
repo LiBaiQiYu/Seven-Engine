@@ -1,28 +1,24 @@
 # `@ure/renderer-core`
 
-Universal Realtime Engine 后端无关渲染核心（遵守 [URE-TD-001 §9.1, §9.3–§9.4](../../docs/architecture/URE-TD-001.md) 与 [ADR-0004](../../docs/adr/0004-m1-rendering-and-subsystem-boundaries.md)）。
+Universal Realtime Engine 后端无关渲染核心（遵守 [URE-TD-001 §9.1, §9.3–§9.4](../../docs/architecture/URE-TD-001.md)、[ADR-0004](../../docs/adr/0004-m1-rendering-and-subsystem-boundaries.md) 与 [ADR-0142](../../docs/adr/0142-renderer-core-subpath-boundaries-and-example-quarantine.md)）。
 
-## 屏幕空间背景
+## 子路径边界（ADR-0142）
 
-[三维盘](../../docs/adr/0079-kerr-torus-and-transfer.md)在奇点配置中指定 `spin`、`volume` 和 `intensity`。每个快照提供 2400 个气体分量和 1200 个频组强度。有效体数据优先于薄盘，省略强度时散射源为零。
+| 子路径                            | 职责                                                                                                                             |
+| :-------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
+| `@ure/renderer-core/contract`     | GPU 资源句柄、管线状态、抓帧、后端契约、预热计划、压缩纹理、候选选型与 `MockRenderBackend`                                       |
+| `@ure/renderer-core/material`     | `Material`、通用实例级扩展槽 `MaterialExtensionToken<T>`、表面 FX、着色器扩展、裁剪平面、水体/地形/草地/丝状毛发/贴花/实例化批次 |
+| `@ure/renderer-core/pipeline`     | 灯光、后处理、RenderPass、RenderGraph、队列/LOD/静态合批、预热、拾取、IBL 与 GI                                                  |
+| `@ure/renderer-core/session`      | Core / Full 独立图形会话门面（`createCoreGraphicsSession` / `createGraphicsSession`）                                            |
+| `@ure/renderer-core/procedural`   | 程序化 PBR 纹理、双阵营地形图集与辅助法线生成器                                                                                  |
+| `@ure/renderer-core/experimental` | 受隔离的单示例历史契约（`feather-bird` 羽毛参数、`pelican-ride` 海天/奇点天空），**不**从根入口导出                              |
 
-[SingularitySkyConfig](../../docs/adr/0078-null-geodesics-and-viscous-disk.md) 控制奇点、吸积盘和星空偏折。启用天空后设置 `sky.singularity`，有效配置优先于海天背景。可选 `density` 视图为 24 × 64 个径向优先的密度值。前景由应用单独控制。
-
-开启 `environment.sky.enabled` 后可设置 [SeascapeConfig](../../docs/adr/0076-procedural-seascape.md)。按视口更新宽高比，分开传递时间和行程。设置 `sky.seascape = undefined` 恢复世界空间天空穹顶。WebGPU 与 WebGL2 共用此契约。
+根入口 `@ure/renderer-core` 仅聚合再导出前五个稳定子路径作为兼容垫片；新代码请优先按职责导入子路径。
 
 ## 依赖规则
 
 - 允许内部依赖：`['@ure/math', '@ure/core', '@ure/geometry']`
 - 严禁引用任何 WebGL2、WebGPU 或 DOM 平台类型，严禁依赖 Scene 或 Physics 具体实现。
-
-## 公共能力
-
-- 后端契约与依赖倒置：`IRenderBackend`、`RENDER_BACKEND_TOKEN`、不透明 GPU 资源句柄
-- 材质与管线状态：`Material`、`RenderPipelineState`、`RenderEnvironment`
-- 前向渲染管线：`RenderQueue`（视锥剔除 + 不透明前向/透明后向排序）、`RenderPass`（`OpaqueRenderPass`、`TransparentRenderPass`）、`ForwardRenderer`（含 Context Lost 自动资源重建与帧统计）
-- 独立图形入口（[ADR-0090](../../docs/adr/0090-standalone-graphics-entry.md)）：`createGraphicsSession`、`GraphicsSession`（脱离 `Engine` 生命周期，统一创建、有序回退审计、尺寸/画质同步、绘制/校验绘制、恢复与幂等释放）
-- 轻量化核心路径（[ADR-0091](../../docs/adr/0091-lightweight-core-graphics-path.md)）：`CoreMaterial`、`CoreRenderer`、`createCoreGraphicsSession`（仅保留阴影/不透明/透明/基础 HDR 后处理 4 个核心阶段，零引入可选专项模块）
-- 无头测试底座：`MockRenderBackend`、`RendererModule`（`RENDERER_TOKEN`）
 
 ## 纸面与水体扩展
 

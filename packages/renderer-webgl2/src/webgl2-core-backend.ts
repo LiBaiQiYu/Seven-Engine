@@ -1,21 +1,23 @@
 import { type CapabilityRegistry, EngineError, type ViewportMetrics } from '@ure/core';
 import type {
   ClearOptions,
-  CoreDrawPrimitiveCommand,
-  CoreDrawShadowCommand,
-  CorePostProcessConfig,
   CubemapDesc,
   CubemapHandle,
   FramebufferDesc,
   FramebufferHandle,
   GpuMeshDesc,
-  ICoreRenderBackend,
   MeshHandle,
   RenderPipelineState,
   ShadowMapHandle,
   TextureDesc,
   TextureHandle,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/contract';
+import type {
+  CoreDrawPrimitiveCommand,
+  CoreDrawShadowCommand,
+  CorePostProcessConfig,
+  ICoreRenderBackend,
+} from '@ure/renderer-core/session';
 import {
   type GlCubemapRecord,
   type GlMeshRecord,

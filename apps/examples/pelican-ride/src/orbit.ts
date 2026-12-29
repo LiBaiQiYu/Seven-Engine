@@ -1,5 +1,6 @@
 import type { Flyby } from './flyby';
-import type { RenderEnvironment, SingularitySkyConfig } from '@ure/renderer-core';
+import type { RenderEnvironment } from '@ure/renderer-core/pipeline';
+import { type SingularitySkyConfig, setSkySingularity } from '@ure/renderer-core/experimental';
 import type { OrbitGravity } from './orbit-gravity';
 import sun from './art/sun.svg?raw';
 import { ease } from './rock-route';
@@ -81,7 +82,7 @@ export function createOrbitSky(
     const aim = Math.max(0.32 - 0.035 * narrow, clearance);
     const centerY = top + h * (aim + (0.48 - aim) * tunnel);
     const size = base * (1 + 0.56 * ease(time, 60, 67) + 1.8 * tunnel);
-    env.sky.singularity = lens;
+    setSkySingularity(env.sky, lens);
     lens.aspect = w / h;
     lens.centerX = (centerX - left) / w;
     lens.centerY = (centerY - top) / h;

@@ -1,11 +1,11 @@
 import { PerspectiveCamera } from '@ure/camera';
 import { DEG_TO_RAD, Matrix4, Quaternion, Vector3, type ColorLike } from '@ure/math';
+import type { MeshHandle } from '@ure/renderer-core/contract';
 import {
   CoreMaterial,
   type CoreMaterialOptions,
   type CoreRenderItem,
-  type MeshHandle,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/session';
 
 import { type Vec3Tuple, assertFiniteNumber, assertPlainObject, assertVec3 } from './validate';
 

@@ -12,7 +12,7 @@ import {
   SURFACE_STRAND_FLOATS,
   type SurfaceStrandBatch,
   packSurfaceStrand,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/material';
 
 /** Per-sample strand customization output written into a reusable scratch object. */
 export interface SurfaceFuzzStrandParams {

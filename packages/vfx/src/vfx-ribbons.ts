@@ -1,6 +1,6 @@
 import type { ColorLike, Vec3Like } from '@ure/math';
 import { clamp } from '@ure/math';
-import { RIBBON_VERTEX_FLOATS, type RibbonBatch } from '@ure/renderer-core';
+import { RIBBON_VERTEX_FLOATS, type RibbonBatch } from '@ure/renderer-core/contract';
 
 /**
  * Stepped-seed Fractal Midpoint-Displacement Lightning Ribbon emitter (`@ure/vfx`, ADR-0024).

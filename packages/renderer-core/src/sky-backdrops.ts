@@ -1,3 +1,9 @@
+import type { SkyConfig } from './lighting';
+
+/** Extension keys stored in `SkyConfig.extensions` (quarantined for `pelican-ride`, ADR-0142). */
+export const SEASCAPE_SKY_KEY = 'experimental.seascape';
+export const SINGULARITY_SKY_KEY = 'experimental.singularity';
+
 /** Screen-aligned procedural horizon for side views, including orthographic cameras. */
 export interface SeascapeConfig {
   /** Width divided by height, positive. */
@@ -36,6 +42,34 @@ export interface SingularitySkyConfig {
   volume?: Float64Array;
   /** Three scattering mean intensities per zone, low to high frequency. */
   intensity?: Float64Array;
+}
+
+export function getSkySeascape(sky: SkyConfig): SeascapeConfig | undefined {
+  const val = sky.extensions?.[SEASCAPE_SKY_KEY];
+  return val ? (val as SeascapeConfig) : undefined;
+}
+
+export function setSkySeascape(sky: SkyConfig, config: SeascapeConfig | undefined): void {
+  if (config === undefined) {
+    if (sky.extensions) Reflect.deleteProperty(sky.extensions, SEASCAPE_SKY_KEY);
+    return;
+  }
+  sky.extensions ??= {};
+  sky.extensions[SEASCAPE_SKY_KEY] = config;
+}
+
+export function getSkySingularity(sky: SkyConfig): SingularitySkyConfig | undefined {
+  const val = sky.extensions?.[SINGULARITY_SKY_KEY];
+  return val ? (val as SingularitySkyConfig) : undefined;
+}
+
+export function setSkySingularity(sky: SkyConfig, config: SingularitySkyConfig | undefined): void {
+  if (config === undefined) {
+    if (sky.extensions) Reflect.deleteProperty(sky.extensions, SINGULARITY_SKY_KEY);
+    return;
+  }
+  sky.extensions ??= {};
+  sky.extensions[SINGULARITY_SKY_KEY] = config;
 }
 
 // Three normalized bytes per exact float keep the fragment uniform budget

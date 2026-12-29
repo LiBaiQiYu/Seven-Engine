@@ -1,6 +1,8 @@
 import { Matrix4, Vector3 } from '@ure/math';
 import type { Mesh } from '@ure/geometry';
-import { Material, type TextureDesc, type TextureHandle } from '@ure/renderer-core';
+import type { TextureDesc, TextureHandle } from '@ure/renderer-core/contract';
+import type { Material } from '@ure/renderer-core/material';
+import { createFeatherMaterial, getFeatherParams } from '@ure/renderer-core/experimental';
 import { buildPlumageGeometry } from './plumage-geometry';
 import { buildParts, type PartEntry } from './parts';
 import { createSolver, Pose, type Solver } from './pose';
@@ -91,15 +93,14 @@ export function createBird(options: BirdOptions = {}): BirdHandle {
   const species = options.species ?? MOUNTAIN_GEM;
   const rig = buildRig(species);
   const plumageGeo = buildPlumageGeometry(rig);
-  const featherMaterial = new Material({
+  const featherMaterial = createFeatherMaterial({
     id: 'bird.plumage.mat',
-    shadingModel: 'feather',
     feather: {},
     castShadow: true,
     receiveShadow: true,
     doubleSided: true,
   });
-  const feather = featherMaterial.feather;
+  const feather = getFeatherParams(featherMaterial);
   if (!feather) throw new Error('feather material missing params');
   const parts = buildParts(rig);
   const pose = new Pose();

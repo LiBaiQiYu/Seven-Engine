@@ -17,6 +17,27 @@ const alias = {
   '@ure/geometry': path.join(rootDir, 'packages/geometry/src/index.ts'),
   '@ure/camera': path.join(rootDir, 'packages/camera/src/index.ts'),
   '@ure/assets': path.join(rootDir, 'packages/assets/src/index.ts'),
+  '@ure/renderer-core/contract': path.join(
+    rootDir,
+    'packages/renderer-core/src/entries/contract.ts',
+  ),
+  '@ure/renderer-core/material': path.join(
+    rootDir,
+    'packages/renderer-core/src/entries/material.ts',
+  ),
+  '@ure/renderer-core/pipeline': path.join(
+    rootDir,
+    'packages/renderer-core/src/entries/pipeline.ts',
+  ),
+  '@ure/renderer-core/session': path.join(rootDir, 'packages/renderer-core/src/entries/session.ts'),
+  '@ure/renderer-core/procedural': path.join(
+    rootDir,
+    'packages/renderer-core/src/entries/procedural.ts',
+  ),
+  '@ure/renderer-core/experimental': path.join(
+    rootDir,
+    'packages/renderer-core/src/entries/experimental.ts',
+  ),
   '@ure/renderer-core': path.join(rootDir, 'packages/renderer-core/src/index.ts'),
   '@ure/renderer-webgl2': path.join(rootDir, 'packages/renderer-webgl2/src/index.ts'),
   '@ure/renderer-webgpu': path.join(rootDir, 'packages/renderer-webgpu/src/index.ts'),

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ThinDisk } from '@ure/physics';
-import { packDiskDensity, packKerrVolume } from '@ure/renderer-core';
+import { packDiskDensity, packKerrVolume } from '@ure/renderer-core/experimental';
 import { OrbitGravity } from '../../apps/examples/pelican-ride/src/orbit-gravity';
 
 describe('Orbit gravitational coupling', () => {

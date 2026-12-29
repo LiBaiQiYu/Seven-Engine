@@ -90,6 +90,17 @@ export async function runCleanRoomGraphicsPackTest() {
       assert.ok(fs.existsSync(path.join(installedPkgDir, required)), `Missing ${required}`);
     }
 
+    // Ensure quarantined single-example contracts do not leak into published SDK declarations.
+    for (const quarantined of [
+      'types/_deps/renderer-core/feather.d.ts',
+      'types/_deps/renderer-core/sky-backdrops.d.ts',
+    ]) {
+      assert.ok(
+        !fs.existsSync(path.join(installedPkgDir, quarantined)),
+        `Quarantined declaration leaked into tarball: ${quarantined}`,
+      );
+    }
+
     // Backend isolation check across static ESM chunk closures.
     const gl2Closure = collectStaticImportClosure(path.join(installedPkgDir, 'dist', 'webgl2.js'));
     for (const f of gl2Closure) {

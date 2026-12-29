@@ -84,3 +84,18 @@ pnpm test:p4-compilers
 - **回退**：本项未改动任何生产渲染代码，移除 `tools/graphics/p4-*`、`apps/playground/tests/p4-compilers.html` 与本文档即可完全回退。
 - **限制**：本次实测仅覆盖 NVIDIA RTX 4080（Windows ANGLE D3D11 / Dawn D3D12），Intel / Apple / 移动真机待后续设备矩阵补齐。
 - **下一步**：进入 **P5（独立图形入口）**，提炼脱离完整 `Engine` 生命周期的创建、绘制、恢复与释放接口。
+
+## 6. 2026-12-30 复审结论（URE-0043 / [ADR-0143](../adr/0143-core-full-boundary-and-p4-shader-parity.md)）
+
+- **ADR 状态收敛**：[ADR-0081](../adr/0081-graphics-contracts.md)（历史 `Proposed`）已正式标记为 `Superseded by ADR-0143`，全仓 143 篇编号 ADR 实现 `Proposed = 0`。
+- **Core / Full 产品边界定性**：Core（`@seven-engine/graphics` 根入口 / `CoreRenderer` / `CoreMaterial`）冻结为轻量独立 3D SDK，Full（`@seven-engine/graphics/advanced` / `ForwardRenderer` / `Material`）承载完整引擎渲染；新增单向无损升级桥 `coreMaterialToMaterialOptions`（`@ure/renderer-core/session`）与 `promoteCoreMaterial`（`@ure/renderer-core/material`、`@ure/graphics/advanced`），零增加 Core 包体。
+- **`naga-cli 31.0.1` 扩展核试点实测**（`array<vec4f, 8>` + 顶点摇摆 + 片元 alpha discard）：
+  - 离线转译耗时：`17.16 ms`（VS `9.54 ms` + FS `7.62 ms`）。
+  - 体积对比：WGSL `926 B raw / 474 B gz` → GLSL ES 3.00 `2,408 B raw / 766 B gz`（gzip **`+61.6%`**）。
+  - 绑定约束：仍输出阶段拆分 UBO 块名（`ExtUniforms_block_0Vertex` / `ExtUniforms_block_0Fragment`），不直接兼容宿主扁平 `uniform vec4 u_ext[8]` 契约。
+  - **结论**：维持手写 GLSL ES 3.00 + WGSL 为生产默认基线，拒绝运行时 WASM Naga；离线 WGSL + Naga AOT 仅保留给未来独立内置数学/材质核灰度评估。
+- **`MaterialShaderExtension` 双端漂移自动化门禁**：
+  - 在 `@ure/renderer-core/material` 新增 `auditShaderExtension()` / `assertShaderExtensionParity()`，静态校验空扩展、阶段对称、`u_ext[0..7]` 越界与双端槽位集合对称以及跨阶段钩子变量误用。
+  - 修复 WebGL2 `UNLIT_FRAGMENT_SHADER` `extLocalY` 漂移（补齐 `in float v_localY;` 并对齐 WGSL `input.localY`）。
+  - 集成测试 [shader-extension-parity.contract.test.ts](../../tests/integration/shader-extension-parity.contract.test.ts) 验证双端全部钩子变量声明一致，且 `seven-world` 与 `feather-bird` 全部 9 个生产 `MaterialShaderExtension` 实例零错误通过审计。
+- **已知内置漂移挂账**：`packages/renderer-webgpu/src/wgsl-pbr-ext.ts`（sheen / iridescence / `RectAreaLight`）目前尚未接入 WebGPU 主管线（WebGL2 `pbr-ext-chunk.ts` 已接线），待后续 WebGPU 专项补齐 uniform 布局与管线接入。

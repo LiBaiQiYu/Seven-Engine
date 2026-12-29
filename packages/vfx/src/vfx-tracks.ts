@@ -7,15 +7,13 @@ import {
   type Vector3,
   clamp,
 } from '@ure/math';
+import { BILLBOARD_INSTANCE_FLOATS, type MeshHandle } from '@ure/renderer-core/contract';
+import { type DecalDesc, Material } from '@ure/renderer-core/material';
 import {
-  BILLBOARD_INSTANCE_FLOATS,
-  type DecalDesc,
   type LocalFogVolume,
-  Material,
-  type MeshHandle,
   type RenderSubmissionItem,
   createLocalFogVolume,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/pipeline';
 import type {
   VfxDecalTrack,
   VfxDistortionTrack,

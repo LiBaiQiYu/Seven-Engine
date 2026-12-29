@@ -5,6 +5,8 @@ import { Frustum, Matrix4, Vector3, degToRad } from '@ure/math';
 import {
   ForwardRenderer,
   Material,
+  SHADER_EXT_FRAGMENT_VARS,
+  SHADER_EXT_VERTEX_VARS,
   type RenderCameraView,
   createDefaultEnvironment,
   createShaderExtension,
@@ -170,5 +172,23 @@ describe('WebGPU MaterialShaderExtension contract (ADR-0112)', () => {
 
     renderer.dispose();
     backend.dispose();
+  });
+
+  it('exposes every canonical vertex/fragment hook variable and u_ext binding (ADR-0143)', () => {
+    const probe = createShaderExtension({
+      id: 'gpu.parity-probe',
+      wgsl: { vertexTransform: '/*__VS__*/', fragmentSurface: '/*__FS__*/' },
+    });
+    const pbr = patchWgslPbrShader(WGSL_PBR_SHADER, probe);
+    const shadow = patchWgslShadowShader(WGSL_SHADOW_DEPTH_SHADER, probe);
+    for (const v of SHADER_EXT_VERTEX_VARS) {
+      expect(pbr, `WebGPU pbr vertex missing ${v}`).toMatch(new RegExp(`\\b${v}\\b`));
+      expect(shadow, `WebGPU shadow vertex missing ${v}`).toMatch(new RegExp(`\\b${v}\\b`));
+    }
+    for (const v of SHADER_EXT_FRAGMENT_VARS) {
+      expect(pbr, `WebGPU pbr/unlit fragment missing ${v}`).toMatch(new RegExp(`\\b${v}\\b`));
+    }
+    expect(pbr).toContain('let u_ext=u.ext;');
+    expect(shadow).toContain('let u_ext=shadowU.ext;');
   });
 });

@@ -1,5 +1,12 @@
+import {
+  Material,
+  type MaterialExtensionToken,
+  type MaterialOptions,
+  createMaterialExtensionToken,
+} from './material';
+
 /**
- * Data contract for the procedural plumage (`shadingModel: 'feather'`) material model.
+ * Quarantined experimental contract for procedural plumage (`feather-bird`, ADR-0107 / ADR-0142).
  *
  * Feather meshes are normal skinned/static meshes whose vertex layout carries the feather
  * card attributes in `CUSTOM_0..CUSTOM_7` (see ADR-0107):
@@ -91,6 +98,43 @@ export function createFeatherParams(partial: Partial<FeatherParams> = {}): Feath
 
 export function cloneFeatherParams(src: FeatherParams): FeatherParams {
   return createFeatherParams(src);
+}
+
+/** Per-instance `Material` extension token for quarantined procedural feather parameters. */
+export const FEATHER_EXTENSION_TOKEN: MaterialExtensionToken<FeatherParams> =
+  createMaterialExtensionToken<FeatherParams>('experimental.feather', cloneFeatherParams);
+
+/** Options for creating a quarantined procedural feather material. */
+export type FeatherMaterialOptions = Omit<MaterialOptions, 'shadingModel'> & {
+  readonly feather?: Partial<FeatherParams> | undefined;
+};
+
+/** Create a `Material` configured with `FEATHER_EXTENSION_TOKEN` (defaults: opaque, A2C, double-sided, shadows). */
+export function createFeatherMaterial(options: FeatherMaterialOptions): Material {
+  const { feather, ...rest } = options;
+  const mat = new Material({
+    ...rest,
+    shadingModel: 'pbr',
+    alphaMode: rest.alphaMode ?? 'opaque',
+    alphaToCoverage: rest.alphaToCoverage ?? true,
+    cullMode:
+      rest.doubleSided === true
+        ? 'none'
+        : (rest.cullMode ?? (rest.doubleSided !== false ? 'none' : 'back')),
+    castShadow: rest.castShadow ?? true,
+    receiveShadow: rest.receiveShadow ?? true,
+  });
+  return mat.setExtension(FEATHER_EXTENSION_TOKEN, createFeatherParams(feather));
+}
+
+/** Read procedural feather parameters attached to a `Material`, if present. */
+export function getFeatherParams(material: Material): FeatherParams | null {
+  return material.getExtension(FEATHER_EXTENSION_TOKEN);
+}
+
+/** Return `true` when `material` carries quarantined procedural feather parameters. */
+export function isFeatherMaterial(material: Material): boolean {
+  return material.hasExtension(FEATHER_EXTENSION_TOKEN);
 }
 
 /**

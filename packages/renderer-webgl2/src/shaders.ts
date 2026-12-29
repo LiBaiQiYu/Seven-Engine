@@ -95,6 +95,7 @@ in vec3 v_worldPos;
 in vec3 v_worldNormal;
 in vec2 v_uv;
 in vec4 v_shadowCoord;
+in float v_localY;
 in vec4 v_instanceColor;
 
 uniform vec4 u_baseColor;

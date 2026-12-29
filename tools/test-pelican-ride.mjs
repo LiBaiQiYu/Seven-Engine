@@ -4,6 +4,7 @@ import { runBrowserCheck } from './browser-check.mjs';
 const root = fileURLToPath(new URL('../packages/', import.meta.url)).replaceAll('\\', '/');
 const runner = `
 import { ForwardRenderer } from '/@fs/${root}renderer-core/src/index.ts';
+import { getSkySeascape, getSkySingularity } from '/@fs/${root}renderer-core/src/entries/experimental.ts';
 
 const query = new URLSearchParams(location.search);
 const fallback = query.has('fallback');
@@ -61,7 +62,7 @@ ForwardRenderer.prototype.renderFrame = function (...args) {
   const canvas = el('surface');
   if (shot.width !== canvas.width) shot.width = canvas.width;
   if (shot.height !== canvas.height) shot.height = canvas.height;
-  const lens = this.environment.sky.singularity;
+  const lens = getSkySingularity(this.environment.sky);
   if (probeLens) {
     // Hold the camera, stars, disk and rider at the same instant. Only the
     // regular draw below contributes to frame counting and backend parity.
@@ -104,7 +105,7 @@ ForwardRenderer.prototype.renderFrame = function (...args) {
     }
   }
   const stats = draw.apply(this, args);
-  ocean=stats.skyRendered && !!this.environment.sky.seascape;
+  ocean=stats.skyRendered && !!getSkySeascape(this.environment.sky);
   orbit=stats.skyRendered && !!lens;
   check(this.backend.backendId === expected, 'actual backend ' + this.backend.backendId);
   check(stats.drawCalls > 0 && stats.gpuTextures > 0, 'empty render');

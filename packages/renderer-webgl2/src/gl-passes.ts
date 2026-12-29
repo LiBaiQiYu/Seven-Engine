@@ -6,6 +6,7 @@ export {
 } from './gl-shadow-pass';
 import { uploadDistortionUniforms } from './distortion-shader';
 import { uploadFoliageWindUniforms } from './foliage-wind-chunk';
+import { isFeatherMaterial } from '@ure/renderer-core/experimental';
 import { uploadFeatherUniforms } from './gl-feather-uniforms';
 import { type GlLightsUbo, bindLocalShadowSampler } from './gl-lights-ubo';
 import { bindVoxelTexture3D } from './gl-texture3d';
@@ -191,7 +192,7 @@ export function executeDrawMeshPrimitive(
     return;
   }
 
-  if (command.material.isFeather && command.material.feather) {
+  if (isFeatherMaterial(command.material)) {
     const program = builtIn.featherProgram;
     if (store.activeProgramId !== program.id) {
       gl.useProgram(program.program);

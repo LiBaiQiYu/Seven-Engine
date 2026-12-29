@@ -1,4 +1,5 @@
-import type { BackendPrewarmPlan } from '@ure/renderer-core';
+import type { BackendPrewarmPlan } from '@ure/renderer-core/contract';
+import { isFeatherMaterial } from '@ure/renderer-core/experimental';
 import type { GlBuiltInProgramKey } from './gl-program-specs';
 import { hasGlslExtensionChunks } from './gl-shader-ext';
 
@@ -25,7 +26,7 @@ export function selectBuiltInProgramKeysForPlan(plan: BackendPrewarmPlan): GlBui
     }
     if (mat.isTerrainSplat) {
       keys.add('terrainSplatProgram');
-    } else if (mat.isFeather) {
+    } else if (isFeatherMaterial(mat)) {
       keys.add('featherProgram');
     } else if (mat.transmission > 0.001) {
       keys.add('refractionProgram');
@@ -41,7 +42,7 @@ export function selectBuiltInProgramKeysForPlan(plan: BackendPrewarmPlan): GlBui
     }
 
     if (plan.includeShadows && entry.castShadow) {
-      if (mat.isFeather) {
+      if (isFeatherMaterial(mat)) {
         keys.add('featherShadowProgram');
       } else if (entry.instanced) {
         keys.add('instancedShadowProgram');

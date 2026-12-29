@@ -10,17 +10,26 @@ import type {
 } from './surface-fx';
 import type { WaterMaterialParams } from './water-params';
 import type { FoliageWindParams } from './wind-grass';
-import type { FeatherParams } from './feather';
 import type { MaterialShaderExtension } from './shader-extension';
 import type { ClippingPlane } from './clipping';
 
 /**
+ * Typed per-instance extension token for domain/experimental material data without polluting
+ * the core `MaterialOptions` contract (ADR-0142).
+ */
+export interface MaterialExtensionToken<T> {
+  readonly key: string;
+  readonly clone: (value: T) => T;
+  /** @internal Type-only brand; never set at runtime. */
+  readonly _brand?: ((value: T) => void) | undefined;
+}
+
+/**
  * Backend-agnostic material contract supporting `unlit`, `lit-basic`, Metallic-Roughness `pbr`,
- * screen-space `distortion`, Gerstner fluid `water`, procedural `feather` plumage cards, and
- * `shadow-only` catcher (ADR-0006, ADR-0099, ADR-0107).
+ * screen-space `distortion`, Gerstner fluid `water`, and `shadow-only` catcher (ADR-0006, ADR-0099, ADR-0142).
  */
 export type MaterialShadingModel =
-  'unlit' | 'lit-basic' | 'pbr' | 'distortion' | 'water' | 'feather' | 'shadow-only';
+  'unlit' | 'lit-basic' | 'pbr' | 'distortion' | 'water' | 'shadow-only';
 
 /** Optical refraction surface mode (ADR-0014 / ADR-0016 / ADR-0022). */
 export type RefractionStyle = 'lens' | 'water' | 'shield' | 'portal';
@@ -109,8 +118,6 @@ export interface MaterialOptions {
   readonly anisotropy?: number | undefined;
   /** Optional tangent-plane anisotropy rotation in radians (default `0`, ADR-0103). */
   readonly anisotropyRotation?: number | undefined;
-  /** Optional procedural feather card parameters (used with `shadingModel: 'feather'`, ADR-0107). */
-  readonly feather?: Partial<FeatherParams> | undefined;
   /** Optional custom GLSL/WGSL shader extension hooks with fixed 8×vec4 uniforms (ADR-0112). */
   readonly shaderExtension?: MaterialShaderExtension | null | undefined;
   /** Optional world-space clipping planes (max 4, `dot(n, p) + d >= 0` kept, ADR-0113). */

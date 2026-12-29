@@ -2,14 +2,11 @@ import type { ColorLike, Quaternion, Vec3Like } from '@ure/math';
 import type {
   BillboardShadingMode,
   DebugLinesBatch,
-  DecalDesc,
-  DecalPattern,
-  DistortionMode,
   InstancedBillboardBatch,
-  LocalFogVolume,
-  RenderSubmissionItem,
   RibbonBatch,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/contract';
+import type { DecalDesc, DecalPattern, DistortionMode } from '@ure/renderer-core/material';
+import type { LocalFogVolume, RenderSubmissionItem } from '@ure/renderer-core/pipeline';
 
 /**
  * Backend-agnostic Composable VFX Track & Recipe contracts (ADR-0022).

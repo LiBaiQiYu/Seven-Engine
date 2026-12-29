@@ -1,4 +1,6 @@
-import type { BackendPrewarmPlan, MaterialShaderExtension } from '@ure/renderer-core';
+import type { BackendPrewarmPlan } from '@ure/renderer-core/contract';
+import type { MaterialShaderExtension } from '@ure/renderer-core/material';
+import { isFeatherMaterial } from '@ure/renderer-core/experimental';
 import { bindLightsUboBlock } from './gl-lights-ubo';
 import {
   type CompiledGlProgram,
@@ -146,7 +148,7 @@ export function patchGlslUnlitFragmentShader(
           'vec3 extWorldPos = v_worldPos;',
           'vec3 extViewDir = normalize(u_cameraPos - v_worldPos);',
           'vec2 extUv = v_uv;',
-          'float extLocalY = v_worldPos.y;',
+          'float extLocalY = v_localY;',
           'vec3 extAlbedo = color.rgb;',
           'float extAlpha = color.a;',
           'float extRoughness = 1.0;',
@@ -199,7 +201,7 @@ function collectExtSpecs(plan: BackendPrewarmPlan): ExtPrewarmSpec[] {
           bindLightsUbo: false,
         });
       }
-    } else if (mat.shadingModel === 'pbr' && !mat.isTerrainSplat && !mat.isFeather) {
+    } else if (mat.shadingModel === 'pbr' && !mat.isTerrainSplat && !isFeatherMaterial(mat)) {
       const key = `${instanced ? 'instanced-pbr' : 'pbr'}:${ext.id}`;
       if (!seen.has(key)) {
         seen.add(key);

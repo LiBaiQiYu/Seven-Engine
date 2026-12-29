@@ -1,11 +1,10 @@
 import {
-  bakeHdrEnvironment,
   type EnvironmentBakeOptions,
   type EnvironmentBakeResult,
-  type GraphicsBackendAdapter,
-  type GraphicsBackendCandidate,
   type HdrEnvironmentSource,
-} from '@ure/renderer-core';
+  bakeHdrEnvironment,
+} from '@ure/renderer-core/pipeline';
+import type { GraphicsBackendAdapter, GraphicsBackendCandidate } from '@ure/renderer-core/session';
 import { WebGL2Backend, type WebGL2BackendOptions } from './webgl2-backend';
 
 function nowMs(): number {

@@ -1,5 +1,5 @@
 import { type ColorLike, type Vec3Like } from '@ure/math';
-import { BILLBOARD_INSTANCE_FLOATS, DEBUG_LINE_FLOATS } from '@ure/renderer-core';
+import { BILLBOARD_INSTANCE_FLOATS, DEBUG_LINE_FLOATS } from '@ure/renderer-core/contract';
 
 /**
  * Procedural jagged Electric Arc & Plasma Energy Beam emitter (ADR-0022).

@@ -1,4 +1,5 @@
-import type { RenderEnvironment, SeascapeConfig } from '@ure/renderer-core';
+import type { RenderEnvironment } from '@ure/renderer-core/pipeline';
+import { type SeascapeConfig, setSkySeascape } from '@ure/renderer-core/experimental';
 import gulls from './art/coast-gulls.svg?raw';
 import { ease } from './rock-route';
 import type { SpriteSheet } from './sprites';
@@ -27,7 +28,7 @@ export function createBay({ add }: SpriteSheet, env: RenderEnvironment) {
     const sy = (water - top) / 385;
     const sx = Math.max(w / 1600, Math.min(1.4, sy));
     const seconds = ride.seconds;
-    env.sky.seascape = sea;
+    setSkySeascape(env.sky, sea);
     sea.aspect = w / h;
     sea.horizon = (water - top) / h;
     sea.sunX = 0.69 - 0.12 * along + 0.1 * (1 - ease(sea.aspect, 0.6, 1.1));

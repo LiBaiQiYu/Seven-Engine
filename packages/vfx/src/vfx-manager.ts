@@ -2,16 +2,17 @@ import { createSphereGeometry } from '@ure/geometry';
 import { Matrix4, Quaternion, SeededRandom, type Vec3Like, Vector3, clamp } from '@ure/math';
 import {
   DEBUG_LINE_FLOATS,
-  type DecalDesc,
-  type ForwardRenderer,
   type InstancedBillboardBatch,
-  type LocalFogVolume,
-  type Material,
   type MeshHandle,
   RIBBON_VERTEX_FLOATS,
-  type RenderSubmissionItem,
   type RibbonBatch,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/contract';
+import type { DecalDesc, Material } from '@ure/renderer-core/material';
+import type {
+  ForwardRenderer,
+  LocalFogVolume,
+  RenderSubmissionItem,
+} from '@ure/renderer-core/pipeline';
 import { emitEnergyBeamGeometry } from './beam-generator';
 import {
   type ShardInstanceState,

@@ -1,18 +1,19 @@
 import { GrassPass } from './grass-pass';
 import { DecalPass } from './decal-pass';
-import { packFeatherUniforms, packClippingPlanes } from '@ure/renderer-core';
+import type {
+  DrawDecalsCommand,
+  DrawInstancedGrassCommand,
+  DrawInstancedMeshCommand,
+  DrawPrimitiveCommand,
+  RenderPipelineState,
+  TextureHandle,
+} from '@ure/renderer-core/contract';
+import { packClippingPlanes } from '@ure/renderer-core/material';
+import { getFeatherParams, packFeatherUniforms } from '@ure/renderer-core/experimental';
 import { packFoliageWind } from './foliage-wind';
 import { packShaderExtUniforms } from './shader-ext-wgsl';
 import { WaterPass } from './water-pass';
 import type { VertexStreams } from './vertex-streams';
-import type {
-  DrawInstancedGrassCommand,
-  DrawInstancedMeshCommand,
-  DrawPrimitiveCommand,
-  DrawDecalsCommand,
-  RenderPipelineState,
-  TextureHandle,
-} from '@ure/renderer-core';
 import {
   GPU_BUFFER_USAGE,
   GPU_TEXTURE_USAGE,
@@ -207,7 +208,8 @@ export class MeshPass {
         ? (this.store.textures.get(batch.vatTexture.id) ?? null)
         : null;
     const skin = pose && pose.length >= 16 ? primitive.skinBuffer : null;
-    const featherMaterial = !batch && m.shadingModel === 'feather';
+    const featherParams = !batch ? getFeatherParams(m) : null;
+    const featherMaterial = featherParams !== null;
     const layout = featherMaterial
       ? skin
         ? primitive.layout.featherSkinned
@@ -393,12 +395,12 @@ export class MeshPass {
       this.device.queue.writeBuffer(slot.buffer, CLIP_OFFSET_FLOATS * 4, this.zeroClipMeta, 0, 4);
       slot.hasClip = false;
     }
-    if (hasClip || m.shaderExtension || (featherMaterial && m.feather)) {
+    if (hasClip || m.shaderExtension || featherParams) {
       if (!foliage) {
         for (let i = WIND_OFFSET_FLOATS; i < FEATHER_OFFSET_FLOATS; i++) this.withWind[i] = 0;
       }
-      if (featherMaterial && m.feather) {
-        packFeatherUniforms(this.withWind, FEATHER_OFFSET_FLOATS, m.feather);
+      if (featherParams) {
+        packFeatherUniforms(this.withWind, FEATHER_OFFSET_FLOATS, featherParams);
       }
       if (hasClip || m.shaderExtension) {
         packShaderExtUniforms(this.withWind, EXT_OFFSET_FLOATS, m.shaderExtension);

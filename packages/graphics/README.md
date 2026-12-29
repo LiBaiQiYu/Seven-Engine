@@ -69,8 +69,14 @@ Run `pnpm build:graphics-sdk` (or `pnpm pack:graphics`) to emit standalone singl
 
 Multi-entry ESM chunks under `dist/` share runtime classes (`Vector3`, `Matrix4`) across subpaths while keeping `webgl2` and `webgpu` entry closures isolated.
 
-## 4. Plain-JS Runtime Safety & Strict TypeScript
+## 4. Core vs Full Boundary & Upgrade Path ([ADR-0143](https://github.com/LiBaiQiYu/Seven-Engine/blob/main/docs/adr/0143-core-full-boundary-and-p4-shader-parity.md))
+
+- **Core (`@seven-engine/graphics` root)** is intentionally frozen as the lightweight standalone 3D SDK (`pbr`/`unlit`, single shadow map, 4× MSAA, IBL, ACES/Reinhard tone mapping, glTF, `OrbitController`, `SceneGroup`), keeping single-backend bundles strictly under `Three.js r180 / 2` (`<= 50/55 KB` gzip-9).
+- **Full (`@seven-engine/graphics/advanced`)** exposes `ForwardRenderer`, `Material`, custom `RenderPass`, terrain/water/CSM/SSR/GTAO/TAA/volumetric fog, `MaterialShaderExtension`, and `auditShaderExtension` / `assertShaderExtensionParity`.
+- Use `promoteCoreMaterial(coreMat, overrides?)` (exported from `@seven-engine/graphics/advanced`) to promote a Core material into a Full `Material` losslessly with zero Core bundle overhead.
+
+## 5. Plain-JS Runtime Safety & Strict TypeScript
 
 - All entry points validate inputs at runtime (`TypeError` / `RangeError` for invalid canvas, options, vectors, or post-dispose calls).
-- Packed tarball ships `198` rewritten standalone `.d.ts` files with zero `@ure/*` imports, verified with `tsc --strict --skipLibCheck false` under both `NodeNext` and `Bundler`.
+- Packed tarball ships `202` rewritten standalone `.d.ts` files with zero `@ure/*` imports and zero quarantined experimental declarations, verified with `tsc --strict --skipLibCheck false` under both `NodeNext` and `Bundler`.
 - Run `pnpm check:graphics-pack` to reproduce the full clean-room tarball install, Node ESM import, backend isolation, and strict type check.

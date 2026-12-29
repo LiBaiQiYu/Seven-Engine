@@ -1,4 +1,4 @@
-import type { BakedHdrEnvironment } from '@ure/renderer-core';
+import type { BakedHdrEnvironment } from '@ure/renderer-core/pipeline';
 import type { SevenGraphics } from './session';
 
 export { encodeHdr, parseHdr, type HdrImageData } from '@ure/assets';
@@ -12,7 +12,7 @@ export {
   createWhiteFurnaceHdr,
   evaluateIrradianceSh,
   generateBrdfLut,
-} from '@ure/renderer-core';
+} from '@ure/renderer-core/pipeline';
 export {
   type AutoBakeHdrEnvironmentOptions,
   type AutoBakeHdrResult,

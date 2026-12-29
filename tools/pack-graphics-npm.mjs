@@ -39,6 +39,15 @@ function toPosix(p) {
   return p.split(path.sep).join('/');
 }
 
+const RENDERER_CORE_SUBPATHS = [
+  'contract',
+  'material',
+  'pipeline',
+  'session',
+  'procedural',
+  'experimental',
+];
+
 function resolveDtsTarget(spec, fromAbs) {
   if (Object.hasOwn(INTERNAL_DEPS, spec)) {
     const depFolder = INTERNAL_DEPS[spec];
@@ -49,6 +58,26 @@ function resolveDtsTarget(spec, fromAbs) {
     return { absSrc: target, depFolder };
   }
   if (spec.startsWith('@ure/')) {
+    const parts = spec.split('/');
+    const pkgName = `${parts[0]}/${parts[1]}`;
+    if (parts.length > 2 && Object.hasOwn(INTERNAL_DEPS, pkgName)) {
+      const depFolder = INTERNAL_DEPS[pkgName];
+      const subpath = `./${parts.slice(2).join('/')}`;
+      const depPkgJson = JSON.parse(
+        fs.readFileSync(path.join(packagesDir, depFolder, 'package.json'), 'utf8'),
+      );
+      const exportEntry = depPkgJson.exports?.[subpath];
+      const typesRel =
+        typeof exportEntry === 'object' && exportEntry !== null ? exportEntry.types : null;
+      if (typeof typesRel !== 'string') {
+        throw new Error(`Undeclared internal subpath "${spec}" referenced from ${fromAbs}`);
+      }
+      const target = path.resolve(packagesDir, depFolder, typesRel);
+      if (!fs.existsSync(target)) {
+        throw new Error(`Missing built declaration for ${spec}: ${target}. Run pnpm build first.`);
+      }
+      return { absSrc: target, depFolder };
+    }
     throw new Error(`Disallowed internal package reference in .d.ts: "${spec}" from ${fromAbs}`);
   }
   if (!spec.startsWith('.')) {
@@ -254,6 +283,15 @@ export async function packGraphicsNpm() {
   const { build } = await import(pathToFileURL(req.resolve('vite')).href);
 
   const alias = {};
+  for (const sub of RENDERER_CORE_SUBPATHS) {
+    alias[`@ure/renderer-core/${sub}`] = path.join(
+      packagesDir,
+      'renderer-core',
+      'src',
+      'entries',
+      `${sub}.ts`,
+    );
+  }
   for (const [pkgName, folder] of Object.entries(INTERNAL_DEPS)) {
     alias[pkgName] = path.join(packagesDir, folder, 'src', 'index.ts');
   }

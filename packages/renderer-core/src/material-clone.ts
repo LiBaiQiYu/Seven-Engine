@@ -20,7 +20,6 @@ type DefinedOptions = {
       | 'parallax'
       | 'stylized'
       | 'terrainSplat'
-      | 'feather'
       | 'shaderExtension'
       | 'clippingPlanes'
       | 'clipShadows'
@@ -42,7 +41,6 @@ export function buildClonedMaterialOptions(
     readonly parallax: MaterialOptions['parallax'] | null;
     readonly stylized: MaterialOptions['stylized'] | null;
     readonly terrainSplat: MaterialOptions['terrainSplat'] | null;
-    readonly feather: MaterialOptions['feather'] | null;
     readonly shaderExtension: MaterialOptions['shaderExtension'] | null;
     readonly clippingPlanes: MaterialOptions['clippingPlanes'] | null;
     readonly clipShadows: boolean;
@@ -132,7 +130,6 @@ export function buildClonedMaterialOptions(
     iridescenceIor: ov.iridescenceIor ?? src.iridescenceIor,
     anisotropy: ov.anisotropy ?? src.anisotropy,
     anisotropyRotation: ov.anisotropyRotation ?? src.anisotropyRotation,
-    feather: ov.feather ?? src.feather ?? undefined,
     shaderExtension:
       ov.shaderExtension !== undefined
         ? ov.shaderExtension

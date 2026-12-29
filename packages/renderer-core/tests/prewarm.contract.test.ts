@@ -12,6 +12,7 @@ import {
   createDefaultEnvironment,
   createGraphicsSession,
 } from '../src';
+import { createFeatherMaterial } from '../src/entries/experimental';
 
 describe('Pipeline prewarm contract (@ure/renderer-core, ADR-0110)', () => {
   it('builds BackendPrewarmPlan mirroring HDR, MRT, MSAA, shadows, sky, hidden items, and batches', async () => {
@@ -28,7 +29,7 @@ describe('Pipeline prewarm contract (@ure/renderer-core, ADR-0110)', () => {
     const renderer = new ForwardRenderer(mock, env);
     const mesh = renderer.uploadMesh(createBoxGeometry({ id: 'prewarm.box' }));
     const staticMat = new Material({ id: 'static', shadingModel: 'pbr', castShadow: true });
-    const skinnedMat = new Material({ id: 'skinned', shadingModel: 'feather', castShadow: false });
+    const skinnedMat = createFeatherMaterial({ id: 'skinned', castShadow: false });
     const instMat = new Material({ id: 'inst', shadingModel: 'pbr', castShadow: true });
 
     const res = await renderer.prewarm({

@@ -1,4 +1,5 @@
-import type { CoreDrawPrimitiveCommand, RenderPipelineState } from '@ure/renderer-core';
+import type { RenderPipelineState } from '@ure/renderer-core/contract';
+import type { CoreDrawPrimitiveCommand } from '@ure/renderer-core/session';
 import {
   GPU_TEXTURE_USAGE,
   type GpuBufferLike,

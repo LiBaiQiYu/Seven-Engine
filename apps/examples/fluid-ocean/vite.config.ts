@@ -19,6 +19,30 @@ export default defineConfig({
       '@ure/terrain': resolve(rootDir, 'packages/terrain/src/index.ts'),
       '@ure/water': resolve(rootDir, 'packages/water/src/index.ts'),
       '@ure/particles': resolve(rootDir, 'packages/particles/src/index.ts'),
+      '@ure/renderer-core/contract': resolve(
+        rootDir,
+        'packages/renderer-core/src/entries/contract.ts',
+      ),
+      '@ure/renderer-core/material': resolve(
+        rootDir,
+        'packages/renderer-core/src/entries/material.ts',
+      ),
+      '@ure/renderer-core/pipeline': resolve(
+        rootDir,
+        'packages/renderer-core/src/entries/pipeline.ts',
+      ),
+      '@ure/renderer-core/session': resolve(
+        rootDir,
+        'packages/renderer-core/src/entries/session.ts',
+      ),
+      '@ure/renderer-core/procedural': resolve(
+        rootDir,
+        'packages/renderer-core/src/entries/procedural.ts',
+      ),
+      '@ure/renderer-core/experimental': resolve(
+        rootDir,
+        'packages/renderer-core/src/entries/experimental.ts',
+      ),
       '@ure/renderer-core': resolve(rootDir, 'packages/renderer-core/src/index.ts'),
       '@ure/renderer-webgpu': resolve(rootDir, 'packages/renderer-webgpu/src/index.ts'),
       '@ure/renderer-webgl2': resolve(rootDir, 'packages/renderer-webgl2/src/index.ts'),

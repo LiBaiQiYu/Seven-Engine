@@ -1,5 +1,10 @@
-import { packDiskDensity, packKerrVolume } from '@ure/renderer-core';
-import type { DrawSkyCommand } from '@ure/renderer-core';
+import type { DrawSkyCommand } from '@ure/renderer-core/contract';
+import {
+  getSkySeascape,
+  getSkySingularity,
+  packDiskDensity,
+  packKerrVolume,
+} from '@ure/renderer-core/experimental';
 import type { GlBuiltInResources } from './gl-programs';
 import type { GlStateAndResources } from './gl-state';
 import { type UniformUploadScratch, toneMappingToInt } from './gl-uniforms';
@@ -85,7 +90,7 @@ export function executeSkyPass(
 
   const env = command.environment;
   const sky = env.sky;
-  const lens = sky.singularity;
+  const lens = getSkySingularity(sky);
   gl.uniform4f(
     getCachedUniformLocation(gl, prog, 'u_lens'),
     lens?.aspect ?? 0,
@@ -108,7 +113,7 @@ export function executeSkyPass(
       : 0;
   gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasDisk'), hasDisk);
   if (hasDisk) gl.uniform4fv(getCachedUniformLocation(gl, prog, 'u_disk[0]'), scratch.disk);
-  const sea = sky.seascape;
+  const sea = getSkySeascape(sky);
   gl.uniform4f(
     getCachedUniformLocation(gl, prog, 'u_seascape'),
     sea?.aspect ?? 0,

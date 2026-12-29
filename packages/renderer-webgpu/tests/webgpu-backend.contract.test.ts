@@ -22,6 +22,7 @@ import {
   type RenderCameraView,
   RendererModule,
 } from '@ure/renderer-core';
+import { setSkySeascape, setSkySingularity } from '@ure/renderer-core/experimental';
 import { WebGPUBackend, WebGPUBackendModule, probeWebGPUSupport } from '@ure/renderer-webgpu';
 
 import { createMockWebGpuDevice } from './mock-device';
@@ -73,12 +74,12 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
         seconds: 1,
         drift: 3,
       };
-      env.sky.seascape = sea;
+      setSkySeascape(env.sky, sea);
       renderer.renderFrame(camera, viewport, []);
       sea.seconds = 2;
       renderer.renderFrame(camera, viewport, []);
-      env.sky.seascape = undefined;
-      env.sky.singularity = {
+      setSkySeascape(env.sky, undefined);
+      setSkySingularity(env.sky, {
         aspect: 4 / 3,
         centerX: 0.7,
         centerY: 0.3,
@@ -87,9 +88,9 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
         seconds: 66,
         drift: 0.25,
         strength: 1,
-      };
+      });
       renderer.renderFrame(camera, viewport, []);
-      env.sky.singularity = undefined;
+      setSkySingularity(env.sky, undefined);
       renderer.renderFrame(camera, viewport, []);
       expect(lenses).toEqual([
         new Float32Array(8),

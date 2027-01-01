@@ -13,7 +13,7 @@
     <meta property="og:title" content="URE / Seven Engine — 浏览器实时 3D 引擎与独立图形库" />
     <meta
       property="og:description"
-      content="使用 TypeScript 开发的浏览器实时 3D 引擎：WebGL2 / WebGPU 双后端、@seven-engine/graphics@0.1.0-alpha 独立图形库、零运行时依赖、143 篇 ADR 与 60 项可重放图形契约测试。"
+      content="使用 TypeScript 开发的浏览器实时 3D 引擎：WebGL2 / WebGPU 双后端、@seven-engine/graphics@0.1.0-alpha 独立图形库、零运行时依赖、149 篇 ADR 与 60 项可重放图形契约测试。"
     />
     <meta property="og:image" content="img/scene-seven.webp" />
     <link rel="icon" type="image/png" sizes="64x64" href="img/favicon-64.png" />
@@ -150,7 +150,7 @@
             </div>
             <div>
               <dt><span lang="en">ADRs</span><span lang="zh-CN">架构决策</span></dt>
-              <dd>143</dd>
+              <dd>149</dd>
             </div>
             <div>
               <dt><span lang="en">Runtime deps</span><span lang="zh-CN">第三方依赖</span></dt>
@@ -304,11 +304,11 @@
               href="https://ure-seven-world.pages.dev"
               target="_blank"
               rel="noopener noreferrer"
-              title="Seven World 0.1.0 Alpha · 裂潮峡谷：M5 3v3 对称与七英雄平衡收敛（60 局 47.7%）、24 强化、双端水体与火焰、Enigma 黑洞与 7 总线空间音频"
+              title="Seven World 0.1.0 Alpha · 裂潮峡谷：谜团 Living Singularity V9 世界空间流体生命（36×48×36 各向异性波片与施瓦西引力透镜）、RTS 框选与 Dota 2/LoL 键位、中路石桥与河道神符、双端管线与空间音频优化"
             >
               <img
                 src="img/seven-world.jpg"
-                alt="Seven World 0.1.0 Alpha 裂潮峡谷：河道石桥、动态水体、火盆与谜团英雄对局画面"
+                alt="Seven World 0.1.0 Alpha 裂潮峡谷：夜间峡谷中的谜团 Living Singularity V9 世界空间宇宙流体与黑洞引力透镜"
                 loading="lazy"
                 decoding="async"
               />
@@ -852,14 +852,14 @@
                 <span lang="zh-CN">可追溯的设计与交接记录</span>
               </h3>
               <p class="pr-body" lang="en">
-                143 lifecycle-tracked ADRs (<code>Proposed = 0</code>, indexed in
+                149 lifecycle-tracked ADRs (<code>Proposed = 0</code>, indexed in
                 <code>docs/adr/INDEX.md</code>) record interfaces, responsibilities, and key
                 trade-offs. <code>engine-tasks.json</code> stores task status and evidence links;
                 <code>AGENTS.md</code> stays <code>&lt;= 10 KB</code> while history lives in
                 <code>changelog-handoff.md</code>.
               </p>
               <p class="pr-body" lang="zh-CN">
-                143 篇带生命周期状态的 ADR（<code>Proposed = 0</code>，自动索引于
+                149 篇带生命周期状态的 ADR（<code>Proposed = 0</code>，自动索引于
                 <code>docs/adr/INDEX.md</code>）记录接口、职责与关键取舍。<code>engine-tasks.json</code>
                 保存任务状态、验收条件与证据链接，<code>AGENTS.md</code> 硬上限
                 <code>&lt;= 10 KB</code>，历史交接统一归档于 <code>changelog-handoff.md</code>。
@@ -1287,6 +1287,48 @@
             </div>
 
             <div class="milestone">
+              <span class="ms-code">ADR-0144–0149</span>
+              <span class="stage-tag is-done">
+                <span lang="en">Done</span><span lang="zh-CN">已完成</span>
+              </span>
+              <div class="ms-body">
+                <h3>
+                  <span lang="en"
+                    >Pipeline optimization, optical refraction extensions &amp; Enigma: Living
+                    Singularity V9</span
+                  >
+                  <span lang="zh-CN"
+                    >管线性能优化、折射着色器扩展与谜团 Living Singularity V9</span
+                  >
+                </h3>
+                <p lang="en">
+                  Landed full-pass async prewarm (<code>ADR-0144</code>), <code>RenderQueue</code>
+                  sorting and per-cascade shadow culling (<code>ADR-0145</code>), WebGPU
+                  single-encoder submission and dynamic uniform ring (<code>ADR-0146</code>),
+                  WebGL2 shared <code>SceneBlock</code> UBO and texture state caching
+                  (<code>ADR-0147</code>), zero-alloc polar viewshed and audio runtime fast paths
+                  (<code>ADR-0148</code>), and dual-backend optical refraction shader extensions
+                  (<code>ADR-0149</code>). Upgraded Seven World with center bridge, river runes,
+                  RTS box selection, Dota 2/LoL custom keybinds, refined Enigma Q/W/E/R/D VFX, and
+                  world-space volumetric fluid life Living Singularity V9 (<code>36×48×36</code>
+                  anisotropic wave sheets, 8 hierarchical chains, grounded surges, and Schwarzschild
+                  lensing).
+                </p>
+                <p lang="zh-CN">
+                  落地全通道异步管线预热（<code>ADR-0144</code>）、<code>RenderQueue</code>
+                  材质排序与分级联阴影裁剪（<code>ADR-0145</code>）、WebGPU 单 Encoder
+                  帧提交与动态 Uniform Ring（<code>ADR-0146</code>）、WebGL2 共享
+                  <code>SceneBlock</code> UBO 与纹理状态缓存（<code>ADR-0147</code>）、极坐标视野与音频运行时零分配快速路径（<code
+                    >ADR-0148</code
+                  >）以及双端光学折射着色器扩展（<code>ADR-0149</code>）。同步升级 Seven
+                  World：中路石桥、河道神符、RTS 框选与 Dota 2/LoL 自定义键位、谜团 Q/W/E/R/D
+                  精细特效及世界空间体积流体生命 Living Singularity V9（<code>36×48×36</code>
+                  各向异性波片、8 条分层破浪链、贴地浪涌与施瓦西引力透镜）。
+                </p>
+              </div>
+            </div>
+
+            <div class="milestone">
               <span class="ms-code">Next</span>
               <span class="stage-tag is-next">
                 <span lang="en">Next</span><span lang="zh-CN">下一步</span>
@@ -1382,27 +1424,29 @@
               </p>
             </div>
             <div class="fact">
-              <b>143<span>ADR</span></b>
+              <b>149<span>ADR</span></b>
               <p lang="en">
                 Lifecycle-tracked architecture decisions (<code>Proposed = 0</code>) covering math,
                 governance convergence, <code>renderer-core</code> subpaths, Core/Full parity,
-                dielectric water, 7-bus spatial audio, and device recovery.
+                pipeline/UBO/uniform-ring perf, optical refraction extensions, dielectric water,
+                7-bus spatial audio, and device recovery.
               </p>
               <p lang="zh-CN">
-                143 篇带生命周期状态的架构决策记录（<code>Proposed = 0</code>），涵盖数学约定、治理收敛、<code>renderer-core</code>
-                子路径、Core/Full 边界、介电水体、7 总线空间音频与设备恢复。
+                149 篇带生命周期状态的架构决策记录（<code>Proposed = 0</code>），涵盖数学约定、治理收敛、<code>renderer-core</code>
+                子路径、Core/Full 边界、双端管线/UBO 优化、折射着色器扩展、介电水体、7
+                总线空间音频与设备恢复。
               </p>
             </div>
             <div class="fact">
               <b>60<span lang="en">contracts</span><span lang="zh-CN">项契约</span></b>
               <p lang="en">
                 Graphics math and pipeline contracts replayed offline by
-                <code>pnpm check:graphics</code>, alongside 229 Vitest suites (702 tests), 10 compat
+                <code>pnpm check:graphics</code>, alongside 245 Vitest suites (785 tests), 10 compat
                 checks, clean-room tarball validation, CI SwiftShader smoke, and 12/12 app builds.
               </p>
               <p lang="zh-CN">
-                <code>pnpm check:graphics</code> 离线重放的 60 项图形契约与历史反例，另含 229 个
-                Vitest 套件（702 条用例）、10 项兼容回归、干净房间 tarball 校验、CI SwiftShader
+                <code>pnpm check:graphics</code> 离线重放的 60 项图形契约与历史反例，另含 245 个
+                Vitest 套件（785 条用例）、10 项兼容回归、干净房间 tarball 校验、CI SwiftShader
                 冒烟与 12/12 应用构建。
               </p>
             </div>

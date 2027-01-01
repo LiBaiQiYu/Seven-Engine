@@ -9,6 +9,7 @@ import type {
   GpuTextureViewLike,
 } from './gpu-types';
 import { DepthResolvePass } from './depth-resolve';
+import type { FrameEncoder } from './frame-encoder';
 import { Mipmaps } from './mipmaps';
 import type { WebGpuFramebufferRecord, WebGpuResourceStore } from './webgpu-resources';
 
@@ -37,9 +38,11 @@ export class MainFrame {
   public get targetHeight() {
     return this.height;
   }
+  public onPassReset: (() => void) | null = null;
   public split() {
     this.current?.end();
     this.current = null;
+    this.onPassReset?.();
   }
   public bind(target: FramebufferHandle | null) {
     if (!this.encoder) return;
@@ -48,6 +51,7 @@ export class MainFrame {
     if (!color) throw new Error('WebGPU framebuffer unavailable');
     this.current?.end();
     this.current = null;
+    this.onPassReset?.();
     this.color =
       record?.msaaColorView ??
       (record?.levels === 1
@@ -93,6 +97,7 @@ export class MainFrame {
     private readonly context: GpuCanvasContextLike | null,
     private readonly store: WebGpuResourceStore,
     private readonly timer: PassTimer | null = null,
+    private readonly frameEncoder: FrameEncoder | null = null,
   ) {}
   public begin(
     color: GpuTextureLike,
@@ -114,8 +119,12 @@ export class MainFrame {
     this.depthDirty = Boolean(this.msaaDepth);
     this.width = width;
     this.height = height;
-    const raw = this.device.createCommandEncoder({ label: 'ure.main-frame' });
-    this.encoder = this.timer?.wrap('main-frame', raw) ?? raw;
+    if (this.frameEncoder) {
+      this.encoder = this.frameEncoder.ensure();
+    } else {
+      const raw = this.device.createCommandEncoder({ label: 'ure.main-frame' });
+      this.encoder = this.timer?.wrap('main-frame', raw) ?? raw;
+    }
     this.open(clear);
   }
   public prewarmDepthResolve(isStale: () => boolean): Promise<'cached' | 'compiled'> {
@@ -156,6 +165,7 @@ export class MainFrame {
   private open(clear?: ClearOptions) {
     if (!this.encoder || !this.color) return;
     if (this.msaaDepth) this.depthDirty = true;
+    this.onPassReset?.();
     const c = clear?.color;
     this.current = this.encoder.beginRenderPass({
       colorAttachments: [
@@ -250,10 +260,18 @@ export class MainFrame {
     else this.device.queue.submit([enc.finish()]);
     return true;
   }
-  public finish() {
+  public endActivePass(): void {
+    if (!this.current) return;
+    this.current.end();
+    this.current = null;
+    this.onPassReset?.();
+  }
+  public finish(submitOwn = true) {
     if (!this.encoder) return false;
     this.current?.end();
-    this.device.queue.submit([this.encoder.finish()]);
+    if (submitOwn && !this.frameEncoder) {
+      this.device.queue.submit([this.encoder.finish()]);
+    }
     this.encoder = null;
     this.current = null;
     this.color = null;
@@ -265,6 +283,7 @@ export class MainFrame {
     this.resolvedDepth = null;
     this.depthDirty = false;
     this.depthTex = null;
+    this.onPassReset?.();
     return true;
   }
   public dispose() {

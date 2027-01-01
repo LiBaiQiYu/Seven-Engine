@@ -3,9 +3,15 @@ import type { AugmentHookTrigger } from '../data/augments-defs';
 import type { AbilityDef, AbilitySlot, ModifierDef } from '../data/combat-defs';
 import {
   ATTACK_EXPOSURE_DEBUFF,
+  COMBAT_EXPOSURE_MAX_RANGE,
   GRIEVOUS_HEAL_MULTIPLIER,
   GRIEVOUS_WOUNDS_DEBUFF,
 } from '../data/items-defs';
+import {
+  RUNE_BUFF_ID_INVIS,
+  RUNE_BUFF_ID_INVIS_FADE,
+  RUNE_BUFF_ID_REGEN,
+} from '../data/runes-defs';
 import type { AugmentSystem } from './augment-system';
 import { isUnitHitByCircle, isUnitHitByCone, isUnitHitByLine } from './ability-spatial';
 import { type CombatEvent, type DamageEvent, resolveDamage } from './combat-resolver';
@@ -70,6 +76,8 @@ export interface AbilityExecContext {
     maxSplitGen: number;
     maxPerCaster: number;
     isSplit: boolean;
+    originX?: number | undefined;
+    originZ?: number | undefined;
   }) => SimUnit | null;
   readonly cancelUnitChannel: (u: SimUnit, interrupted?: boolean) => void;
   readonly spawnProjectile: (opts: {
@@ -121,17 +129,45 @@ export function applyUnitHeal(
   return gained;
 }
 
+/** Reveal any attacking unit (hero, minion, summon) within aggro exposure range for 2.0s. */
+export function applyAttackAggroReveal(
+  attacker: SimUnit,
+  targetX: number,
+  targetZ: number,
+  applyModifierToUnit: (targetId: number, def: ModifierDef, sourceId: number) => boolean,
+): void {
+  if (!attacker.alive || attacker.isDummy) return;
+  const dx = attacker.x - targetX;
+  const dz = attacker.z - targetZ;
+  if (dx * dx + dz * dz <= COMBAT_EXPOSURE_MAX_RANGE * COMBAT_EXPOSURE_MAX_RANGE) {
+    applyModifierToUnit(attacker.id, ATTACK_EXPOSURE_DEBUFF, attacker.id);
+  }
+}
+
 export function applyCombatExposureReveal(
   actor: SimUnit,
   map: CompiledMap,
   applyModifierToUnit: (targetId: number, def: ModifierDef, sourceId: number) => boolean,
 ): void {
   if (!actor.alive || !actor.isHero) return;
-  const inBrush = map.getBrushAt(actor.x, actor.z) !== null;
-  const onHigh = actor.y > 0.5 || map.sampleAt(actor.x, actor.z).zone === 'bridge';
-  if (inBrush || onHigh) {
+  // Empty offensive casts only immediately expose when firing from inside brush; high-ground
+  // attackers expose upon attacking a unit/structure or landing direct damage (no cross-map leak).
+  if (map.getBrushAt(actor.x, actor.z) !== null) {
     applyModifierToUnit(actor.id, ATTACK_EXPOSURE_DEBUFF, actor.id);
   }
+}
+
+/** Break active or fading Invisibility rune stealth on attack or ability/item action. */
+export function breakRuneInvisibility(unit: SimUnit, markVisionDirty?: () => void): boolean {
+  const removedInvis = unit.modifiers.removeModifier(RUNE_BUFF_ID_INVIS);
+  const removedFade = unit.modifiers.removeModifier(RUNE_BUFF_ID_INVIS_FADE);
+  const hadFade = unit.runeInvisFadeSec > 0;
+  unit.runeInvisFadeSec = 0;
+  if (removedInvis || removedFade || hadFade) {
+    markVisionDirty?.();
+    return true;
+  }
+  return false;
 }
 
 export function handlePostDamageEffects(
@@ -141,7 +177,26 @@ export function handlePostDamageEffects(
   attacker: SimUnit | null,
   victim: SimUnit,
 ): void {
+  // Dota 2 Regeneration rune breaks immediately on damage from enemy heroes or towers (sourceId=0).
+  if (
+    victim.isHero &&
+    hpDealt > 0 &&
+    victim.modifiers.hasModifier(RUNE_BUFF_ID_REGEN) &&
+    (attacker === null || (attacker.isHero && attacker.team !== victim.team))
+  ) {
+    victim.modifiers.removeModifier(RUNE_BUFF_ID_REGEN);
+    victim.runeRegenHealAccum = 0;
+    victim.runeRegenEmitTimer = 0;
+  }
   if (!attacker) return;
+  if (
+    attacker.alive &&
+    victim.team !== attacker.team &&
+    !event.sourceFlags.isDot &&
+    !event.sourceFlags.isDerivedAugment
+  ) {
+    applyAttackAggroReveal(attacker, victim.x, victim.z, ctx.applyModifierToUnit);
+  }
   if (attacker.isHero && hpDealt > 0) {
     if (victim.isHero && victim.team !== attacker.team) {
       ctx.structures.notifyHeroAggro(attacker, victim.team);
@@ -318,12 +373,14 @@ export function tryCastUnitAbility(
   if (Math.hypot(dx, dz) > 1e-3) caster.yaw = Math.atan2(dx, dz);
 
   if (ability.castType === 'instant' || ability.windupSec <= 0) {
+    breakRuneInvisibility(caster, ctx.markVisionDirty);
     executeAbilityPrimitives(ctx, caster, ability, targetX, targetZ, targetId);
     caster.abilityCooldowns.set(
       slot,
       ability.cooldownSec * computeCooldownScale(caster.stats.cooldownHaste),
     );
   } else {
+    breakRuneInvisibility(caster, ctx.markVisionDirty);
     ctx.clearUnitPath(caster);
     caster.attackTargetId = null;
     caster.attackStructureId = null;
@@ -675,6 +732,16 @@ export function executeAbilityPrimitives(
           toX: end.x,
           toZ: end.z,
         });
+        ctx.pendingEvents.push({
+          kind: 'blink',
+          tick: ctx.tickCount,
+          unitId: caster.id,
+          abilityId: ability.id,
+          fromX,
+          fromZ,
+          toX: end.x,
+          toZ: end.z,
+        });
         if (caster.isPlayer) ctx.markVisionDirty();
         dispatchHeroAugmentHook(ctx, 'onDashOrBlink', caster, null);
       }
@@ -757,6 +824,7 @@ export function executeAbilityPrimitives(
         prim.lockRadius,
       );
       if (tgt && tgt.alive) {
+        applyAttackAggroReveal(caster, tgt.x, tgt.z, ctx.applyModifierToUnit);
         const carrierDuration = Math.max(0.3, (prim.pulses - 1) * prim.intervalSec + 0.25);
         ctx.applyModifierToUnit(
           tgt.id,
@@ -820,6 +888,7 @@ export function executeAbilityPrimitives(
             abilityId: ability.id,
             debuffId: prim.debuffId,
             remainingPulses: prim.pulses - 1,
+            totalPulses: prim.pulses,
             pulseIndex: 1,
             intervalSec: prim.intervalSec,
             timerSec: prim.intervalSec,
@@ -874,6 +943,8 @@ export function executeAbilityPrimitives(
           maxSplitGen: prim.maxSplitGenerations ?? 1,
           maxPerCaster: prim.maxActivePerCaster,
           isSplit: false,
+          originX: caster.x,
+          originZ: caster.z,
         });
       }
       ctx.markVisionDirty();

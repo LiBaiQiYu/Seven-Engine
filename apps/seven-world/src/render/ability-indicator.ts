@@ -214,7 +214,7 @@ export class AbilityIndicatorLayer {
       castShadow: false,
       receiveShadow: false,
     };
-    const addOpts = { ...alphaOpts, blendMode: 'additive' as const };
+    const addOpts = alphaOpts;
 
     this.castRangeMat = new Material({
       id: 'sw.ind.mat.castRange',
@@ -293,14 +293,14 @@ export class AbilityIndicatorLayer {
     });
     this.chevronCyanMat = new Material({
       id: 'sw.ind.mat.chevCyan',
-      baseColor: colorLin(0x7dd3fc, 0.48, 1.2),
+      baseColor: colorLin(0x7dd3fc, 0.7, 1.24),
       baseColorTexture: atlas.chevronFlow,
       uvScale: [3, 1],
       ...addOpts,
     });
     this.chevronAmberMat = new Material({
       id: 'sw.ind.mat.chevAmber',
-      baseColor: colorLin(0xfcd34d, 0.48, 1.2),
+      baseColor: colorLin(0xfcd34d, 0.7, 1.24),
       baseColorTexture: atlas.chevronFlow,
       uvScale: [3, 1],
       ...addOpts,
@@ -314,7 +314,7 @@ export class AbilityIndicatorLayer {
     });
     this.wallBarMat = new Material({
       id: 'sw.ind.mat.wallBar',
-      baseColor: colorLin(0xfbbf24, 0.96, 1.25),
+      baseColor: colorLin(0xfbbf24, 0.96, 1.3),
       baseColorTexture: atlas.wallImpactBar,
       ...addOpts,
     });
@@ -362,21 +362,21 @@ export class AbilityIndicatorLayer {
 
     this.cyanTetherMat = new Material({
       id: 'sw.ind.mat.tetherCyan',
-      baseColor: colorLin(0x38bdf8, 0.9, 1.25),
+      baseColor: colorLin(0x38bdf8, 0.94, 1.3),
       baseColorTexture: atlas.tetherBeam,
       uvScale: [3, 1],
       ...addOpts,
     });
     this.allyTetherMat = new Material({
       id: 'sw.ind.mat.tetherAlly',
-      baseColor: colorLin(0x2dd4bf, 0.9, 1.25),
+      baseColor: colorLin(0x2dd4bf, 0.94, 1.3),
       baseColorTexture: atlas.tetherBeam,
       uvScale: [3, 1],
       ...addOpts,
     });
     this.redTetherMat = new Material({
       id: 'sw.ind.mat.tetherRed',
-      baseColor: colorLin(0xff4757, 0.9, 1.25),
+      baseColor: colorLin(0xff4757, 0.94, 1.3),
       baseColorTexture: atlas.tetherBeam,
       uvScale: [3, 1],
       ...addOpts,

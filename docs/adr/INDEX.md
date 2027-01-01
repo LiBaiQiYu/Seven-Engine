@@ -2,8 +2,8 @@
 
 > 本文件由 `node tools/check-adrs.mjs --write-index` 自动生成，勿手改。状态规范见 [ADR-0140](./0140-governance-convergence-and-tier0.md)。
 
-- 总计：**143** 篇编号 ADR
-- Accepted：**141** · Proposed：**0** · Deprecated：**0** · Superseded：**2**
+- 总计：**149** 篇编号 ADR
+- Accepted：**147** · Proposed：**0** · Deprecated：**0** · Superseded：**2**
 
 | 编号 | 状态 | 标题 |
 | :--- | :--- | :--- |
@@ -150,3 +150,9 @@
 | [ADR-0141](./0141-graphics-alpha-single-package-distribution.md) | `Accepted` | `@seven-engine/graphics` Alpha 单包自包含分发与零 `workspace:*` 产物 |
 | [ADR-0142](./0142-renderer-core-subpath-boundaries-and-example-quarantine.md) | `Accepted` | `@ure/renderer-core` 子路径边界拆分与单示例契约隔离 |
 | [ADR-0143](./0143-core-full-boundary-and-p4-shader-parity.md) | `Accepted` | Core/Full 双层产品边界与 P4 着色器单源化/漂移门禁复审 |
+| [ADR-0144](./0144-complete-async-pipeline-prewarm.md) | `Accepted` | Full-Pass Async Pipeline Prewarm Coverage (Water, Grass, Decals, GTAO, Half-Res Particles, Distortion Warp, Debug Lines) |
+| [ADR-0145](./0145-render-queue-material-sorting-and-per-cascade-shadow-culling.md) | `Accepted` | RenderQueue Material/Pipeline Sorting, Per-Cascade Shadow Frustum Culling & Zero-Alloc Draw Command Reuse |
+| [ADR-0146](./0146-webgpu-single-encoder-and-dynamic-uniform-ring.md) | `Accepted` | WebGPU Single-Encoder Frame Submission, Explicit Pipeline Layouts & Dynamic Uniform Ring |
+| [ADR-0147](./0147-webgl2-scene-ubo-and-texture-state-caching.md) | `Accepted` | WebGL2 Shared `SceneBlock` UBO, Sampler-Unit Caching & Texture State Cache |
+| [ADR-0148](./0148-polar-viewshed-fast-path-and-audio-runtime-alloc-elimination.md) | `Accepted` | 极坐标视野求解器零分配快速路径与音频热路径零分配 |
+| [ADR-0149](./0149-refraction-shader-extensions.md) | `Accepted` | Optical Refraction Shader Extensions (`isRefractive`) |

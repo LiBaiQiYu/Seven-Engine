@@ -1,4 +1,5 @@
 import type { DrawPrimitiveCommand } from '@ure/renderer-core';
+import { type GlFrameStateCache, setCachedUniform1i, setSamplerUnit } from './gl-frame-cache';
 import type { GlTextureRecord } from './gl-resources';
 import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
 
@@ -186,6 +187,7 @@ export function uploadParallaxUniforms(
   command: Pick<DrawPrimitiveCommand, 'material'>,
   textures: ReadonlyMap<string, GlTextureRecord>,
   fallbackWhite: GlTextureRecord | null,
+  cache?: GlFrameStateCache,
 ): void {
   const loc = (n: string) => getCachedUniformLocation(gl, prog, n);
   const pom = command.material.parallax;
@@ -194,10 +196,15 @@ export function uploadParallaxUniforms(
       ? (textures.get(pom.heightTexture.id) ?? null)
       : null;
 
-  gl.activeTexture(gl.TEXTURE0 + 11);
-  gl.bindTexture(gl.TEXTURE_2D, hTex?.texture ?? fallbackWhite?.texture ?? null);
-  gl.uniform1i(loc('u_parallaxHeightMap'), 11);
-  gl.uniform1i(loc('u_hasParallaxMap'), hTex ? 1 : 0);
+  const tex = hTex?.texture ?? fallbackWhite?.texture ?? null;
+  if (cache) {
+    cache.bindTexture2D(gl, 11, tex);
+  } else {
+    gl.activeTexture(gl.TEXTURE0 + 11);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+  }
+  setSamplerUnit(gl, prog, 'u_parallaxHeightMap', 11);
+  setCachedUniform1i(gl, prog, 'u_hasParallaxMap', hTex ? 1 : 0);
 
   if (!pom || !hTex) {
     gl.uniform1f(loc('u_parallaxScale'), 0);

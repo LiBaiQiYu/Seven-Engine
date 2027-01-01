@@ -9,6 +9,8 @@ import type { ForwardRenderer, TextureDesc, TextureHandle } from '@ure/renderer-
 export interface IndicatorTextureAtlas {
   readonly rangeBand: TextureHandle;
   readonly reticleRing: TextureHandle;
+  readonly unitFootRing: TextureHandle;
+  readonly selectionRing: TextureHandle;
   readonly lineSkillshot: TextureHandle;
   readonly chevronFlow: TextureHandle;
   readonly blockedHazard: TextureHandle;
@@ -362,9 +364,59 @@ export function createIndicatorTextureAtlas(renderer: ForwardRenderer): Indicato
     },
   );
 
+  // 12. Sleek unit foot ring: razor hairline at v = 0.80, faint inner bevel, subtle forward pip at u = 0/1.
+  const unitFootRing = makeTex(
+    renderer,
+    'sw.ind.tex.unitFootRing',
+    512,
+    64,
+    'repeat',
+    'clamp-to-edge',
+    (u, v) => {
+      const du = Math.min(u, 1.0 - u);
+      const outerRim = gaussian(v, 0.8, 0.042);
+      const outerSoft = smoothstep(0.98, 0.8, v) * smoothstep(0.68, 0.8, v) * 0.24;
+      const innerBevel = gaussian(v, 0.36, 0.028) * 0.24;
+      const subtleFill = smoothstep(0.35, 0.42, v) * smoothstep(0.81, 0.72, v) * 0.09;
+      const pipSpan = clamp01((0.97 - v) / 0.25);
+      const pipEdge = gaussian(Math.abs(du - pipSpan * 0.036), 0.0, 0.0085);
+      const pipFill = smoothstep(pipSpan * 0.034 + 0.004, pipSpan * 0.034 - 0.004, du);
+      const pip =
+        Math.max(pipEdge, pipFill * 0.75) * smoothstep(0.7, 0.75, v) * smoothstep(0.99, 0.94, v);
+      return Math.max(outerRim, outerSoft, innerBevel, subtleFill, pip * 0.96);
+    },
+  );
+
+  // 13. Precision selection / target-lock reticle: slender double hairline + crisp tapered cardinal ticks (tile 4x).
+  const selectionRing = makeTex(
+    renderer,
+    'sw.ind.tex.selectionRing',
+    512,
+    64,
+    'repeat',
+    'clamp-to-edge',
+    (u, v) => {
+      const du = Math.min(u, 1.0 - u);
+      const outerRim = gaussian(v, 0.86, 0.036);
+      const outerGlow = smoothstep(0.99, 0.86, v) * smoothstep(0.74, 0.86, v) * 0.26;
+      const innerHair = gaussian(v, 0.3, 0.025) * 0.34;
+      const midGap = 1.0 - smoothstep(0.41, 0.455, du) * 0.78;
+      const cornerTick =
+        smoothstep(0.085, 0.045, du) *
+        gaussian(v, 0.62 + (0.08 - Math.min(du, 0.08)) * 2.2, 0.042) *
+        0.92;
+      const apexPip = clamp01(1.0 - (du * 28.0 + Math.abs(v - 0.76) * 7.5));
+      const sideNotch =
+        gaussian(du, 0.075, 0.011) * smoothstep(0.32, 0.42, v) * smoothstep(0.86, 0.78, v) * 0.65;
+      return Math.max((outerRim + outerGlow + innerHair) * midGap, cornerTick, apexPip, sideNotch);
+    },
+  );
+
   return {
     rangeBand,
     reticleRing,
+    unitFootRing,
+    selectionRing,
     lineSkillshot,
     chevronFlow,
     blockedHazard,

@@ -151,6 +151,8 @@ interface DragonflyAnchor {
  */
 export class Stage1BiomePropsLayer {
   private readonly batches: InstancedMeshBatch[] = [];
+  private readonly staticBatches: InstancedMeshBatch[] = [];
+  private readonly dynamicBatches: InstancedMeshBatch[] = [];
   private readonly brazierAnchors: BrazierAnchor[] = [];
   private readonly leafBatch: InstancedMeshBatch;
   private readonly leafData: Float32Array;
@@ -172,6 +174,17 @@ export class Stage1BiomePropsLayer {
     borderAnchors?: BorderPropAnchors,
     canyonRockTex?: UploadedPbrTextureSet,
     direRockTex?: UploadedPbrTextureSet,
+    prebakedLeaves?: Partial<
+      Record<
+        | 'dire-crimson-canopy'
+        | 'dire-dark-shrub'
+        | 'olive-oak'
+        | 'alpine-pine'
+        | 'olive-shrub'
+        | 'fern-frond',
+        UploadedPbrTextureSet
+      >
+    >,
   ) {
     const cache = pbrCache ?? new Stage1PbrTextureCache(renderer);
     const bp = map.blueprint;
@@ -303,32 +316,24 @@ export class Stage1BiomePropsLayer {
     const limestoneTex = uploadPbr('sw.bio.limestone', 'carved-sanctuary-limestone');
     const basaltTex = uploadPbr('sw.bio.basalt', 'fractured-basalt-paver');
     const shaleTex = uploadPbr('sw.bio.shale', 'ashen-shale-ground');
-    const direCrimsonLeaf = createDireBotanicalCardPbr(
-      renderer,
-      'sw.dire.crimsonLeaf',
-      'dire-crimson-canopy',
-      256,
-    );
-    const direDarkShrubLeaf = createDireBotanicalCardPbr(
-      renderer,
-      'sw.dire.darkShrubLeaf',
-      'dire-dark-shrub',
-      256,
-    );
-    const oliveOakLeaf = createBotanicalLeafCardPbr(renderer, 'sw.p2.leafOak', 'olive-oak', 256);
-    const alpinePineLeaf = createBotanicalLeafCardPbr(
-      renderer,
-      'sw.p2.leafPine',
-      'alpine-pine',
-      256,
-    );
-    const oliveShrubLeaf = createBotanicalLeafCardPbr(
-      renderer,
-      'sw.p2.leafShrub',
-      'olive-shrub',
-      256,
-    );
-    const fernLeaf = createBotanicalLeafCardPbr(renderer, 'sw.p2.leafFern', 'fern-frond', 256);
+    const direCrimsonLeaf =
+      prebakedLeaves?.['dire-crimson-canopy'] ??
+      createDireBotanicalCardPbr(renderer, 'sw.dire.crimsonLeaf', 'dire-crimson-canopy', 256);
+    const direDarkShrubLeaf =
+      prebakedLeaves?.['dire-dark-shrub'] ??
+      createDireBotanicalCardPbr(renderer, 'sw.dire.darkShrubLeaf', 'dire-dark-shrub', 256);
+    const oliveOakLeaf =
+      prebakedLeaves?.['olive-oak'] ??
+      createBotanicalLeafCardPbr(renderer, 'sw.p2.leafOak', 'olive-oak', 256);
+    const alpinePineLeaf =
+      prebakedLeaves?.['alpine-pine'] ??
+      createBotanicalLeafCardPbr(renderer, 'sw.p2.leafPine', 'alpine-pine', 256);
+    const oliveShrubLeaf =
+      prebakedLeaves?.['olive-shrub'] ??
+      createBotanicalLeafCardPbr(renderer, 'sw.p2.leafShrub', 'olive-shrub', 256);
+    const fernLeaf =
+      prebakedLeaves?.['fern-frond'] ??
+      createBotanicalLeafCardPbr(renderer, 'sw.p2.leafFern', 'fern-frond', 256);
 
     // Materials (matte organic roughness 0.84-0.92, alpha-cutout leaf cards with wind & SSS)
     const radBarkMat = new Material({
@@ -679,10 +684,31 @@ export class Stage1BiomePropsLayer {
         const sc = 0.82 + rng.nextFloat() * 0.44;
         const yaw = rng.nextFloat() * Math.PI * 2;
         const roll = rng.nextFloat();
+        const pineTints: readonly number[] = [0xdde6d4, 0xc8d8be, 0xe4e8d2, 0xb6c8b0];
+        const oakTints: readonly number[] = [0xe8eed4, 0xd0dcae, 0xf0e4be, 0xbed0a4];
+        const accentTints: readonly number[] = [0xefe0c2, 0xe2cca4, 0xd6dcaa];
         if (roll < 0.46) {
-          radPines.push({ x: jx, y: y - 0.12, z: jz, yaw, sx: sc, sy: sc * 1.06, sz: sc });
+          radPines.push({
+            x: jx,
+            y: y - 0.12,
+            z: jz,
+            yaw,
+            sx: sc,
+            sy: sc * 1.06,
+            sz: sc,
+            tintHex: pineTints[Math.floor(rng.nextFloat() * pineTints.length)] ?? 0xdde6d4,
+          });
         } else if (roll < 0.82) {
-          radOaks.push({ x: jx, y: y - 0.12, z: jz, yaw, sx: sc, sy: sc, sz: sc });
+          radOaks.push({
+            x: jx,
+            y: y - 0.12,
+            z: jz,
+            yaw,
+            sx: sc,
+            sy: sc,
+            sz: sc,
+            tintHex: oakTints[Math.floor(rng.nextFloat() * oakTints.length)] ?? 0xe8eed4,
+          });
         } else {
           radAccents.push({
             x: jx,
@@ -692,6 +718,7 @@ export class Stage1BiomePropsLayer {
             sx: sc,
             sy: sc,
             sz: sc,
+            tintHex: accentTints[Math.floor(rng.nextFloat() * accentTints.length)] ?? 0xefe0c2,
           });
         }
         // Understory shrub & fern cluster hugging tree trunks (outside parapet line!)
@@ -721,6 +748,7 @@ export class Stage1BiomePropsLayer {
                 sx: 0.82 + rng.nextFloat() * 0.4,
                 sy: 0.76 + rng.nextFloat() * 0.34,
                 sz: 0.82 + rng.nextFloat() * 0.4,
+                tintHex: rng.nextFloat() > 0.5 ? 0xdce4c6 : 0xbccca0,
               });
             }
             if (rng.nextFloat() < 0.68) {
@@ -759,7 +787,16 @@ export class Stage1BiomePropsLayer {
       const ay = map.getHeightAt(ax, az);
       if (ay < -4.2) continue;
       const sc = 0.88 + rng.nextFloat() * 0.32;
-      radAccents.push({ x: ax, y: ay - 0.14, z: az, yaw: ayaw, sx: sc, sy: sc, sz: sc });
+      radAccents.push({
+        x: ax,
+        y: ay - 0.14,
+        z: az,
+        yaw: ayaw,
+        sx: sc,
+        sy: sc,
+        sz: sc,
+        tintHex: rng.nextFloat() > 0.5 ? 0xf2e2be : 0xdccaa4,
+      });
     }
     // Dire rim charred deadwood & crimson canopy groves hugging the cliff brow along lane + base
     const direGroves: readonly [number, number, number][] = [
@@ -785,6 +822,7 @@ export class Stage1BiomePropsLayer {
         const sc = 0.88 + rng.nextFloat() * 0.42;
         const yaw = rng.nextFloat() * Math.PI * 2;
         if (i % 2 === 0) {
+          const crimsonTints: readonly number[] = [0xf4e4de, 0xe0bab0, 0xc89a94, 0xead0c2];
           direCrimsonTrees.push({
             x: jx,
             y: treeY,
@@ -793,7 +831,7 @@ export class Stage1BiomePropsLayer {
             sx: sc,
             sy: sc * (0.94 + rng.nextFloat() * 0.16),
             sz: sc,
-            tintHex: rng.nextFloat() < 0.5 ? 0xf2e4df : 0xdcb4aa,
+            tintHex: crimsonTints[Math.floor(rng.nextFloat() * crimsonTints.length)] ?? 0xf2e4df,
           });
         } else {
           direCharredTrees.push({
@@ -804,7 +842,7 @@ export class Stage1BiomePropsLayer {
             sx: sc,
             sy: sc * (0.98 + rng.nextFloat() * 0.14),
             sz: sc,
-            tintHex: rng.nextFloat() < 0.5 ? 0xd2b8aa : 0xaa8e84,
+            tintHex: rng.nextFloat() < 0.5 ? 0xd8beb0 : 0xb4988e,
           });
         }
         // Understory Dark Shrubs & thorny brambles tucked beside Dire roots (zero parapet overlap)
@@ -832,33 +870,25 @@ export class Stage1BiomePropsLayer {
       }
     }
 
-    // 3. Natural riverbank boulder shorelines (strictly outside brush polygons, runes & ramps).
+    // 3. Natural riverbank boulder shorelines (strictly outside walkable corridors, brushes & runes).
     for (const side of [-1, 1] as const) {
-      // Varied-size sculpted boulders breaking straight river-wall transitions
+      // Varied-size sculpted boulders strictly on non-walkable outer riverbank/cliff edges
       const shorelineBoulders: readonly [number, number, number][] = [
-        [-4.5, side * 14.3, 0.92],
-        [-4.4, side * 15.8, 0.68],
-        [-8.4, side * 16.4, 0.84],
-        [-10.6, side * 17.1, 0.72],
-        [-13.8, side * 17.2, 0.95],
-        [-16.2, side * 16.1, 0.88],
-        [-11.8, side * 6.9, 0.76],
-        [-14.6, side * 7.1, 0.68],
-        [4.5, side * 14.3, 0.9],
-        [4.4, side * 15.8, 0.66],
-        [8.4, side * 16.4, 0.82],
-        [10.6, side * 17.1, 0.72],
-        [13.8, side * 17.2, 0.94],
-        [16.2, side * 16.1, 0.86],
-        [11.8, side * 6.9, 0.74],
-        [14.6, side * 7.1, 0.66],
+        [-10.6, side * 17.85, 0.84],
+        [-13.8, side * 17.95, 0.95],
+        [-16.4, side * 17.2, 0.92],
+        [-18.6, side * 15.6, 0.88],
+        [10.6, side * 17.85, 0.82],
+        [13.8, side * 17.95, 0.94],
+        [16.4, side * 17.2, 0.9],
+        [18.6, side * 15.6, 0.86],
       ];
       for (const [bx, bz, bs] of shorelineBoulders) {
+        if (map.isWalkable(bx, bz)) continue;
         if (map.getBrushAt(bx, bz) !== null) continue;
         if (Math.hypot(bx, bz - side * 12) <= 4.2) continue;
-        if (Math.abs(bx) > 10.2 && Math.abs(bz) > 8.6 && Math.abs(bz) < 15.2) continue;
         const by = map.getHeightAt(bx, bz);
-        if (by < bp.waterLevel - 0.85 || by > bp.waterLevel + 1.0) continue;
+        if (by < bp.waterLevel - 2.6 || by > bp.waterLevel + 1.2) continue;
         const entry: T = {
           x: bx,
           y: by - 0.14,
@@ -901,15 +931,15 @@ export class Stage1BiomePropsLayer {
         }
       }
 
-      // Small natural cattail clusters tucked beside bridge abutments (|x| in [8.4, 10.1], |z| in [6.6, 7.6])
-      for (const cx of [-9.2, 9.2]) {
+      // Natural cattail clusters rooted in riverbed beside bridge arch piers (clear of pilasters ±10.2 & banners ±11.4)
+      for (const cx of [-7.0, -5.8, 5.8, 7.0]) {
         for (let k = 0; k < 3; k++) {
-          const ox = (rng.nextFloat() - 0.5) * 1.1;
-          const oz = (rng.nextFloat() - 0.5) * 0.65;
+          const ox = (rng.nextFloat() - 0.5) * 0.85;
+          const oz = (rng.nextFloat() - 0.5) * 0.35;
           cattails.push({
             x: cx + ox,
-            y: bp.waterLevel - 0.45,
-            z: side * 7.1 + oz,
+            y: bp.waterLevel - 0.62,
+            z: side * 6.42 + oz,
             yaw: rng.nextFloat() * Math.PI * 2,
             sx: 1,
             sy: 0.8 + rng.nextFloat() * 0.42,
@@ -941,7 +971,10 @@ export class Stage1BiomePropsLayer {
     }
 
     const maybePush = (b: InstancedMeshBatch | null): void => {
-      if (b) this.batches.push(b);
+      if (b) {
+        this.batches.push(b);
+        this.staticBatches.push(b);
+      }
     };
     maybePush(makeBatch('sw.bio.pineTrunk', pineTrunkMesh, radBarkMat, radPines));
     maybePush(makeBatch('sw.bio.pineCanopy', pineCanopyMesh, radPineMat, radPines, false));
@@ -1028,37 +1061,6 @@ export class Stage1BiomePropsLayer {
           matrix: new Matrix4().makeTranslation(-0.02, 1.35, 0.02),
         },
       ]),
-    );
-    // Wide 5-step multi-slab weathered stone river staircase dipping bottom 2 steps below waterLevel.
-    const stairParts: { primitive: ReturnType<typeof requirePrim>; matrix: Matrix4 }[] = [];
-    for (let step = 0; step < 5; step++) {
-      const yTop = step * 0.24 - 0.14;
-      const zBack = -step * 0.56;
-      const slabs = step % 2 === 0 ? 4 : 3;
-      const totalW = 3.7 - step * 0.08;
-      const slabW = totalW / slabs;
-      for (let b = 0; b < slabs; b++) {
-        const jitterX = (Math.sin(step * 5.7 + b * 13.1) - 0.0) * 0.035;
-        const jitterY = Math.cos(step * 3.3 + b * 7.9) * 0.018;
-        const jitterYaw = Math.sin(step * 9.1 + b * 4.3) * 0.035;
-        const bx = -totalW * 0.5 + slabW * (b + 0.5) + jitterX;
-        const box = createBoxGeometry({
-          width: slabW - 0.05,
-          height: 0.3,
-          depth: 0.64,
-        });
-        stairParts.push({
-          primitive: requirePrim(box),
-          matrix: new Matrix4().compose(
-            new Vector3(bx, yTop + jitterY, zBack),
-            new Quaternion().fromAxisAngle(Vector3.UP, jitterYaw),
-            new Vector3(1, 1, 1),
-          ),
-        });
-      }
-    }
-    const stairMesh = renderer.uploadMesh(
-      mergeMeshes('sw.bio.riverStair', 'sw.bio.riverStair', stairParts),
     );
     const logSideMesh = renderer.uploadMesh(
       mergeMeshes('sw.bio.logSide', 'sw.bio.logSide', [
@@ -1188,59 +1190,33 @@ export class Stage1BiomePropsLayer {
 
     const radPillars: T[] = [];
     const direPillars: T[] = [];
-    const radStairs: T[] = [];
-    const direStairs: T[] = [];
     const fallenLogs: T[] = [];
 
     for (const side of [-1, 1]) {
-      // Flanking stair pillars strictly outside tactical river brush polygons (x=±5.2, ±8.3, z=±15.5)
-      for (const [px, pz] of [
-        [-8.3, side * 15.5],
-        [-5.2, side * 15.5],
-      ] as const) {
+      // Grounded ruin pillars strictly on non-walkable outer cliff rim (no stairs/pillars inside walkable river).
+      const rPz = side * 18.2;
+      if (!map.isWalkable(-7.2, rPz)) {
         radPillars.push({
-          x: px,
-          y: bp.waterLevel - 0.16,
-          z: pz,
+          x: -7.2,
+          y: map.getHeightAt(-7.2, rPz) - 0.25,
+          z: rPz,
           yaw: side * 0.12,
           sx: 0.92,
           sy: 0.98,
           sz: 0.92,
         });
       }
-      for (const [px, pz] of [
-        [8.3, side * 15.5],
-        [5.2, side * 15.5],
-      ] as const) {
+      if (!map.isWalkable(7.2, rPz)) {
         direPillars.push({
-          x: px,
-          y: bp.waterLevel - 0.16,
-          z: pz,
+          x: 7.2,
+          y: map.getHeightAt(7.2, rPz) - 0.25,
+          z: rPz,
           yaw: -side * 0.14,
           sx: 0.92,
           sy: 0.96,
           sz: 0.92,
         });
       }
-      const stairYaw = side > 0 ? Math.PI : 0;
-      radStairs.push({
-        x: -7.2,
-        y: bp.waterLevel - 0.16,
-        z: side * 14.3,
-        yaw: stairYaw,
-        sx: 1,
-        sy: 1,
-        sz: 1,
-      });
-      direStairs.push({
-        x: 7.2,
-        y: bp.waterLevel - 0.16,
-        z: side * 14.3,
-        yaw: stairYaw,
-        sx: 1,
-        sy: 1,
-        sz: 1,
-      });
 
       // Fallen mossy logs resting on Radiant forest rim.
       for (const lx of [-24, -44, -68]) {
@@ -1260,8 +1236,6 @@ export class Stage1BiomePropsLayer {
 
     maybePush(makeBatch('sw.bio.radPillars', pillarMesh, radStoneMat, radPillars, false));
     maybePush(makeBatch('sw.bio.direPillars', pillarMesh, direStoneMat, direPillars, false));
-    maybePush(makeBatch('sw.bio.radStairs', stairMesh, radStoneMat, radStairs, false));
-    maybePush(makeBatch('sw.bio.direStairs', stairMesh, direStoneMat, direStairs, false));
     maybePush(makeBatch('sw.bio.logs', logSideMesh, logMat, fallenLogs, false));
 
     // Drifting golden autumn leaves on the shallow river surface.
@@ -1322,10 +1296,27 @@ export class Stage1BiomePropsLayer {
 
     this.updateAnimatedProps(0);
     this.batches.push(this.leafBatch, this.dragonflyBatch, this.dragonflyShadowBatch);
+    this.dynamicBatches.push(this.leafBatch, this.dragonflyBatch, this.dragonflyShadowBatch);
   }
 
   public getBrazierAnchors(): readonly BrazierAnchor[] {
     return this.brazierAnchors;
+  }
+
+  public getStaticInstancedBatches(): readonly InstancedMeshBatch[] {
+    return this.staticBatches;
+  }
+
+  public getDynamicInstancedBatches(
+    simTimeSec: number,
+    flowSampler?: { sampleFlow(x: number, z: number, out: WaterFlowSample): WaterFlowSample },
+    camTargetX?: number,
+  ): readonly InstancedMeshBatch[] {
+    if (camTargetX !== undefined && Math.abs(camTargetX) > 68) {
+      return [];
+    }
+    this.updateAnimatedProps(simTimeSec, flowSampler);
+    return this.dynamicBatches;
   }
 
   public getInstancedBatches(

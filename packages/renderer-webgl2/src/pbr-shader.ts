@@ -15,6 +15,7 @@ import {
 import { SURFACE_FX_CHUNK } from './surface-fx-chunk';
 import { PBR_EXT_CHUNK } from './pbr-ext-chunk';
 import { CLIPPING_PLANES_CHUNK } from './gl-clipping';
+import { SCENE_UBO_CHUNK } from './gl-scene-ubo';
 
 /**
  * GLSL ES 3.00 Cook-Torrance Metallic-Roughness PBR Fragment Shader with:
@@ -62,45 +63,16 @@ uniform int u_emissiveIsSrgb;
 uniform sampler2D u_emissiveMap;
 uniform int u_isShadowOnly;
 
-uniform vec3 u_cameraPos;
-uniform vec3 u_ambientSky;
-uniform vec3 u_ambientGround;
-uniform float u_ambientIntensity;
-uniform float u_iblIntensity;
-uniform vec3 u_sunDir;
-uniform vec3 u_sunColor;
-uniform float u_sunIntensity;
-
 uniform int u_shadowEnabled;
-uniform float u_shadowBias;
-uniform float u_shadowNormalBias;
-uniform int u_shadowPcf;
 uniform sampler2D u_shadowMap;
-uniform int u_csmCascadeCount;
-uniform mat4 u_csmMatrices[4];
-uniform vec4 u_csmSplits;
-uniform float u_csmBlendFraction;
-uniform vec4 u_viewRow2;
 
-uniform int u_applyOutputEncoding;
-uniform int u_toneMappingMode;
-uniform float u_exposure;
-uniform float u_gamma;
-uniform int u_debugViewMode;
-uniform float u_cameraFar;
-
-uniform int u_hasEnvMap;
 uniform samplerCube u_envMap;
 uniform sampler2D u_brdfLut;
-uniform float u_envMaxMip;
-uniform float u_envRotation;
-uniform int u_envMultiScatter;
-uniform int u_hasIrradianceSh;
-uniform vec3 u_irradianceSh[9];
 uniform vec4 u_ext[8];
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outSurface;
+${SCENE_UBO_CHUNK}
 ${NORMAL_PERTURB_CHUNK}
 ${OCT_NORMAL_CHUNK}
 ${WET_PUDDLE_CHUNK}
@@ -122,15 +94,15 @@ vec3 rotateEnvY(vec3 v, float a) {
   return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
 }
 vec3 evalEnvIrradianceSh(vec3 n) {
-  vec3 c = u_irradianceSh[0] * 0.28209479
-    + u_irradianceSh[1] * (0.48860251 * n.y)
-    + u_irradianceSh[2] * (0.48860251 * n.z)
-    + u_irradianceSh[3] * (0.48860251 * n.x)
-    + u_irradianceSh[4] * (1.09254843 * n.x * n.y)
-    + u_irradianceSh[5] * (1.09254843 * n.y * n.z)
-    + u_irradianceSh[6] * (0.31539157 * (3.0 * n.z * n.z - 1.0))
-    + u_irradianceSh[7] * (1.09254843 * n.x * n.z)
-    + u_irradianceSh[8] * (0.54627422 * (n.x * n.x - n.y * n.y));
+  vec3 c = u_sceneIrradianceSh[0].rgb * 0.28209479
+    + u_sceneIrradianceSh[1].rgb * (0.48860251 * n.y)
+    + u_sceneIrradianceSh[2].rgb * (0.48860251 * n.z)
+    + u_sceneIrradianceSh[3].rgb * (0.48860251 * n.x)
+    + u_sceneIrradianceSh[4].rgb * (1.09254843 * n.x * n.y)
+    + u_sceneIrradianceSh[5].rgb * (1.09254843 * n.y * n.z)
+    + u_sceneIrradianceSh[6].rgb * (0.31539157 * (3.0 * n.z * n.z - 1.0))
+    + u_sceneIrradianceSh[7].rgb * (1.09254843 * n.x * n.z)
+    + u_sceneIrradianceSh[8].rgb * (0.54627422 * (n.x * n.x - n.y * n.y));
   return max(c, vec3(0.0));
 }
 void main() {

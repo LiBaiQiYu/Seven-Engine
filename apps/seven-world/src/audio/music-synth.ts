@@ -169,6 +169,23 @@ function renderNote(
                   ? 0.13
                   : 0.14;
 
+  const dampHz =
+    note.instrument === 'violin_lead'
+      ? 3400
+      : note.instrument === 'strings_pad'
+        ? 1850
+        : note.instrument === 'cello_bass'
+          ? 1150
+          : note.instrument === 'spiccato'
+            ? 3800
+            : note.instrument === 'horn'
+              ? 2300
+              : note.instrument === 'trombone'
+                ? 1450
+                : note.instrument === 'choir'
+                  ? 1650
+                  : 4200;
+  const dampAlpha = 1 - Math.exp((-2 * Math.PI * dampHz) / sr);
   const phaseOffset = (note.midi * 1.13) % (Math.PI * 2);
   let phaseA = phaseOffset;
   let phaseB = phaseOffset * 0.5;
@@ -188,7 +205,8 @@ function renderNote(
 
     let raw = 0;
     if (note.instrument === 'strings_pad' || note.instrument === 'violin_lead') {
-      // Detuned sawtooth-approximation ensemble (warm bowed timbre)
+      // Detuned sawtooth-approximation ensemble + subtle bow-rosin onset texture
+      const rosin = note.instrument === 'violin_lead' ? rnd() * Math.exp(-t * 18) * 0.05 : 0;
       raw =
         (Math.sin(phaseA) +
           0.45 * Math.sin(phaseA * 2) +
@@ -196,28 +214,30 @@ function renderNote(
           0.1 * Math.sin(phaseA * 4)) *
           0.34 +
         (Math.sin(phaseB) + 0.42 * Math.sin(phaseB * 2) + 0.18 * Math.sin(phaseB * 3)) * 0.33 +
-        (Math.sin(phaseC) + 0.42 * Math.sin(phaseC * 2) + 0.18 * Math.sin(phaseC * 3)) * 0.33;
-      const damp = note.instrument === 'violin_lead' ? 0.26 : 0.13;
-      lp += (raw - lp) * damp;
+        (Math.sin(phaseC) + 0.42 * Math.sin(phaseC * 2) + 0.18 * Math.sin(phaseC * 3)) * 0.33 +
+        rosin;
+      lp += (raw - lp) * dampAlpha;
       raw = lp;
     } else if (note.instrument === 'cello_bass' || note.instrument === 'spiccato') {
+      const rosin = rnd() * Math.exp(-t * 18) * 0.05;
       raw =
         Math.sin(phaseA) * 0.62 +
         Math.sin(phaseA * 2) * 0.34 +
         Math.sin(phaseA * 3) * 0.18 +
-        Math.sin(phaseA * 4) * 0.08;
-      const damp = note.instrument === 'spiccato' ? 0.32 : 0.14;
-      lp += (raw - lp) * damp;
+        Math.sin(phaseA * 4) * 0.08 +
+        rosin;
+      lp += (raw - lp) * dampAlpha;
       raw = lp;
     } else if (note.instrument === 'horn' || note.instrument === 'trombone') {
-      const brassDrive = 0.72 + 0.65 * Math.min(1, t / 0.22) * vel;
+      const brassDrive = 0.78 + 0.72 * Math.min(1, t / 0.2) * vel;
       const sig =
-        Math.sin(phaseA) * 0.6 +
-        Math.sin(phaseA * 2) * 0.36 +
-        Math.sin(phaseA * 3) * 0.24 +
-        Math.sin(phaseA * 4) * 0.14;
+        Math.sin(phaseA) * 0.58 +
+        Math.sin(phaseA * 2) * 0.38 +
+        Math.sin(phaseA * 3) * 0.26 +
+        Math.sin(phaseA * 4) * 0.16 +
+        Math.sin(phaseA * 5) * 0.08;
       raw = Math.tanh(sig * brassDrive);
-      lp += (raw - lp) * (note.instrument === 'trombone' ? 0.14 : 0.22);
+      lp += (raw - lp) * dampAlpha;
       raw = lp;
     } else if (note.instrument === 'choir') {
       const vowelMod = 0.8 + 0.2 * Math.sin(t * 0.7 + note.midi);
@@ -225,13 +245,13 @@ function renderNote(
         (Math.sin(phaseA) * 0.45 + Math.sin(phaseB * 2) * 0.28 + Math.sin(phaseC * 3) * 0.14) *
           vowelMod +
         rnd() * 0.04;
-      lp += (raw - lp) * 0.11;
+      lp += (raw - lp) * dampAlpha;
       raw = lp;
     } else {
       // Flute: pure fundamental + soft 2nd harmonic + breath air
       raw =
         Math.sin(phaseA) * 0.76 + Math.sin(phaseA * 2) * 0.2 + rnd() * 0.055 * Math.exp(-t * 1.2);
-      lp += (raw - lp) * 0.24;
+      lp += (raw - lp) * dampAlpha;
       raw = lp;
     }
 
@@ -245,6 +265,7 @@ function applyConcertHallReverb(
   right: Float32Array,
   sr: number,
   wet: number,
+  wrapLoop = true,
 ): void {
   const n = left.length;
   const delays = [0.029, 0.043, 0.067, 0.097, 0.139].map((d) => Math.max(16, Math.round(d * sr)));
@@ -263,11 +284,19 @@ function applyConcertHallReverb(
     }
   }
 
+  const revDampAlpha = 1 - Math.exp((-2 * Math.PI * 2600) / sr);
   let lpL = 0;
   let lpR = 0;
+  if (wrapLoop) {
+    const warmLen = Math.min(n, Math.round(sr * 0.12));
+    for (let i = n - warmLen; i < n; i++) {
+      lpL += ((revL[i] ?? 0) - lpL) * revDampAlpha;
+      lpR += ((revR[i] ?? 0) - lpR) * revDampAlpha;
+    }
+  }
   for (let i = 0; i < n; i++) {
-    lpL += ((revL[i] ?? 0) - lpL) * 0.22;
-    lpR += ((revR[i] ?? 0) - lpR) * 0.22;
+    lpL += ((revL[i] ?? 0) - lpL) * revDampAlpha;
+    lpR += ((revR[i] ?? 0) - lpR) * revDampAlpha;
     left[i] = (left[i] ?? 0) * (1 - wet * 0.22) + lpL * wet;
     right[i] = (right[i] ?? 0) * (1 - wet * 0.22) + lpR * wet;
   }
@@ -279,6 +308,7 @@ function masterStereo(
   right: Float32Array,
   sr: number,
   targetPeak = 0.89,
+  wrapLoop = false,
 ): void {
   const n = left.length;
   const hpAlpha = Math.exp((-2 * Math.PI * 32) / sr);
@@ -286,6 +316,17 @@ function masterStereo(
   let yL = 0;
   let xR = 0;
   let yR = 0;
+  if (wrapLoop) {
+    const warmLen = Math.min(n, Math.round(sr * 0.35));
+    for (let i = n - warmLen; i < n; i++) {
+      const inL = left[i] ?? 0;
+      const inR = right[i] ?? 0;
+      yL = hpAlpha * (yL + inL - xL);
+      xL = inL;
+      yR = hpAlpha * (yR + inR - xR);
+      xR = inR;
+    }
+  }
   let peak = 0;
 
   for (let i = 0; i < n; i++) {
@@ -333,8 +374,8 @@ export function renderThemeStem(
     renderNote(left, right, note, sampleRate, THEME_BPM, true);
   }
 
-  applyConcertHallReverb(left, right, sampleRate, stem === 'normal' ? 0.34 : 0.24);
-  masterStereo(left, right, sampleRate, stem === 'all' ? 0.89 : 0.72);
+  applyConcertHallReverb(left, right, sampleRate, stem === 'normal' ? 0.34 : 0.24, true);
+  masterStereo(left, right, sampleRate, stem === 'all' ? 0.89 : 0.72, true);
   return { left, right, sampleRate, durationSec: THEME_DURATION_SEC };
 }
 
@@ -350,7 +391,7 @@ export function renderThemeStinger(
     const note = score.notes[i];
     if (note) renderNote(left, right, note, sampleRate, THEME_BPM, false);
   }
-  applyConcertHallReverb(left, right, sampleRate, 0.32);
-  masterStereo(left, right, sampleRate, 0.88);
+  applyConcertHallReverb(left, right, sampleRate, 0.32, false);
+  masterStereo(left, right, sampleRate, 0.88, false);
   return { left, right, sampleRate, durationSec: score.durationSec };
 }

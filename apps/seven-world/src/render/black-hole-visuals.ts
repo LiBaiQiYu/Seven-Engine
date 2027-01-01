@@ -13,6 +13,7 @@ import {
 } from '@ure/renderer-core';
 import type { CompiledMap } from '../sim/map-compiler';
 import type { SimVortexSnapshot, SimWorldSnapshot } from '../sim/sim-types';
+import type { IndicatorTextureAtlas } from './indicator-textures';
 import { TerrainRingMesh } from './terrain-overlay';
 
 const MAX_VORTEX_SLOTS = 2;
@@ -109,6 +110,7 @@ export class BlackHoleVisualsLayer {
   public constructor(
     renderer: ForwardRenderer,
     private readonly map: CompiledMap,
+    indicators?: IndicatorTextureAtlas,
   ) {
     this.lensMesh = renderer.uploadMesh(
       createSphereGeometry({
@@ -132,20 +134,24 @@ export class BlackHoleVisualsLayer {
     this.innerRingMat = new Material({
       id: 'sw.bh.mat.innerRing',
       shadingModel: 'unlit',
-      baseColor: colorLin(0xc4b5fd, 0.28),
+      baseColor: colorLin(0xc4b5fd, indicators ? 0.42 : 0.28),
+      ...(indicators ? { baseColorTexture: indicators.rangeBand, uvScale: [14, 1] as const } : {}),
       alphaMode: 'blend',
       blendMode: 'alpha',
       depthWrite: false,
+      doubleSided: true,
       castShadow: false,
       receiveShadow: false,
     });
     this.outerRingMat = new Material({
       id: 'sw.bh.mat.outerRing',
       shadingModel: 'unlit',
-      baseColor: colorLin(0x818cf8, 0.12),
+      baseColor: colorLin(0x818cf8, indicators ? 0.24 : 0.12),
+      ...(indicators ? { baseColorTexture: indicators.rangeBand, uvScale: [14, 1] as const } : {}),
       alphaMode: 'blend',
       blendMode: 'alpha',
       depthWrite: false,
+      doubleSided: true,
       castShadow: false,
       receiveShadow: false,
     });

@@ -35,3 +35,4 @@ export { WebGL2Backend, type WebGL2BackendOptions } from './webgl2-backend';
 export { WebGL2CoreBackend } from './webgl2-core-backend';
 export { WebGL2BackendModule } from './webgl2-module';
 export { probeWebGL2CompressedFormats } from './gl-resources';
+export { SCENE_UBO_BINDING, SCENE_UBO_FLOATS } from './gl-scene-ubo';

@@ -1,5 +1,6 @@
 import type { SeededRandom } from '@ure/math';
 import type { DamageType, StatBlock } from '../data/combat-defs';
+import type { RuneKind } from '../data/runes-defs';
 import { type ModifierContainer, computeMitigation } from './stats-and-modifiers';
 
 /** Unified 7-step combat damage resolution pipeline & combat events (Layer 2: headless). */
@@ -145,6 +146,27 @@ export type CombatEvent =
       readonly toZ: number;
     }
   | {
+      readonly kind: 'blink';
+      readonly tick: number;
+      readonly unitId: number;
+      readonly abilityId: string;
+      readonly fromX: number;
+      readonly fromZ: number;
+      readonly toX: number;
+      readonly toZ: number;
+    }
+  | {
+      readonly kind: 'towerFire';
+      readonly tick: number;
+      readonly structureId: string;
+      readonly team: 'blue' | 'red';
+      readonly targetUnitId: number;
+      readonly heatStacks: number;
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+    }
+  | {
       readonly kind: 'pullTether';
       readonly tick: number;
       readonly sourceId: number;
@@ -214,6 +236,10 @@ export type CombatEvent =
       readonly tick: number;
       readonly team: 'blue' | 'red';
       readonly anchorId: string;
+      readonly pickerUnitId?: number | undefined;
+      readonly runeKind?: RuneKind | undefined;
+      readonly runeLabel?: string | undefined;
+      readonly colorHex?: number | undefined;
       readonly x: number;
       readonly y: number;
       readonly z: number;
@@ -269,6 +295,8 @@ export type CombatEvent =
       readonly x: number;
       readonly y: number;
       readonly z: number;
+      readonly originX?: number | undefined;
+      readonly originZ?: number | undefined;
     };
 
 export const UPHILL_MISS_ELEVATION_DIFF = 0.85;

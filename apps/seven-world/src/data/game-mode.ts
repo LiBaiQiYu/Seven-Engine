@@ -60,6 +60,7 @@ export type SimCommandKind =
   | 'attackUnit'
   | 'attackStructure'
   | 'attackMove'
+  | 'pickupRune'
   | 'castAbility'
   | 'buyItem'
   | 'sellItem'
@@ -74,7 +75,7 @@ export type SimCommandKind =
   | 'setTeamSize'
   | 'setDayNightMode';
 
-export type SimCommandPayloadValue = number | string | boolean;
+export type SimCommandPayloadValue = number | string | boolean | readonly number[];
 
 export interface SimCommand {
   readonly tick: number;

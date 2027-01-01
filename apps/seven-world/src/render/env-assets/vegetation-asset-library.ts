@@ -937,14 +937,12 @@ export function generateBotanicalLeafCardBuffers(
   return { size: s, albedoData: st.albedo, normalData, mrData };
 }
 
-/** Upload an RGBA alpha-cutout botanical leaf-spray PBR texture set (`clamp-to-edge` + mipmaps). */
-export function createBotanicalLeafCardPbr(
+/** Upload a pre-generated RGBA alpha-cutout botanical leaf-spray PBR texture buffer set. */
+export function uploadBotanicalLeafCardPbr(
   renderer: ForwardRenderer,
   idPrefix: string,
-  style: LeafClusterStyle,
-  size = 256,
+  buf: BotanicalLeafCardBuffers,
 ): UploadedPbrTextureSet {
-  const buf = generateBotanicalLeafCardBuffers(style, size);
   return {
     albedo: renderer.uploadTexture({
       id: `${idPrefix}.card.albedo`,
@@ -989,6 +987,20 @@ export function createBotanicalLeafCardPbr(
       data: buf.mrData,
     }),
   };
+}
+
+/** Upload an RGBA alpha-cutout botanical leaf-spray PBR texture set (`clamp-to-edge` + mipmaps). */
+export function createBotanicalLeafCardPbr(
+  renderer: ForwardRenderer,
+  idPrefix: string,
+  style: LeafClusterStyle,
+  size = 256,
+): UploadedPbrTextureSet {
+  return uploadBotanicalLeafCardPbr(
+    renderer,
+    idPrefix,
+    generateBotanicalLeafCardBuffers(style, size),
+  );
 }
 
 /**

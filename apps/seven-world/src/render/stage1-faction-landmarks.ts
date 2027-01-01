@@ -20,7 +20,7 @@ import {
   buildMediumShrubMesh,
   createBotanicalLeafCardPbr,
 } from './env-assets/vegetation-asset-library';
-import { Stage1PbrTextureCache } from './stage1-pbr-cache';
+import { Stage1PbrTextureCache, type UploadedPbrTextureSet } from './stage1-pbr-cache';
 
 function colorLin(hex: number, a = 1): Color {
   const c = new Color().fromHex(hex).convertSRGBToLinear();
@@ -105,6 +105,7 @@ export class Stage1FactionLandmarks {
     renderer: ForwardRenderer,
     map: CompiledMap,
     pbrCache?: Stage1PbrTextureCache,
+    prebakedLeaves?: Partial<Record<'crimson-maple' | 'olive-shrub', UploadedPbrTextureSet>>,
   ) {
     const cache = pbrCache ?? new Stage1PbrTextureCache(renderer);
     const rng = new SeededRandom(0x5e7e11d);
@@ -258,18 +259,12 @@ export class Stage1FactionLandmarks {
       cache.getOrUpload(id, preset, size);
     const limestoneTex = uploadPbr('sw.lm.limestone', 'carved-sanctuary-limestone');
     const medalTex = uploadPbr('sw.lm.medal', 'verdigris-sun-inlay');
-    const crimsonTex = createBotanicalLeafCardPbr(
-      renderer,
-      'sw.p2.crimsonMaple',
-      'crimson-maple',
-      256,
-    );
-    const autumnShrubTex = createBotanicalLeafCardPbr(
-      renderer,
-      'sw.p2.autumnShrub',
-      'olive-shrub',
-      256,
-    );
+    const crimsonTex =
+      prebakedLeaves?.['crimson-maple'] ??
+      createBotanicalLeafCardPbr(renderer, 'sw.p2.crimsonMaple', 'crimson-maple', 256);
+    const autumnShrubTex =
+      prebakedLeaves?.['olive-shrub'] ??
+      createBotanicalLeafCardPbr(renderer, 'sw.p2.autumnShrub', 'olive-shrub', 256);
     const deadwoodTex = uploadPbr('sw.lm.deadwood', 'charred-deadwood-bark');
 
     const sakuraBarkMat = new Material({

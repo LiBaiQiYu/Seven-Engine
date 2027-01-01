@@ -735,7 +735,10 @@ interface SkirtTransform {
 }
 
 interface CompiledBrushGroup {
+  readonly id: string;
   readonly profile: BrushVisualProfile;
+  readonly minX: number;
+  readonly maxX: number;
   readonly broadData: Float32Array;
   readonly broadCount: number;
   readonly fillerData: Float32Array;
@@ -801,12 +804,17 @@ export class TacticalBrushVisualSystem {
     const resolveProfile = normalizeThemeResolver(themeResolver);
     const rng = new SeededRandom(0xb4054203);
 
-    const byProfile = new Map<BrushVisualProfileId, GameplayBrushVolume[]>();
+    const byProfileZone = new Map<
+      string,
+      { profileId: BrushVisualProfileId; volumes: GameplayBrushVolume[] }
+    >();
     for (const volume of map.brushVolumes) {
       const pid = resolveProfile(volume);
-      const list = byProfile.get(pid);
-      if (list) list.push(volume);
-      else byProfile.set(pid, [volume]);
+      const zone = volume.bounds.centerX < -40 ? 'w' : volume.bounds.centerX > 40 ? 'e' : 'c';
+      const key = `${pid}.${zone}`;
+      const bucket = byProfileZone.get(key);
+      if (bucket) bucket.volumes.push(volume);
+      else byProfileZone.set(key, { profileId: pid, volumes: [volume] });
     }
 
     const broadleafSkirts: SkirtTransform[] = [];
@@ -815,8 +823,14 @@ export class TacticalBrushVisualSystem {
     const flowerSkirts: SkirtTransform[] = [];
     const volcanicSkirts: SkirtTransform[] = [];
 
-    for (const [profileId, volumes] of byProfile) {
+    for (const [groupKey, { profileId, volumes }] of byProfileZone) {
       const profile = BRUSH_VISUAL_PROFILES[profileId];
+      let minX = Infinity;
+      let maxX = -Infinity;
+      for (const v of volumes) {
+        if (v.bounds.minX < minX) minX = v.bounds.minX;
+        if (v.bounds.maxX > maxX) maxX = v.bounds.maxX;
+      }
       const broadValues: number[] = [];
       const fillerValues: number[] = [];
       const plumeValues: number[] = [];
@@ -1089,7 +1103,10 @@ export class TacticalBrushVisualSystem {
       const plumeCount = Math.floor(plumeValues.length / GRASS_INSTANCE_STRIDE);
       if (broadCount > 0) {
         this.groups.push({
+          id: groupKey,
           profile,
+          minX: Number.isFinite(minX) ? minX - 1.0 : -150,
+          maxX: Number.isFinite(maxX) ? maxX + 1.0 : 150,
           broadData: Float32Array.from(broadValues),
           broadCount,
           fillerData: Float32Array.from(fillerValues),
@@ -1230,10 +1247,15 @@ export class TacticalBrushVisualSystem {
   public appendGrassBatches(
     out: GrassBatch[],
     interactors: readonly GrassInteractorUniform[],
+    camTargetX?: number,
+    includePlumes = true,
   ): void {
     for (const g of this.groups) {
+      if (camTargetX !== undefined && (camTargetX + 60 < g.minX || camTargetX - 60 > g.maxX)) {
+        continue;
+      }
       out.push({
-        id: `sw.brush.broad.${g.profile.id}`,
+        id: `sw.brush.broad.${g.id}`,
         bladeMesh: this.broadMesh,
         instanceData: g.broadData,
         instanceCount: g.broadCount,
@@ -1248,7 +1270,7 @@ export class TacticalBrushVisualSystem {
       });
       if (g.fillerCount > 0) {
         out.push({
-          id: `sw.brush.filler.${g.profile.id}`,
+          id: `sw.brush.filler.${g.id}`,
           bladeMesh: this.fillerMesh,
           instanceData: g.fillerData,
           instanceCount: g.fillerCount,
@@ -1262,9 +1284,9 @@ export class TacticalBrushVisualSystem {
           interactors,
         });
       }
-      if (g.plumeCount > 0) {
+      if (includePlumes && g.plumeCount > 0) {
         out.push({
-          id: `sw.brush.plume.${g.profile.id}`,
+          id: `sw.brush.plume.${g.id}`,
           bladeMesh: this.plumeMesh,
           instanceData: g.plumeData,
           instanceCount: g.plumeCount,

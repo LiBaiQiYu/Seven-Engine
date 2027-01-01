@@ -93,13 +93,16 @@ export function sampleBlueprintAt(bp: MapBlueprint, x: number, z: number): Bluep
     };
   }
 
-  // 3. Central bridge deck.
+  // 3. Central bridge deck (keep integer vertex z = ±5 locked at deckHeight & zone='bridge').
   if (ax <= bridgeHalfX && az <= bridgeHalfZ) {
     return { height: deckHeight, zone: 'bridge', walkable: true, navCost: 1.0 };
   }
+  if (ax <= bridgeHalfX && az > bridgeHalfZ && az <= 5.0) {
+    return { height: deckHeight, zone: 'bridge', walkable: false, navCost: 0 };
+  }
 
-  // 4. Bridge side parapet / drop cliff (unwalkable vertical boundary separating bridge & river).
-  if (ax <= bridgeHalfX && az > bridgeHalfZ && az < parapetOuterZ) {
+  // 4. Bridge side parapet / drop wall (unwalkable vertical boundary separating bridge & river).
+  if (ax <= bridgeHalfX && az > 5.0 && az < parapetOuterZ) {
     return { height: riverHeight, zone: 'void', walkable: false, navCost: 0 };
   }
 
@@ -110,6 +113,25 @@ export function sampleBlueprintAt(bp: MapBlueprint, x: number, z: number): Bluep
       zone: 'river',
       walkable: true,
       navCost: bp.riverNavCostMultiplier,
+    };
+  }
+
+  // 5b. Bridgehead retaining wingwall (blocks steep seam between lane y=0 and lower river ramp).
+  if (ax > bridgeHalfX && ax <= 15.0 && az > 5.0 && az < bp.riverRampInnerZ) {
+    return { height: riverHeight, zone: 'void', walkable: false, navCost: 0 };
+  }
+
+  // 5c. Smooth walkable apron transition where ramp rises close to lane height (x ∈ (15, 18]).
+  if (ax > 15.0 && ax <= bp.riverRampEndX && az > 5.0 && az < bp.riverRampInnerZ) {
+    const span = Math.max(1e-3, bp.riverRampEndX - bp.riverHalfLengthX);
+    const t = Math.max(0, Math.min(1, (ax - bp.riverHalfLengthX) / span));
+    const rampH = riverHeight + (laneHeight - riverHeight) * t;
+    const u = Math.max(0, Math.min(1, az - 5.0));
+    return {
+      height: laneHeight * (1 - u) + rampH * u,
+      zone: 'ramp',
+      walkable: true,
+      navCost: 1.15,
     };
   }
 
@@ -183,9 +205,11 @@ function sampleMirroredCliffNoise(ax: number, az: number): number {
 
 function computeLaneHalfWidth(bp: MapBlueprint, ax: number): number {
   let halfW = bp.laneHalfWidth;
-  if (ax < bp.plazaStartX) {
-    const plazaT = smooth(bp.plazaStartX, bp.laneStartX, ax);
-    halfW = bp.laneHalfWidth + (bp.plazaHalfWidth - bp.laneHalfWidth) * plazaT;
+  const plazaEndX = 24.5;
+  const rampJoinHalfW = 14.6;
+  if (ax < plazaEndX) {
+    const plazaT = 1 - smooth(bp.riverRampEndX, plazaEndX, ax);
+    halfW = bp.laneHalfWidth + (rampJoinHalfW - bp.laneHalfWidth) * plazaT;
   }
   // Gentle organic edge meander (preserves >= 10.88m clearance for all brush polygons at z=±10.8).
   const meanderEnv = smooth(16, 22, ax) * (1 - smooth(68, 76, ax));

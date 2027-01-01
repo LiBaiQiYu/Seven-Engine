@@ -38,6 +38,8 @@ export class SceneCuller {
     }
   >();
   private readonly visibleBatches: InstancedMeshBatch[] = [];
+  private readonly visibleBatchBounds: (AABB | null)[] = [];
+  private readonly unversionedBoundsPool: AABB[] = [];
   private readonly scratchBatchBounds = new AABB();
   private readonly scratchSubmissionBounds = new AABB();
   private readonly lodOverride: MutableLodOverride = {};
@@ -45,6 +47,11 @@ export class SceneCuller {
 
   public get visible(): readonly InstancedMeshBatch[] {
     return this.visibleBatches;
+  }
+
+  /** World-space aggregate bounds parallel to `visible` for per-cascade shadow culling. */
+  public get visibleBounds(): readonly (AABB | null)[] {
+    return this.visibleBatchBounds;
   }
 
   /** Number of submissions that used a higher LOD during the latest `submitSubmissions`. */
@@ -103,7 +110,9 @@ export class SceneCuller {
     lookup: MeshLocalBoundsLookup,
   ): number {
     this.visibleBatches.length = 0;
+    this.visibleBatchBounds.length = 0;
     let culled = 0;
+    let unversionedIdx = 0;
     for (let i = 0; i < batches.length; i++) {
       const batch = batches[i];
       if (!batch) continue;
@@ -113,6 +122,20 @@ export class SceneCuller {
         continue;
       }
       this.visibleBatches.push(batch);
+      if (!bounds || bounds.isEmpty()) {
+        this.visibleBatchBounds.push(null);
+      } else if (bounds === this.scratchBatchBounds) {
+        let pooled = this.unversionedBoundsPool[unversionedIdx];
+        if (!pooled) {
+          pooled = new AABB();
+          this.unversionedBoundsPool.push(pooled);
+        }
+        pooled.copy(bounds);
+        unversionedIdx++;
+        this.visibleBatchBounds.push(pooled);
+      } else {
+        this.visibleBatchBounds.push(bounds);
+      }
     }
     return culled;
   }
@@ -120,6 +143,7 @@ export class SceneCuller {
   public clear(): void {
     this.cache.clear();
     this.visibleBatches.length = 0;
+    this.visibleBatchBounds.length = 0;
   }
 
   private resolveWorldBounds(

@@ -223,6 +223,7 @@ export class BillboardPass {
     samples: 1 | 4,
     applyOutputEncoding: boolean,
     isStale: () => boolean,
+    alphaTransmittance = false,
   ): Promise<'cached' | 'compiled'> {
     const isLean =
       !entry.ribbon &&
@@ -238,7 +239,7 @@ export class BillboardPass {
       format,
       depth,
       mrt,
-      false,
+      alphaTransmittance,
       samples,
       Boolean(!entry.ribbon && entry.depthWrite),
     );
@@ -257,6 +258,9 @@ export class BillboardPass {
     } finally {
       if (this.inFlight.get(p.fullKey) === task) this.inFlight.delete(p.fullKey);
     }
+  }
+  public ensureHalfRes(): HalfResParticles | null {
+    return this.frame ? (this.halfRes ??= new HalfResParticles(this.device)) : null;
   }
   public draw(
     pass: GpuRenderPassEncoderLike,

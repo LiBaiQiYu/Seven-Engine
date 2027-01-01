@@ -8,11 +8,7 @@ import {
 } from '@ure/audio';
 import type { CompiledMap } from '../sim/map-compiler';
 import type { SimWorldSnapshot } from '../sim/sim-types';
-import {
-  type AliveStructureOccluder,
-  buildSevenWorldReverbZones,
-  createSevenWorldOcclusionQuery,
-} from './acoustic-world';
+import { buildSevenWorldReverbZones, createSevenWorldOcclusionQuery } from './acoustic-world';
 import { AmbientDirector, type AmbientAnchorsBundle } from './ambient-director';
 import { CombatAudioBridge } from './combat-audio-bridge';
 import { MusicDirector } from './music-director';
@@ -20,6 +16,7 @@ import { buildSevenWorldAudioEvents } from './sfx-events';
 import { registerAbilitySynthClips } from './sfx-synth-abilities';
 import { registerCombatSynthClips } from './sfx-synth-combat';
 import { registerEnvSynthClips } from './sfx-synth-env';
+import { registerHeroSignatureSynthClips } from './sfx-synth-hero-sigs';
 import { type CameraAudioPose, SevenWorldSpatialListener } from './spatial-listener';
 
 export interface SevenWorldAudioOptions {
@@ -40,7 +37,7 @@ export class SevenWorldAudioDirector {
   private readonly combatBridge: CombatAudioBridge;
   private readonly ambientDirector: AmbientDirector;
   private readonly musicDirector: MusicDirector;
-  private aliveStructures: readonly AliveStructureOccluder[] = [];
+  private readonly aliveStructures: { x: number; z: number; radius: number; alive: boolean }[] = [];
   private unlocked = false;
   private lastTickForStructureCache = -1;
 
@@ -72,6 +69,7 @@ export class SevenWorldAudioDirector {
     };
     registerCombatSynthClips(reg);
     registerAbilitySynthClips(reg);
+    registerHeroSignatureSynthClips(reg);
     registerEnvSynthClips(reg);
 
     // Default MOBA mix balance (leaves headroom for combat cues & voice)
@@ -167,6 +165,13 @@ export class SevenWorldAudioDirector {
     this.audio.triggerEvent('ui.ability.denied');
   }
 
+  public playUiDraft(kind: 'pick' | 'reroll' | 'augment'): void {
+    if (!this.unlocked || this.audio.muted) return;
+    this.audio.triggerEvent(
+      kind === 'pick' ? 'ui.draft.pick' : kind === 'reroll' ? 'ui.draft.reroll' : 'ui.augment.pick',
+    );
+  }
+
   public resetMatch(): void {
     this.combatBridge.reset(this.audio);
   }
@@ -179,12 +184,22 @@ export class SevenWorldAudioDirector {
   ): void {
     if (snapshot.tick !== this.lastTickForStructureCache) {
       this.lastTickForStructureCache = snapshot.tick;
-      this.aliveStructures = snapshot.structures.map((st) => ({
-        x: st.def.x,
-        z: st.def.z,
-        radius: st.def.radius,
-        alive: st.alive,
-      }));
+      const src = snapshot.structures;
+      this.aliveStructures.length = src.length;
+      for (let i = 0; i < src.length; i++) {
+        const st = src[i];
+        if (!st) continue;
+        let slot = this.aliveStructures[i];
+        if (!slot) {
+          slot = { x: st.def.x, z: st.def.z, radius: st.def.radius, alive: st.alive };
+          this.aliveStructures[i] = slot;
+        } else {
+          slot.x = st.def.x;
+          slot.z = st.def.z;
+          slot.radius = st.def.radius;
+          slot.alive = st.alive;
+        }
+      }
     }
 
     // Spatial audio listener is driven strictly by the camera pose (never hero/unit position).

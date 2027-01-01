@@ -1,7 +1,28 @@
-import { clamp, smoothstep } from '@ure/math';
+import { clamp } from '@ure/math';
 
 const TWO_PI = Math.PI * 2;
+const HALF_PI = Math.PI * 0.5;
 const PENUMBRA_SLOPE = 0.045;
+
+/**
+ * High-accuracy branchless minimax `atan2(y, x)` mapped to `[0, 2π)`.
+ * Max absolute error `< 1.5e-5 rad` (`0.00086°`) across all four quadrants.
+ */
+export function fastAtan2Positive(y: number, x: number): number {
+  const ax = x < 0 ? -x : x;
+  const ay = y < 0 ? -y : y;
+  const maxV = ax >= ay ? ax : ay;
+  if (maxV <= 0) return 0;
+  const minV = ax < ay ? ax : ay;
+  const z = minV / maxV;
+  const z2 = z * z;
+  // Abramowitz & Stegun 4.4.49 minimax polynomial for atan(z) on [0, 1] (max error < 1.5e-5 rad)
+  let a = z * (0.999866 + z2 * (-0.3302995 + z2 * (0.180141 + z2 * (-0.085133 + z2 * 0.0208351))));
+  if (ay > ax) a = HALF_PI - a;
+  if (x < 0) a = Math.PI - a;
+  if (y < 0) a = -a;
+  return a < 0 ? a + TWO_PI : a;
+}
 
 export interface PolarSweepParams {
   readonly obsX: number;
@@ -31,8 +52,7 @@ export interface PolarSweepParams {
  * Zero-allocation 2.5D Polar Horizon Shadowcasting workspace for `HeightmapViewshedSolver`.
  *
  * Replaces `O(R^3)` per-cell ray marching with an `O(rays * R)` radial horizon sweep + cyclic
- * 3-tap angular penumbra filter + `O(1)` bilinear polar-to-Cartesian stamp. Supports dense
- * multi-tree forests, narrow juke gaps, high-ground cliffs, and early-exit behind solid groves.
+ * 3-tap angular penumbra filter + `O(1)` bilinear polar-to-Cartesian stamp (ADR-0148).
  */
 export class PolarViewshedWorkspace {
   public readonly rayCount: number;
@@ -42,6 +62,8 @@ export class PolarViewshedWorkspace {
   private readonly raySin: Float32Array;
   private readonly polarVis: Float32Array;
   private readonly polarSmooth: Float32Array;
+  private readonly invDist: Float32Array;
+  private readonly rayMaxVisStep: Int32Array;
   private readonly stride: number;
 
   public constructor(rayCount: number = 360, maxRadialSteps: number = 128) {
@@ -61,6 +83,8 @@ export class PolarViewshedWorkspace {
     const total = this.rayCount * this.stride;
     this.polarVis = new Float32Array(total);
     this.polarSmooth = new Float32Array(total);
+    this.invDist = new Float32Array(this.stride);
+    this.rayMaxVisStep = new Int32Array(this.rayCount);
   }
 
   public evaluateObserver(p: PolarSweepParams): void {
@@ -74,134 +98,196 @@ export class PolarViewshedWorkspace {
     const actualStep = p.radius / radialSteps;
     const invActualStep = 1 / actualStep;
 
+    const invDist = this.invDist;
+    for (let s = 1; s <= radialSteps; s++) {
+      invDist[s] = 1 / (s * actualStep);
+    }
+
     const eyeY = p.obsGround + p.eyeHeight;
+    const targetOffsetY = p.targetHeight - eyeY;
+    const blockerBiasY = -eyeY - p.bias;
     const minFloorY = p.tacticalDownhill ? p.obsGround + 0.15 : -Infinity;
+    const minFloorThreshold = minFloorY + p.bias;
+    const tactical = p.tacticalDownhill;
     const minOccDist = Math.max(0.45, minCell * 1.15);
-    const maxTargetDeltaY = p.maxWorldGroundHeight + p.targetHeight - eyeY;
+    const minOccStep = Math.ceil(minOccDist * invActualStep);
+    const maxTargetDeltaY = p.maxWorldGroundHeight + targetOffsetY;
+    const invPenumbra = 1 / PENUMBRA_SLOPE;
 
     const rayCount = this.rayCount;
     const stride = this.stride;
     const polarVis = this.polarVis;
     const polarSmooth = this.polarSmooth;
+    const rayMaxVis = this.rayMaxVisStep;
+    const rayCos = this.rayCos;
+    const raySin = this.raySin;
     const grounds = p.groundHeights;
     const blockers = p.blockerHeights;
 
+    const startFx = (p.obsX - p.originX) * invCellX;
+    const startFz = (p.obsZ - p.originZ) * invCellZ;
+    const stepGridX = actualStep * invCellX;
+    const stepGridZ = actualStep * invCellZ;
+
     // Pass 1: Outward 2.5D polar horizon sweep (tracks steepest blocker slope along each ray)
     for (let r = 0; r < rayCount; r++) {
-      const cosA = this.rayCos[r] ?? 1;
-      const sinA = this.raySin[r] ?? 0;
+      const cosA = rayCos[r] ?? 1;
+      const sinA = raySin[r] ?? 0;
+      const stepFx = cosA * stepGridX;
+      const stepFz = sinA * stepGridZ;
       const base = r * stride;
       polarVis[base] = 1;
 
+      let fx = startFx;
+      let fz = startFz;
       let maxHorizonSlope = -1e9;
+      let lastVisStep = 0;
+
       for (let s = 1; s <= radialSteps; s++) {
-        const d = s * actualStep;
-        const wx = p.obsX + cosA * d;
-        const wz = p.obsZ + sinA * d;
-        const gx = Math.floor((wx - p.originX) * invCellX);
-        const gz = Math.floor((wz - p.originZ) * invCellZ);
-        if (gx < 0 || gx >= gw || gz < 0 || gz >= gh) {
-          for (let k = s; k <= radialSteps; k++) polarVis[base + k] = 0;
+        fx += stepFx;
+        fz += stepFz;
+        if (fx < 0 || fx >= gw || fz < 0 || fz >= gh) {
+          polarVis.fill(0, base + s, base + radialSteps + 1);
           break;
         }
 
-        const cellIdx = gz * gw + gx;
+        const cellIdx = (fz | 0) * gw + (fx | 0);
         const cellGround = grounds[cellIdx] ?? 0;
         const blockerY = blockers[cellIdx] ?? cellGround;
-        const invD = 1 / d;
+        const invD = invDist[s] ?? 0;
 
-        const targetSlope = (cellGround + p.targetHeight - eyeY) * invD;
+        const targetSlope = (cellGround + targetOffsetY) * invD;
         let visVal = 1;
         if (targetSlope < maxHorizonSlope) {
           const deficit = maxHorizonSlope - targetSlope;
-          visVal = deficit >= PENUMBRA_SLOPE ? 0 : 1 - deficit / PENUMBRA_SLOPE;
+          visVal = deficit >= PENUMBRA_SLOPE ? 0 : 1 - deficit * invPenumbra;
         }
         polarVis[base + s] = visVal;
+        if (visVal > 0) lastVisStep = s;
 
-        if (d >= minOccDist && (!p.tacticalDownhill || blockerY > minFloorY + p.bias)) {
-          const blockerSlope = (blockerY - eyeY - p.bias) * invD;
+        if (s >= minOccStep && (!tactical || blockerY > minFloorThreshold)) {
+          const blockerSlope = (blockerY + blockerBiasY) * invD;
           if (blockerSlope > maxHorizonSlope) {
             maxHorizonSlope = blockerSlope;
             // Early-exit when even the tallest possible terrain point is strictly below horizon
             if (maxHorizonSlope > 0 && maxTargetDeltaY * invD < maxHorizonSlope - PENUMBRA_SLOPE) {
-              for (let k = s + 1; k <= radialSteps; k++) polarVis[base + k] = 0;
+              if (s < radialSteps) polarVis.fill(0, base + s + 1, base + radialSteps + 1);
               break;
             }
           }
         }
       }
+      rayMaxVis[r] = lastVisStep;
     }
 
-    // Pass 2: Cyclic 3-tap angular penumbra filter removes 1° angular staircasing behind trees
+    // Pass 2: Cyclic 3-tap angular penumbra filter only over active visible range
     for (let r = 0; r < rayCount; r++) {
-      const rPrev = (r === 0 ? rayCount - 1 : r - 1) * stride;
+      const prevIdx = r === 0 ? rayCount - 1 : r - 1;
+      const nextIdx = r === rayCount - 1 ? 0 : r + 1;
+      const rPrev = prevIdx * stride;
       const rCur = r * stride;
-      const rNext = (r === rayCount - 1 ? 0 : r + 1) * stride;
+      const rNext = nextIdx * stride;
       polarSmooth[rCur] = 1;
-      for (let s = 1; s <= radialSteps; s++) {
+
+      const maxP = rayMaxVis[prevIdx] ?? 0;
+      const maxC = rayMaxVis[r] ?? 0;
+      const maxN = rayMaxVis[nextIdx] ?? 0;
+      let activeEnd = maxC;
+      if (maxP > activeEnd) activeEnd = maxP;
+      if (maxN > activeEnd) activeEnd = maxN;
+
+      for (let s = 1; s <= activeEnd; s++) {
         polarSmooth[rCur + s] =
           (polarVis[rPrev + s] ?? 0) * 0.2 +
           (polarVis[rCur + s] ?? 0) * 0.6 +
           (polarVis[rNext + s] ?? 0) * 0.2;
       }
+      if (activeEnd < radialSteps) {
+        polarSmooth.fill(0, rCur + activeEnd + 1, rCur + radialSteps + 1);
+      }
     }
 
-    // Pass 3: O(1) bilinear polar-to-Cartesian stamp within the observer's bounding circle
+    // Pass 3: O(1) bilinear polar-to-Cartesian stamp with row-chord circle clipping
     const vis = p.outVisibility;
-    const radiusSq = p.radius * p.radius;
+    const radius = p.radius;
+    const radiusSq = radius * radius;
+    const innerRadius = p.innerRadius;
+    const innerRadiusSq = innerRadius * innerRadius;
+    const invSoftEdge = 1 / Math.max(1e-6, radius - innerRadius);
     const rayPerRad = rayCount / TWO_PI;
     const maxStepQuery = radialSteps - 1e-4;
     const maxGain = p.maxElevationGain;
     const elevBlend = p.elevationBlend;
+    const invElevBlend = 1 / elevBlend;
+    const maxGainCutoff = maxGain !== undefined ? maxGain + elevBlend : Infinity;
+    const hasMaxGain = maxGain !== undefined;
+    const obsX = p.obsX;
+    const obsZ = p.obsZ;
+    const obsGround = p.obsGround;
+    const originX = p.originX;
+    const originZ = p.originZ;
+    const cellWorldX = p.cellWorldX;
+    const cellWorldZ = p.cellWorldZ;
 
-    const minGx = Math.max(0, Math.floor((p.obsX - p.radius - p.originX) * invCellX));
-    const maxGx = Math.min(gw - 1, Math.ceil((p.obsX + p.radius - p.originX) * invCellX));
-    const minGz = Math.max(0, Math.floor((p.obsZ - p.radius - p.originZ) * invCellZ));
-    const maxGz = Math.min(gh - 1, Math.ceil((p.obsZ + p.radius - p.originZ) * invCellZ));
+    const minGz = Math.max(0, Math.floor((obsZ - radius - originZ) * invCellZ));
+    const maxGz = Math.min(gh - 1, Math.ceil((obsZ + radius - originZ) * invCellZ));
 
     for (let gz = minGz; gz <= maxGz; gz++) {
-      const wz = p.originZ + (gz + 0.5) * p.cellWorldZ;
-      const dz = wz - p.obsZ;
+      const wz = originZ + (gz + 0.5) * cellWorldZ;
+      const dz = wz - obsZ;
       const dzSq = dz * dz;
-      const row = gz * gw;
+      if (dzSq > radiusSq) continue;
 
-      for (let gx = minGx; gx <= maxGx; gx++) {
-        const wx = p.originX + (gx + 0.5) * p.cellWorldX;
-        const dx = wx - p.obsX;
+      const halfX = Math.sqrt(radiusSq - dzSq);
+      const rowMinGx = Math.max(0, Math.floor((obsX - halfX - originX) * invCellX));
+      const rowMaxGx = Math.min(gw - 1, Math.ceil((obsX + halfX - originX) * invCellX));
+      const row = gz * gw;
+      let wx = originX + (rowMinGx + 0.5) * cellWorldX;
+
+      for (let gx = rowMinGx; gx <= rowMaxGx; gx++, wx += cellWorldX) {
+        const dx = wx - obsX;
         const distSq = dx * dx + dzSq;
         if (distSq > radiusSq) continue;
 
         const cellIdx = row + gx;
-        const dist = Math.sqrt(distSq);
-        const radial = dist <= p.innerRadius ? 1 : 1 - smoothstep(p.innerRadius, p.radius, dist);
-        if (radial <= (vis[cellIdx] ?? 0)) continue;
+        const existing = vis[cellIdx] ?? 0;
+        if (existing >= 1) continue;
 
         let elevFactor = 1;
-        if (maxGain !== undefined) {
-          const gain = (grounds[cellIdx] ?? 0) - p.obsGround;
-          if (gain > maxGain + elevBlend) continue;
+        if (hasMaxGain) {
+          const gain = (grounds[cellIdx] ?? 0) - obsGround;
+          if (gain > maxGainCutoff) continue;
           if (gain > maxGain) {
-            elevFactor = 1 - smoothstep(maxGain, maxGain + elevBlend, gain);
+            const te = (gain - maxGain) * invElevBlend;
+            elevFactor = 1 - te * te * (3 - 2 * te);
           }
         }
 
-        const baseCandidate = radial * elevFactor;
-        if (baseCandidate <= (vis[cellIdx] ?? 0)) continue;
+        let radial = 1;
+        let dist = 0;
+        if (distSq > innerRadiusSq) {
+          dist = Math.sqrt(distSq);
+          const tr = (dist - innerRadius) * invSoftEdge;
+          radial = 1 - tr * tr * (3 - 2 * tr);
+        }
 
+        const baseCandidate = radial * elevFactor;
+        if (baseCandidate <= existing) continue;
+
+        if (dist === 0) dist = Math.sqrt(distSq);
         if (dist <= minOccDist) {
           vis[cellIdx] = baseCandidate;
           continue;
         }
 
-        let ang = Math.atan2(dz, dx);
-        if (ang < 0) ang += TWO_PI;
-        const fRay = ang * rayPerRad;
-        const r0 = Math.floor(fRay) % rayCount;
+        const fRay = fastAtan2Positive(dz, dx) * rayPerRad;
+        const r0 = fRay < rayCount ? fRay | 0 : 0;
         const r1 = r0 + 1 < rayCount ? r0 + 1 : 0;
-        const tr = fRay - Math.floor(fRay);
+        const tr = fRay - (fRay | 0);
 
-        const fStep = Math.min(maxStepQuery, dist * invActualStep);
-        const s0 = Math.floor(fStep);
+        const fStepRaw = dist * invActualStep;
+        const fStep = fStepRaw < maxStepQuery ? fStepRaw : maxStepQuery;
+        const s0 = fStep | 0;
         const s1 = s0 + 1 <= radialSteps ? s0 + 1 : radialSteps;
         const ts = fStep - s0;
 
@@ -213,10 +299,8 @@ export class PolarViewshedWorkspace {
         const v11 = polarSmooth[base1 + s1] ?? 0;
         const a = v00 + (v10 - v00) * tr;
         const b = v01 + (v11 - v01) * tr;
-        const occ = a + (b - a) * ts;
-
-        const candidate = baseCandidate * occ;
-        if (candidate > (vis[cellIdx] ?? 0)) {
+        const candidate = baseCandidate * (a + (b - a) * ts);
+        if (candidate > existing) {
           vis[cellIdx] = candidate;
         }
       }

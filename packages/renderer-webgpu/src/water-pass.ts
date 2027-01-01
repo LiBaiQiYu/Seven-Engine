@@ -51,6 +51,31 @@ export class WaterPass {
   public begin() {
     this.cursor = 0;
   }
+  public prewarm(
+    layout: NonNullable<ReturnType<typeof meshLayout>>['static'],
+    format: string,
+    hasDepth: boolean,
+    state: RenderPipelineState,
+    mrt: boolean,
+    samples: 1 | 4,
+    isStale: () => boolean,
+  ): Promise<'cached' | 'compiled'> {
+    return this.pipelines.resolveAsync(
+      layout,
+      format,
+      hasDepth,
+      state,
+      false,
+      false,
+      false,
+      false,
+      false,
+      mrt,
+      false,
+      samples,
+      isStale,
+    );
+  }
   public draw(
     pass: GpuRenderPassEncoderLike,
     cmd: DrawPrimitiveCommand,

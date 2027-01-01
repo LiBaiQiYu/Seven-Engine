@@ -3,13 +3,7 @@ import {
   TopDownCameraController,
   type CameraControllerInput,
 } from '@ure/camera';
-import {
-  QUALITY_PRESETS,
-  type QualityTier,
-  type ViewportMetrics,
-  computeViewportMetrics,
-} from '@ure/core';
-import { createPlaneGeometry } from '@ure/geometry';
+import { QUALITY_PRESETS, type ViewportMetrics, computeViewportMetrics } from '@ure/core';
 import { Color, Matrix4, Quaternion, Ray, Vector3 } from '@ure/math';
 import {
   ForwardRenderer,
@@ -20,15 +14,18 @@ import {
   type PointLightData,
   type RenderSubmissionItem,
   type WaterDebugView,
-  bakeHdrEnvironment,
   createDirectionalLight,
-  createStudioHdr,
   createStylizedMaterialParams,
   createTerrainSplatParams,
 } from '@ure/renderer-core';
 import { raycastHeightmap } from '@ure/terrain';
 import { ARENA_V1_VISTA } from '../data/vista-blueprint';
 import type { AbilitySpatialPreview } from '../sim/ability-spatial';
+import type {
+  FluidBuildStage,
+  SingularityMotionOverride,
+  SingularityMotionTelemetry,
+} from './living-singularity/singularity-types';
 import type { M0GateState, M0WorldSnapshot } from '../sim/m0-sandbox';
 import type { CompiledMap } from '../sim/map-compiler';
 import type {
@@ -46,16 +43,44 @@ import { CombatVisualsLayer } from './combat-visuals';
 import { DebugOverlayController, type DebugOverlayMode } from './debug-overlay';
 import { buildAbyssPierMeshes, buildFastTravelGateMeshes } from './graybox-props';
 import {
-  buildBridgeParapetMesh,
   buildBrushVolumeMesh,
   buildGrayboxTerrainAndCliffMeshes,
   buildHeroAvatarMeshes,
   buildPathLineMesh,
-  buildRingMesh,
 } from './graybox-mesh-builder';
-import { buildStage1StoneTextures } from './stage1-materials';
+import {
+  TerrainQuadMesh,
+  TerrainRingMesh,
+  buildStaticTerrainRingMesh,
+  sampleTerrainOverlayY,
+} from './terrain-overlay';
+import { buildCenterBridgeMeshes } from './env-assets/center-bridge-mesh';
+import { RuneVisualsLayer } from './rune-visuals';
+import type { RuneSlotSnapshot } from '../sim/objective-system';
 import { buildStage1TerrainSplat } from './stage1-terrain-splat';
 import { Stage1BiomePropsLayer } from './stage1-biome-props';
+import { bakeCanyonIblAsync, type CanyonIblSource } from './canyon-ibl';
+import { DrsController } from './drs-controller';
+import {
+  SEVEN_WORLD_QUALITY_CONFIGS,
+  detectRecommendedQualityTier,
+  type SevenWorldQualitySelection,
+  type SevenWorldQualitySettings,
+  type SevenWorldQualityTier,
+} from './quality-config';
+import { TexCacheDb } from './tex-cache-db';
+import {
+  TextureBakePool,
+  texJobCacheKey,
+  type BakedGroundAtlasPayload,
+  type BakedPbrBuffersPayload,
+  type TexBakeJob,
+} from './tex-bake-pool';
+import {
+  applyQualityShadowPolicy,
+  chunkStaticInstancedBatches,
+  type ChunkedStaticBatch,
+} from './spatial-batch-chunker';
 import { FlameSystem, type FlameSystemStats } from './flame/flame-system';
 import type { FlameAnchorSpec } from './flame/flame-profile';
 import { Stage1FactionLandmarks } from './stage1-faction-landmarks';
@@ -70,13 +95,26 @@ import { RoadEdgeDetailsLayer } from './env-assets/road-edge-details';
 import { TerrainBoundarySystem } from './env-assets/terrain-boundary-system';
 import { VolcanicLavaSystem } from './env-assets/volcanic-lava-system';
 import { WaterfallSystem } from './env-assets/waterfall-system';
-import { createGeologicalCliffPbr } from './env-assets/rock-material-library';
-import { createBotanicalLeafCardPbr } from './env-assets/vegetation-asset-library';
+import {
+  uploadGeologicalCliffPbr,
+  type GeologicalCliffStyle,
+} from './env-assets/rock-material-library';
+import {
+  uploadBotanicalLeafCardPbr,
+  type LeafClusterStyle,
+} from './env-assets/vegetation-asset-library';
+import {
+  uploadDireBotanicalCardPbr,
+  type DireLeafCardStyle,
+} from './env-assets/dire-vegetation-library';
+import type { UploadedPbrTextureSet } from './stage1-pbr-cache';
+import type { ProceduralMaterialPreset } from '@ure/renderer-core';
 import { Stage3CliffDetailsLayer } from './stage3-cliff-details';
 
 export type CameraViewPreset = 'lol-45' | 'flat-0';
+export type EnigmaCameraAngle = 'top' | 'oblique' | 'front' | 'side' | 'back';
 export type InitProgressCallback = (progress: number, label: string) => void;
-export type OrderPingKind = 'move' | 'attack' | 'attackMove' | 'invalid';
+export type OrderPingKind = 'move' | 'attack' | 'attackMove' | 'invalid' | 'rune';
 
 export interface ScenePickResult {
   readonly ground: { readonly x: number; readonly z: number } | null;
@@ -85,6 +123,7 @@ export interface ScenePickResult {
   readonly allyUnit: SimUnitSnapshot | null;
   readonly structure: M2StructureState | null;
   readonly gate: M0GateState | null;
+  readonly rune: RuneSlotSnapshot | null;
 }
 
 interface OrderPingSlot {
@@ -93,6 +132,8 @@ interface OrderPingSlot {
   z: number;
   kind: OrderPingKind;
   elapsed: number;
+  readonly emblemQuad: TerrainQuadMesh;
+  readonly rippleRing: TerrainRingMesh;
   readonly emblemMat: Material;
   readonly rippleMat: Material;
 }
@@ -112,9 +153,33 @@ export interface RenderStatsSummary {
   readonly triangles: number;
   readonly drawCalls: number;
   readonly lines: number;
+  readonly drsScale: number;
 }
 
-const MAX_PATH_SEGMENTS = 64;
+export interface PerfDiagnosticsSnapshot {
+  readonly qualityTier: SevenWorldQualityTier;
+  readonly staticChunkCount: number;
+  readonly staticInstanceCount: number;
+  readonly activePointLights: number;
+  readonly dprCap: number;
+  readonly shadowResolution: number;
+  readonly postProcessEnabled: boolean;
+  readonly shadowsEnabled: boolean;
+  readonly waterRefractionEnabled: boolean;
+  readonly gtaoEnabled: boolean;
+  readonly contactShadowsEnabled: boolean;
+  readonly refractionQuality: 'half' | 'full';
+  readonly drsEnabled: boolean;
+  readonly drsScale: number;
+  readonly iblSource: CanyonIblSource;
+  readonly texCacheHits: number;
+  readonly texCacheTotal: number;
+  readonly hitchCount33ms: number;
+  readonly hitchCount50ms: number;
+  readonly maxFrameMs: number;
+}
+
+const MAX_PATH_SEGMENTS = 256;
 
 function colorLin(hex: number, a = 1, lift = 1): Color {
   const c = new Color().fromHex(hex).convertSRGBToLinear();
@@ -142,6 +207,8 @@ export class ArenaRenderer {
   private readonly cliffMat: Material;
   private readonly parapetMesh: MeshHandle;
   private readonly parapetMat: Material;
+  private readonly bridgeTrimMesh: MeshHandle;
+  private readonly bridgeTrimMat: Material;
   private readonly radPiersMesh: MeshHandle;
   private readonly radPiersMat: Material;
   private readonly direPiersMesh: MeshHandle;
@@ -157,14 +224,17 @@ export class ArenaRenderer {
   private readonly blackHoleVisuals: BlackHoleVisualsLayer;
   private readonly gateFrameMesh: MeshHandle;
   private readonly gatePortalMesh: MeshHandle;
-  private readonly gatePadMesh: MeshHandle;
-  private readonly gateLandingMesh: MeshHandle;
   private readonly gateFrameMat: Material;
   private readonly gateBlueMat: Material;
   private readonly gateRedMat: Material;
   private readonly gateOffMat: Material;
-  private readonly gateModels: { id: string; model: Matrix4; padModel: Matrix4 }[] = [];
-  private readonly landingModel = new Matrix4();
+  private readonly gateBluePadMat: Material;
+  private readonly gateRedPadMat: Material;
+  private readonly gateOffPadMat: Material;
+  private readonly gateModels: { id: string; model: Matrix4; padMesh: MeshHandle }[] = [];
+  private readonly gateLandingRing: TerrainRingMesh;
+  private lastLandingX = Number.NaN;
+  private lastLandingZ = Number.NaN;
   private waterLayer!: Stage1WaterLayer;
   private foliageLayer!: Stage1FoliageLayer;
   private biomeProps!: Stage1BiomePropsLayer;
@@ -175,28 +245,24 @@ export class ArenaRenderer {
   private flameSystem!: FlameSystem;
   private lastFlameSimTime = 0;
   private readonly allInstancedBatches: InstancedMeshBatch[] = [];
+  private readonly staticChunkedBatches: ChunkedStaticBatch[] = [];
+  private staticInstanceCount = 0;
   private readonly frameBillboardBatches: InstancedBillboardBatch[] = [];
   private readonly shrineLights: PointLightData[] = [];
   private readonly fissureLights: PointLightData[] = [];
-  private readonly runeLight: PointLightData;
+  private readonly runeVisuals: RuneVisualsLayer;
   private readonly brushMeshes: MeshHandle[] = [];
   private readonly brushMat: Material;
-  private readonly aimQuat = new Quaternion();
-  private readonly aimScale = new Vector3(1, 1, 1);
   private readonly heroBodyMesh: MeshHandle;
   private readonly heroArrowMesh: MeshHandle;
   private readonly heroRingMesh: MeshHandle;
   private readonly blueMat: Material;
   private readonly redMat: Material;
-  private readonly runeRingMesh: MeshHandle;
-  private readonly runeModels: Matrix4[] = [];
-  private readonly runeMat: Material;
   private readonly pathMesh: MeshHandle;
   private readonly pathData: Float32Array;
   private readonly pathMat: Material;
-  private readonly pingMesh: MeshHandle;
+  private readonly pingRing: TerrainRingMesh;
   private readonly pingMat: Material;
-  private readonly pingModel = new Matrix4();
   private readonly heroModel = new Matrix4();
   private readonly heroRingModel = new Matrix4();
   private readonly heroQuat = new Quaternion();
@@ -206,45 +272,76 @@ export class ArenaRenderer {
   private readonly scratchRay = new Ray();
   private readonly submissions: RenderSubmissionItem[] = [];
   private readonly followTarget = new Vector3();
-  private readonly qualityTier: QualityTier = QUALITY_PRESETS.balanced.tier;
+  private qualityTier: SevenWorldQualityTier;
+  private qualityConfig: SevenWorldQualitySettings;
+  private qualityAutoDetected: boolean;
+  private readonly drsOverride: boolean | undefined;
+  private readonly drs: DrsController;
+  private iblSource: CanyonIblSource = 'cpu';
+  private texCacheHits = 0;
+  private texCacheTotal = 0;
   private viewport: ViewportMetrics;
   private cameraPreset: CameraViewPreset = 'lol-45';
+  private heroInspectMode = false;
+  private heroInspectOrbit = true;
+  private heroInspectYawInitialized = false;
+  private enigmaMotionOverride: SingularityMotionOverride | null = null;
+  private enigmaCameraAngle: EnigmaCameraAngle | null = null;
   private showTowerRanges = false;
   private hoveredUnitId: number | null = null;
   private hoveredAllyId: number | null = null;
   private hoveredStructureId: string | null = null;
+  private selectedUnitIds: readonly number[] = [];
+  private activeUnitId: number | null = null;
+  private previewUnitIds: readonly number[] = [];
   private attackTargetMode = false;
   private abilitySpatialPreview: AbilitySpatialPreview | null = null;
   private readonly indicatorAtlas: IndicatorTextureAtlas;
   private readonly indicatorLayer: AbilityIndicatorLayer;
-  private readonly orderPingQuadMesh: MeshHandle;
-  private readonly orderPingRippleMesh: MeshHandle;
-  private readonly orderPingModel = new Matrix4();
-  private readonly orderPingRippleModel = new Matrix4();
   private readonly orderPings: OrderPingSlot[] = [];
   private orderPingCursor = 0;
   private raycastCount = 0;
   private fpsAccum = 0;
   private fpsFrames = 0;
   private fpsValue = 0;
+  private hitchCount33ms = 0;
+  private hitchCount50ms = 0;
+  private maxFrameMs = 0;
+  private warmupFramesRemaining = 2;
   private cameraTrauma = 0;
   private shakePhase = 0;
   private lastShakeTick = -1;
   private lastHardCcShakeSec = -10;
   private lastSoftCcShakeSec = -10;
   private readonly shakenLookTarget = new Vector3();
-  private lastStats: RenderStatsSummary = { fps: 0, triangles: 0, drawCalls: 0, lines: 0 };
+  private lastStats: RenderStatsSummary = {
+    fps: 0,
+    triangles: 0,
+    drawCalls: 0,
+    lines: 0,
+    drsScale: 1,
+  };
 
   private constructor(
     handle: BackendHandle,
     private readonly map: CompiledMap,
     logicalW: number,
     logicalH: number,
+    qualityTier: SevenWorldQualityTier,
+    qualityAutoDetected: boolean,
+    drsOverride?: boolean,
   ) {
     this.handle = handle;
     this.canvas = handle.canvas;
     this.backendId = handle.id;
     this.backendLabel = handle.label;
+    this.qualityTier = qualityTier;
+    this.qualityConfig = SEVEN_WORLD_QUALITY_CONFIGS[qualityTier];
+    this.qualityAutoDetected = qualityAutoDetected;
+    this.drsOverride = drsOverride;
+    this.drs = new DrsController({
+      enabled: drsOverride ?? this.qualityConfig.drsEnabledByDefault,
+    });
     this.renderer = new ForwardRenderer(handle.backend);
 
     const env = this.renderer.environment;
@@ -258,64 +355,47 @@ export class ArenaRenderer {
     env.sky.sunHaloIntensity = 0.25;
     Object.assign(env.sun.direction, { x: -0.52, y: 0.78, z: -0.34 });
     Object.assign(env.sun.color, { r: 1.0, g: 0.94, b: 0.82 });
-    env.sun.intensity = 2.0;
+    env.sun.intensity = 2.25;
     env.sun.castShadow = true;
     env.directionalLights = [
       createDirectionalLight(
         { x: 0.55, y: 0.45, z: 0.65 },
-        { r: 0.68, g: 0.78, b: 0.95, a: 1 },
-        0.36,
+        { r: 0.72, g: 0.82, b: 0.98, a: 1 },
+        0.48,
       ),
     ];
-    Object.assign(env.ambient.skyColor, { r: 0.46, g: 0.56, b: 0.68 });
-    Object.assign(env.ambient.groundColor, { r: 0.25, g: 0.23, b: 0.18 });
-    env.ambient.intensity = 0.78;
-    env.ambient.iblIntensity = 0.68;
-    const studio = bakeHdrEnvironment(createStudioHdr(64, 32), {
-      id: 'sw.studio',
-      cubemapSize: 32,
-      mipLevels: 4,
-      prefilterSamples: 16,
-      brdfLutSize: 32,
-      brdfLutSamples: 16,
-    });
-    env.ambient.envMap = this.renderer.uploadCubemap(studio.prefilteredCubemap);
-    env.ambient.brdfLut = this.renderer.uploadTexture(studio.brdfLut);
-    env.ambient.irradianceSh = studio.irradianceSh;
+    Object.assign(env.ambient.skyColor, { r: 0.48, g: 0.58, b: 0.72 });
+    Object.assign(env.ambient.groundColor, { r: 0.28, g: 0.26, b: 0.21 });
+    env.ambient.intensity = 0.86;
+    env.ambient.iblIntensity = 0.78;
 
     env.shadows.enabled = true;
     env.shadows.technique = 'csm';
-    env.shadows.cascadeCount = 3;
-    env.shadows.csmMaxDistance = 96;
-    env.shadows.resolution = 2048;
     env.shadows.orthoExtent = 52;
     env.shadows.near = 1;
     env.shadows.far = 220;
     env.shadows.bias = 0.0018;
     env.shadows.normalBias = 0.06;
-    env.shadows.pcfEnabled = true;
+    env.shadows.contactShadowLength = 0.42;
+    env.shadows.contactShadowMaxDistance = 42;
+    env.shadows.contactShadowThickness = 0.14;
 
-    env.gtao.enabled = true;
     env.gtao.radius = 1.45;
-    env.gtao.intensity = 0.72;
-    env.gtao.multiBounce = true;
+    env.gtao.intensity = 0.66;
     env.gtao.bilateralSharpness = 26;
 
     env.refraction.enabled = true;
-    env.refraction.quality = 'full';
-    env.refraction.sceneColorPyramidEnabled = true;
 
     env.postProcess.enabled = true;
-    env.postProcess.toneMapping = 'aces';
-    env.postProcess.exposure = 1.0;
-    env.postProcess.contrast = 1.05;
-    env.postProcess.saturation = 0.98;
-    env.postProcess.bloomEnabled = true;
-    env.postProcess.bloomThreshold = 1.32;
-    env.postProcess.bloomIntensity = 0.24;
-    env.postProcess.fxaaEnabled = true;
+    env.postProcess.toneMapping = 'agx';
+    env.postProcess.exposure = 1.12;
+    env.postProcess.contrast = 1.04;
+    env.postProcess.saturation = 1.02;
+    env.postProcess.bloomThreshold = 1.24;
+    env.postProcess.bloomIntensity = 0.22;
 
     env.volumetricFog.enabled = false;
+    this.applyQualityToEnvironment();
 
     this.camera = new PerspectiveCamera({
       fovY: (40 * Math.PI) / 180,
@@ -345,8 +425,6 @@ export class ArenaRenderer {
       },
     });
 
-    const stone = buildStage1StoneTextures(256);
-    const stoneNormal = this.renderer.uploadTexture(stone.normal);
     const terrainParts = buildGrayboxTerrainAndCliffMeshes(map);
     this.terrainMesh = this.renderer.uploadMesh(terrainParts.playable);
     this.terrainMat = new Material({
@@ -368,16 +446,25 @@ export class ArenaRenderer {
       receiveShadow: true,
       castShadow: false,
     });
-    this.parapetMesh = this.renderer.uploadMesh(buildBridgeParapetMesh(map.blueprint));
+    const bridgeMeshes = buildCenterBridgeMeshes(map.blueprint);
+    this.parapetMesh = this.renderer.uploadMesh(bridgeMeshes.masonry);
     this.parapetMat = new Material({
       id: 'sw.mat.parapet',
       shadingModel: 'pbr',
       baseColor: colorLin(0x464e4a),
-      normalTexture: stoneNormal,
-      normalScale: 0.68,
       roughness: 0.86,
       metallic: 0.04,
       castShadow: true,
+      receiveShadow: true,
+    });
+    this.bridgeTrimMesh = this.renderer.uploadMesh(bridgeMeshes.trim);
+    this.bridgeTrimMat = new Material({
+      id: 'sw.mat.bridgeTrim',
+      shadingModel: 'pbr',
+      baseColor: colorLin(0x6e7068),
+      roughness: 0.84,
+      metallic: 0.05,
+      castShadow: false,
       receiveShadow: true,
     });
     const pierMeshes = buildAbyssPierMeshes(map.blueprint, ARENA_V1_VISTA.pierDepth);
@@ -403,12 +490,11 @@ export class ArenaRenderer {
     });
     this.indicatorAtlas = createIndicatorTextureAtlas(this.renderer);
     this.combatVisuals = new CombatVisualsLayer(this.renderer, map, this.indicatorAtlas);
-    this.blackHoleVisuals = new BlackHoleVisualsLayer(this.renderer, map);
+    this.blackHoleVisuals = new BlackHoleVisualsLayer(this.renderer, map, this.indicatorAtlas);
     const gateMeshes = buildFastTravelGateMeshes();
     this.gateFrameMesh = this.renderer.uploadMesh(gateMeshes.frame);
     this.gatePortalMesh = this.renderer.uploadMesh(gateMeshes.portal);
-    this.gatePadMesh = this.renderer.uploadMesh(gateMeshes.pad);
-    this.gateLandingMesh = this.renderer.uploadMesh(gateMeshes.landing);
+    this.gateLandingRing = new TerrainRingMesh(this.renderer, map, 'sw.gate.landing', 36);
     this.gateFrameMat = new Material({
       id: 'sw.mat.gate.frame',
       shadingModel: 'pbr',
@@ -445,6 +531,45 @@ export class ArenaRenderer {
       castShadow: false,
       receiveShadow: false,
     });
+    this.gateBluePadMat = new Material({
+      id: 'sw.mat.gate.bluePad',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0x22d3ee, 0.86, 1.12),
+      baseColorTexture: this.indicatorAtlas.rangeBand,
+      uvScale: [12, 1],
+      alphaMode: 'blend',
+      blendMode: 'alpha',
+      depthWrite: false,
+      doubleSided: true,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    this.gateRedPadMat = new Material({
+      id: 'sw.mat.gate.redPad',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0xfb7185, 0.86, 1.12),
+      baseColorTexture: this.indicatorAtlas.rangeBand,
+      uvScale: [12, 1],
+      alphaMode: 'blend',
+      blendMode: 'alpha',
+      depthWrite: false,
+      doubleSided: true,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    this.gateOffPadMat = new Material({
+      id: 'sw.mat.gate.offPad',
+      shadingModel: 'unlit',
+      baseColor: colorLin(0x475569, 0.45),
+      baseColorTexture: this.indicatorAtlas.rangeBand,
+      uvScale: [12, 1],
+      alphaMode: 'blend',
+      blendMode: 'alpha',
+      depthWrite: false,
+      doubleSided: true,
+      castShadow: false,
+      receiveShadow: false,
+    });
     const gateYaw = new Quaternion().fromAxisAngle(Vector3.UP, Math.PI * 0.5);
     const unitScale = new Vector3(1, 1, 1);
     for (const g of map.blueprint.fastTravelGates) {
@@ -452,17 +577,23 @@ export class ArenaRenderer {
       this.gateModels.push({
         id: g.id,
         model: new Matrix4().compose({ x: g.x, y: gy, z: g.z }, gateYaw, unitScale),
-        padModel: new Matrix4().makeTranslation(g.x, gy + 0.09, g.z),
+        padMesh: this.renderer.uploadMesh(
+          buildStaticTerrainRingMesh(
+            map,
+            `sw.gate.pad.${g.id}`,
+            g.x,
+            g.z,
+            2.52,
+            2.92,
+            0.09,
+            44,
+            true,
+            0.16,
+          ),
+        ),
       });
     }
-    this.runeLight = {
-      position: new Vector3(0, map.blueprint.waterLevel + 0.22, -12),
-      color: { r: 0.16, g: 0.88, b: 0.8, a: 1 },
-      intensity: 0,
-      range: 4.4,
-      enabled: false,
-    };
-    env.pointLights.push(this.runeLight);
+    this.runeVisuals = new RuneVisualsLayer(this.renderer, env, map, this.indicatorAtlas);
     this.brushMat = new Material({
       id: 'sw.mat.brush',
       shadingModel: 'pbr',
@@ -493,15 +624,6 @@ export class ArenaRenderer {
       roughness: 0.45,
       metallic: 0.1,
     });
-    this.runeMat = new Material({
-      id: 'sw.mat.rune',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0xeab308, 0.75),
-      alphaMode: 'blend',
-      depthWrite: false,
-      castShadow: false,
-      receiveShadow: false,
-    });
     this.heroArrowMat = new Material({
       id: 'sw.mat.hero.arrow',
       shadingModel: 'unlit',
@@ -509,13 +631,6 @@ export class ArenaRenderer {
       castShadow: false,
       receiveShadow: false,
     });
-
-    this.runeRingMesh = this.renderer.uploadMesh(buildRingMesh('sw.rune.ring', 3.7, 4.0, 48));
-    for (const a of map.blueprint.objectiveAnchors) {
-      this.runeModels.push(
-        new Matrix4().makeTranslation(a.x, map.getHeightAt(a.x, a.z) + 0.08, a.z),
-      );
-    }
 
     const hero = buildHeroAvatarMeshes();
     this.heroBodyMesh = this.renderer.uploadMesh(hero.body);
@@ -534,25 +649,20 @@ export class ArenaRenderer {
       castShadow: false,
       receiveShadow: false,
     });
-    this.pingMesh = this.renderer.uploadMesh(buildRingMesh('sw.ping', 0.36, 0.78, 32));
+    this.pingRing = new TerrainRingMesh(this.renderer, map, 'sw.ping', 32);
     this.pingMat = new Material({
       id: 'sw.mat.ping',
       shadingModel: 'unlit',
-      baseColor: colorLin(0x67e8f9, 0.88),
-      baseColorTexture: this.indicatorAtlas.reticleRing,
+      baseColor: colorLin(0x67e8f9, 0.9, 1.15),
+      baseColorTexture: this.indicatorAtlas.selectionRing,
       uvScale: [4, 1],
       alphaMode: 'blend',
+      blendMode: 'alpha',
       depthWrite: false,
       doubleSided: true,
       castShadow: false,
       receiveShadow: false,
     });
-    this.orderPingQuadMesh = this.renderer.uploadMesh(
-      createPlaneGeometry({ width: 1.9, depth: 1.9, id: 'sw.orderPingQuad' }),
-    );
-    this.orderPingRippleMesh = this.renderer.uploadMesh(
-      buildRingMesh('sw.orderPingRipple', 0.62, 1.0, 36),
-    );
     for (let i = 0; i < 4; i++) {
       this.orderPings.push({
         active: false,
@@ -560,13 +670,16 @@ export class ArenaRenderer {
         z: 0,
         kind: 'move',
         elapsed: 0,
+        emblemQuad: new TerrainQuadMesh(this.renderer, map, `sw.orderPingQuad.${i}`, 3),
+        rippleRing: new TerrainRingMesh(this.renderer, map, `sw.orderPingRipple.${i}`, 32),
         emblemMat: new Material({
           id: `sw.mat.orderPingEmblem.${i}`,
           shadingModel: 'unlit',
-          baseColor: colorLin(0x34d399, 0.92),
+          baseColor: colorLin(0x34d399, 0.94),
           baseColorTexture: this.indicatorAtlas.orderPing,
           alphaMode: 'blend',
           blendMode: 'alpha',
+          depthTest: false,
           depthWrite: false,
           doubleSided: true,
           castShadow: false,
@@ -575,11 +688,12 @@ export class ArenaRenderer {
         rippleMat: new Material({
           id: `sw.mat.orderPingRipple.${i}`,
           shadingModel: 'unlit',
-          baseColor: colorLin(0x34d399, 0.72),
+          baseColor: colorLin(0x34d399, 0.82, 1.14),
           baseColorTexture: this.indicatorAtlas.rangeBand,
           uvScale: [10, 1],
           alphaMode: 'blend',
-          blendMode: 'additive',
+          blendMode: 'alpha',
+          depthTest: false,
           depthWrite: false,
           doubleSided: true,
           castShadow: false,
@@ -594,113 +708,203 @@ export class ArenaRenderer {
       {
         logicalWidth: logicalW,
         logicalHeight: logicalH,
-        devicePixelRatio: window.devicePixelRatio || 1,
+        devicePixelRatio: Math.min(window.devicePixelRatio || 1, this.qualityConfig.dprCap),
       },
-      QUALITY_PRESETS.balanced,
+      QUALITY_PRESETS[this.qualityConfig.coreTier],
+      this.drs.getScale(),
     );
+  }
+
+  private applyQualityToEnvironment(): void {
+    const cfg = this.qualityConfig;
+    const env = this.renderer.environment;
+    env.shadows.enabled = cfg.shadowsEnabled;
+    env.shadows.resolution = cfg.shadowResolution;
+    env.shadows.cascadeCount = cfg.cascadeCount;
+    env.shadows.csmMaxDistance = cfg.csmMaxDistance;
+    env.shadows.pcfEnabled = cfg.pcfEnabled;
+    env.shadows.contactShadowsEnabled = cfg.contactShadowsEnabled;
+    env.shadows.contactShadowIntensity = cfg.contactShadowIntensity;
+    env.gtao.enabled = cfg.gtaoEnabled;
+    env.gtao.multiBounce = cfg.gtaoMultiBounce;
+    env.refraction.enabled = cfg.waterRefractionEnabled;
+    env.refraction.quality = cfg.refractionQuality;
+    env.refraction.sceneColorPyramidEnabled = cfg.sceneColorPyramidEnabled;
+    env.postProcess.enabled = cfg.postProcessEnabled;
+    env.postProcess.bloomEnabled = cfg.bloomEnabled;
+    env.postProcess.fxaaEnabled = cfg.fxaaEnabled;
   }
 
   private async initStage1Async(onProgress?: InitProgressCallback): Promise<void> {
     const t0 = performance.now();
-    onProgress?.(52, '正在生成双阵营地形与河道材质...');
+    const cfg = this.qualityConfig;
+    const coreTier = cfg.coreTier;
+    const rockSize = cfg.rockTexSize;
+    const leafSize = cfg.leafTexSize;
+    const pbrSize = cfg.pbrTexSize;
+    const atlasTileSize = cfg.terrainAtlasTileSize;
+
+    onProgress?.(45, '正在并行烘焙环境光照与程序化纹理...');
+    await nextPaint();
+    const tBake = performance.now();
+    const cacheDb = new TexCacheDb();
+    await cacheDb.open();
+    const texPool = new TextureBakePool(cacheDb);
+
+    const cliffJobs: { id: string; style: GeologicalCliffStyle }[] = [
+      { id: 'sw.p1.canyonSlate', style: 'canyon-slate' },
+      { id: 'sw.p1.radMountain', style: 'radiant-mountain' },
+      { id: 'sw.p1.alpineRidge', style: 'alpine-ridge' },
+      { id: 'sw.p1.direBasalt', style: 'dire-basalt' },
+      { id: 'sw.p1.bastionMasonry', style: 'bastion-masonry' },
+    ];
+    const leafJobs: { id: string; style: LeafClusterStyle }[] = [
+      { id: 'sw.p3.edgeMoss', style: 'olive-shrub' },
+      { id: 'sw.p3.edgeFern', style: 'fern-frond' },
+      { id: 'sw.vista.pineLeaf', style: 'alpine-pine' },
+      { id: 'sw.brush.wildflower', style: 'wildflower-sprig' },
+      { id: 'sw.gc.broadleafTex', style: 'broadleaf-rosette' },
+      { id: 'sw.gc.volcanicTex', style: 'volcanic-scrub' },
+      { id: 'sw.gc.mossCushionTex', style: 'moss-cushion' },
+      { id: 'sw.brush.crimsonAccent', style: 'crimson-accent-sprig' },
+      { id: 'sw.p2.leafOak', style: 'olive-oak' },
+      { id: 'sw.p2.crimsonMaple', style: 'crimson-maple' },
+    ];
+    const direLeafJobs: { id: string; style: DireLeafCardStyle }[] = [
+      { id: 'sw.dire.crimsonLeaf', style: 'dire-crimson-canopy' },
+      { id: 'sw.dire.darkShrubLeaf', style: 'dire-dark-shrub' },
+    ];
+    const corePbrJobs: { id: string; preset: ProceduralMaterialPreset }[] = [
+      { id: 'sw.bio.wood', preset: 'weathered-wood' },
+      { id: 'sw.bio.deadwood', preset: 'charred-deadwood-bark' },
+      { id: 'sw.bio.limestone', preset: 'carved-sanctuary-limestone' },
+      { id: 'sw.bio.basalt', preset: 'fractured-basalt-paver' },
+      { id: 'sw.bio.shale', preset: 'ashen-shale-ground' },
+      { id: 'sw.s3.molten', preset: 'molten-fissure-basalt' },
+      { id: 'sw.lm.medal', preset: 'verdigris-sun-inlay' },
+    ];
+    const jobs: TexBakeJob[] = [
+      { kind: 'ground-atlas', size: atlasTileSize },
+      ...cliffJobs.map((j) => ({ kind: 'cliff' as const, style: j.style, size: rockSize })),
+      ...leafJobs.map((j) => ({ kind: 'leaf' as const, style: j.style, size: leafSize })),
+      ...direLeafJobs.map((j) => ({ kind: 'dire-leaf' as const, style: j.style, size: leafSize })),
+      ...corePbrJobs.map((j) => ({ kind: 'core-pbr' as const, preset: j.preset, size: pbrSize })),
+    ];
+
+    const [canyonIbl, bakeOut] = await Promise.all([
+      bakeCanyonIblAsync(this.renderer, this.handle.gpuDevice, cacheDb),
+      texPool.bakeAll(jobs),
+    ]);
+    texPool.dispose();
+    cacheDb.close();
+    const texBakeMs = Math.round(performance.now() - tBake);
+
+    this.renderer.environment.ambient.envMap = canyonIbl.envMap;
+    this.renderer.environment.ambient.brdfLut = canyonIbl.brdfLut;
+    this.renderer.environment.ambient.irradianceSh = canyonIbl.irradianceSh;
+    this.iblSource = canyonIbl.source;
+    this.texCacheHits = bakeOut.cacheHits;
+    this.texCacheTotal = bakeOut.cacheHits + bakeOut.cacheMisses;
+
+    onProgress?.(68, '正在上传地形与峡谷岩壁材质...');
     await nextPaint();
     const tTerrain = performance.now();
-    const splat = buildStage1TerrainSplat(this.renderer, this.map, this.qualityTier);
+    const atlasBuf = bakeOut.results.get(
+      texJobCacheKey({ kind: 'ground-atlas', size: atlasTileSize }),
+    ) as BakedGroundAtlasPayload;
+    const splat = buildStage1TerrainSplat(this.renderer, this.map, coreTier, {
+      budgetOverride: {
+        tier: coreTier,
+        atlasTileSize: cfg.terrainAtlasTileSize,
+        weightMapWidth: cfg.terrainWeightMapWidth,
+        weightMapHeight: cfg.terrainWeightMapHeight,
+        pomSteps: cfg.terrainPomSteps,
+        pomScale: cfg.terrainPomScale,
+        maxAnisotropy: cfg.terrainMaxAnisotropy,
+      },
+      prebakedAtlas: {
+        width: atlasBuf.width,
+        height: atlasBuf.height,
+        albedoData: atlasBuf.albedoData,
+        nhData: atlasBuf.nhData,
+      },
+    });
     this.terrainMat.baseColorTexture = splat.biomeTint;
     this.terrainMat.terrainSplat = createTerrainSplatParams(splat.params);
     const terrainMs = Math.round(performance.now() - tTerrain);
 
-    onProgress?.(72, '正在构建流水、植被与阵营地标...');
-    await nextPaint();
     const tProps = performance.now();
-    const pbrCache = new Stage1PbrTextureCache(this.renderer);
-    const canyonCliffTex = createGeologicalCliffPbr(
-      this.renderer,
-      'sw.p1.canyonSlate',
-      'canyon-slate',
-      384,
-    );
-    const radMountainTex = createGeologicalCliffPbr(
-      this.renderer,
-      'sw.p1.radMountain',
-      'radiant-mountain',
-      384,
-    );
-    const alpineRidgeTex = createGeologicalCliffPbr(
-      this.renderer,
-      'sw.p1.alpineRidge',
-      'alpine-ridge',
-      384,
-    );
-    const direMountainTex = createGeologicalCliffPbr(
-      this.renderer,
-      'sw.p1.direBasalt',
-      'dire-basalt',
-      384,
-    );
-    const bastionTex = createGeologicalCliffPbr(
-      this.renderer,
-      'sw.p1.bastionMasonry',
-      'bastion-masonry',
-      384,
-    );
-    const edgeMossTex = createBotanicalLeafCardPbr(
-      this.renderer,
-      'sw.p3.edgeMoss',
-      'olive-shrub',
-      256,
-    );
-    const edgeFernTex = createBotanicalLeafCardPbr(
-      this.renderer,
-      'sw.p3.edgeFern',
-      'fern-frond',
-      256,
-    );
-    const vistaPineLeafTex = createBotanicalLeafCardPbr(
-      this.renderer,
-      'sw.vista.pineLeaf',
-      'alpine-pine',
-      256,
-    );
-    const wildflowerTex = createBotanicalLeafCardPbr(
-      this.renderer,
-      'sw.brush.wildflower',
-      'wildflower-sprig',
-      256,
-    );
-    const broadleafTex = createBotanicalLeafCardPbr(
-      this.renderer,
-      'sw.gc.broadleafTex',
-      'broadleaf-rosette',
-      256,
-    );
-    const volcanicTex = createBotanicalLeafCardPbr(
-      this.renderer,
-      'sw.gc.volcanicTex',
-      'volcanic-scrub',
-      256,
-    );
-    const mossCushionTex = createBotanicalLeafCardPbr(
-      this.renderer,
-      'sw.gc.mossCushionTex',
-      'moss-cushion',
-      256,
-    );
-    const crimsonAccentTex = createBotanicalLeafCardPbr(
-      this.renderer,
-      'sw.brush.crimsonAccent',
-      'crimson-accent-sprig',
-      256,
-    );
+    const pbrCache = new Stage1PbrTextureCache(this.renderer, pbrSize);
+    for (const j of corePbrJobs) {
+      const buf = bakeOut.results.get(
+        texJobCacheKey({ kind: 'core-pbr', preset: j.preset, size: pbrSize }),
+      ) as BakedPbrBuffersPayload;
+      pbrCache.seedFromBuffers(j.id, j.preset, pbrSize, buf);
+    }
+
+    const rockAniso = rockSize <= 128 ? 2 : 8;
+    const cliffMap = new Map<GeologicalCliffStyle, UploadedPbrTextureSet>();
+    for (const j of cliffJobs) {
+      const buf = bakeOut.results.get(
+        texJobCacheKey({ kind: 'cliff', style: j.style, size: rockSize }),
+      ) as BakedPbrBuffersPayload;
+      cliffMap.set(j.style, uploadGeologicalCliffPbr(this.renderer, j.id, buf, rockAniso));
+    }
+    const requireCliff = (style: GeologicalCliffStyle): UploadedPbrTextureSet => {
+      const tex = cliffMap.get(style);
+      if (!tex) throw new Error(`Missing baked cliff texture: ${style}`);
+      return tex;
+    };
+    const canyonCliffTex = requireCliff('canyon-slate');
+    const radMountainTex = requireCliff('radiant-mountain');
+    const alpineRidgeTex = requireCliff('alpine-ridge');
+    const direMountainTex = requireCliff('dire-basalt');
+    const bastionTex = requireCliff('bastion-masonry');
+
+    const leafMap: Partial<Record<LeafClusterStyle | DireLeafCardStyle, UploadedPbrTextureSet>> =
+      {};
+    for (const j of leafJobs) {
+      const buf = bakeOut.results.get(
+        texJobCacheKey({ kind: 'leaf', style: j.style, size: leafSize }),
+      ) as BakedPbrBuffersPayload;
+      leafMap[j.style] = uploadBotanicalLeafCardPbr(this.renderer, j.id, buf);
+    }
+    for (const j of direLeafJobs) {
+      const buf = bakeOut.results.get(
+        texJobCacheKey({ kind: 'dire-leaf', style: j.style, size: leafSize }),
+      ) as BakedPbrBuffersPayload;
+      leafMap[j.style] = uploadDireBotanicalCardPbr(this.renderer, j.id, buf);
+    }
+    const requireLeaf = (style: LeafClusterStyle | DireLeafCardStyle): UploadedPbrTextureSet => {
+      const tex = leafMap[style];
+      if (!tex) throw new Error(`Missing baked leaf texture: ${style}`);
+      return tex;
+    };
+    const edgeMossTex = requireLeaf('olive-shrub');
+    const edgeFernTex = requireLeaf('fern-frond');
+    const vistaPineLeafTex = requireLeaf('alpine-pine');
+    const wildflowerTex = requireLeaf('wildflower-sprig');
+    const broadleafTex = requireLeaf('broadleaf-rosette');
+    const volcanicTex = requireLeaf('volcanic-scrub');
+    const mossCushionTex = requireLeaf('moss-cushion');
+    const crimsonAccentTex = requireLeaf('crimson-accent-sprig');
     // Unify central bridge parapet stonework with warm weathered ashlar masonry
     this.parapetMat.baseColor.copy(colorLin(0xc4beb2));
     this.parapetMat.baseColorTexture = bastionTex.albedo;
     this.parapetMat.normalTexture = bastionTex.normal;
     this.parapetMat.normalScale = 1.35;
     this.parapetMat.metallicRoughnessTexture = bastionTex.mr;
-    this.parapetMat.uvScale = [4.5, 1.0];
+    this.parapetMat.uvScale = [2.2, 1.2];
     this.parapetMat.roughness = 0.82;
     this.parapetMat.metallic = 0.03;
+    this.bridgeTrimMat.baseColor.copy(colorLin(0x8e8c84));
+    this.bridgeTrimMat.baseColorTexture = bastionTex.albedo;
+    this.bridgeTrimMat.normalTexture = bastionTex.normal;
+    this.bridgeTrimMat.normalScale = 1.4;
+    this.bridgeTrimMat.metallicRoughnessTexture = bastionTex.mr;
+    this.bridgeTrimMat.uvScale = [2.4, 1.2];
+    this.bridgeTrimMat.roughness = 0.84;
+    this.bridgeTrimMat.metallic = 0.05;
     this.cliffMat.baseColor.set(1, 1, 1, 1);
     this.cliffMat.baseColorTexture = canyonCliffTex.albedo;
     this.cliffMat.normalTexture = canyonCliffTex.normal;
@@ -730,6 +934,8 @@ export class ArenaRenderer {
     this.direPiersMat.uvScale = [1.5, 8.0];
     this.direPiersMat.stylized = createStylizedMaterialParams({ triplanarScale: 0 });
 
+    onProgress?.(74, '正在构建远景峡谷与岩壁边界...');
+    await nextPaint();
     this.vista = new AbyssVistaLayer(
       this.renderer,
       ARENA_V1_VISTA,
@@ -767,7 +973,7 @@ export class ArenaRenderer {
     this.terrainBoundary = new TerrainBoundarySystem(
       this.renderer,
       this.map,
-      this.qualityTier,
+      coreTier,
       canyonCliffTex,
       direMountainTex,
       broadleafTex,
@@ -775,9 +981,12 @@ export class ArenaRenderer {
       volcanicTex,
       this.roadBorderSystem.getPlacedModulePositions(),
     );
+
+    onProgress?.(82, '正在构建河道流水、植被与阵营建筑...');
+    await nextPaint();
     this.waterLayer = new Stage1WaterLayer(this.renderer, this.map);
     this.waterfallSystem = new WaterfallSystem(this.renderer, this.map, canyonCliffTex);
-    this.foliageLayer = new Stage1FoliageLayer(this.renderer, this.map, this.qualityTier, {
+    this.foliageLayer = new Stage1FoliageLayer(this.renderer, this.map, coreTier, {
       fernTex: edgeFernTex,
       wildflowerTex,
       broadleafTex,
@@ -797,15 +1006,17 @@ export class ArenaRenderer {
       },
       canyonCliffTex,
       direMountainTex,
+      leafMap,
     );
-    this.factionLandmarks = new Stage1FactionLandmarks(this.renderer, this.map, pbrCache);
+    this.factionLandmarks = new Stage1FactionLandmarks(this.renderer, this.map, pbrCache, leafMap);
     this.structuresLayer = new Stage2StructuresLayer(
       this.renderer,
       this.map,
       pbrCache,
       this.indicatorAtlas,
+      bastionTex,
     );
-    this.vfxLayer = new Stage2VfxLayer(this.renderer);
+    this.vfxLayer = new Stage2VfxLayer(this.renderer, this.map, this.qualityConfig);
     this.dayNight = new Stage2DayNightController(this.renderer);
     const env = this.renderer.environment;
     const flameAnchors: FlameAnchorSpec[] = [];
@@ -841,19 +1052,65 @@ export class ArenaRenderer {
       this.fissureLights.push(light);
       env.pointLights.push(light);
     }
+
+    // Spatially chunk all static full-lane instanced batches for O(1) frustum & shadow culling.
+    this.staticChunkedBatches.length = 0;
+    this.staticChunkedBatches.push(
+      ...chunkStaticInstancedBatches(this.biomeProps.getStaticInstancedBatches(), {
+        defaultPadRadius: 7.5,
+        shadowCategory: 'hero-prop',
+      }),
+      ...chunkStaticInstancedBatches(this.factionLandmarks.getInstancedBatches(0), {
+        defaultPadRadius: 6.5,
+        shadowCategory: 'hero-prop',
+      }),
+      ...chunkStaticInstancedBatches(this.roadBorderSystem.getInstancedBatches(), {
+        defaultPadRadius: 5.5,
+        shadowCategory: 'minor-decor',
+      }),
+      ...chunkStaticInstancedBatches(this.cliffDetails.getInstancedBatches(), {
+        defaultPadRadius: 5.5,
+        shadowCategory: 'minor-decor',
+      }),
+      ...chunkStaticInstancedBatches(this.roadEdgeDetails.getInstancedBatches(), {
+        defaultPadRadius: 4.5,
+        shadowCategory: 'minor-decor',
+      }),
+      ...chunkStaticInstancedBatches(this.terrainBoundary.getInstancedBatches(), {
+        defaultPadRadius: 4.5,
+        shadowCategory: 'minor-decor',
+      }),
+      ...chunkStaticInstancedBatches(this.foliageLayer.getSkirtInstancedBatches(), {
+        defaultPadRadius: 3.5,
+        shadowCategory: 'minor-decor',
+      }),
+      ...chunkStaticInstancedBatches(this.foliageLayer.getGroundCoverInstancedBatches(), {
+        defaultPadRadius: 3.0,
+        shadowCategory: 'minor-decor',
+      }),
+    );
+    applyQualityShadowPolicy(this.staticChunkedBatches, this.qualityConfig.minorDecorCastShadow);
+    this.staticInstanceCount = this.staticChunkedBatches.reduce(
+      (sum, entry) => sum + entry.batch.instanceCount,
+      0,
+    );
     const propsMs = Math.round(performance.now() - tProps);
 
-    onProgress?.(88, '正在预热着色器管线...');
+    onProgress?.(90, '正在预热着色器管线...');
     await nextPaint();
     const tPrewarm = performance.now();
+    let prewarmMs = 0;
+    let warmupMs = 0;
     try {
       const prewarmItems: RenderSubmissionItem[] = [
         { mesh: this.terrainMesh, material: this.terrainMat, worldMatrix: this.identity },
         { mesh: this.cliffMesh, material: this.cliffMat, worldMatrix: this.identity },
         { mesh: this.parapetMesh, material: this.parapetMat, worldMatrix: this.identity },
+        { mesh: this.bridgeTrimMesh, material: this.bridgeTrimMat, worldMatrix: this.identity },
         { mesh: this.radPiersMesh, material: this.radPiersMat, worldMatrix: this.identity },
         { mesh: this.direPiersMesh, material: this.direPiersMat, worldMatrix: this.identity },
       ];
+      prewarmItems.push(...this.runeVisuals.getPrewarmItems());
       this.vista.appendSubmissions(prewarmItems);
       prewarmItems.push(...this.volcanicLava.getPrewarmItems());
       prewarmItems.push(...this.cliffDetails.getPrewarmItems());
@@ -864,19 +1121,56 @@ export class ArenaRenderer {
         prewarmItems,
         null,
         0,
+        undefined,
+        this.qualityConfig.plumeGrassEnabled,
       );
+      // Deduplicate spatial chunks by mesh layout + material key so chunking does not inflate prewarm work.
+      const seenPrewarmKeys = new Set<string>();
+      const prewarmStaticBatches: InstancedMeshBatch[] = [];
+      for (const entry of this.staticChunkedBatches) {
+        const b = entry.batch;
+        const hasEmissive = Boolean(b.emissiveData && b.emissiveData.length >= b.instanceCount * 4);
+        const key = `${b.mesh.id}|${b.material.id}|${b.castShadow ? 1 : 0}|${hasEmissive ? 1 : 0}`;
+        if (seenPrewarmKeys.has(key)) continue;
+        seenPrewarmKeys.add(key);
+        prewarmStaticBatches.push(b);
+      }
+      const combatPrewarmBatches = this.combatVisuals.getPrewarmInstancedBatches();
       const instancedMeshBatches = [
-        ...this.biomeProps.getInstancedBatches(0, this.waterLayer),
-        ...this.factionLandmarks.getInstancedBatches(0),
-        ...this.cliffDetails.getInstancedBatches(),
-        ...this.roadBorderSystem.getInstancedBatches(),
-        ...this.roadEdgeDetails.getInstancedBatches(),
-        ...this.terrainBoundary.getInstancedBatches(),
-        ...this.foliageLayer.getSkirtInstancedBatches(),
-        ...this.foliageLayer.getGroundCoverInstancedBatches(),
+        ...prewarmStaticBatches,
+        ...this.biomeProps.getDynamicInstancedBatches(0, this.waterLayer),
         ...this.flameSystem.getPrewarmInstancedBatches(),
+        ...combatPrewarmBatches,
       ];
+      prewarmItems.push(
+        { mesh: this.pathMesh, material: this.pathMat, worldMatrix: this.identity },
+        { mesh: this.pingRing.mesh, material: this.pingMat, worldMatrix: this.identity },
+        { mesh: this.gateFrameMesh, material: this.gateFrameMat, worldMatrix: this.identity },
+        { mesh: this.gatePortalMesh, material: this.gateBlueMat, worldMatrix: this.identity },
+        {
+          mesh: this.gateLandingRing.mesh,
+          material: this.gateBluePadMat,
+          worldMatrix: this.identity,
+        },
+      );
+      const firstGate = this.gateModels[0];
+      if (firstGate) {
+        prewarmItems.push({
+          mesh: firstGate.padMesh,
+          material: this.gateBluePadMat,
+          worldMatrix: this.identity,
+        });
+      }
+      const firstBrush = this.brushMeshes[0];
+      if (firstBrush) {
+        prewarmItems.push({
+          mesh: firstBrush,
+          material: this.brushMat,
+          worldMatrix: this.identity,
+        });
+      }
       prewarmItems.push(...this.structuresLayer.getPrewarmItems());
+      prewarmItems.push(...this.vfxLayer.getPrewarmItems());
       prewarmItems.push(...this.blackHoleVisuals.getPrewarmItems());
       prewarmItems.push(...this.indicatorLayer.getPrewarmItems());
       prewarmItems.push(...this.combatVisuals.getPrewarmItems());
@@ -884,12 +1178,12 @@ export class ArenaRenderer {
       if (firstPing) {
         prewarmItems.push(
           {
-            mesh: this.orderPingQuadMesh,
+            mesh: firstPing.emblemQuad.mesh,
             material: firstPing.emblemMat,
             worldMatrix: this.identity,
           },
           {
-            mesh: this.orderPingRippleMesh,
+            mesh: firstPing.rippleRing.mesh,
             material: firstPing.rippleMat,
             worldMatrix: this.identity,
           },
@@ -898,24 +1192,66 @@ export class ArenaRenderer {
       const prewarmVfx = this.vfxLayer.getPrewarmBatches();
       const prewarmFlameBillboards = this.flameSystem.getPrewarmBillboardBatches();
       const prewarmBhBillboards = this.blackHoleVisuals.getPrewarmBillboardBatches();
+      const prewarmUnitBillboards = this.combatVisuals.getPrewarmBillboardBatches();
+      const prewarmBillboards = [
+        ...prewarmVfx.billboardBatches,
+        ...prewarmFlameBillboards,
+        ...prewarmBhBillboards,
+        ...prewarmUnitBillboards,
+      ];
+      const prewarmDecals = this.roadEdgeDetails.getVisibleEnvironmentDecals(
+        0,
+        this.qualityConfig.decalsEnabled,
+      );
       await this.renderer.prewarm({
         items: prewarmItems,
         instancedMeshBatches,
         grassBatches,
-        billboardBatches: [
-          ...prewarmVfx.billboardBatches,
-          ...prewarmFlameBillboards,
-          ...prewarmBhBillboards,
-        ],
+        decals: prewarmDecals,
+        billboardBatches: prewarmBillboards,
         ribbonBatches: prewarmVfx.ribbonBatches,
+        includeDebugLines: true,
       });
+      prewarmMs = Math.round(performance.now() - tPrewarm);
+
+      // Single hidden mid-river warmup frame while loader covers viewport: primes BindGroups & FBOs
+      // (mid-river water, plume grass, half-res smoke, distortion, GTAO, and Fog of War).
+      await nextPaint();
+      const tWarmup = performance.now();
+      const prevOverlay = this.overlay.getMode();
+      const prevTargetX = this.cameraController.target.x;
+      const prevTargetY = this.cameraController.target.y;
+      const prevTargetZ = this.cameraController.target.z;
+      const zeroInput = { moveX: 0, moveZ: 0, panDeltaX: 0, panDeltaY: 0, zoomDelta: 0 };
+      this.overlay.setMode('vision');
+      this.focusCamera(0, 0);
+      this.cameraController.update(this.camera, zeroInput, 0);
+      this.renderer.renderFrame(
+        this.camera.getViewSnapshot(),
+        this.viewport,
+        prewarmItems,
+        undefined,
+        0xffffffff,
+        prewarmBillboards,
+        null,
+        prewarmDecals,
+        grassBatches,
+        prewarmVfx.ribbonBatches,
+        [...prewarmStaticBatches, ...combatPrewarmBatches],
+      );
+      this.overlay.setMode(prevOverlay);
+      this.cameraController.focusOn({ x: prevTargetX, y: prevTargetY, z: prevTargetZ });
+      this.cameraController.update(this.camera, zeroInput, 0);
+      this.resetHitchTelemetry();
+      this.warmupFramesRemaining = 2;
+      warmupMs = Math.round(performance.now() - tWarmup);
     } catch {
+      if (prewarmMs === 0) prewarmMs = Math.round(performance.now() - tPrewarm);
       // Safe fallback: lazy pipeline compilation remains available on first frame.
     }
-    const prewarmMs = Math.round(performance.now() - tPrewarm);
     const totalMs = Math.round(performance.now() - t0);
     console.info(
-      `[SevenWorld] init complete in ${totalMs}ms (terrain=${terrainMs}ms, props=${propsMs}ms, prewarm=${prewarmMs}ms)`,
+      `[SevenWorld] init complete in ${totalMs}ms (ibl=${canyonIbl.bakeMs}ms[${canyonIbl.source}], texBake=${texBakeMs}ms[hits=${this.texCacheHits}/${this.texCacheTotal}, workers=${bakeOut.workersUsed}], terrain=${terrainMs}ms, props=${propsMs}ms, prewarm=${prewarmMs}ms, warmup=${warmupMs}ms, quality=${this.qualityTier})`,
     );
   }
 
@@ -924,25 +1260,109 @@ export class ArenaRenderer {
     map: CompiledMap,
     forceWebGL2: boolean,
     onProgress?: InitProgressCallback,
+    qualitySelection: SevenWorldQualitySelection = 'auto',
+    drsOverride?: boolean,
   ): Promise<ArenaRenderer> {
     const tStart = performance.now();
     onProgress?.(30, '正在初始化图形渲染后端...');
     await nextPaint();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
+    const initialDpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const handle = await createArenaBackend(
       canvas,
-      Math.round(w * dpr),
-      Math.round(h * dpr),
+      Math.round(w * initialDpr),
+      Math.round(h * initialDpr),
       forceWebGL2,
     );
-    const instance = new ArenaRenderer(handle, map, w, h);
+    const isAuto = qualitySelection === 'auto';
+    const navWithMem = navigator as Navigator & { deviceMemory?: number };
+    const resolvedTier: SevenWorldQualityTier =
+      qualitySelection === 'auto'
+        ? detectRecommendedQualityTier({
+            backendId: handle.id,
+            gpuRendererInfo: handle.gpuRendererInfo,
+            hardwareConcurrency: navigator.hardwareConcurrency,
+            deviceMemoryGb: navWithMem.deviceMemory,
+            isMobile: /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent),
+          })
+        : qualitySelection;
+    const instance = new ArenaRenderer(handle, map, w, h, resolvedTier, isAuto, drsOverride);
+    instance.resize();
     await instance.initStage1Async(onProgress);
     console.info(
       `[SevenWorld] total ArenaRenderer.create: ${Math.round(performance.now() - tStart)}ms`,
     );
     return instance;
+  }
+
+  public getQualityTier(): SevenWorldQualityTier {
+    return this.qualityTier;
+  }
+
+  public isQualityAuto(): boolean {
+    return this.qualityAutoDetected;
+  }
+
+  public getDrsScale(): number {
+    return this.drs.getScale();
+  }
+
+  public setDrsEnabled(enabled: boolean): void {
+    if (this.drs.setEnabled(enabled)) {
+      this.resize();
+    }
+  }
+
+  public setQualityTier(tier: SevenWorldQualityTier): void {
+    this.qualityAutoDetected = false;
+    if (tier === this.qualityTier) return;
+    this.qualityTier = tier;
+    this.qualityConfig = SEVEN_WORLD_QUALITY_CONFIGS[tier];
+    this.drs.setEnabled(this.drsOverride ?? this.qualityConfig.drsEnabledByDefault);
+    this.drs.reset();
+    this.applyQualityToEnvironment();
+    this.vfxLayer.applyQuality(this.qualityConfig);
+    applyQualityShadowPolicy(this.staticChunkedBatches, this.qualityConfig.minorDecorCastShadow);
+    this.resize();
+  }
+
+  public focusCamera(x: number, z: number): void {
+    this.cameraController.focusOn({ x, y: this.map.getHeightAt(x, z), z });
+  }
+
+  public resetHitchTelemetry(): void {
+    this.hitchCount33ms = 0;
+    this.hitchCount50ms = 0;
+    this.maxFrameMs = 0;
+    this.warmupFramesRemaining = 0;
+  }
+
+  public getPerfDiagnostics(): PerfDiagnosticsSnapshot {
+    let activePointLights = 0;
+    for (const l of this.renderer.environment.pointLights) if (l.enabled) activePointLights++;
+    return {
+      qualityTier: this.qualityTier,
+      staticChunkCount: this.staticChunkedBatches.length,
+      staticInstanceCount: this.staticInstanceCount,
+      activePointLights,
+      dprCap: this.qualityConfig.dprCap,
+      shadowResolution: this.qualityConfig.shadowResolution,
+      postProcessEnabled: this.qualityConfig.postProcessEnabled,
+      shadowsEnabled: this.qualityConfig.shadowsEnabled,
+      waterRefractionEnabled: this.qualityConfig.waterRefractionEnabled,
+      gtaoEnabled: this.qualityConfig.gtaoEnabled,
+      contactShadowsEnabled: this.qualityConfig.contactShadowsEnabled,
+      refractionQuality: this.qualityConfig.refractionQuality,
+      drsEnabled: this.drs.isEnabled(),
+      drsScale: this.drs.getScale(),
+      iblSource: this.iblSource,
+      texCacheHits: this.texCacheHits,
+      texCacheTotal: this.texCacheTotal,
+      hitchCount33ms: this.hitchCount33ms,
+      hitchCount50ms: this.hitchCount50ms,
+      maxFrameMs: Number(this.maxFrameMs.toFixed(2)),
+    };
   }
 
   public getOverlayMode(): DebugOverlayMode {
@@ -963,6 +1383,121 @@ export class ArenaRenderer {
 
   public getCameraPreset(): CameraViewPreset {
     return this.cameraPreset;
+  }
+
+  public setEnigmaMotionOverride(override: SingularityMotionOverride | null): void {
+    const wasNull = this.enigmaMotionOverride === null;
+    this.enigmaMotionOverride = override;
+    this.combatVisuals.setEnigmaMotionOverride(override);
+    if (!override) return;
+    this.cameraController.minDistance = 2.4;
+    this.cameraController.maxDistance = 18.0;
+    this.cameraController.minPitch = (2 * Math.PI) / 180;
+    this.cameraController.maxPitch = (84 * Math.PI) / 180;
+    if (this.enigmaCameraAngle) {
+      this.applyEnigmaCameraAnglePose(this.enigmaCameraAngle);
+    } else if (
+      override.cameraYaw !== undefined ||
+      override.cameraPitchDeg !== undefined ||
+      override.cameraDistance !== undefined
+    ) {
+      if (override.cameraYaw !== undefined) this.cameraController.yaw = override.cameraYaw;
+      if (override.cameraPitchDeg !== undefined) {
+        this.cameraController.pitch =
+          (Math.max(2, Math.min(84, override.cameraPitchDeg)) * Math.PI) / 180;
+      }
+      if (override.cameraDistance !== undefined) {
+        this.cameraController.distance = Math.max(2.4, Math.min(18, override.cameraDistance));
+      }
+    } else if (wasNull) {
+      this.cameraController.distance = 7.6;
+      this.cameraController.pitch = (22 * Math.PI) / 180;
+      this.cameraController.yaw = 0;
+    }
+  }
+
+  public setEnigmaCameraAngle(angle: EnigmaCameraAngle | null): void {
+    this.enigmaCameraAngle = angle;
+    if (angle) {
+      this.cameraController.minDistance = 2.4;
+      this.cameraController.maxDistance = 18.0;
+      this.cameraController.minPitch = (2 * Math.PI) / 180;
+      this.cameraController.maxPitch = (84 * Math.PI) / 180;
+      this.applyEnigmaCameraAnglePose(angle);
+    }
+  }
+
+  private applyEnigmaCameraAnglePose(angle: EnigmaCameraAngle): void {
+    switch (angle) {
+      case 'top':
+        this.cameraController.pitch = (78 * Math.PI) / 180;
+        this.cameraController.yaw = 0;
+        this.cameraController.distance = 5.6;
+        break;
+      case 'oblique':
+        this.cameraController.pitch = (30 * Math.PI) / 180;
+        this.cameraController.yaw = 0.52;
+        this.cameraController.distance = 5.8;
+        break;
+      case 'front':
+        this.cameraController.pitch = (8 * Math.PI) / 180;
+        this.cameraController.yaw = 0;
+        this.cameraController.distance = 5.8;
+        break;
+      case 'side':
+        this.cameraController.pitch = (7 * Math.PI) / 180;
+        this.cameraController.yaw = Math.PI * 0.5;
+        this.cameraController.distance = 5.8;
+        break;
+      case 'back':
+        this.cameraController.pitch = (10 * Math.PI) / 180;
+        this.cameraController.yaw = Math.PI;
+        this.cameraController.distance = 5.9;
+        break;
+    }
+  }
+
+  public getEnigmaMotionTelemetry(): SingularityMotionTelemetry | null {
+    return this.combatVisuals.getEnigmaMotionTelemetry();
+  }
+
+  public setEnigmaFluidStage(stage: FluidBuildStage): void {
+    this.combatVisuals.setEnigmaFluidStage(stage);
+  }
+
+  public isHeroInspectMode(): boolean {
+    return this.heroInspectMode;
+  }
+
+  public setHeroInspectMode(enabled: boolean, autoOrbit?: boolean): void {
+    this.heroInspectMode = enabled;
+    if (autoOrbit !== undefined) this.heroInspectOrbit = autoOrbit;
+    if (enabled) {
+      this.heroInspectYawInitialized = false;
+      this.cameraController.minDistance = 2.4;
+      this.cameraController.maxDistance = 14.0;
+      this.cameraController.minPitch = (4 * Math.PI) / 180;
+      this.cameraController.maxPitch = (62 * Math.PI) / 180;
+      this.cameraController.distance = 5.6;
+      this.cameraController.pitch = (13 * Math.PI) / 180;
+    } else {
+      this.cameraController.minDistance = 16;
+      this.cameraController.maxDistance = 72;
+      this.cameraController.distance = 32;
+      this.setCameraPreset(this.cameraPreset);
+    }
+  }
+
+  public setHeroInspectPose(yawRad?: number, distance?: number, pitchDeg?: number): void {
+    if (!this.heroInspectMode) this.setHeroInspectMode(true, false);
+    this.heroInspectYawInitialized = true;
+    if (yawRad !== undefined) this.cameraController.yaw = yawRad;
+    if (distance !== undefined) {
+      this.cameraController.distance = Math.max(2.4, Math.min(14, distance));
+    }
+    if (pitchDeg !== undefined) {
+      this.cameraController.pitch = (Math.max(4, Math.min(62, pitchDeg)) * Math.PI) / 180;
+    }
   }
 
   public getDayNightMode(): DayNightMode {
@@ -1068,9 +1603,10 @@ export class ArenaRenderer {
       {
         logicalWidth: Math.max(1, window.innerWidth),
         logicalHeight: Math.max(1, window.innerHeight),
-        devicePixelRatio: window.devicePixelRatio || 1,
+        devicePixelRatio: Math.min(window.devicePixelRatio || 1, this.qualityConfig.dprCap),
       },
-      QUALITY_PRESETS.balanced,
+      QUALITY_PRESETS[this.qualityConfig.coreTier],
+      this.drs.getScale(),
     );
     this.viewport = vp;
     if (this.canvas.width !== vp.physicalWidth) this.canvas.width = vp.physicalWidth;
@@ -1271,6 +1807,43 @@ export class ArenaRenderer {
       }
     }
 
+    let rune: RuneSlotSnapshot | null = null;
+    let bestRuneScore = Infinity;
+    const wl = this.map.blueprint.waterLevel;
+    for (let i = 0; i < snapshot.runes.length; i++) {
+      const rs = snapshot.runes[i];
+      if (!rs || rs.state !== 'active') continue;
+      if (!this.map.viewshed.isVisible(rs.x, rs.z, 0.25)) continue;
+      const cylR = 1.15;
+      const rayHit = this.rayToVerticalSegmentDist(
+        ro.x,
+        ro.y,
+        ro.z,
+        rd.x,
+        rd.y,
+        rd.z,
+        rs.x,
+        wl + 0.05,
+        wl + 2.05,
+        rs.z,
+      );
+      let hit = rayHit.dist <= cylR;
+      let score = rayHit.dist / cylR;
+      if (!hit) {
+        const pt = this.projectToScreen(rs.x, wl + 0.85, rs.z);
+        if (!pt.visible) continue;
+        const dx = Math.abs(local.x - pt.x);
+        const dy = Math.abs(local.y - pt.y);
+        if (dx > 34 || dy > 40) continue;
+        hit = true;
+        score = Math.hypot(dx / 34, dy / 40) + 0.2;
+      }
+      if (hit && score < bestRuneScore) {
+        bestRuneScore = score;
+        rune = rs;
+      }
+    }
+
     return {
       ground,
       unit: bestAny,
@@ -1278,6 +1851,7 @@ export class ArenaRenderer {
       allyUnit: bestAlly,
       structure: bestStruct,
       gate,
+      rune,
     };
   }
 
@@ -1312,6 +1886,48 @@ export class ArenaRenderer {
     this.hoveredAllyId = allyId;
   }
 
+  public setSelectionState(
+    selectedIds: readonly number[],
+    activeUnitId: number | null,
+    previewIds: readonly number[] = [],
+  ): void {
+    this.selectedUnitIds = selectedIds;
+    this.activeUnitId = activeUnitId;
+    this.previewUnitIds = previewIds;
+  }
+
+  public pickUnitsInScreenRect(
+    clientX0: number,
+    clientY0: number,
+    clientX1: number,
+    clientY1: number,
+    snapshot: SimWorldSnapshot,
+    alpha = 1,
+  ): SimUnitSnapshot[] {
+    const p0 = this.getCanvasLocalCoords(clientX0, clientY0);
+    const p1 = this.getCanvasLocalCoords(clientX1, clientY1);
+    const minX = Math.min(p0.x, p1.x);
+    const maxX = Math.max(p0.x, p1.x);
+    const minY = Math.min(p0.y, p1.y);
+    const maxY = Math.max(p0.y, p1.y);
+    const hits: SimUnitSnapshot[] = [];
+    for (let i = 0; i < snapshot.units.length; i++) {
+      const u = snapshot.units[i];
+      if (!u || !u.alive) continue;
+      if (!u.isPlayer && !(u.isSummon && u.ownerUnitId === 1)) continue;
+      const ux = u.prevX + (u.x - u.prevX) * alpha;
+      const uy = u.prevY + (u.y - u.prevY) * alpha;
+      const uz = u.prevZ + (u.z - u.prevZ) * alpha;
+      const mid = this.projectToScreen(ux, uy + (u.isHero ? 1.0 : 0.72), uz);
+      const foot = this.projectToScreen(ux, uy + 0.12, uz);
+      const inMid = mid.visible && mid.x >= minX && mid.x <= maxX && mid.y >= minY && mid.y <= maxY;
+      const inFoot =
+        foot.visible && foot.x >= minX && foot.x <= maxX && foot.y >= minY && foot.y <= maxY;
+      if (inMid || inFoot) hits.push(u);
+    }
+    return hits;
+  }
+
   public setAttackTargetMode(active: boolean): void {
     this.attackTargetMode = active;
   }
@@ -1335,6 +1951,10 @@ export class ArenaRenderer {
     if (!_preview) this.abilitySpatialPreview = null;
   }
 
+  public setHoveredRune(anchorId: string | null): void {
+    this.runeVisuals.setHoveredAnchorId(anchorId);
+  }
+
   public spawnOrderPing(x: number, z: number, kind: OrderPingKind): void {
     const slot = this.orderPings[this.orderPingCursor % this.orderPings.length];
     this.orderPingCursor = (this.orderPingCursor + 1) % this.orderPings.length;
@@ -1345,8 +1965,14 @@ export class ArenaRenderer {
     slot.kind = kind;
     slot.elapsed = 0;
     const isAttack = kind === 'attack' || kind === 'attackMove';
-    const hex = isAttack ? 0xff4757 : kind === 'invalid' ? 0xfbbf24 : 0x34d399;
-    const lift = isAttack ? 1.2 : 1.1;
+    const hex = isAttack
+      ? 0xff4757
+      : kind === 'rune'
+        ? 0xfbbf24
+        : kind === 'invalid'
+          ? 0xfbbf24
+          : 0x34d399;
+    const lift = isAttack ? 1.2 : kind === 'rune' ? 1.4 : 1.1;
     slot.emblemMat.baseColor.copy(colorLin(hex, 0.96, lift));
     slot.emblemMat.baseColorTexture =
       kind === 'invalid' ? this.indicatorAtlas.orderInvalid : this.indicatorAtlas.orderPing;
@@ -1563,8 +2189,26 @@ export class ArenaRenderer {
     while (dyaw < -Math.PI) dyaw += Math.PI * 2;
     const hyaw = h.prevYaw + dyaw * alpha;
 
-    this.followTarget.set(hx, hy, hz);
-    this.cameraController.update(this.camera, camInput, dt, this.followTarget, lockFollow);
+    const simSnap = 'units' in snapshot ? snapshot : null;
+    const simTime = simSnap ? simSnap.simTimeSec : snapshot.tick / 30;
+    const dnState = this.dayNight.apply(this.renderer.environment, simTime);
+    if (this.enigmaMotionOverride) {
+      const ov = this.enigmaMotionOverride;
+      this.followTarget.set(ov.x, ov.y + 1.45, ov.z);
+      this.cameraController.update(this.camera, camInput, dt, this.followTarget, true);
+    } else if (this.heroInspectMode) {
+      this.followTarget.set(hx, hy + 1.45, hz);
+      if (!this.heroInspectYawInitialized) {
+        this.cameraController.yaw = hyaw + 0.36;
+        this.heroInspectYawInitialized = true;
+      } else if (this.heroInspectOrbit && Math.abs(camInput.panDeltaX ?? 0) < 1e-4) {
+        this.cameraController.yaw += dt * 0.14;
+      }
+      this.cameraController.update(this.camera, camInput, dt, this.followTarget, true);
+    } else {
+      this.followTarget.set(hx, hy, hz);
+      this.cameraController.update(this.camera, camInput, dt, this.followTarget, lockFollow);
+    }
     this.applyImpactScreenShake(snapshot, dt);
     this.renderer.environment.shadows.target.copy(this.cameraController.target);
     this.overlay.update(
@@ -1573,6 +2217,7 @@ export class ArenaRenderer {
       dt,
       snapshot.activeTeam,
       snapshot.tick,
+      dnState.nightFactor,
     );
 
     const subs = this.submissions;
@@ -1596,6 +2241,12 @@ export class ArenaRenderer {
       castShadow: true,
     });
     subs.push({
+      mesh: this.bridgeTrimMesh,
+      material: this.bridgeTrimMat,
+      worldMatrix: this.identity,
+      castShadow: false,
+    });
+    subs.push({
       mesh: this.radPiersMesh,
       material: this.radPiersMat,
       worldMatrix: this.identity,
@@ -1608,9 +2259,7 @@ export class ArenaRenderer {
       castShadow: false,
     });
 
-    const simSnap = 'units' in snapshot ? snapshot : null;
-    const simTime = simSnap ? simSnap.simTimeSec : snapshot.tick / 30;
-    const dnState = this.dayNight.apply(this.renderer.environment, simTime);
+    const camX = this.cameraController.target.x;
     const flameDt =
       simTime >= this.lastFlameSimTime ? Math.min(simTime - this.lastFlameSimTime, 0.05) : 0;
     this.lastFlameSimTime = simTime;
@@ -1631,7 +2280,7 @@ export class ArenaRenderer {
     );
     this.volcanicLava.appendSubmissions(subs);
     this.cliffDetails.appendSubmissions(subs, simTime, dnState.nightFactor);
-    this.waterLayer.appendSubmissions(subs, simSnap, simTime, dt);
+    this.waterLayer.appendSubmissions(subs, simSnap, simTime, dt, camX);
     this.waterfallSystem.update(simTime, dnState.nightFactor);
     this.waterfallSystem.appendSubmissions(subs);
     const grassBatches = this.foliageLayer.updateAndCollect(
@@ -1639,6 +2288,8 @@ export class ArenaRenderer {
       subs,
       simSnap,
       dt,
+      camX,
+      this.qualityConfig.plumeGrassEnabled,
     );
 
     for (let i = 0; i < snapshot.gates.length; i++) {
@@ -1650,6 +2301,11 @@ export class ArenaRenderer {
           ? this.gateBlueMat
           : this.gateRedMat
         : this.gateOffMat;
+      const padMat = gs.available
+        ? gs.def.team === 'blue'
+          ? this.gateBluePadMat
+          : this.gateRedPadMat
+        : this.gateOffPadMat;
       subs.push({
         mesh: this.gateFrameMesh,
         material: this.gateFrameMat,
@@ -1663,18 +2319,23 @@ export class ArenaRenderer {
         castShadow: false,
       });
       subs.push({
-        mesh: this.gatePadMesh,
-        material: pMat,
-        worldMatrix: gm.padModel,
+        mesh: gm.padMesh,
+        material: padMat,
+        worldMatrix: this.identity,
         castShadow: false,
       });
       if (gs.def.team === snapshot.activeTeam && gs.activeDest) {
-        const dy = this.map.getHeightAt(gs.activeDest.x, gs.activeDest.z) + 0.1;
-        this.landingModel.makeTranslation(gs.activeDest.x, dy, gs.activeDest.z);
+        const dx = gs.activeDest.x;
+        const dz = gs.activeDest.z;
+        if (dx !== this.lastLandingX || dz !== this.lastLandingZ) {
+          this.lastLandingX = dx;
+          this.lastLandingZ = dz;
+          this.gateLandingRing.update(dx, dz, 1.92, 2.28, 0.09, 0, 0.16);
+        }
         subs.push({
-          mesh: this.gateLandingMesh,
-          material: pMat,
-          worldMatrix: this.landingModel,
+          mesh: this.gateLandingRing.mesh,
+          material: padMat,
+          worldMatrix: this.identity,
           castShadow: false,
         });
       }
@@ -1690,14 +2351,7 @@ export class ArenaRenderer {
         });
       }
     }
-    for (const rm of this.runeModels) {
-      subs.push({
-        mesh: this.runeRingMesh,
-        material: this.runeMat,
-        worldMatrix: rm,
-        castShadow: false,
-      });
-    }
+    this.runeVisuals.appendSubmissions(subs, simSnap, simTime, dnState.nightFactor, camX);
     this.structuresLayer.appendSubmissions(
       subs,
       snapshot,
@@ -1716,6 +2370,13 @@ export class ArenaRenderer {
         this.hoveredUnitId,
         snapshot.playerAttackTargetId,
         this.hoveredAllyId,
+        camX,
+        this.selectedUnitIds,
+        this.activeUnitId,
+        this.previewUnitIds,
+        this.camera.position,
+        this.qualityTier,
+        this.heroInspectMode,
       );
     } else {
       this.heroQuat.fromAxisAngle(Vector3.UP, hyaw);
@@ -1771,68 +2432,98 @@ export class ArenaRenderer {
       const easeOut = 1 - (1 - t) * (1 - t);
       const emblemScale = t < 0.25 ? 1.24 - (t / 0.25) * 0.34 : 0.9 - (t - 0.25) * 0.06;
       const emblemAlpha = t < 0.45 ? 0.96 : Math.max(0, 0.96 * (1 - (t - 0.45) / 0.55));
-      const rippleScale = 0.45 + easeOut * 1.2;
-      const rippleAlpha = Math.max(0, (1 - t) * 0.72);
-      const py = this.map.getHeightAt(ping.x, ping.z) + 0.14;
+      const rippleAlpha = Math.max(0, (1 - t) * 0.82);
+      const halfSize = 0.68 * emblemScale;
+      const r = 0.42 + easeOut * 0.88;
+      const w = 0.18 * (1 - t * 0.35);
 
       ping.emblemMat.baseColor.a = emblemAlpha;
       ping.rippleMat.baseColor.a = rippleAlpha;
 
-      this.aimQuat.fromAxisAngle(Vector3.UP, easeOut * 0.35);
-      this.aimScale.set(emblemScale, 1, emblemScale);
-      this.orderPingModel.compose(
-        { x: ping.x, y: py + 0.01, z: ping.z },
-        this.aimQuat,
-        this.aimScale,
-      );
+      ping.emblemQuad.update(ping.x, ping.z, halfSize, halfSize, easeOut * 0.35, 0.09, 0.08);
       subs.push({
-        mesh: this.orderPingQuadMesh,
+        mesh: ping.emblemQuad.mesh,
         material: ping.emblemMat,
-        worldMatrix: this.orderPingModel,
+        worldMatrix: this.identity,
         castShadow: false,
       });
 
-      this.aimQuat.fromAxisAngle(Vector3.UP, -t * 0.8);
-      this.aimScale.set(rippleScale, 1, rippleScale);
-      this.orderPingRippleModel.compose(
-        { x: ping.x, y: py, z: ping.z },
-        this.aimQuat,
-        this.aimScale,
+      ping.rippleRing.update(
+        ping.x,
+        ping.z,
+        Math.max(0.06, r - w * 0.82),
+        r + w * 0.18,
+        0.08,
+        -t * 0.8,
+        0.08,
       );
       subs.push({
-        mesh: this.orderPingRippleMesh,
+        mesh: ping.rippleRing.mesh,
         material: ping.rippleMat,
-        worldMatrix: this.orderPingRippleModel,
+        worldMatrix: this.identity,
         castShadow: false,
       });
     }
 
-    if (h.waypoints.length > h.waypointIndex && h.targetX !== null && h.targetZ !== null) {
+    const activeSummon =
+      'units' in snapshot && this.activeUnitId !== null
+        ? snapshot.units.find(
+            (u) =>
+              u.id === this.activeUnitId &&
+              u.alive &&
+              u.isSummon &&
+              u.ownerUnitId === 1 &&
+              u.waypoints !== undefined &&
+              u.waypointIndex !== undefined &&
+              u.targetX !== undefined &&
+              u.targetZ !== undefined,
+          )
+        : undefined;
+    const pathWps = activeSummon?.waypoints ?? h.waypoints;
+    const pathIdx = activeSummon?.waypointIndex ?? h.waypointIndex;
+    const pathTx = activeSummon ? (activeSummon.targetX ?? null) : h.targetX;
+    const pathTz = activeSummon ? (activeSummon.targetZ ?? null) : h.targetZ;
+    const pathStartX = activeSummon
+      ? activeSummon.prevX + (activeSummon.x - activeSummon.prevX) * alpha
+      : hx;
+    const pathStartZ = activeSummon
+      ? activeSummon.prevZ + (activeSummon.z - activeSummon.prevZ) * alpha
+      : hz;
+    if (pathWps.length > pathIdx && pathTx !== null && pathTz !== null) {
       let seg = 0;
-      let px = hx;
-      let pz = hz;
-      let py = hy + 0.22;
-      for (let i = h.waypointIndex; i < h.waypoints.length && seg < MAX_PATH_SEGMENTS; i++) {
-        const wp = h.waypoints[i];
+      let px = pathStartX;
+      let pz = pathStartZ;
+      let py = sampleTerrainOverlayY(this.map, px, pz, 0.14, 0.12);
+      for (let i = pathIdx; i < pathWps.length && seg < MAX_PATH_SEGMENTS; i++) {
+        const wp = pathWps[i];
         if (!wp) continue;
-        const wy = this.map.getHeightAt(wp.x, wp.z) + 0.22;
-        const o = seg * 12;
-        this.pathData[o] = px;
-        this.pathData[o + 1] = py;
-        this.pathData[o + 2] = pz;
-        this.pathData[o + 3] = 0;
-        this.pathData[o + 4] = 1;
-        this.pathData[o + 5] = 0;
-        this.pathData[o + 6] = wp.x;
-        this.pathData[o + 7] = wy;
-        this.pathData[o + 8] = wp.z;
-        this.pathData[o + 9] = 0;
-        this.pathData[o + 10] = 1;
-        this.pathData[o + 11] = 0;
-        px = wp.x;
-        py = wy;
-        pz = wp.z;
-        seg++;
+        const dist = Math.hypot(wp.x - px, wp.z - pz);
+        const steps = Math.max(1, Math.ceil(dist / 1.0));
+        const legX0 = px;
+        const legZ0 = pz;
+        for (let k = 1; k <= steps && seg < MAX_PATH_SEGMENTS; k++) {
+          const frac = k / steps;
+          const sx = legX0 + (wp.x - legX0) * frac;
+          const sz = legZ0 + (wp.z - legZ0) * frac;
+          const sy = sampleTerrainOverlayY(this.map, sx, sz, 0.14, 0.12);
+          const o = seg * 12;
+          this.pathData[o] = px;
+          this.pathData[o + 1] = py;
+          this.pathData[o + 2] = pz;
+          this.pathData[o + 3] = 0;
+          this.pathData[o + 4] = 1;
+          this.pathData[o + 5] = 0;
+          this.pathData[o + 6] = sx;
+          this.pathData[o + 7] = sy;
+          this.pathData[o + 8] = sz;
+          this.pathData[o + 9] = 0;
+          this.pathData[o + 10] = 1;
+          this.pathData[o + 11] = 0;
+          px = sx;
+          py = sy;
+          pz = sz;
+          seg++;
+        }
       }
       for (let s = seg; s < MAX_PATH_SEGMENTS; s++) {
         const o = s * 12;
@@ -1845,59 +2536,38 @@ export class ArenaRenderer {
         worldMatrix: this.identity,
         castShadow: false,
       });
-      const ty = this.map.getHeightAt(h.targetX, h.targetZ) + 0.12;
       const pScale = 0.94 + Math.sin(simTime * 5.2) * 0.08;
-      this.aimQuat.fromAxisAngle(Vector3.UP, simTime * 1.6);
-      this.aimScale.set(pScale, 1, pScale);
-      this.pingModel.compose({ x: h.targetX, y: ty, z: h.targetZ }, this.aimQuat, this.aimScale);
+      const rad = 0.56 * pScale;
+      this.pingRing.update(
+        pathTx,
+        pathTz,
+        Math.max(0.06, rad - 0.15),
+        rad + 0.03,
+        0.09,
+        simTime * 1.6,
+        0.08,
+      );
       subs.push({
-        mesh: this.pingMesh,
+        mesh: this.pingRing.mesh,
         material: this.pingMat,
-        worldMatrix: this.pingModel,
+        worldMatrix: this.identity,
         castShadow: false,
       });
     }
 
-    const baseBatches = this.biomeProps.getInstancedBatches(simTime, this.waterLayer);
-    const landmarkBatches = this.factionLandmarks.getInstancedBatches(simTime);
-    const cliffDetailBatches = this.cliffDetails.getInstancedBatches();
-    const borderBatches = this.roadBorderSystem.getInstancedBatches();
-    const roadEdgeBatches = this.roadEdgeDetails.getInstancedBatches();
-    const boundaryBatches = this.terrainBoundary.getInstancedBatches();
-    const brushSkirtBatches = this.foliageLayer.getSkirtInstancedBatches();
-    const groundCoverBatches = this.foliageLayer.getGroundCoverInstancedBatches();
     const allBatches = this.allInstancedBatches;
     allBatches.length = 0;
-    for (let i = 0; i < baseBatches.length; i++) {
-      const b = baseBatches[i];
-      if (b) allBatches.push(b);
+    for (let i = 0; i < this.staticChunkedBatches.length; i++) {
+      const entry = this.staticChunkedBatches[i];
+      if (entry) allBatches.push(entry.batch);
     }
-    for (let i = 0; i < landmarkBatches.length; i++) {
-      const b = landmarkBatches[i];
-      if (b) allBatches.push(b);
-    }
-    for (let i = 0; i < cliffDetailBatches.length; i++) {
-      const b = cliffDetailBatches[i];
-      if (b) allBatches.push(b);
-    }
-    for (let i = 0; i < borderBatches.length; i++) {
-      const b = borderBatches[i];
-      if (b) allBatches.push(b);
-    }
-    for (let i = 0; i < roadEdgeBatches.length; i++) {
-      const b = roadEdgeBatches[i];
-      if (b) allBatches.push(b);
-    }
-    for (let i = 0; i < boundaryBatches.length; i++) {
-      const b = boundaryBatches[i];
-      if (b) allBatches.push(b);
-    }
-    for (let i = 0; i < brushSkirtBatches.length; i++) {
-      const b = brushSkirtBatches[i];
-      if (b) allBatches.push(b);
-    }
-    for (let i = 0; i < groundCoverBatches.length; i++) {
-      const b = groundCoverBatches[i];
+    const dynamicPropBatches = this.biomeProps.getDynamicInstancedBatches(
+      simTime,
+      this.waterLayer,
+      camX,
+    );
+    for (let i = 0; i < dynamicPropBatches.length; i++) {
+      const b = dynamicPropBatches[i];
       if (b) allBatches.push(b);
     }
     const flameBatches = this.flameSystem.getInstancedBatches();
@@ -1905,31 +2575,29 @@ export class ArenaRenderer {
       const b = flameBatches[i];
       if (b) allBatches.push(b);
     }
+    const unitBatches = this.combatVisuals.getInstancedBatches();
+    for (let i = 0; i < unitBatches.length; i++) {
+      const b = unitBatches[i];
+      if (b) allBatches.push(b);
+    }
     for (let i = 0; i < this.shrineLights.length; i++) {
       const light = this.shrineLights[i];
       if (!light) continue;
-      light.intensity =
-        (4.6 + Math.sin(simTime * 2.4 + i * 1.6) * 0.55) * (1 + dnState.nightFactor * 0.75);
+      const inRange = Math.abs(light.position.x - camX) <= 56;
+      light.enabled = inRange;
+      if (inRange) {
+        light.intensity =
+          (4.6 + Math.sin(simTime * 2.4 + i * 1.6) * 0.55) * (1 + dnState.nightFactor * 0.75);
+      }
     }
     for (let i = 0; i < this.fissureLights.length; i++) {
       const light = this.fissureLights[i];
       if (!light) continue;
-      light.intensity =
-        (3.2 + Math.sin(simTime * 3.1 + i * 2.1) * 0.65) * (1 + dnState.nightFactor * 0.95);
-    }
-    if (simSnap) {
-      const tr = simSnap.tidalRune;
-      this.runeLight.position.set(tr.x, this.map.blueprint.waterLevel + 0.22, tr.z);
-      const runeNightScale = 1 + dnState.nightFactor * 0.35;
-      if (tr.state === 'active') {
-        this.runeLight.enabled = true;
-        this.runeLight.intensity = (2.75 + Math.sin(simTime * 4.2) * 0.36) * runeNightScale;
-      } else if (tr.state === 'telegraph') {
-        this.runeLight.enabled = true;
-        this.runeLight.intensity = (1.1 + Math.sin(simTime * 7.5) * 0.24) * runeNightScale;
-      } else {
-        this.runeLight.enabled = false;
-        this.runeLight.intensity = 0;
+      const inRange = Math.abs(light.position.x - camX) <= 56;
+      light.enabled = inRange;
+      if (inRange) {
+        light.intensity =
+          (3.2 + Math.sin(simTime * 3.1 + i * 2.1) * 0.65) * (1 + dnState.nightFactor * 0.95);
       }
     }
     const vfxOut = this.vfxLayer.updateAndCollect(
@@ -1942,6 +2610,8 @@ export class ArenaRenderer {
       this.factionLandmarks.getEmberFissureAnchors(),
       this.waterfallSystem.getSplashAnchors(),
       this.volcanicLava.getVfxAnchors(),
+      camX,
+      subs,
     );
     const bhBillboards = this.blackHoleVisuals.updateAndAppend(subs, simSnap, dt, simTime);
     const frameBillboards = this.frameBillboardBatches;
@@ -1959,6 +2629,11 @@ export class ArenaRenderer {
       const b = bhBillboards[i];
       if (b) frameBillboards.push(b);
     }
+    const unitBillboards = this.combatVisuals.getBillboardBatches();
+    for (let i = 0; i < unitBillboards.length; i++) {
+      const b = unitBillboards[i];
+      if (b) frameBillboards.push(b);
+    }
     const frameStats = this.renderer.renderFrame(
       this.camera.getViewSnapshot(),
       this.viewport,
@@ -1967,11 +2642,23 @@ export class ArenaRenderer {
       0xffffffff,
       frameBillboards,
       null,
-      this.roadEdgeDetails.getEnvironmentDecals(),
+      this.roadEdgeDetails.getVisibleEnvironmentDecals(camX, this.qualityConfig.decalsEnabled),
       grassBatches,
       vfxOut.ribbonBatches,
       allBatches,
     );
+
+    if (this.warmupFramesRemaining > 0) {
+      this.warmupFramesRemaining--;
+    } else if (dt > 0) {
+      const frameMs = dt * 1000;
+      if (frameMs > this.maxFrameMs) this.maxFrameMs = frameMs;
+      if (frameMs > 33.4) this.hitchCount33ms++;
+      if (frameMs > 50.0) this.hitchCount50ms++;
+      if (this.drs.recordFrame(frameMs, dt)) {
+        this.resize();
+      }
+    }
 
     this.fpsAccum += dt;
     this.fpsFrames++;
@@ -1984,6 +2671,7 @@ export class ArenaRenderer {
         triangles: frameStats.triangles,
         drawCalls: frameStats.drawCalls,
         lines: frameStats.lines,
+        drsScale: this.drs.getScale(),
       };
     }
     return this.lastStats;

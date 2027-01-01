@@ -2,6 +2,7 @@ import type { MaterialShaderExtension, RenderPipelineState } from '@ure/renderer
 import type { GpuDeviceLike, GpuShaderModuleLike } from './gpu-types';
 import { compilePipelineAsync } from './gpu-types';
 import { type MeshVariantLayout } from './mesh-layout';
+import type { Group1Kind, MeshLayoutFamily, WebGpuPipelineLayouts } from './mesh-layouts';
 import { resolveWgslMeshModule } from './shader-ext-wgsl';
 import { WGSL_PBR_SHADER } from './wgsl-pbr';
 
@@ -16,6 +17,7 @@ export class MeshPipelines {
   public constructor(
     private readonly device: GpuDeviceLike,
     private readonly shader: GpuShaderModuleLike,
+    private readonly pipelineLayouts: WebGpuPipelineLayouts | null = null,
   ) {}
   private prepare(
     layout: MeshVariantLayout,
@@ -89,6 +91,7 @@ export class MeshPipelines {
       this.extModules,
       WGSL_PBR_SHADER,
       ext,
+      lens,
     );
     const rawKey =
       biasSlope !== 0 || biasUnits !== 0 ? `${baseKey}|${biasSlope}|${biasUnits}` : `${baseKey}`;
@@ -120,8 +123,32 @@ export class MeshPipelines {
         constants['hasVertexTangent'] = layout.ext.tangent;
         constants['hasVertexUv1'] = layout.ext.uv1;
       }
+      const family: MeshLayoutFamily | null =
+        entry === 'fs_grass'
+          ? null
+          : entry === 'fs_feather'
+            ? 'feather'
+            : distortion
+              ? 'distortion'
+              : lens
+                ? 'lens'
+                : terrain
+                  ? 'terrain'
+                  : normal
+                    ? 'pbr-normal'
+                    : 'pbr';
+      const g1: Group1Kind =
+        layout.entry === 'vs_instanced_vat'
+          ? 'vat'
+          : layout.entry.includes('skinned')
+            ? 'skin'
+            : 'none';
+      const pipeLayout =
+        family && this.pipelineLayouts?.supported
+          ? this.pipelineLayouts.getMeshPipelineLayout(family, g1)
+          : 'auto';
       return {
-        layout: 'auto',
+        layout: pipeLayout,
         vertex: {
           module,
           entryPoint: layout.entry,

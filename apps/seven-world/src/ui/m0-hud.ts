@@ -1,6 +1,7 @@
 import type { TeamId } from '../data/game-mode';
 import type { DebugOverlayMode } from '../render/debug-overlay';
 import type { CameraViewPreset, RenderStatsSummary } from '../render/arena-renderer';
+import { SEVEN_WORLD_QUALITY_CONFIGS, type SevenWorldQualityTier } from '../render/quality-config';
 import type { M0WorldSnapshot } from '../sim/m0-sandbox';
 import type { CompiledMap, ZoneKind } from '../sim/map-compiler';
 import type { SimWorldSnapshot } from '../sim/sim-types';
@@ -11,6 +12,8 @@ export interface HudCallbacks {
   onCameraPreset(preset: CameraViewPreset): void;
   onToggleTowerRanges(show: boolean): void;
   onToggleFollow(lock: boolean): void;
+  onCycleQuality?(): void;
+  onOpenKeybinds?(): void;
   onSwitchTeam(team: TeamId): void;
   onTeleport(x: number, z: number): void;
   onToggleStructure(id: string): void;
@@ -79,6 +82,7 @@ export class M0Hud {
   private readonly toolRangeBtn: HTMLButtonElement;
   private readonly toolCamBtn: HTMLButtonElement;
   private readonly toolFollowBtn: HTMLButtonElement;
+  private readonly toolQualityBtn: HTMLButtonElement;
   private readonly miniOverlayBtn: HTMLButtonElement;
   private readonly miniFollowBtn: HTMLButtonElement;
 
@@ -114,7 +118,20 @@ export class M0Hud {
     this.toolFollowBtn = makeTool('⌖', '切换镜头跟随 (Space)', () => {
       this.callbacks.onToggleFollow(!this.currentFollow);
     });
-    tools.append(toolDrawerBtn, this.toolRangeBtn, this.toolCamBtn, this.toolFollowBtn);
+    this.toolQualityBtn = makeTool('中', '切换画质档位 (极低 / 低 / 中 / 高)', () => {
+      this.callbacks.onCycleQuality?.();
+    });
+    const toolKeybindBtn = makeTool('⌨', '快捷键设置（Dota 2 / LoL / 自定义）', () => {
+      this.callbacks.onOpenKeybinds?.();
+    });
+    tools.append(
+      toolDrawerBtn,
+      this.toolRangeBtn,
+      this.toolCamBtn,
+      this.toolFollowBtn,
+      this.toolQualityBtn,
+      toolKeybindBtn,
+    );
 
     this.scoreLineEl = document.createElement('div');
     this.scoreLineEl.className = 'sw-corner-meta';
@@ -351,6 +368,13 @@ export class M0Hud {
     this.followCheck.checked = lockFollow;
   }
 
+  public setQualityTier(tier: SevenWorldQualityTier, isAuto = false): void {
+    const cfg = SEVEN_WORLD_QUALITY_CONFIGS[tier];
+    this.toolQualityBtn.textContent = cfg.label;
+    this.toolQualityBtn.title = `当前画质：${cfg.label}${isAuto ? '（自动）' : ''}（点击切换 极低 / 低 / 中 / 高）`;
+    this.toolQualityBtn.classList.toggle('sw-corner-tool--active', tier === 'high');
+  }
+
   public update(
     snapshot: M0WorldSnapshot | SimWorldSnapshot,
     stats: RenderStatsSummary,
@@ -359,7 +383,8 @@ export class M0Hud {
   ): void {
     this.minimap.update(snapshot, camTargetX, camTargetZ);
     const h = snapshot.hero;
-    this.statsEl.textContent = `FPS ${stats.fps} · DRAW ${stats.drawCalls}`;
+    const drsLabel = stats.drsScale < 0.99 ? ` · DRS ${Math.round(stats.drsScale * 100)}%` : '';
+    this.statsEl.textContent = `FPS ${stats.fps} · DRAW ${stats.drawCalls}${drsLabel}`;
     if ('blueKills' in snapshot) {
       this.scoreLineEl.textContent = `击杀 蓝 ${snapshot.blueKills} : 红 ${snapshot.redKills}`;
       this.posEl.textContent = `波${snapshot.waveCount} · Lv.${snapshot.level} · (${h.x.toFixed(0)}, ${h.z.toFixed(0)})`;

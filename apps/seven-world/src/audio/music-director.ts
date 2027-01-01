@@ -9,6 +9,33 @@ const STEM_CLIPS: Readonly<Record<MusicStemId, string>> = {
   intense: 'sw:music.stem.intense',
 };
 
+export interface MusicSampleRateHints {
+  readonly deviceMemory?: number | undefined;
+  readonly hardwareConcurrency?: number | undefined;
+}
+
+/**
+ * Hardware-aware BGM synthesis sample rate selector:
+ * - Low-memory / low-core devices (`<= 4 GB` or `<= 4 cores`): `22050 Hz` (~88 MB PCM, -33%)
+ * - Default desktop devices: `24000 Hz` (~96 MB PCM, -25% RAM & Worker startup CPU)
+ */
+export function resolveMusicSampleRate(hints?: MusicSampleRateHints): number {
+  let mem = hints?.deviceMemory;
+  let cores = hints?.hardwareConcurrency;
+  if (!hints) {
+    const nav = (globalThis as { navigator?: unknown }).navigator;
+    if (nav && typeof nav === 'object') {
+      const rec = nav as { deviceMemory?: unknown; hardwareConcurrency?: unknown };
+      if (typeof rec.deviceMemory === 'number') mem = rec.deviceMemory;
+      if (typeof rec.hardwareConcurrency === 'number') cores = rec.hardwareConcurrency;
+    }
+  }
+  if ((mem !== undefined && mem <= 4) || (cores !== undefined && cores <= 4)) {
+    return 22050;
+  }
+  return 24000;
+}
+
 const STINGER_CLIPS: Readonly<Record<'victory' | 'defeat', string>> = {
   victory: 'sw:music.stinger.victory',
   defeat: 'sw:music.stinger.defeat',
@@ -78,6 +105,7 @@ export class MusicDirector {
     }
 
     // Real browser: synthesize orchestral stems completely off the main thread!
+    const sampleRate = resolveMusicSampleRate();
     try {
       this.worker = new Worker(new URL('./music-worker.ts', import.meta.url), { type: 'module' });
       const received = new Set<string>();
@@ -92,13 +120,13 @@ export class MusicDirector {
         if (msg.kind === 'stem-ready' && msg.id && msg.left && msg.right) {
           const clipId = STEM_CLIPS[msg.id as MusicStemId];
           if (clipId) {
-            audio.registerPcmClip(clipId, [msg.left, msg.right], msg.sampleRate ?? 22050);
+            audio.registerPcmClip(clipId, [msg.left, msg.right], msg.sampleRate ?? sampleRate);
             received.add(msg.id);
           }
         } else if (msg.kind === 'stinger-ready' && msg.id && msg.left && msg.right) {
           const clipId = STINGER_CLIPS[msg.id as 'victory' | 'defeat'];
           if (clipId) {
-            audio.registerPcmClip(clipId, [msg.left, msg.right], msg.sampleRate ?? 22050);
+            audio.registerPcmClip(clipId, [msg.left, msg.right], msg.sampleRate ?? sampleRate);
           }
         } else if (msg.kind === 'done') {
           this.ready = received.size >= 4;
@@ -110,7 +138,7 @@ export class MusicDirector {
           this.worker = null;
         }
       };
-      this.worker.postMessage({ kind: 'render-all', sampleRate: 22050 });
+      this.worker.postMessage({ kind: 'render-all', sampleRate });
     } catch {
       this.worker = null;
     }

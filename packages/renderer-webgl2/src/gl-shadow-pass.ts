@@ -33,6 +33,7 @@ export function executeBeginShadowPass(
   gl.bindTexture(gl.TEXTURE_2D, null);
   gl.activeTexture(gl.TEXTURE0 + 15);
   gl.bindTexture(gl.TEXTURE_2D, null);
+  store.frameCache.invalidateTextures();
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, rec.framebuffer);
   store.boundFramebufferId = null;
@@ -142,4 +143,5 @@ export function executeEndShadowPass(gl: WebGL2RenderingContext, store: GlStateA
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   store.boundFramebufferId = null;
   store.activePipelineState = null;
+  store.frameCache.invalidateTextures();
 }

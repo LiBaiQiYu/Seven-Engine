@@ -13,7 +13,15 @@ export const SHADER_EXT_UNIFORM_FLOATS = SHADER_EXT_VEC4_COUNT * 4;
  *   `extRoughness` (`float` / `f32`), `extMetallic` (`float` / `f32`),
  *   `extEmissive` (`vec3` / `vec3f`), `extNormal` (`vec3` / `vec3f`),
  *   `extWorldPos` (`vec3` / `vec3f`), `extViewDir` (`vec3` / `vec3f`),
- *   `extUv` (`vec2` / `vec2f`), `extLocalY` (`float` / `f32`), `u_ext[0..7]`.
+ *   `extUv` (`vec2` / `vec2f`), `extLocalY` (`float` / `f32`),
+ *   `extVertexColor` (`vec4` / `vec4f`, defaults to `(1, 1, 1, 1)`), `u_ext[0..7]`.
+ *
+ * Additional optical refraction fragment hook variables (`isRefractive`, ADR-0149):
+ * - `extTransmission` (`float` / `f32`, mutable `[0, 1]`),
+ *   `extThickness` (`float` / `f32`, mutable `[0, 4]`),
+ *   `extSceneDepth` (`float` / `f32`, read-only linearized background depth),
+ *   `extFragDepth` (`float` / `f32`, read-only linearized proxy fragment depth),
+ *   `extScreenUv` (`vec2` / `vec2f`, read-only normalized screen UV).
  */
 export interface ShaderLanguageChunks {
   readonly vertexHeader?: string | undefined;

@@ -29,8 +29,10 @@ export function selectBuiltInProgramKeysForPlan(plan: BackendPrewarmPlan): GlBui
     } else if (isFeatherMaterial(mat)) {
       keys.add('featherProgram');
     } else if (mat.transmission > 0.001) {
-      keys.add('refractionProgram');
-      if (mat.refractionDepthPrePass) keys.add('depthPrePassProgram');
+      if (!hasExt) keys.add('refractionProgram');
+      if (mat.refractionDepthPrePass && !(hasExt && mat.shaderExtension?.glsl?.vertexTransform)) {
+        keys.add('depthPrePassProgram');
+      }
     } else if (mat.shadingModel === 'unlit') {
       if (!hasExt) keys.add(entry.instanced ? 'instancedPbrProgram' : 'unlitProgram');
     } else if (mat.shadingModel === 'lit-basic') {
@@ -64,6 +66,7 @@ export function selectBuiltInProgramKeysForPlan(plan: BackendPrewarmPlan): GlBui
   }
   if (plan.hasGrass) keys.add('grassProgram');
   if (plan.hasDecals) keys.add('decalProgram');
+  if (plan.hasDebugLines) keys.add('debugLineProgram');
   if (plan.includeSky && env?.sky?.enabled) keys.add('skyProgram');
 
   const post = env?.postProcess;

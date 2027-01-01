@@ -5,9 +5,11 @@ import {
   MESH_INSTANCE_FLOATS,
 } from '@ure/renderer-core';
 import { uploadFoliageWindUniforms } from './foliage-wind-chunk';
+import { setSamplerUnit } from './gl-frame-cache';
 import { type GlLightsUbo, bindLocalShadowSampler } from './gl-lights-ubo';
 import type { GlLightProbeAtlas } from './gl-probe-atlas';
 import type { GlBuiltInResources } from './gl-programs';
+import type { GlSceneUbo } from './gl-scene-ubo';
 import { type GlShaderExtensionCache, hasGlslExtensionChunks } from './gl-shader-ext';
 import type { GlStateAndResources } from './gl-state';
 import { bindVoxelTexture3D } from './gl-texture3d';
@@ -53,12 +55,14 @@ export class GlInstancedMeshRenderer {
     lightsUbo: GlLightsUbo,
     probeAtlas?: GlLightProbeAtlas,
     extCache?: GlShaderExtensionCache,
+    sceneUbo?: GlSceneUbo,
   ): void {
     const { batch } = command;
     if (batch.instanceCount <= 0) return;
     const primIndex = batch.primitiveIndex ?? 0;
     const prim = store.meshes.get(batch.mesh.id)?.primitives[primIndex];
     if (!prim) return;
+    const cache = store.frameCache;
 
     const instBuf = this.ensureBatchBuffer(gl, batch);
     if (!instBuf) return;
@@ -92,6 +96,15 @@ export class GlInstancedMeshRenderer {
       applyOutputEncoding: command.applyOutputEncoding,
     };
 
+    sceneUbo?.ensureUploaded(
+      gl,
+      command.camera,
+      command.environment,
+      command.csm,
+      command.applyOutputEncoding,
+      store.cubemaps,
+      store.textures,
+    );
     uploadDrawUniforms(
       gl,
       prog,
@@ -101,21 +114,35 @@ export class GlInstancedMeshRenderer {
       shadowRec,
       builtIn.fallbackWhiteTex,
       scratch,
+      cache,
     );
     if (useExt && extCache && ext) {
       extCache.uploadUniforms(gl, prog, ext);
     }
     uploadFoliageWindUniforms(gl, prog, command.environment, batch.material);
     if (!useUnlitProg) {
-      bindLocalShadowSampler(gl, prog, null, builtIn.fallbackWhiteTex);
+      bindLocalShadowSampler(gl, prog, null, builtIn.fallbackWhiteTex, cache);
       const voxHandle = command.environment.iblShadows?.voxelTexture ?? null;
       const voxRec = voxHandle ? (store.textures3d.get(voxHandle.id) ?? null) : null;
-      bindVoxelTexture3D(gl, prog, voxRec, builtIn.fallbackTexture3D);
+      bindVoxelTexture3D(gl, prog, voxRec, builtIn.fallbackTexture3D, cache);
       if (probeAtlas) {
-        probeAtlas.uploadUniforms(gl, prog, command.environment.gi, builtIn.fallbackWhiteTex);
+        probeAtlas.uploadUniforms(
+          gl,
+          prog,
+          command.environment.gi,
+          builtIn.fallbackWhiteTex,
+          cache,
+        );
       }
       uploadSurfaceFxUniforms(gl, prog, syntheticCmd);
-      uploadParallaxUniforms(gl, prog, syntheticCmd, store.textures, builtIn.fallbackWhiteTex);
+      uploadParallaxUniforms(
+        gl,
+        prog,
+        syntheticCmd,
+        store.textures,
+        builtIn.fallbackWhiteTex,
+        cache,
+      );
       uploadStylizedUniforms(gl, prog, syntheticCmd);
       uploadEnvIblUniforms(
         gl,
@@ -125,6 +152,7 @@ export class GlInstancedMeshRenderer {
         store.cubemaps,
         builtIn.fallbackWhiteTex,
         builtIn.fallbackCubemap,
+        cache,
       );
     }
 
@@ -140,14 +168,22 @@ export class GlInstancedMeshRenderer {
     }
     gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasVatSkin'), vatActive ? 1 : 0);
     if (vatActive && vatTex) {
-      gl.activeTexture(gl.TEXTURE0 + VAT_TEX_UNIT);
-      gl.bindTexture(gl.TEXTURE_2D, vatTex.texture);
-      gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_vatTex'), VAT_TEX_UNIT);
+      if (cache) {
+        cache.bindTexture2D(gl, VAT_TEX_UNIT, vatTex.texture);
+      } else {
+        gl.activeTexture(gl.TEXTURE0 + VAT_TEX_UNIT);
+        gl.bindTexture(gl.TEXTURE_2D, vatTex.texture);
+      }
+      setSamplerUnit(gl, prog, 'u_vatTex', VAT_TEX_UNIT);
     }
     this.drawPrimInstanced(gl, prim, instBuf, batch.instanceCount, true, emBuf, animBuf);
     if (vatActive) {
-      gl.activeTexture(gl.TEXTURE0 + VAT_TEX_UNIT);
-      gl.bindTexture(gl.TEXTURE_2D, null);
+      if (cache) {
+        cache.unbindTexture2D(gl, VAT_TEX_UNIT);
+      } else {
+        gl.activeTexture(gl.TEXTURE0 + VAT_TEX_UNIT);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+      }
     }
   }
 
@@ -210,6 +246,7 @@ export class GlInstancedMeshRenderer {
       gl.activeTexture(gl.TEXTURE0 + VAT_TEX_UNIT);
       gl.bindTexture(gl.TEXTURE_2D, null);
     }
+    store.frameCache?.invalidateTextures();
   }
 
   public clearWithoutDelete(): void {
@@ -285,78 +322,67 @@ export class GlInstancedMeshRenderer {
     return entry.buffer;
   }
 
-  private ensureEmissiveBuffer(
+  private syncAuxBuffer(
     gl: WebGL2RenderingContext,
     batch: InstancedMeshBatch,
+    data: Float32Array | undefined,
+    kind: 'emissive' | 'anim',
   ): WebGLBuffer | null {
-    const data = batch.emissiveData;
     const req = batch.instanceCount * 4;
     if (!data || req <= 0 || data.length < req) return null;
     const entry = this.batches.get(batch.id);
     if (!entry) return null;
     const view = data.length === req ? data : data.subarray(0, req);
-    if (!entry.emissiveBuffer) {
-      const buf = gl.createBuffer();
+    const isEm = kind === 'emissive';
+    let buf = isEm ? entry.emissiveBuffer : entry.animBuffer;
+    const cap = isEm ? entry.emissiveCapacityFloats : entry.animCapacityFloats;
+    const lastVer = isEm ? entry.lastEmissiveVersion : entry.lastAnimVersion;
+    if (!buf) {
+      buf = gl.createBuffer();
       if (!buf) return null;
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
       gl.bufferData(gl.ARRAY_BUFFER, view, gl.DYNAMIC_DRAW);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      entry.emissiveBuffer = buf;
-      entry.emissiveCapacityFloats = req;
-      entry.lastEmissiveVersion = batch.version ?? -1;
+      if (isEm) {
+        entry.emissiveBuffer = buf;
+        entry.emissiveCapacityFloats = req;
+        entry.lastEmissiveVersion = batch.version ?? -1;
+      } else {
+        entry.animBuffer = buf;
+        entry.animCapacityFloats = req;
+        entry.lastAnimVersion = batch.version ?? -1;
+      }
       return buf;
     }
-    const needRealloc = entry.emissiveCapacityFloats < req;
-    const verChanged = batch.version === undefined || batch.version !== entry.lastEmissiveVersion;
+    const needRealloc = cap < req;
+    const verChanged = batch.version === undefined || batch.version !== lastVer;
     if (needRealloc || verChanged) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, entry.emissiveBuffer);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
       if (needRealloc) {
-        entry.emissiveCapacityFloats = req;
         gl.bufferData(gl.ARRAY_BUFFER, view, gl.DYNAMIC_DRAW);
+        if (isEm) entry.emissiveCapacityFloats = req;
+        else entry.animCapacityFloats = req;
       } else {
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, view);
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      if (batch.version !== undefined) entry.lastEmissiveVersion = batch.version;
+      if (batch.version !== undefined) {
+        if (isEm) entry.lastEmissiveVersion = batch.version;
+        else entry.lastAnimVersion = batch.version;
+      }
     }
-    return entry.emissiveBuffer;
+    return buf;
   }
 
-  private ensureAnimBuffer(
+  private ensureEmissiveBuffer(
     gl: WebGL2RenderingContext,
-    batch: InstancedMeshBatch,
+    b: InstancedMeshBatch,
   ): WebGLBuffer | null {
-    const data = batch.animData;
-    const req = batch.instanceCount * 4;
-    if (!data || req <= 0 || data.length < req) return null;
-    const entry = this.batches.get(batch.id);
-    if (!entry) return null;
-    const view = data.length === req ? data : data.subarray(0, req);
-    if (!entry.animBuffer) {
-      const buf = gl.createBuffer();
-      if (!buf) return null;
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.bufferData(gl.ARRAY_BUFFER, view, gl.DYNAMIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      entry.animBuffer = buf;
-      entry.animCapacityFloats = req;
-      entry.lastAnimVersion = batch.version ?? -1;
-      return buf;
-    }
-    const needRealloc = entry.animCapacityFloats < req;
-    const verChanged = batch.version === undefined || batch.version !== entry.lastAnimVersion;
-    if (needRealloc || verChanged) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, entry.animBuffer);
-      if (needRealloc) {
-        entry.animCapacityFloats = req;
-        gl.bufferData(gl.ARRAY_BUFFER, view, gl.DYNAMIC_DRAW);
-      } else {
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, view);
-      }
-      gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      if (batch.version !== undefined) entry.lastAnimVersion = batch.version;
-    }
-    return entry.animBuffer;
+    return this.syncAuxBuffer(gl, b, b.emissiveData, 'emissive');
+  }
+
+  private ensureAnimBuffer(gl: WebGL2RenderingContext, b: InstancedMeshBatch): WebGLBuffer | null {
+    return this.syncAuxBuffer(gl, b, b.animData, 'anim');
   }
 
   private drawPrimInstanced(

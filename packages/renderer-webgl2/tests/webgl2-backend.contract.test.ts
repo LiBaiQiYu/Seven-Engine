@@ -627,8 +627,8 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     ]);
 
     const handle = renderer.uploadMesh(skinnedMesh);
-    // 3 mesh buffers (VBO + skinVBO + IBO) + 4 billboard buffers + 1 debug-line VBO + 2 decal cube + 1 ribbon VBO + 1 Lights UBO
-    expect(spy.liveBuffers.size).toBe(12);
+    // 3 mesh buffers (VBO + skinVBO + IBO) + 4 billboard buffers + 1 debug-line VBO + 2 decal cube + 1 ribbon VBO + 1 Lights UBO + 1 Scene UBO
+    expect(spy.liveBuffers.size).toBe(13);
 
     // ADR-0108: an 84-joint rig (reference feather bird) fits the 128-joint palette.
     const jointMats = new Float32Array(84 * 16);
@@ -652,8 +652,8 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     expect(stats.shadowDrawCalls).toBe(1);
     expect(stats.opaqueCalls).toBe(1);
     expect(spy.matrixTransposeFlags.every((f) => f === false)).toBe(true);
-    // The 128-joint palette is uploaded into the dedicated skinning UBO (binding point 1).
-    expect(spy.liveBuffers.size).toBe(13);
+    // The 128-joint palette is uploaded into the dedicated skinning UBO (binding point 1), +1 SceneBlock UBO.
+    expect(spy.liveBuffers.size).toBe(14);
     expect(spy.bufferSubDataCalls).toBeGreaterThanOrEqual(1);
     const skinShaders = spy.shaderSources.filter((src) => src.includes('uniform SkinPalette'));
     expect(skinShaders.length).toBeGreaterThan(0);
@@ -1895,7 +1895,8 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
       [],
       [batch],
     );
-    expect(spy.bufferSubDataCalls - subDataBefore).toBe(1);
+    // 1 LightsBlock upload + 1 SceneBlock upload (cached instance buffer skips re-upload)
+    expect(spy.bufferSubDataCalls - subDataBefore).toBe(2);
 
     // Context lost & restored recovery for Lights UBO + Instanced Mesh cache
     emit('webglcontextlost', { preventDefault: () => {} } as unknown as Event);
@@ -2133,6 +2134,8 @@ describe('Contract: @ure/renderer-webgl2 M2 PBR, shadow pass, post-process, cont
     expect(overlayShaders.length).toBeGreaterThanOrEqual(4);
     for (const src of overlayShaders) {
       expect(src).toContain('smoothUv');
+      expect(src).toContain('liveFrontier');
+      expect(src).toContain('shroudFrontier');
       expect(src).toContain('frontierVeil');
     }
 

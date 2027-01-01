@@ -1,4 +1,7 @@
+import type { FrameEncoder } from './frame-encoder';
+import { BindGroupCache, type Group1Kind, type WebGpuPipelineLayouts } from './mesh-layouts';
 import type { PassTimer } from './pass-timer';
+import { DynamicUniformRing } from './uniform-ring';
 import type { VertexStreams } from './vertex-streams';
 import {
   type BackendPrewarmMeshEntry,
@@ -23,11 +26,10 @@ import { packFoliageWind, WIND_FLOATS } from './foliage-wind';
 import { MeshTexture } from './mesh-texture';
 import { packShaderExtUniforms, resolveWgslShadowModule } from './shader-ext-wgsl';
 import { WGSL_SHADOW_DEPTH_SHADER } from './wgsl-shaders';
+import { bindShadowGroupAndUpload, type ShadowSlot } from './shadow-bind';
 import {
-  GPU_BUFFER_USAGE,
   compilePipelineAsync,
   type GpuDeviceLike,
-  type GpuBufferLike,
   type GpuCommandEncoderLike,
   type GpuRenderPassEncoderLike,
   type GpuShaderModuleLike,
@@ -35,23 +37,17 @@ import {
 import type { MeshVariantLayout, Pipeline } from './mesh-pipeline';
 import type { WebGpuResourceStore } from './webgpu-resources';
 
-interface GroupEntry {
-  group: object;
-  view: object | null;
-}
-
-interface Slot {
-  buffer: GpuBufferLike;
-  maskBuffer: GpuBufferLike | null;
-  groups: Map<Pipeline, GroupEntry>;
-  hasClip: boolean;
-}
-
 export class ShadowPass {
   private readonly variants: Map<string, Pipeline>[] = [];
   private readonly extModules = new Map<string, GpuShaderModuleLike>();
   private readonly inFlight = new Map<string, Promise<Pipeline>>();
-  private readonly slots: Slot[] = [];
+  private readonly slots: ShadowSlot[] = [];
+  private readonly shadowRing: DynamicUniformRing | null;
+  private readonly maskRing: DynamicUniformRing | null;
+  private readonly bgCache = new BindGroupCache();
+  private readonly dynOne = [0];
+  private readonly dynTwo = [0, 0];
+  private lastPipeline: Pipeline | null = null;
   private readonly zeroClipMeta = new Float32Array(4);
   private static readonly BASE_FLOATS = 36;
   private static readonly FEATHER_OFFSET = 36 + WIND_FLOATS;
@@ -77,7 +73,22 @@ export class ShadowPass {
     private readonly store: WebGpuResourceStore,
     private readonly streams: VertexStreams,
     private readonly timer: PassTimer | null = null,
-  ) {}
+    private readonly frameEncoder: FrameEncoder | null = null,
+    private readonly layouts: WebGpuPipelineLayouts | null = null,
+  ) {
+    this.shadowRing = layouts?.supported
+      ? new DynamicUniformRing(device, ShadowPass.CLIP_TOTAL_FLOATS * 4, 512, 'ure.shadow-uniforms')
+      : null;
+    this.maskRing = layouts?.supported
+      ? new DynamicUniformRing(device, 8 * 4, 128, 'ure.shadow-mask-uniforms')
+      : null;
+  }
+  public endFrame(): void {
+    this.shadowRing?.endFrame();
+    this.maskRing?.endFrame();
+    this.cursor = 0;
+    this.lastPipeline = null;
+  }
   private fallbackWhite(): MeshTexture {
     return (this.fallback ??= new MeshTexture(this.device, {
       id: 'ure.shadow-white',
@@ -89,9 +100,14 @@ export class ShadowPass {
   public begin(map: ShadowMapHandle, rect?: ShadowViewportRect) {
     const view = this.store.shadowMaps.get(map.id)?.view;
     if (!view) return;
-    this.cursor = 0;
-    const raw = this.device.createCommandEncoder({ label: 'ure.shadow-pass' });
-    this.encoder = this.timer?.wrap('shadow-pass', raw) ?? raw;
+    if (!this.frameEncoder) this.cursor = 0;
+    this.lastPipeline = null;
+    if (this.frameEncoder) {
+      this.encoder = this.frameEncoder.ensure();
+    } else {
+      const raw = this.device.createCommandEncoder({ label: 'ure.shadow-pass' });
+      this.encoder = this.timer?.wrap('shadow-pass', raw) ?? raw;
+    }
     this.pass = this.encoder.beginRenderPass({
       colorAttachments: [],
       depthStencilAttachment: {
@@ -158,48 +174,10 @@ export class ShadowPass {
       ext,
     );
     void cache;
-    let slot = this.slots[this.cursor];
-    if (!slot) {
-      slot = {
-        buffer: this.device.createBuffer({
-          size: this.uniformData.byteLength,
-          usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
-        }),
-        maskBuffer: null,
-        groups: new Map(),
-        hasClip: false,
-      };
-      this.slots.push(slot);
-    }
-    this.cursor++;
-    if (mask && !slot.maskBuffer) {
-      slot.maskBuffer = this.device.createBuffer({
-        size: this.maskScratch.byteLength,
-        usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
-      });
-    }
     const baseTex = mask
       ? ((mat?.baseColorTexture ? this.store.textures.get(mat.baseColorTexture.id) : null) ??
         this.fallbackWhite())
       : null;
-    const boundView = baseTex?.view ?? null;
-    let entry = slot.groups.get(pipeline);
-    if (!entry || entry.view !== boundView) {
-      const group = this.device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
-        entries:
-          baseTex && slot.maskBuffer
-            ? [
-                { binding: 0, resource: { buffer: slot.buffer } },
-                { binding: 1, resource: baseTex.view },
-                { binding: 2, resource: baseTex.sampler },
-                { binding: 3, resource: { buffer: slot.maskBuffer } },
-              ]
-            : [{ binding: 0, resource: { buffer: slot.buffer } }],
-      });
-      entry = { group, view: boundView };
-      slot.groups.set(pipeline, entry);
-    }
     this.scratch.set(command.lightViewProjection.elements);
     if ('modelMatrix' in command) this.scratch.set(command.modelMatrix.elements, 16);
     if (cut && dissolve) {
@@ -208,14 +186,13 @@ export class ShadowPass {
     } else if (mask || clipped) {
       this.scratch[32] = 0;
     }
-    if (mask && mat && slot.maskBuffer) {
+    if (mask && mat) {
       this.maskScratch[0] = mat.uvScale[0];
       this.maskScratch[1] = mat.uvScale[1];
       this.maskScratch[2] = mat.uvOffset[0];
       this.maskScratch[3] = mat.uvOffset[1];
       this.maskScratch[4] = mat.alphaCutoff;
       this.maskScratch[5] = mat.baseColor.a;
-      this.device.queue.writeBuffer(slot.maskBuffer, 0, this.maskScratch, 0, 8);
     }
     let uploadData: Float32Array = this.scratch;
     let uploadFloats = cut || mask ? ShadowPass.BASE_FLOATS : 32;
@@ -230,32 +207,49 @@ export class ShadowPass {
       packClippingPlanes(this.uniformData, ShadowPass.CLIP_OFFSET, mat?.clippingPlanes);
       uploadData = this.uniformData;
       uploadFloats = ShadowPass.CLIP_TOTAL_FLOATS;
-      slot.hasClip = true;
-    } else {
-      if (slot.hasClip) {
-        this.device.queue.writeBuffer(
-          slot.buffer,
-          ShadowPass.CLIP_OFFSET * 4,
-          this.zeroClipMeta,
-          0,
-          4,
-        );
-        slot.hasClip = false;
-      }
-      if (hasShadowExt) {
-        uploadData = this.uniformData;
-        uploadFloats = ShadowPass.EXT_TOTAL_FLOATS;
-      } else if (feather) {
-        uploadData = this.uniformData;
-        uploadFloats = ShadowPass.TOTAL_FLOATS;
-      } else if (foliage) {
-        uploadData = this.uniformData.subarray(0, ShadowPass.FEATHER_OFFSET);
-        uploadFloats = ShadowPass.FEATHER_OFFSET;
-      }
+    } else if (hasShadowExt) {
+      uploadData = this.uniformData;
+      uploadFloats = ShadowPass.EXT_TOTAL_FLOATS;
+    } else if (feather) {
+      uploadData = this.uniformData;
+      uploadFloats = ShadowPass.TOTAL_FLOATS;
+    } else if (foliage) {
+      uploadData = this.uniformData.subarray(0, ShadowPass.FEATHER_OFFSET);
+      uploadFloats = ShadowPass.FEATHER_OFFSET;
     }
-    this.device.queue.writeBuffer(slot.buffer, 0, uploadData, 0, uploadFloats);
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, entry.group);
+    const bound = bindShadowGroupAndUpload(
+      {
+        device: this.device,
+        layouts: this.layouts,
+        shadowRing: this.shadowRing,
+        maskRing: this.maskRing,
+        bgCache: this.bgCache,
+        slots: this.slots,
+        zeroClipMeta: this.zeroClipMeta,
+        uniformByteLength: this.uniformData.byteLength,
+        maskByteLength: this.maskScratch.byteLength,
+        clipOffsetFloats: ShadowPass.CLIP_OFFSET,
+      },
+      {
+        pipeline,
+        cursor: this.cursor,
+        mask,
+        clipped,
+        baseTex,
+        uploadData,
+        uploadFloats,
+        maskScratch: this.maskScratch,
+      },
+      this.dynOne,
+      this.dynTwo,
+    );
+    this.cursor = bound.nextCursor;
+    if (pipeline !== this.lastPipeline) {
+      pass.setPipeline(pipeline);
+      this.lastPipeline = pipeline;
+    }
+    if (bound.dynOffsets) pass.setBindGroup(0, bound.group, bound.dynOffsets);
+    else pass.setBindGroup(0, bound.group);
     if (vatTex && batch && primitive.skinBuffer) {
       this.streams.bindVatInstances(pass, pipeline, batch, primitive.skinBuffer, vatTex.view);
     } else if (batch) this.streams.bindInstances(pass, batch);
@@ -271,9 +265,13 @@ export class ShadowPass {
   public end() {
     if (!this.encoder || !this.pass) return;
     this.pass.end();
-    this.device.queue.submit([this.encoder.finish()]);
+    if (!this.frameEncoder) {
+      this.device.queue.submit([this.encoder.finish()]);
+      this.cursor = 0;
+    }
     this.pass = null;
     this.encoder = null;
+    this.lastPipeline = null;
   }
   private prepareVariant(
     layout: MeshVariantLayout,
@@ -294,11 +292,20 @@ export class ShadowPass {
     const variant = (mask ? 8 : 0) | (foliage ? 4 : 0) | (cut ? 2 : 0) | (doubleSided ? 1 : 0);
     const cache = (this.variants[variant] ??= new Map<string, Pipeline>());
     const fragEntry = mask ? 'fs_shadow_mask' : cut ? 'fs_shadow_dissolve' : null;
+    const vEntry = mask ? `${layout.shadow}_mask` : (layout.shadow ?? 'vs_shadow');
+    const g1: Group1Kind = vEntry.includes('instanced_vat')
+      ? 'vat'
+      : vEntry.includes('skinned')
+        ? 'skin'
+        : 'none';
+    const pipeLayout = this.layouts?.supported
+      ? this.layouts.getShadowPipelineLayout(mask, g1)
+      : 'auto';
     const build = () => ({
-      layout: 'auto' as const,
+      layout: pipeLayout,
       vertex: {
         module,
-        entryPoint: mask ? `${layout.shadow}_mask` : (layout.shadow ?? 'vs_shadow'),
+        entryPoint: vEntry,
         buffers: layout.buffers,
         ...(foliage ? { constants: { foliageEnabled: 1 } } : {}),
       },
@@ -393,6 +400,9 @@ export class ShadowPass {
     return Promise.all(tasks);
   }
   public dispose() {
+    this.shadowRing?.dispose();
+    this.maskRing?.dispose();
+    this.bgCache.clear();
     for (const slot of this.slots) {
       slot.buffer.destroy();
       slot.maskBuffer?.destroy();

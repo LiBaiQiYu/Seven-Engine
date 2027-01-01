@@ -1,4 +1,5 @@
 import type { IrradianceVolume, LightProbeGiConfig } from '@ure/renderer-core';
+import { type GlFrameStateCache, setCachedUniform1i, setSamplerUnit } from './gl-frame-cache';
 import type { GlTextureRecord } from './gl-resources';
 import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
 
@@ -21,15 +22,36 @@ export class GlLightProbeAtlas {
     prog: CompiledGlProgram,
     gi: LightProbeGiConfig,
     fallbackWhite: GlTextureRecord,
+    cache?: GlFrameStateCache,
   ): void {
     const active = gi.enabled && gi.volume !== null;
-    gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_giEnabled'), active ? 1 : 0);
+    setCachedUniform1i(gl, prog, 'u_giEnabled', active ? 1 : 0);
 
-    // syncTexture binds during upload. Preserve the preceding material's AO slot.
-    gl.activeTexture(gl.TEXTURE0 + 10);
-    const tex = active && gi.volume ? this.syncTexture(gl, gi.volume) : null;
-    gl.bindTexture(gl.TEXTURE_2D, tex ?? fallbackWhite.texture);
-    gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_giAtlas'), 10);
+    // syncTexture binds during upload; when active, update texture unit 10 directly via cache.
+    const needsSync =
+      active &&
+      gi.volume &&
+      (!this.texture ||
+        this.cachedWidth !== gi.volume.atlasWidth ||
+        this.cachedHeight !== gi.volume.atlasHeight ||
+        this.source !== gi.volume ||
+        this.cachedVersion !== gi.volume.version);
+    if (needsSync && gi.volume) {
+      if (cache) cache.invalidateTextures();
+      gl.activeTexture(gl.TEXTURE0 + 10);
+      const tex = this.syncTexture(gl, gi.volume);
+      gl.bindTexture(gl.TEXTURE_2D, tex ?? fallbackWhite.texture);
+      if (cache) cache.invalidateTextures();
+    } else {
+      const tex = active && gi.volume ? this.texture : null;
+      if (cache) {
+        cache.bindTexture2D(gl, 10, tex ?? fallbackWhite.texture);
+      } else {
+        gl.activeTexture(gl.TEXTURE0 + 10);
+        gl.bindTexture(gl.TEXTURE_2D, tex ?? fallbackWhite.texture);
+      }
+    }
+    setSamplerUnit(gl, prog, 'u_giAtlas', 10);
 
     if (!active || !gi.volume) return;
     const v = gi.volume;

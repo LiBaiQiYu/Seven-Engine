@@ -67,17 +67,24 @@ interface CandidateLight {
 
 import type { GlShadowMapRecord } from './gl-targets';
 import type { GlTextureRecord } from './gl-resources';
-import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
+import { type GlFrameStateCache, setSamplerUnit } from './gl-frame-cache';
+import type { CompiledGlProgram } from './gl-utils';
 
 export function bindLocalShadowSampler(
   gl: WebGL2RenderingContext,
   prog: CompiledGlProgram,
   shadowRec: GlShadowMapRecord | null,
   fallbackWhite: GlTextureRecord,
+  texCache?: GlFrameStateCache,
 ): void {
-  gl.activeTexture(gl.TEXTURE0 + 15);
-  gl.bindTexture(gl.TEXTURE_2D, shadowRec ? shadowRec.depthTexture : fallbackWhite.texture);
-  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_localShadowMap'), 15);
+  const tex = shadowRec ? shadowRec.depthTexture : fallbackWhite.texture;
+  if (texCache) {
+    texCache.bindTexture2D(gl, 15, tex);
+  } else {
+    gl.activeTexture(gl.TEXTURE0 + 15);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+  }
+  setSamplerUnit(gl, prog, 'u_localShadowMap', 15);
 }
 
 /**

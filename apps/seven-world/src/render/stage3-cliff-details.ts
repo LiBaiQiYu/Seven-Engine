@@ -362,6 +362,7 @@ export class Stage3CliffDetailsLayer {
     const shelfTransforms: InstanceTransform[] = [];
     const mossTransforms: InstanceTransform[] = [];
     const cliffBushTransforms: InstanceTransform[] = [];
+    const direLedgeTransforms: InstanceTransform[] = [];
     const shardTransforms: InstanceTransform[] = [];
     const lavaTransforms: InstanceTransform[] = [];
 
@@ -435,6 +436,24 @@ export class Stage3CliffDetailsLayer {
             });
           }
           if (
+            jx >= 32 &&
+            jx <= 96 &&
+            s.height <= -3.6 &&
+            s.height >= -12.8 &&
+            rng.nextFloat() < 0.42
+          ) {
+            direLedgeTransforms.push({
+              x: jx,
+              y: s.height - 0.5,
+              z: jz + (jz < 0 ? 0.5 : -0.5),
+              yaw: outYaw + (rng.nextFloat() - 0.5) * 0.5,
+              sx: 0.95 + rng.nextFloat() * 0.8,
+              sy: 0.85 + rng.nextFloat() * 0.65,
+              sz: 0.85 + rng.nextFloat() * 0.5,
+              tintHex: rng.nextFloat() > 0.5 ? 0x525666 : 0x3b3d4a,
+            });
+          }
+          if (
             isInDireLavaPocket(jx) &&
             s.height <= -4.5 &&
             s.height >= -13.5 &&
@@ -464,12 +483,14 @@ export class Stage3CliffDetailsLayer {
     const b2 = makeBatch('sw.s3.mossDrapes', mossDrapeMesh, mossDrapeMat, mossTransforms);
     const b5 = makeBatch('sw.s3.cliffBushes', cliffBushMesh, cliffBushMat, cliffBushTransforms);
     const b3 = makeBatch('sw.s3.obsidianShards', shardMesh, shardMat, shardTransforms);
+    const b7 = makeBatch('sw.s3.direLedges', shelfMesh, shardMat, direLedgeTransforms);
     const b4 = makeBatch('sw.s3.lavaVeins', veinMesh, this.lavaVeinMat, lavaTransforms);
     const b6 = makeBatch('sw.s3.lavaFrames', lavaFrameMesh, shardMat, lavaTransforms);
     if (b1) this.batches.push(b1);
     if (b2) this.batches.push(b2);
     if (b5) this.batches.push(b5);
     if (b3) this.batches.push(b3);
+    if (b7) this.batches.push(b7);
     if (b4) this.batches.push(b4);
     if (b6) this.batches.push(b6);
   }

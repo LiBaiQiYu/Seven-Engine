@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   SHADER_EXT_FRAGMENT_VARS,
+  SHADER_EXT_REFRACTION_FRAGMENT_VARS,
   SHADER_EXT_VERTEX_VARS,
   createDefaultEnvironment,
   createShaderExtension,
@@ -14,10 +15,12 @@ import {
   GlShaderExtensionCache,
   patchGlslFragmentShader,
   patchGlslInstancedVertexShader,
+  patchGlslRefractionFragmentShader,
   patchGlslShadowVertexShader,
   patchGlslUnlitFragmentShader,
   patchGlslVertexShader,
 } from '../src/gl-shader-ext';
+import { REFRACTION_FRAGMENT_SHADER } from '../src/refraction-shader';
 import { selectBuiltInProgramKeysForPlan } from '../src/gl-prewarm-plan';
 import { INSTANCED_MESH_VERTEX_SHADER } from '../src/instanced-mesh-shader';
 import { PBR_FRAGMENT_SHADER, SHARED_VERTEX_SHADER, UNLIT_FRAGMENT_SHADER } from '../src/shaders';
@@ -126,7 +129,7 @@ describe('WebGL2 MaterialShaderExtension contract (ADR-0112)', () => {
     const p1 = cache.getMeshProgram(gl, 'pbr', SHARED_VERTEX_SHADER, PBR_FRAGMENT_SHADER, swayExt);
     const p2 = cache.getMeshProgram(gl, 'pbr', SHARED_VERTEX_SHADER, PBR_FRAGMENT_SHADER, swayExt);
     expect(p1).toBe(p2);
-    expect(boundBlocks).toHaveLength(1); // LightsBlock bound for PBR extension
+    expect(boundBlocks).toHaveLength(2); // SceneBlock (2) + LightsBlock (0) bound for PBR extension
 
     cache.uploadUniforms(gl, p1, swayExt);
     expect(uniform4fvCalls).toHaveLength(1);
@@ -286,7 +289,14 @@ describe('WebGL2 MaterialShaderExtension contract (ADR-0112)', () => {
       bufferSubData: vi.fn(),
     } as unknown as WebGL2RenderingContext;
 
-    const prog = { id: 'ure.pbr.ext:branch', program: { p: 1 }, uniforms: new Map() };
+    const prog = {
+      id: 'ure.pbr.ext:branch',
+      program: { p: 1 },
+      uniforms: new Map(),
+      samplerUnits: new Map(),
+      lastOverlayFrameId: -1,
+      lastSkinEnabled: -1,
+    };
     uploadSkinningUniforms(gl, prog, false, null);
 
     expect(blockBindings).toEqual([
@@ -317,16 +327,83 @@ describe('WebGL2 MaterialShaderExtension contract (ADR-0112)', () => {
     const frags = [
       ['pbr', patchGlslFragmentShader(PBR_FRAGMENT_SHADER, probe)],
       ['unlit', patchGlslUnlitFragmentShader(UNLIT_FRAGMENT_SHADER, probe)],
+      ['refraction', patchGlslRefractionFragmentShader(REFRACTION_FRAGMENT_SHADER, probe)],
     ] as const;
     for (const [label, src] of frags) {
       for (const v of SHADER_EXT_FRAGMENT_VARS) {
         expect(src, `WebGL2 ${label} missing ${v}`).toMatch(new RegExp(`\\b${v}\\b`));
       }
+      expect(src, `WebGL2 ${label} missing extVertexColor`).toContain('extVertexColor');
       expect(src, `WebGL2 ${label} missing u_ext`).toContain('u_ext');
     }
     expect(UNLIT_FRAGMENT_SHADER).toContain('in float v_localY;');
     expect(patchGlslUnlitFragmentShader(UNLIT_FRAGMENT_SHADER, probe)).toContain(
       'float extLocalY = v_localY;',
     );
+  });
+
+  it('patches, caches, prewarms, and disposes refractive GLSL extension programs (ADR-0149)', () => {
+    const ext = createShaderExtension({
+      id: 'gl.refract-volume',
+      glsl: {
+        vertexTransform: 'extWorldPos.y += u_ext[0].x;',
+        fragmentHeader: 'float refFn(float x) { return clamp(x, 0.0, 1.0); }',
+        fragmentSurface:
+          'extTransmission = refFn(u_ext[0].y);\nextThickness = 0.5;\nextEmissive += vec3(0.2);',
+      },
+    });
+    const fs = patchGlslRefractionFragmentShader(REFRACTION_FRAGMENT_SHADER, ext);
+    expect(fs).not.toContain(GLSL_EXT_FS_HEADER_MARKER);
+    expect(fs).not.toContain(GLSL_EXT_FS_HOOK_MARKER);
+    for (const v of SHADER_EXT_REFRACTION_FRAGMENT_VARS) {
+      expect(fs, `WebGL2 refraction missing ${v}`).toMatch(new RegExp(`\\b${v}\\b`));
+    }
+    expect(fs).toContain('if (extAlpha <= 0.001) discard;');
+    expect(fs).toContain('float refFn(float x)');
+
+    const { gl, createdPrograms, deletedPrograms } = createFakeGl();
+    const cache = new GlShaderExtensionCache();
+    const r1 = cache.getRefractionProgram(gl, ext);
+    const r2 = cache.getRefractionProgram(gl, ext);
+    expect(r1).toBe(r2);
+    const d1 = cache.getDepthPrePassProgram(gl, ext);
+    const d2 = cache.getDepthPrePassProgram(gl, ext);
+    expect(d1).toBe(d2);
+    expect(createdPrograms).toHaveLength(2);
+
+    const plan: BackendPrewarmPlan = {
+      meshes: [
+        {
+          mesh: { id: 'rx', primitiveCount: 1, triangleCount: 12, vertexCount: 24 },
+          material: new Material({
+            id: 'rx.mat',
+            shadingModel: 'pbr',
+            transmission: 0.72,
+            refractionDepthPrePass: true,
+            shaderExtension: ext,
+          }),
+          skinned: false,
+          instanced: false,
+          instancedEmissive: false,
+          castShadow: false,
+        },
+      ],
+      billboards: [],
+      hasGrass: false,
+      hasDecals: false,
+      environment: createDefaultEnvironment(),
+      useHdrSceneTarget: true,
+      useSurfaceMrt: true,
+      sampleCount: 1,
+      includeShadows: false,
+      includePostProcess: false,
+      includeSky: false,
+    };
+    const keys = selectBuiltInProgramKeysForPlan(plan);
+    expect(keys).not.toContain('refractionProgram');
+    expect(keys).not.toContain('depthPrePassProgram');
+    expect(cache.prewarmPlan(gl, plan)).toBe(0);
+    cache.dispose(gl);
+    expect(deletedPrograms).toHaveLength(2);
   });
 });

@@ -1,5 +1,5 @@
 import type { DecalDesc } from './decal';
-import type { InstancedBillboardBatch, RibbonBatch } from './handles';
+import type { InstancedBillboardBatch, MeshHandle, RibbonBatch } from './handles';
 import type { InstancedMeshBatch } from './instanced-mesh';
 import type { RenderEnvironment } from './lighting';
 import {
@@ -32,6 +32,7 @@ export interface PrewarmSceneInput {
   readonly includeShadows?: boolean;
   readonly includePostProcess?: boolean;
   readonly includeSky?: boolean;
+  readonly includeDebugLines?: boolean;
   readonly signal?: PrewarmAbortSignal;
 }
 
@@ -98,6 +99,7 @@ export function buildBackendPrewarmPlan(
         stretched: hasVelocity,
         aligned: Boolean(batch.surfaceAligned && hasVelocity),
         softParticles: (batch.softFadeDistance ?? 0) > 0.001,
+        halfRes: Boolean(batch.halfRes),
         depthWrite: Boolean(batch.depthWrite),
       });
     }
@@ -111,8 +113,19 @@ export function buildBackendPrewarmPlan(
         stretched: false,
         aligned: false,
         softParticles: (batch.softFadeDistance ?? 0) > 0.001,
+        halfRes: false,
         depthWrite: false,
       });
+    }
+  }
+
+  const grassMeshes: MeshHandle[] = [];
+  if (input?.grassBatches) {
+    const seenGrass = new Set<string>();
+    for (const batch of input.grassBatches) {
+      if (seenGrass.has(batch.bladeMesh.id)) continue;
+      seenGrass.add(batch.bladeMesh.id);
+      grassMeshes.push(batch.bladeMesh);
     }
   }
 
@@ -120,7 +133,9 @@ export function buildBackendPrewarmPlan(
     meshes,
     billboards,
     hasGrass: (input?.grassBatches?.length ?? 0) > 0,
+    grassMeshes,
     hasDecals,
+    hasDebugLines: Boolean(input?.includeDebugLines),
     environment: env,
     useHdrSceneTarget,
     useSurfaceMrt,

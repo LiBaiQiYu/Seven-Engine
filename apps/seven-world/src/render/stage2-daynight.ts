@@ -88,39 +88,41 @@ export class Stage2DayNightController {
     const sample = evaluateDayNightCycle(t, 213);
     const nf = sample.nightFactor;
     const dayW = 1 - nf;
+    const duskFactor = Math.max(0, Math.min(1, 1 - Math.abs(nf - 0.45) / 0.45));
 
+    // AgX-calibrated warm-key / cool-fill separation keeping Dire stone & night lanes crisp.
     Object.assign(env.sun.direction, sample.sunDirection);
     Object.assign(env.sun.color, {
-      r: sample.sunColor.r * (1 + 0.06 * dayW),
+      r: sample.sunColor.r * (1 + 0.08 * dayW + 0.04 * duskFactor),
       g: sample.sunColor.g * (1 - 0.01 * dayW),
-      b: sample.sunColor.b * (1 - 0.11 * dayW),
+      b: sample.sunColor.b * (1 - 0.1 * dayW + 0.06 * nf),
     });
-    env.sun.intensity = sample.sunIntensity * (1.06 - nf * 0.36);
+    env.sun.intensity = sample.sunIntensity * (1.26 + nf * 0.16);
 
-    // Cool blue-grey & muted lavender sky zenith/horizon in Daylight shifting to amber dusk / moonlight.
+    // Cool blue-grey & lavender-slate canyon sky shifting cleanly to amber dusk / bright moonlight.
     Object.assign(env.sky.zenithColor, {
-      r: sample.skyZenith.r * (0.28 + nf * 0.34) + 0.046 * dayW,
-      g: sample.skyZenith.g * (0.34 + nf * 0.28) + 0.072 * dayW,
-      b: sample.skyZenith.b * (0.44 + nf * 0.24) + 0.132 * dayW,
+      r: sample.skyZenith.r * (0.34 + nf * 0.42) + 0.056 * dayW + 0.032 * nf,
+      g: sample.skyZenith.g * (0.4 + nf * 0.38) + 0.088 * dayW + 0.058 * nf,
+      b: sample.skyZenith.b * (0.5 + nf * 0.34) + 0.155 * dayW + 0.115 * nf,
     });
     Object.assign(env.sky.horizonColor, {
-      r: sample.skyHorizon.r * (0.28 + nf * 0.28) + 0.155 * dayW,
-      g: sample.skyHorizon.g * (0.34 + nf * 0.26) + 0.205 * dayW,
-      b: sample.skyHorizon.b * (0.44 + nf * 0.22) + 0.305 * dayW,
+      r: sample.skyHorizon.r * (0.34 + nf * 0.36) + 0.185 * dayW + 0.055 * nf,
+      g: sample.skyHorizon.g * (0.4 + nf * 0.34) + 0.235 * dayW + 0.095 * nf,
+      b: sample.skyHorizon.b * (0.5 + nf * 0.32) + 0.34 * dayW + 0.175 * nf,
     });
 
     Object.assign(env.ambient.skyColor, {
-      r: sample.ambientSky.r * 0.9,
-      g: sample.ambientSky.g * 0.94,
-      b: sample.ambientSky.b * 1.07,
+      r: sample.ambientSky.r * (0.98 + 0.14 * nf),
+      g: sample.ambientSky.g * (1.03 + 0.14 * nf),
+      b: sample.ambientSky.b * (1.16 + 0.12 * nf),
     });
     Object.assign(env.ambient.groundColor, {
-      r: sample.ambientGround.r * 1.12,
-      g: sample.ambientGround.g * 1.04,
-      b: sample.ambientGround.b * 0.9,
+      r: sample.ambientGround.r * (1.24 + 0.28 * nf),
+      g: sample.ambientGround.g * (1.16 + 0.3 * nf),
+      b: sample.ambientGround.b * (1.02 + 0.34 * nf),
     });
-    env.ambient.intensity = sample.ambientIntensity * (1.2 - nf * 0.4);
-    env.ambient.iblIntensity = sample.iblIntensity * (0.86 - nf * 0.24);
+    env.ambient.intensity = sample.ambientIntensity * (1.36 + nf * 0.24);
+    env.ambient.iblIntensity = sample.iblIntensity * (1.06 - nf * 0.12);
 
     if (sample.lutPair === 'day-dusk') {
       env.postProcess.lutTextureA = this.lutDay;
@@ -130,12 +132,10 @@ export class Stage2DayNightController {
       env.postProcess.lutTextureB = this.lutNight;
     }
     env.postProcess.lutBlend = sample.lutBlend;
-    env.postProcess.lutIntensity = 0.4 + nf * 0.32;
+    env.postProcess.lutIntensity = 0.28 + nf * 0.08;
     env.postProcess.lutSize = COLOR_LUT_SIZE;
-    env.postProcess.exposure = 1.0 - nf * 0.12;
-    env.postProcess.bloomIntensity = 0.24 + nf * 0.16;
-
-    const duskFactor = Math.max(0, Math.min(1, 1 - Math.abs(nf - 0.45) / 0.45));
+    env.postProcess.exposure = 1.12 + nf * 0.05;
+    env.postProcess.bloomIntensity = 0.22 + nf * 0.12;
 
     const cyclePos = simTimeSec % CYCLE_DURATION_SEC;
     const isNightAuto = cyclePos >= 300;

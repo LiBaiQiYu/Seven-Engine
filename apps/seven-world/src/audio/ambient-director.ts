@@ -230,14 +230,21 @@ export class AmbientDirector {
       }
     }
 
-    // Active tidal rune spatial hum
+    // Active river rune spatial hum (tracks closest active rune slot)
     if (this.runeSrc) {
-      if (
-        snapshot.tidalRune.state === 'active' &&
-        snapshot.tidalRune.x !== null &&
-        snapshot.tidalRune.z !== null
-      ) {
-        this.runeSrc.position.set(snapshot.tidalRune.x, -0.8, snapshot.tidalRune.z);
+      let bestRune: { x: number; z: number } | null = null;
+      let bestDistSq = Infinity;
+      for (let i = 0; i < snapshot.runes.length; i++) {
+        const rs = snapshot.runes[i];
+        if (!rs || rs.state !== 'active') continue;
+        const dSq = (rs.x - lx) * (rs.x - lx) + (rs.z - lz) * (rs.z - lz);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestRune = rs;
+        }
+      }
+      if (bestRune) {
+        this.runeSrc.position.set(bestRune.x, -0.8, bestRune.z);
         this.runeSrc.volume = 0.26;
       } else {
         this.runeSrc.volume = 0.001;

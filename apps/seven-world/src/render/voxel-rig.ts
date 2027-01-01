@@ -1,37 +1,84 @@
 import {
-  type Mesh,
-  createBoxGeometry,
-  createConeGeometry,
-  createCylinderGeometry,
-  createTorusGeometry,
-  mergeMeshes,
-} from '@ure/geometry';
+  SkeletonInstance,
+  sampleVatClipRow,
+  type Skeleton,
+  type VatClipRange,
+} from '@ure/animation';
 import { Color, Matrix4, Quaternion, Vector3 } from '@ure/math';
 import {
+  MESH_INSTANCE_ANIM_FLOATS,
+  MESH_INSTANCE_FLOATS,
   Material,
+  createStylizedMaterialParams,
+  packMeshInstance,
+  packMeshInstanceAnim,
   type ForwardRenderer,
+  type InstancedBillboardBatch,
+  type InstancedMeshBatch,
   type MeshHandle,
   type RenderSubmissionItem,
 } from '@ure/renderer-core';
-import type { HeroRole } from '../data/combat-defs';
+import type { SevenWorldQualityTier } from './quality-config';
+import { SingularityController } from './living-singularity/singularity-controller';
+import type {
+  FluidBuildStage,
+  SingularityMotionTelemetry,
+} from './living-singularity/singularity-types';
 import type { SimUnitSnapshot } from '../sim/sim-types';
 import type { UnitImpactReaction } from './impact-fx';
+import {
+  HERO_MODEL_KEYS,
+  buildHeroSkinnedMesh,
+  getHeroPaletteSpec,
+  resolveHeroModelKey,
+  type HeroModelKey,
+} from './unit-models/hero-models';
+import {
+  buildMinionVatMesh,
+  buildSculptedDummyMesh,
+  buildSculptedEidolonMesh,
+  buildSculptedSiegeCartMesh,
+  getFactionUnitPaletteSpec,
+} from './unit-models/minion-vat-models';
+import { uploadUnitPaletteAtlas, type UnitPaletteTextures } from './unit-models/unit-palette-atlas';
+import {
+  H_BONE,
+  bakeAndUploadMinionVat,
+  createHumanoidSkeleton,
+  type UploadedMinionVat,
+  type VatMinionArchetype,
+} from './unit-models/unit-skeleton';
 
-/**
- * Procedural articulated voxel/pixel skeleton rig renderer for Seven World:
- * - Blocky humanoid joints (head, torso, arms, legs) with walk/run/attack/idle/stun animation
- * - Distinct role-specific voxel headgear & weapons for all 6 hero roles
- * - Dedicated voxel models for melee/ranged minions, siege cannon carts, and training dummies
- */
-
-interface BoxPartSpec {
-  readonly w: number;
-  readonly h: number;
-  readonly d: number;
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
+interface HeroRigSlot {
+  readonly skel: SkeletonInstance;
+  readonly material: Material;
+  boundKey: HeroModelKey | null;
+  boundHex: number;
 }
+
+interface MutableInstancedBatch {
+  readonly id: string;
+  readonly mesh: MeshHandle;
+  material: Material;
+  readonly instanceData: Float32Array;
+  instanceCount: number;
+  castShadow: boolean;
+  readonly vatTexture?: InstancedMeshBatch['vatTexture'];
+  readonly animData?: Float32Array;
+  version: number;
+}
+
+interface UnitAnimState {
+  lastPhase: 'idle' | 'windup' | 'backswing';
+  phaseElapsed: number;
+  swingParity: number;
+  walkPhase: number;
+}
+
+const WHITE_TINT = { r: 1, g: 1, b: 1, a: 1 };
+const HIT_TINT = { r: 1.55, g: 1.36, b: 1.18, a: 1 };
+const NORMAL_RIM = { r: 0.72, g: 0.84, b: 1.0, a: 1 };
+const HIT_RIM = { r: 1.0, g: 0.86, b: 0.62, a: 1 };
 
 function colorLin(hex: number, a = 1): Color {
   const c = new Color().fromHex(hex).convertSRGBToLinear();
@@ -39,421 +86,275 @@ function colorLin(hex: number, a = 1): Color {
   return c;
 }
 
-function buildCompositeBoxes(id: string, parts: readonly BoxPartSpec[]): Mesh {
-  const entries = parts.map((p, idx) => {
-    const box = createBoxGeometry({ width: p.w, height: p.h, depth: p.d, id: `${id}:${idx}` });
-    const prim = box.primitives[0];
-    if (!prim) throw new Error(`Missing box primitive for ${id}:${idx}`);
-    return {
-      primitive: prim,
-      matrix: new Matrix4().makeTranslation(p.x, p.y, p.z),
-    };
-  });
-  return mergeMeshes(id, id, entries);
-}
+const MINION_CAPACITY = 32;
+const SIEGE_CAPACITY = 12;
+const EIDOLON_CAPACITY = 16;
 
+/**
+ * Stylized low-poly unit renderer replacing boxy 44-draw-call rigs:
+ * - **7 Heroes**: 1 draw call per hero with 10-bone (6-bone Enigma) GPU skinning + PBR palette atlas
+ * - **Minions (melee / ranged / super)**: GPU-instanced VAT skinning (≤ 6 draw calls total)
+ * - **Siege Carts & Eidolons**: GPU-instanced sculpted meshes (≤ 4 draw calls total)
+ * - **Hit Feedback**: stylized rim-light pulse + subtle warm tint (zero unlit whiteout flash)
+ */
 export class VoxelRigRenderer {
-  private readonly headMesh: MeshHandle;
-  private readonly eyesMesh: MeshHandle;
-  private readonly torsoMesh: MeshHandle;
-  private readonly shoulderTrimMesh: MeshHandle;
-  private readonly armMesh: MeshHandle;
-  private readonly legMesh: MeshHandle;
-  private readonly capeMesh: MeshHandle;
+  private readonly humanoidSkeleton: Skeleton;
 
-  // Role headgear & weapon meshes
-  private readonly helmHornMesh: MeshHandle;
-  private readonly wizardHatMesh: MeshHandle;
-  private readonly hoodMesh: MeshHandle;
-  private readonly haloMesh: MeshHandle;
-  private readonly voidTailMesh: MeshHandle;
-  private readonly voidCrownMesh: MeshHandle;
-  private readonly shieldMesh: MeshHandle;
-  private readonly hammerMesh: MeshHandle;
-  private readonly axeMesh: MeshHandle;
-  private readonly staffMesh: MeshHandle;
-  private readonly bowMesh: MeshHandle;
-  private readonly daggerMesh: MeshHandle;
-  private readonly swordMesh: MeshHandle;
-  private readonly wandMesh: MeshHandle;
-  private readonly siegeMesh: MeshHandle;
+  private readonly heroMeshes = new Map<HeroModelKey, MeshHandle>();
+  private readonly heroPalettes = new Map<string, UnitPaletteTextures>();
+  private readonly stealthMatCache = new Map<string, Material>();
+  private readonly heroHumanoidSlots: HeroRigSlot[] = [];
+  private readonly singularity: SingularityController;
+  private humanoidSlotCursor = 0;
+
   private readonly dummyMesh: MeshHandle;
+  private readonly dummyMat: Material;
+  private readonly stasisMat: Material;
+  private readonly minionMeshes = new Map<VatMinionArchetype, MeshHandle>();
+  private readonly minionVats = new Map<VatMinionArchetype, UploadedMinionVat>();
+  private readonly minionBatches = new Map<string, MutableInstancedBatch>();
+  private readonly minionMaterials = new Map<string, Material>();
 
-  // Shared PBR/Unlit voxel materials
-  private readonly skinMat: Material;
-  private readonly darkMat: Material;
-  private readonly metalMat: Material;
-  private readonly woodMat: Material;
-  private readonly eyeMat: Material;
-  private readonly glowCyanMat: Material;
-  private readonly glowGoldMat: Material;
-  private readonly glowAmberMat: Material;
-  private readonly glowSteelMat: Material;
-  private readonly glowVioletMat: Material;
-  private readonly glowPinkMat: Material;
-  private readonly hitFlashMat: Material;
-  private readonly armorMatCache = new Map<number, Material>();
-  private readonly stealthMatCache = new Map<number, Material>();
+  private readonly siegeMesh: MeshHandle;
+  private readonly siegeBatches: { blue: MutableInstancedBatch; red: MutableInstancedBatch };
+  private readonly eidolonMesh: MeshHandle;
+  private readonly eidolonBatches: { blue: MutableInstancedBatch; red: MutableInstancedBatch };
 
-  private readonly walkPhaseById = new Map<number, number>();
-  private readonly attackAnimById = new Map<
-    number,
-    { lastPhase: 'idle' | 'windup' | 'backswing'; phaseElapsed: number; swingParity: number }
-  >();
+  private readonly activeBatches: InstancedMeshBatch[] = [];
+  private readonly animById = new Map<number, UnitAnimState>();
   private readonly matPool: Matrix4[] = [];
   private matCursor = 0;
 
   // Scratch math objects (zero hot-path allocations)
   private readonly qYaw = new Quaternion();
-  private readonly qLocal = new Quaternion();
-  private readonly qChild = new Quaternion();
+  private readonly qBone = new Quaternion();
   private readonly vScale = new Vector3(1, 1, 1);
-  private readonly mRoot = new Matrix4();
-  private readonly mTorso = new Matrix4();
-  private readonly mLocal = new Matrix4();
-  private readonly mArmL = new Matrix4();
-  private readonly mArmR = new Matrix4();
-  private readonly mCape = new Matrix4();
+  private readonly mScratch = new Matrix4();
+  private readonly prewarmHumanoidJoints: Float32Array;
+  private readonly prewarmVatBatch: InstancedMeshBatch;
+  private readonly prewarmSiegeBatch: InstancedMeshBatch;
+  private readonly prewarmEidolonBatch: InstancedMeshBatch;
 
-  public constructor(renderer: ForwardRenderer) {
-    // Core humanoid voxel bones (pivoted at anatomical joints)
-    this.headMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.head', [{ w: 0.44, h: 0.44, d: 0.44, x: 0, y: 0.22, z: 0 }]),
-    );
-    this.eyesMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.eyes', [
-        { w: 0.1, h: 0.08, d: 0.04, x: -0.1, y: 0.24, z: 0.22 },
-        { w: 0.1, h: 0.08, d: 0.04, x: 0.1, y: 0.24, z: 0.22 },
-      ]),
-    );
-    this.torsoMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.torso', [
-        { w: 0.48, h: 0.56, d: 0.28, x: 0, y: 0.28, z: 0 },
-        { w: 0.52, h: 0.1, d: 0.31, x: 0, y: 0.06, z: 0 },
-      ]),
-    );
-    this.shoulderTrimMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.shoulders', [
-        { w: 0.24, h: 0.16, d: 0.34, x: -0.34, y: 0.5, z: 0 },
-        { w: 0.24, h: 0.16, d: 0.34, x: 0.34, y: 0.5, z: 0 },
-      ]),
-    );
-    // Pivot at shoulder top (y=0), extends downward
-    this.armMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.arm', [{ w: 0.18, h: 0.52, d: 0.18, x: 0, y: -0.24, z: 0 }]),
-    );
-    // Pivot at hip top (y=0), extends downward
-    this.legMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.leg', [
-        { w: 0.2, h: 0.44, d: 0.2, x: 0, y: -0.22, z: 0 },
-        { w: 0.22, h: 0.12, d: 0.28, x: 0, y: -0.48, z: 0.03 },
-      ]),
-    );
+  public constructor(private readonly renderer: ForwardRenderer) {
+    this.humanoidSkeleton = createHumanoidSkeleton();
 
-    // Sculpted hero back cloak pivoted at upper torso (y=0, z=0)
-    this.capeMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.cape', [
-        { w: 0.44, h: 0.28, d: 0.05, x: 0, y: -0.14, z: -0.02 },
-        { w: 0.52, h: 0.34, d: 0.045, x: 0, y: -0.44, z: -0.05 },
-        { w: 0.58, h: 0.22, d: 0.04, x: 0, y: -0.7, z: -0.08 },
-      ]),
-    );
-    // Headgear (sculpted fantasy silhouettes using cones & torus rings)
-    this.helmHornMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.horn', [
-        { w: 0.52, h: 0.14, d: 0.5, x: 0, y: 0.44, z: 0 },
-        { w: 0.14, h: 0.18, d: 0.34, x: 0, y: 0.56, z: -0.02 },
-        { w: 0.08, h: 0.26, d: 0.08, x: -0.28, y: 0.55, z: 0.04 },
-        { w: 0.08, h: 0.26, d: 0.08, x: 0.28, y: 0.55, z: 0.04 },
-      ]),
-    );
-    const wizBrim = createCylinderGeometry({
-      radiusTop: 0.4,
-      radiusBottom: 0.44,
-      height: 0.06,
-      radialSegments: 10,
-    });
-    const wizCone = createConeGeometry({ radius: 0.25, height: 0.48, radialSegments: 10 });
-    const wizBrimP = wizBrim.primitives[0];
-    const wizConeP = wizCone.primitives[0];
-    this.wizardHatMesh = renderer.uploadMesh(
-      wizBrimP && wizConeP
-        ? mergeMeshes('sw.vx.wizhat', 'sw.vx.wizhat', [
-            { primitive: wizBrimP, matrix: new Matrix4().makeTranslation(0, 0.45, 0) },
-            {
-              primitive: wizConeP,
-              matrix: new Matrix4().compose(
-                new Vector3(0, 0.7, -0.04),
-                new Quaternion().fromAxisAngle(Vector3.RIGHT, -0.18),
-                new Vector3(1, 1, 1),
-              ),
-            },
-          ])
-        : wizBrim,
-    );
-    this.hoodMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.hood', [
-        { w: 0.5, h: 0.14, d: 0.5, x: 0, y: 0.42, z: -0.02 },
-        { w: 0.5, h: 0.44, d: 0.12, x: 0, y: 0.22, z: -0.2 },
-      ]),
-    );
-    const haloTorus = createTorusGeometry({
-      radius: 0.25,
-      tubeRadius: 0.036,
-      radialSegments: 8,
-      tubularSegments: 20,
-    });
-    this.haloMesh = renderer.uploadMesh(
-      mergeMeshes('sw.vx.halo', 'sw.vx.halo', [
-        { primitive: haloTorus, matrix: new Matrix4().makeTranslation(0, 0.68, 0) },
-      ]),
-    );
-    // Enigma & Eidolon floating cosmic void tail + tilted crown ring
-    const voidTail = createConeGeometry({ radius: 0.3, height: 0.72, radialSegments: 10 });
-    const voidTailP = voidTail.primitives[0];
-    this.voidTailMesh = renderer.uploadMesh(
-      voidTailP
-        ? mergeMeshes('sw.vx.voidTail', 'sw.vx.voidTail', [
-            {
-              primitive: voidTailP,
-              matrix: new Matrix4().compose(
-                new Vector3(0, -0.32, 0),
-                new Quaternion().fromAxisAngle(Vector3.RIGHT, Math.PI),
-                new Vector3(1, 1, 1),
-              ),
-            },
-          ])
-        : voidTail,
-    );
-    const crownTorus = createTorusGeometry({
-      radius: 0.42,
-      tubeRadius: 0.042,
-      radialSegments: 8,
-      tubularSegments: 24,
-    });
-    this.voidCrownMesh = renderer.uploadMesh(
-      mergeMeshes('sw.vx.voidCrown', 'sw.vx.voidCrown', [
-        {
-          primitive: crownTorus,
-          matrix: new Matrix4().compose(
-            new Vector3(0, 0.56, 0),
-            new Quaternion().fromEuler(0.32, 0, 0.18),
-            new Vector3(1, 1, 1),
-          ),
-        },
-      ]),
-    );
+    for (const key of HERO_MODEL_KEYS) {
+      this.heroMeshes.set(key, renderer.uploadMesh(buildHeroSkinnedMesh(key)));
+    }
 
-    // Weapons & offhands (attached to hand end at y ≈ -0.44, pointing forward +Z)
-    this.shieldMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.shield', [
-        { w: 0.12, h: 0.62, d: 0.46, x: -0.12, y: -0.32, z: 0.16 },
-        { w: 0.16, h: 0.22, d: 0.22, x: -0.14, y: -0.32, z: 0.16 },
-      ]),
-    );
-    this.hammerMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.hammer', [
-        { w: 0.08, h: 0.08, d: 0.78, x: 0.04, y: -0.44, z: 0.28 },
-        { w: 0.34, h: 0.24, d: 0.22, x: 0.04, y: -0.44, z: 0.68 },
-      ]),
-    );
-    this.axeMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.axe', [
-        { w: 0.08, h: 0.08, d: 0.92, x: 0.04, y: -0.44, z: 0.34 },
-        { w: 0.08, h: 0.38, d: 0.26, x: 0.04, y: -0.38, z: 0.72 },
-      ]),
-    );
-    this.staffMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.staff', [
-        { w: 0.08, h: 1.15, d: 0.08, x: 0.04, y: -0.2, z: 0.16 },
-        { w: 0.2, h: 0.2, d: 0.2, x: 0.04, y: 0.42, z: 0.16 },
-      ]),
-    );
-    this.bowMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.bow', [
-        { w: 0.08, h: 0.72, d: 0.1, x: 0.04, y: -0.36, z: 0.24 },
-        { w: 0.08, h: 0.12, d: 0.18, x: 0.04, y: -0.02, z: 0.14 },
-        { w: 0.08, h: 0.12, d: 0.18, x: 0.04, y: -0.7, z: 0.14 },
-      ]),
-    );
-    this.daggerMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.dagger', [
-        { w: 0.06, h: 0.06, d: 0.18, x: 0.02, y: -0.44, z: 0.12 },
-        { w: 0.05, h: 0.12, d: 0.42, x: 0.02, y: -0.44, z: 0.38 },
-      ]),
-    );
-    this.swordMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.sword', [
-        { w: 0.18, h: 0.06, d: 0.08, x: 0.02, y: -0.44, z: 0.16 },
-        { w: 0.06, h: 0.08, d: 0.56, x: 0.02, y: -0.44, z: 0.46 },
-      ]),
-    );
-    this.wandMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.wand', [
-        { w: 0.07, h: 0.07, d: 0.46, x: 0.02, y: -0.44, z: 0.26 },
-        { w: 0.14, h: 0.14, d: 0.14, x: 0.02, y: -0.44, z: 0.54 },
-      ]),
-    );
-
-    // Non-humanoid stylized siege cannon cart (tapered cylindrical barrel)
-    const cartBase = buildCompositeBoxes('sw.vx.siegeBase', [
-      { w: 0.92, h: 0.36, d: 1.18, x: 0, y: 0.42, z: 0 },
-      { w: 0.2, h: 0.44, d: 0.44, x: -0.52, y: 0.22, z: 0.34 },
-      { w: 0.2, h: 0.44, d: 0.44, x: 0.52, y: 0.22, z: 0.34 },
-      { w: 0.2, h: 0.44, d: 0.44, x: -0.52, y: 0.22, z: -0.34 },
-      { w: 0.2, h: 0.44, d: 0.44, x: 0.52, y: 0.22, z: -0.34 },
-    ]);
-    const barrel = createCylinderGeometry({
-      radiusTop: 0.16,
-      radiusBottom: 0.24,
-      height: 1.05,
-      radialSegments: 10,
-    });
-    const cartP = cartBase.primitives[0];
-    const barrelP = barrel.primitives[0];
-    this.siegeMesh = renderer.uploadMesh(
-      cartP && barrelP
-        ? mergeMeshes('sw.vx.siege', 'sw.vx.siege', [
-            { primitive: cartP, matrix: new Matrix4() },
-            {
-              primitive: barrelP,
-              matrix: new Matrix4().compose(
-                new Vector3(0, 0.78, 0.36),
-                new Quaternion().fromAxisAngle(Vector3.RIGHT, Math.PI * 0.44),
-                new Vector3(1, 1, 1),
-              ),
-            },
-          ])
-        : cartBase,
-    );
-    this.dummyMesh = renderer.uploadMesh(
-      buildCompositeBoxes('sw.vx.dummy', [
-        { w: 0.7, h: 0.14, d: 0.7, x: 0, y: 0.07, z: 0 },
-        { w: 0.22, h: 1.35, d: 0.22, x: 0, y: 0.75, z: 0 },
-        { w: 1.1, h: 0.2, d: 0.2, x: 0, y: 1.18, z: 0 },
-        { w: 0.44, h: 0.44, d: 0.44, x: 0, y: 1.62, z: 0 },
-      ]),
-    );
-
-    // Materials
-    this.skinMat = new Material({
-      id: 'sw.vx.mat.skin',
-      shadingModel: 'pbr',
-      baseColor: colorLin(0xf1c27d),
-      roughness: 0.75,
-      metallic: 0.0,
-      castShadow: true,
-      receiveShadow: true,
-    });
-    this.darkMat = new Material({
-      id: 'sw.vx.mat.dark',
-      shadingModel: 'pbr',
-      baseColor: colorLin(0x1f2937),
-      roughness: 0.8,
-      metallic: 0.1,
-      castShadow: true,
-      receiveShadow: true,
-    });
-    this.metalMat = new Material({
-      id: 'sw.vx.mat.metal',
-      shadingModel: 'pbr',
-      baseColor: colorLin(0xcbd5e1),
-      roughness: 0.35,
-      metallic: 0.65,
-      castShadow: true,
-      receiveShadow: true,
-    });
-    this.woodMat = new Material({
-      id: 'sw.vx.mat.wood',
-      shadingModel: 'pbr',
-      baseColor: colorLin(0x9a6b3e),
-      roughness: 0.88,
-      metallic: 0.0,
-      castShadow: true,
-      receiveShadow: true,
-    });
-    this.eyeMat = new Material({
-      id: 'sw.vx.mat.eyes',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0xf8fafc),
-      castShadow: false,
-      receiveShadow: false,
-    });
-    this.glowCyanMat = new Material({
-      id: 'sw.vx.mat.glowCyan',
-      shadingModel: 'pbr',
-      baseColor: colorLin(0x38bdf8),
-      emissiveColor: { r: 0.38, g: 1.45, b: 2.1, a: 1 },
-      roughness: 0.22,
-      metallic: 0.1,
-      castShadow: false,
-      receiveShadow: false,
-    });
-    this.glowGoldMat = new Material({
-      id: 'sw.vx.mat.glowGold',
+    this.stasisMat = new Material({
+      id: 'sw.vx.mat.stasis',
       shadingModel: 'pbr',
       baseColor: colorLin(0xfde047),
-      emissiveColor: { r: 1.85, g: 1.4, b: 0.32, a: 1 },
+      emissiveColor: { r: 0.72, g: 0.56, b: 0.14, a: 1 },
       roughness: 0.22,
-      metallic: 0.3,
-      castShadow: false,
-      receiveShadow: false,
-    });
-    this.glowAmberMat = new Material({
-      id: 'sw.vx.mat.glowAmber',
-      shadingModel: 'pbr',
-      baseColor: colorLin(0xfb923c),
-      emissiveColor: { r: 2.35, g: 1.05, b: 0.24, a: 1 },
-      roughness: 0.2,
-      metallic: 0.25,
-      castShadow: false,
-      receiveShadow: false,
-    });
-    this.glowSteelMat = new Material({
-      id: 'sw.vx.mat.glowSteel',
-      shadingModel: 'pbr',
-      baseColor: colorLin(0xf1f5f9),
-      emissiveColor: { r: 1.45, g: 1.65, b: 1.95, a: 1 },
-      roughness: 0.18,
-      metallic: 0.55,
-      castShadow: false,
-      receiveShadow: false,
-    });
-    this.glowVioletMat = new Material({
-      id: 'sw.vx.mat.glowViolet',
-      shadingModel: 'pbr',
-      baseColor: colorLin(0xc084fc),
-      emissiveColor: { r: 1.25, g: 0.45, b: 2.0, a: 1 },
-      roughness: 0.25,
-      metallic: 0.1,
-      castShadow: false,
-      receiveShadow: false,
-    });
-    this.glowPinkMat = new Material({
-      id: 'sw.vx.mat.glowPink',
-      shadingModel: 'pbr',
-      baseColor: colorLin(0xf472b6),
-      emissiveColor: { r: 2.1, g: 0.55, b: 1.15, a: 1 },
-      roughness: 0.2,
-      metallic: 0.2,
-      castShadow: false,
-      receiveShadow: false,
-    });
-    this.hitFlashMat = new Material({
-      id: 'sw.vx.mat.hitFlash',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0xffffff),
-      castShadow: false,
-      receiveShadow: false,
+      metallic: 0.82,
+      castShadow: true,
+      receiveShadow: true,
     });
 
-    for (let i = 0; i < 256; i++) {
+    this.singularity = new SingularityController(renderer);
+    for (let i = 0; i < 12; i++) {
+      this.heroHumanoidSlots.push({
+        skel: new SkeletonInstance(this.humanoidSkeleton),
+        material: this.createUnitPbrMat(`sw.vx.heroSlot.${i}`),
+        boundKey: null,
+        boundHex: -1,
+      });
+    }
+
+    const dummyPal = uploadUnitPaletteAtlas(renderer, 'sw.vx.pal.dummy', {
+      skin: { hex: 0xc29e70, roughness: 0.88, metallic: 0, pattern: 'wood' },
+      primaryArmor: { hex: 0x9a6b3e, roughness: 0.9, metallic: 0, pattern: 'wood' },
+      trimMetal: { hex: 0x64748b, roughness: 0.36, metallic: 0.78, pattern: 'plate' },
+      darkLeather: { hex: 0x3f2e21, roughness: 0.9, metallic: 0, pattern: 'plain' },
+      weaponSteel: { hex: 0x94a3b8, roughness: 0.28, metallic: 0.8, pattern: 'plate' },
+      wood: { hex: 0x8f6239, roughness: 0.9, metallic: 0, pattern: 'wood' },
+      cloth: { hex: 0x7a5c3c, roughness: 0.92, metallic: 0, pattern: 'cloth' },
+      emissive: { hex: 0x38bdf8, roughness: 0.4, metallic: 0, pattern: 'plain' },
+      hornBone: { hex: 0xcab282, roughness: 0.92, metallic: 0, pattern: 'cloth' },
+      accent: { hex: 0xb91c1c, roughness: 0.65, metallic: 0.08, pattern: 'plain' },
+    });
+    this.dummyMesh = renderer.uploadMesh(buildSculptedDummyMesh('sw.vx.dummy'));
+    this.dummyMat = this.createUnitPbrMat('sw.vx.mat.dummy', dummyPal);
+
+    const bluePal = uploadUnitPaletteAtlas(
+      renderer,
+      'sw.vx.pal.blue',
+      getFactionUnitPaletteSpec('blue', false),
+    );
+    const blueSuperPal = uploadUnitPaletteAtlas(
+      renderer,
+      'sw.vx.pal.blueSuper',
+      getFactionUnitPaletteSpec('blue', true),
+    );
+    const redPal = uploadUnitPaletteAtlas(
+      renderer,
+      'sw.vx.pal.red',
+      getFactionUnitPaletteSpec('red', false),
+    );
+    const redSuperPal = uploadUnitPaletteAtlas(
+      renderer,
+      'sw.vx.pal.redSuper',
+      getFactionUnitPaletteSpec('red', true),
+    );
+
+    const archs: readonly VatMinionArchetype[] = ['minion_melee', 'minion_ranged', 'minion_super'];
+    for (const arch of archs) {
+      this.minionMeshes.set(arch, renderer.uploadMesh(buildMinionVatMesh(arch)));
+      const vat = bakeAndUploadMinionVat(
+        renderer,
+        `sw.vx.vat.${arch}`,
+        this.humanoidSkeleton,
+        arch,
+      );
+      this.minionVats.set(arch, vat);
+      for (const team of ['blue', 'red'] as const) {
+        const pal =
+          arch === 'minion_super'
+            ? team === 'blue'
+              ? blueSuperPal
+              : redSuperPal
+            : team === 'blue'
+              ? bluePal
+              : redPal;
+        const mat = this.createUnitPbrMat(`sw.vx.mat.${arch}.${team}`, pal);
+        const key = `${arch}|${team}`;
+        this.minionMaterials.set(key, mat);
+        this.minionBatches.set(key, {
+          id: `sw.vx.batch.${arch}.${team}`,
+          mesh: this.minionMeshes.get(arch) as MeshHandle,
+          material: mat,
+          instanceData: new Float32Array(MINION_CAPACITY * MESH_INSTANCE_FLOATS),
+          instanceCount: 0,
+          castShadow: true,
+          vatTexture: vat.texture,
+          animData: new Float32Array(MINION_CAPACITY * MESH_INSTANCE_ANIM_FLOATS),
+          version: 1,
+        });
+      }
+    }
+
+    this.siegeMesh = renderer.uploadMesh(buildSculptedSiegeCartMesh('sw.vx.siege'));
+    const siegeBlueMat = this.createUnitPbrMat('sw.vx.mat.siege.blue', bluePal);
+    const siegeRedMat = this.createUnitPbrMat('sw.vx.mat.siege.red', redPal);
+    this.siegeBatches = {
+      blue: {
+        id: 'sw.vx.batch.siege.blue',
+        mesh: this.siegeMesh,
+        material: siegeBlueMat,
+        instanceData: new Float32Array(SIEGE_CAPACITY * MESH_INSTANCE_FLOATS),
+        instanceCount: 0,
+        castShadow: true,
+        version: 1,
+      },
+      red: {
+        id: 'sw.vx.batch.siege.red',
+        mesh: this.siegeMesh,
+        material: siegeRedMat,
+        instanceData: new Float32Array(SIEGE_CAPACITY * MESH_INSTANCE_FLOATS),
+        instanceCount: 0,
+        castShadow: true,
+        version: 1,
+      },
+    };
+
+    const eidolonPalBlue = uploadUnitPaletteAtlas(
+      renderer,
+      'sw.vx.pal.eidolon.blue',
+      getHeroPaletteSpec('hero_enigma', 0x6d28d9),
+    );
+    const eidolonPalRed = uploadUnitPaletteAtlas(
+      renderer,
+      'sw.vx.pal.eidolon.red',
+      getHeroPaletteSpec('hero_enigma', 0x7e22ce),
+    );
+    this.eidolonMesh = renderer.uploadMesh(buildSculptedEidolonMesh('sw.vx.eidolon'));
+    this.eidolonBatches = {
+      blue: {
+        id: 'sw.vx.batch.eidolon.blue',
+        mesh: this.eidolonMesh,
+        material: this.createUnitPbrMat('sw.vx.mat.eidolon.blue', eidolonPalBlue),
+        instanceData: new Float32Array(EIDOLON_CAPACITY * MESH_INSTANCE_FLOATS),
+        instanceCount: 0,
+        castShadow: true,
+        version: 1,
+      },
+      red: {
+        id: 'sw.vx.batch.eidolon.red',
+        mesh: this.eidolonMesh,
+        material: this.createUnitPbrMat('sw.vx.mat.eidolon.red', eidolonPalRed),
+        instanceData: new Float32Array(EIDOLON_CAPACITY * MESH_INSTANCE_FLOATS),
+        instanceCount: 0,
+        castShadow: true,
+        version: 1,
+      },
+    };
+
+    // Pre-build identity skin matrices & 1-instance batches for loader-hidden pipeline prewarm
+    this.prewarmHumanoidJoints = new SkeletonInstance(this.humanoidSkeleton).skinMatrices;
+
+    const idMat = new Matrix4();
+    const meleeVat = this.minionVats.get('minion_melee');
+    const meleeMesh = this.minionMeshes.get('minion_melee');
+    const meleeMat = this.minionMaterials.get('minion_melee|blue');
+    if (!meleeVat || !meleeMesh || !meleeMat) {
+      throw new Error('Failed to initialize minion_melee VAT resources');
+    }
+    const pwVatData = new Float32Array(MESH_INSTANCE_FLOATS);
+    packMeshInstance(pwVatData, 0, idMat, WHITE_TINT);
+    const pwVatAnim = new Float32Array(MESH_INSTANCE_ANIM_FLOATS);
+    packMeshInstanceAnim(pwVatAnim, 0, 0, 0, 0, 1);
+    this.prewarmVatBatch = {
+      id: 'sw.vx.prewarm.vat',
+      mesh: meleeMesh,
+      material: meleeMat,
+      instanceData: pwVatData,
+      instanceCount: 1,
+      castShadow: true,
+      vatTexture: meleeVat.texture,
+      animData: pwVatAnim,
+      version: 1,
+    };
+
+    const pwSiegeData = new Float32Array(MESH_INSTANCE_FLOATS);
+    packMeshInstance(pwSiegeData, 0, idMat, WHITE_TINT);
+    this.prewarmSiegeBatch = {
+      id: 'sw.vx.prewarm.siege',
+      mesh: this.siegeMesh,
+      material: siegeBlueMat,
+      instanceData: pwSiegeData,
+      instanceCount: 1,
+      castShadow: true,
+      version: 1,
+    };
+
+    const pwEidData = new Float32Array(MESH_INSTANCE_FLOATS);
+    packMeshInstance(pwEidData, 0, idMat, WHITE_TINT);
+    this.prewarmEidolonBatch = {
+      id: 'sw.vx.prewarm.eidolon',
+      mesh: this.eidolonMesh,
+      material: this.eidolonBatches.blue.material,
+      instanceData: pwEidData,
+      instanceCount: 1,
+      castShadow: true,
+      version: 1,
+    };
+
+    for (let i = 0; i < 32; i++) {
       this.matPool.push(new Matrix4());
     }
   }
 
   public beginFrame(): void {
     this.matCursor = 0;
+    this.humanoidSlotCursor = 0;
+    this.singularity.beginFrame();
+    for (const batch of this.minionBatches.values()) batch.instanceCount = 0;
+    this.siegeBatches.blue.instanceCount = 0;
+    this.siegeBatches.red.instanceCount = 0;
+    this.eidolonBatches.blue.instanceCount = 0;
+    this.eidolonBatches.red.instanceCount = 0;
   }
 
   public appendUnit(
@@ -466,6 +367,15 @@ export class VoxelRigRenderer {
     simTimeSec: number,
     dt: number,
     reaction?: UnitImpactReaction,
+    camX = 0,
+    camY = 20,
+    camZ = 20,
+    qualityTier: SevenWorldQualityTier = 'high',
+    isInspectMode = false,
+    overrideVx?: number,
+    overrideVz?: number,
+    overrideYawRate?: number,
+    fluidStage?: FluidBuildStage,
   ): void {
     const hitFlashing = reaction?.hitFlashing ?? false;
     const squashY = reaction?.squashY ?? 1;
@@ -473,14 +383,14 @@ export class VoxelRigRenderer {
     const tiltBack = reaction?.localTiltBack ?? 0;
     const tiltSide = reaction?.localTiltSide ?? 0;
 
-    // Non-humanoid quick paths
     if (u.isDummy) {
       this.qYaw.fromEuler(tiltBack, uyaw, tiltSide);
       this.vScale.set(1.05 * stretchXZ, 1.05 * squashY, 1.05 * stretchXZ);
       const m = this.allocMatrix().compose({ x: ux, y: uy, z: uz }, this.qYaw, this.vScale);
+      this.applyHitPulse(this.dummyMat, hitFlashing);
       out.push({
         mesh: this.dummyMesh,
-        material: hitFlashing ? this.hitFlashMat : this.woodMat,
+        material: this.dummyMat,
         worldMatrix: m,
         castShadow: true,
       });
@@ -488,177 +398,369 @@ export class VoxelRigRenderer {
     }
 
     if (u.archetypeId === 'minion_siege') {
-      this.qYaw.fromEuler(tiltBack * 0.5, uyaw, tiltSide * 0.5);
-      this.vScale.set(0.95 * stretchXZ, 0.95 * squashY, 0.95 * stretchXZ);
-      const m = this.allocMatrix().compose({ x: ux, y: uy, z: uz }, this.qYaw, this.vScale);
-      out.push({
-        mesh: this.siegeMesh,
-        material: hitFlashing
-          ? this.hitFlashMat
-          : this.getArmorMat(u.team === 'blue' ? 0x2563eb : 0xdc2626),
-        worldMatrix: m,
-        castShadow: true,
-      });
+      const batch = u.team === 'blue' ? this.siegeBatches.blue : this.siegeBatches.red;
+      const idx = batch.instanceCount;
+      if (idx < SIEGE_CAPACITY) {
+        this.qYaw.fromEuler(tiltBack * 0.5, uyaw, tiltSide * 0.5);
+        this.vScale.set(0.95 * stretchXZ, 0.95 * squashY, 0.95 * stretchXZ);
+        this.mScratch.compose({ x: ux, y: uy, z: uz }, this.qYaw, this.vScale);
+        packMeshInstance(
+          batch.instanceData,
+          idx,
+          this.mScratch,
+          hitFlashing ? HIT_TINT : WHITE_TINT,
+        );
+        batch.instanceCount = idx + 1;
+      }
       return;
     }
 
-    // Dedicated floating cosmic void rig for Enigma (hero_enigma)
-    if (u.heroId === 'hero_enigma') {
-      const hover = 0.28 + Math.sin(simTimeSec * 2.8 + u.id) * 0.09;
-      const bodyMat = hitFlashing
-        ? this.hitFlashMat
-        : u.inStasis
-          ? this.glowGoldMat
-          : u.inBrushStealth
-            ? this.getStealthMat(0x4c1d95)
-            : this.getArmorMat(0x3b0764);
-      const trimGlow = hitFlashing
-        ? this.hitFlashMat
-        : u.inStasis
-          ? this.glowGoldMat
-          : this.glowVioletMat;
-      const channelShake = u.channeling ? Math.sin(simTimeSec * 36) * 0.06 : 0;
-      const armPitch = u.channeling
-        ? -2.35 + channelShake
-        : -0.45 + Math.sin(simTimeSec * 3) * 0.12;
-      const scaleEni = 1.12;
-
-      this.qYaw.fromAxisAngle(Vector3.UP, uyaw);
-      this.vScale.set(scaleEni * stretchXZ, scaleEni * squashY, scaleEni * stretchXZ);
-      this.mRoot.compose({ x: ux, y: uy + hover, z: uz }, this.qYaw, this.vScale);
-
-      // Tapered floating void tail (no legs)
-      this.qLocal.identity();
-      this.mLocal.compose({ x: 0, y: 0.66, z: 0 }, this.qLocal, Vector3.ONE);
-      out.push({
-        mesh: this.voidTailMesh,
-        material: bodyMat,
-        worldMatrix: this.allocMatrix().multiplyMatrices(this.mRoot, this.mLocal),
-        castShadow: true,
-      });
-
-      // Torso + glowing shoulders
-      this.qLocal.fromEuler(u.channeling ? -0.18 : 0.08 + tiltBack, 0, tiltSide);
-      this.mLocal.compose({ x: 0, y: 0.64, z: 0 }, this.qLocal, Vector3.ONE);
-      this.mTorso.multiplyMatrices(this.mRoot, this.mLocal);
-      const torsoW = this.allocMatrix().copy(this.mTorso);
-      out.push({ mesh: this.torsoMesh, material: bodyMat, worldMatrix: torsoW, castShadow: true });
-      out.push({
-        mesh: this.shoulderTrimMesh,
-        material: trimGlow,
-        worldMatrix: torsoW,
-        castShadow: true,
-      });
-
-      // Head + cosmic cyan-violet eyes + rotating crown halo
-      this.qChild.fromAxisAngle(Vector3.UP, simTimeSec * (u.channeling ? 3.8 : 1.15));
-      this.mLocal.compose({ x: 0, y: 0.56, z: 0 }, this.qChild, Vector3.ONE);
-      const crownW = this.allocMatrix().multiplyMatrices(this.mTorso, this.mLocal);
-      out.push({
-        mesh: this.voidCrownMesh,
-        material: u.channeling ? this.glowCyanMat : trimGlow,
-        worldMatrix: crownW,
-        castShadow: false,
-      });
-
-      this.qChild.identity();
-      this.mLocal.compose({ x: 0, y: 0.56, z: 0 }, this.qChild, Vector3.ONE);
-      const headW = this.allocMatrix().multiplyMatrices(this.mTorso, this.mLocal);
-      out.push({ mesh: this.headMesh, material: bodyMat, worldMatrix: headW, castShadow: true });
-      out.push({
-        mesh: this.eyesMesh,
-        material: this.glowCyanMat,
-        worldMatrix: headW,
-        castShadow: false,
-      });
-
-      // Floating arms raised wide during Black Hole channel
-      this.qChild.fromEuler(armPitch, 0, -0.35 - (u.channeling ? 0.25 : 0));
-      this.mLocal.compose({ x: -0.38, y: 0.52, z: 0 }, this.qChild, Vector3.ONE);
-      out.push({
-        mesh: this.armMesh,
-        material: trimGlow,
-        worldMatrix: this.allocMatrix().multiplyMatrices(this.mTorso, this.mLocal),
-        castShadow: true,
-      });
-
-      this.qChild.fromEuler(armPitch, 0, 0.35 + (u.channeling ? 0.25 : 0));
-      this.mLocal.compose({ x: 0.38, y: 0.52, z: 0 }, this.qChild, Vector3.ONE);
-      out.push({
-        mesh: this.armMesh,
-        material: trimGlow,
-        worldMatrix: this.allocMatrix().multiplyMatrices(this.mTorso, this.mLocal),
-        castShadow: true,
-      });
-      return;
-    }
-
-    // Dedicated hovering miniature void elemental for Eidolons (summon_eidolon)
     if (u.archetypeId === 'summon_eidolon') {
-      const hover = 0.22 + Math.sin(simTimeSec * 4.5 + u.id * 1.7) * 0.08;
-      const eidMat = hitFlashing
-        ? this.hitFlashMat
-        : u.inStasis
-          ? this.glowGoldMat
-          : this.getArmorMat(u.team === 'blue' ? 0x6d28d9 : 0x7e22ce);
-      const sc = 0.62;
-      this.qYaw.fromAxisAngle(Vector3.UP, uyaw);
-      this.vScale.set(sc * stretchXZ, sc * squashY, sc * stretchXZ);
-      this.mRoot.compose({ x: ux, y: uy + hover, z: uz }, this.qYaw, this.vScale);
-
-      this.qLocal.identity();
-      this.mLocal.compose({ x: 0, y: 0.62, z: 0 }, this.qLocal, Vector3.ONE);
-      out.push({
-        mesh: this.voidTailMesh,
-        material: eidMat,
-        worldMatrix: this.allocMatrix().multiplyMatrices(this.mRoot, this.mLocal),
-        castShadow: true,
-      });
-      this.mLocal.compose({ x: 0, y: 0.62, z: 0 }, this.qLocal, Vector3.ONE);
-      this.mTorso.multiplyMatrices(this.mRoot, this.mLocal);
-      const tW = this.allocMatrix().copy(this.mTorso);
-      out.push({ mesh: this.torsoMesh, material: eidMat, worldMatrix: tW, castShadow: true });
-      this.mLocal.compose({ x: 0, y: 0.5, z: 0 }, this.qLocal, Vector3.ONE);
-      const hW = this.allocMatrix().multiplyMatrices(this.mTorso, this.mLocal);
-      out.push({
-        mesh: this.headMesh,
-        material: this.glowVioletMat,
-        worldMatrix: hW,
-        castShadow: false,
-      });
-      out.push({
-        mesh: this.eyesMesh,
-        material: this.glowCyanMat,
-        worldMatrix: hW,
-        castShadow: false,
-      });
+      const batch = u.team === 'blue' ? this.eidolonBatches.blue : this.eidolonBatches.red;
+      const idx = batch.instanceCount;
+      if (idx < EIDOLON_CAPACITY) {
+        const hover = 0.2 + Math.sin(simTimeSec * 4.5 + u.id * 1.7) * 0.08;
+        this.qYaw.fromEuler(tiltBack * 0.5, uyaw, tiltSide * 0.5);
+        this.vScale.set(0.68 * stretchXZ, 0.68 * squashY, 0.68 * stretchXZ);
+        this.mScratch.compose({ x: ux, y: uy + hover, z: uz }, this.qYaw, this.vScale);
+        packMeshInstance(
+          batch.instanceData,
+          idx,
+          this.mScratch,
+          hitFlashing ? HIT_TINT : WHITE_TINT,
+        );
+        batch.instanceCount = idx + 1;
+      }
       return;
     }
 
-    // Humanoid voxel skeleton animation phase
     const speed = Math.hypot(u.x - u.prevX, u.z - u.prevZ) * 30;
     const moving = speed > 0.25;
-    let phase = this.walkPhaseById.get(u.id) ?? 0;
-    if (moving) {
-      phase += dt * (4.5 + Math.min(8, speed * 1.15));
-    } else {
-      phase += dt * 1.6;
-    }
-    this.walkPhaseById.set(u.id, phase);
+    const anim = this.tickUnitAnim(u, dt, moving ? speed : 0);
 
-    const walkAmp = moving ? 0.68 : 0.0;
-    const legSwing = Math.sin(phase) * walkAmp;
+    // GPU-instanced VAT path for melee, ranged & super minions
+    if (
+      !u.isHero &&
+      (u.archetypeId === 'minion_melee' ||
+        u.archetypeId === 'minion_ranged' ||
+        u.archetypeId === 'minion_super')
+    ) {
+      const arch: VatMinionArchetype = u.archetypeId;
+      const scaleBase = arch === 'minion_super' ? 0.98 : arch === 'minion_ranged' ? 0.68 : 0.74;
+      const batchKey = `${arch}|${u.team}`;
+      const batch = this.minionBatches.get(batchKey);
+      const vat = this.minionVats.get(arch);
+      if (batch && vat && batch.animData && batch.instanceCount < MINION_CAPACITY) {
+        const idx = batch.instanceCount;
+        this.qYaw.fromEuler(tiltBack, uyaw, tiltSide);
+        this.vScale.set(scaleBase * stretchXZ, scaleBase * squashY, scaleBase * stretchXZ);
+        this.mScratch.compose({ x: ux, y: uy, z: uz }, this.qYaw, this.vScale);
+        packMeshInstance(
+          batch.instanceData,
+          idx,
+          this.mScratch,
+          hitFlashing ? HIT_TINT : WHITE_TINT,
+        );
+
+        let clipName = moving ? 'walk' : 'idle';
+        let clipTime = anim.walkPhase * (moving ? 0.14 : 0.28);
+        let wrap: 'loop' | 'once' = 'loop';
+        if (u.attackPhase === 'windup') {
+          clipName = 'windup';
+          clipTime = (anim.phaseElapsed / Math.max(0.06, u.attackWindupSec)) * 0.4;
+          wrap = 'once';
+        } else if (u.attackPhase === 'backswing') {
+          clipName = 'backswing';
+          clipTime = (anim.phaseElapsed / Math.max(0.06, u.attackBackswingSec)) * 0.4;
+          wrap = 'once';
+        }
+        const range: VatClipRange | undefined =
+          vat.data.clips.get(clipName) ?? vat.data.clips.get('idle');
+        if (range) {
+          const sample = sampleVatClipRow(range, clipTime, wrap);
+          packMeshInstanceAnim(batch.animData, idx, sample.row0, sample.row1, sample.blend, 1);
+        } else {
+          packMeshInstanceAnim(batch.animData, idx, 0, 0, 0, 0);
+        }
+        batch.instanceCount = idx + 1;
+        return;
+      }
+    }
+
+    // Hero GPU-skinned single-draw-call path
+    const heroKey = resolveHeroModelKey(u.heroId ?? undefined, u.role ?? undefined);
+    const mesh = this.heroMeshes.get(heroKey);
+    if (!mesh) return;
+    const pal = this.getOrUploadHeroPalette(heroKey, u.tintHex);
+
+    if (heroKey === 'hero_enigma') {
+      const vx = overrideVx !== undefined ? overrideVx : (u.x - u.prevX) * 30;
+      const vz = overrideVz !== undefined ? overrideVz : (u.z - u.prevZ) * 30;
+      this.singularity.appendEnigma(
+        out,
+        {
+          unitId: u.id,
+          x: ux,
+          y: uy,
+          z: uz,
+          yaw: uyaw,
+          vx,
+          vz,
+          attackPhase: u.attackPhase,
+          channeling: u.channeling,
+          inStasis: u.inStasis,
+          inBrushStealth: u.inBrushStealth,
+          hitFlashing,
+          squashY,
+          stretchXZ,
+          tiltBack,
+          tiltSide,
+          team: u.team,
+          simTimeSec,
+          dt,
+          qualityTier,
+          isInspectMode,
+          overrideYawRate,
+          fluidStage,
+        },
+        camX,
+        camY,
+        camZ,
+      );
+      return;
+    }
+
+    const slot = this.heroHumanoidSlots[this.humanoidSlotCursor % this.heroHumanoidSlots.length];
+    this.humanoidSlotCursor++;
+    if (!slot) return;
+    this.bindSlotPalette(slot, heroKey, u.tintHex, pal);
+    this.poseHumanoid(slot.skel, u, anim, speed, simTimeSec, tiltBack, tiltSide);
+
+    const scaleBase = u.role === 'vanguard' || u.role === 'bruiser' ? 1.12 : 1.02;
+    this.qYaw.fromAxisAngle(Vector3.UP, uyaw);
+    this.vScale.set(scaleBase * stretchXZ, scaleBase * squashY, scaleBase * stretchXZ);
+    const m = this.allocMatrix().compose({ x: ux, y: uy, z: uz }, this.qYaw, this.vScale);
+    const mat = u.inStasis
+      ? this.stasisMat
+      : u.inBrushStealth
+        ? this.getStealthMat(heroKey, u.tintHex, pal)
+        : (this.applyHitPulse(slot.material, hitFlashing), slot.material);
+    out.push({
+      mesh,
+      material: mat,
+      worldMatrix: m,
+      jointMatrices: slot.skel.skinMatrices,
+      castShadow: !u.inBrushStealth,
+    });
+  }
+
+  public getActiveInstancedBatches(): readonly InstancedMeshBatch[] {
+    const out = this.activeBatches;
+    out.length = 0;
+    for (const batch of this.minionBatches.values()) {
+      if (batch.instanceCount > 0) {
+        batch.version++;
+        out.push(batch);
+      }
+    }
+    if (this.siegeBatches.blue.instanceCount > 0) {
+      this.siegeBatches.blue.version++;
+      out.push(this.siegeBatches.blue);
+    }
+    if (this.siegeBatches.red.instanceCount > 0) {
+      this.siegeBatches.red.version++;
+      out.push(this.siegeBatches.red);
+    }
+    if (this.eidolonBatches.blue.instanceCount > 0) {
+      this.eidolonBatches.blue.version++;
+      out.push(this.eidolonBatches.blue);
+    }
+    if (this.eidolonBatches.red.instanceCount > 0) {
+      this.eidolonBatches.red.version++;
+      out.push(this.eidolonBatches.red);
+    }
+    const lsBatches = this.singularity.getActiveInstancedBatches();
+    for (let i = 0; i < lsBatches.length; i++) {
+      const b = lsBatches[i];
+      if (b) out.push(b);
+    }
+    return out;
+  }
+
+  public getEnigmaMotionTelemetry(): SingularityMotionTelemetry | null {
+    return this.singularity.getLatestMotionTelemetry();
+  }
+
+  public getActiveBillboardBatches(): readonly InstancedBillboardBatch[] {
+    return this.singularity.getActiveBillboardBatches();
+  }
+
+  public getPrewarmBillboardBatches(): readonly InstancedBillboardBatch[] {
+    return this.singularity.getPrewarmBillboardBatches();
+  }
+
+  public getPrewarmItems(): RenderSubmissionItem[] {
+    const id = new Matrix4();
+    const vanguardMesh = this.heroMeshes.get('hero_vanguard');
+    const items: RenderSubmissionItem[] = [
+      { mesh: this.dummyMesh, material: this.dummyMat, worldMatrix: id, castShadow: true },
+      ...this.singularity.getPrewarmItems(),
+    ];
+    if (vanguardMesh) {
+      const pal = this.getOrUploadHeroPalette('hero_vanguard', 0x3b82f6);
+      const slot = this.heroHumanoidSlots[0];
+      if (slot) {
+        this.bindSlotPalette(slot, 'hero_vanguard', 0x3b82f6, pal);
+        items.push(
+          {
+            mesh: vanguardMesh,
+            material: slot.material,
+            worldMatrix: id,
+            jointMatrices: this.prewarmHumanoidJoints,
+            castShadow: true,
+          },
+          {
+            mesh: vanguardMesh,
+            material: this.stasisMat,
+            worldMatrix: id,
+            jointMatrices: this.prewarmHumanoidJoints,
+            castShadow: true,
+          },
+          {
+            mesh: vanguardMesh,
+            material: this.getStealthMat('hero_vanguard', 0x3b82f6, pal),
+            worldMatrix: id,
+            jointMatrices: this.prewarmHumanoidJoints,
+            castShadow: false,
+          },
+        );
+      }
+    }
+    return items;
+  }
+
+  public getPrewarmInstancedBatches(): readonly InstancedMeshBatch[] {
+    return [
+      this.prewarmVatBatch,
+      this.prewarmSiegeBatch,
+      this.prewarmEidolonBatch,
+      ...this.singularity.getPrewarmInstancedBatches(),
+    ];
+  }
+
+  private setBoneEuler(
+    skel: SkeletonInstance,
+    bone: number,
+    rx: number,
+    ry: number,
+    rz: number,
+  ): void {
+    this.qBone.fromEuler(rx, ry, rz);
+    const o = bone * 4;
+    skel.pose.rotations[o] = this.qBone.x;
+    skel.pose.rotations[o + 1] = this.qBone.y;
+    skel.pose.rotations[o + 2] = this.qBone.z;
+    skel.pose.rotations[o + 3] = this.qBone.w;
+  }
+
+  private poseHumanoid(
+    skel: SkeletonInstance,
+    u: SimUnitSnapshot,
+    anim: UnitAnimState,
+    speed: number,
+    simTimeSec: number,
+    tiltBack: number,
+    tiltSide: number,
+  ): void {
+    skel.pose.resetToBindPose(this.humanoidSkeleton);
+    const moving = speed > 0.25;
+    const phase = anim.walkPhase;
+    const legSwing = Math.sin(phase) * (moving ? 0.68 : 0);
     const armSwing = -Math.sin(phase) * (moving ? 0.52 : 0.05);
     const bobY = moving ? Math.abs(Math.sin(phase)) * 0.07 : Math.sin(phase) * 0.025;
     let torsoLean = moving ? 0.08 : 0;
     let torsoYaw = 0;
     let lungeZ = 0;
+    let armRAngle = -armSwing;
+    let armLAngle = armSwing;
 
-    let anim = this.attackAnimById.get(u.id);
-    if (!anim) {
-      anim = { lastPhase: 'idle', phaseElapsed: 0, swingParity: 1 };
-      this.attackAnimById.set(u.id, anim);
+    const parity = anim.swingParity;
+    const windupDur = Math.max(0.06, u.attackWindupSec);
+    const backswingDur = Math.max(0.06, u.attackBackswingSec);
+    if (u.attackPhase === 'windup') {
+      const tw = Math.min(1, anim.phaseElapsed / windupDur);
+      const e = 1 - (1 - tw) * (1 - tw);
+      if (u.role === 'vanguard') {
+        armRAngle = -2.05 * e;
+        armLAngle = -0.62 * e;
+        torsoLean = -0.18 * e;
+        torsoYaw = -0.32 * parity * e;
+        lungeZ = -0.06 * e;
+      } else if (u.role === 'bruiser') {
+        armRAngle = -1.9 * e;
+        armLAngle = 0.52 * e;
+        torsoLean = -0.16 * e;
+        torsoYaw = -0.5 * parity * e;
+        lungeZ = -0.08 * e;
+      } else if (u.role === 'assassin') {
+        armRAngle = -1.65 * e;
+        armLAngle = 1.05 * e;
+        torsoLean = -0.14 * e;
+        torsoYaw = -0.44 * parity * e;
+        lungeZ = -0.06 * e;
+      } else {
+        armRAngle = -1.65 * e;
+        armLAngle = 0.36 * e;
+        torsoLean = -0.14 * e;
+      }
+    } else if (u.attackPhase === 'backswing') {
+      const tb = Math.min(1, anim.phaseElapsed / backswingDur);
+      const e = 1 - (1 - tb) * (1 - tb);
+      const settle = 1 - tb;
+      if (u.role === 'vanguard' || u.role === 'bruiser') {
+        armRAngle = -1.95 + 1.85 * e;
+        armLAngle = -0.4 + 0.45 * e;
+        torsoLean = 0.26 * settle;
+        torsoYaw = 0.42 * parity * settle;
+        lungeZ = 0.18 * settle;
+      } else if (u.role === 'assassin') {
+        armRAngle = -1.6 + 1.65 * e;
+        armLAngle = 0.9 - 1.45 * e;
+        torsoLean = 0.24 * settle;
+        torsoYaw = 0.48 * parity * settle;
+        lungeZ = 0.16 * settle;
+      } else {
+        armRAngle = -1.2 + 1.1 * e;
+        armLAngle = -0.32 * settle;
+        torsoLean = 0.2 * settle;
+      }
     }
+
+    skel.pose.translations[1] = 0.56 + bobY;
+    skel.pose.translations[2] = lungeZ;
+    this.setBoneEuler(skel, H_BONE.legL, legSwing, 0, 0);
+    this.setBoneEuler(skel, H_BONE.legR, -legSwing, 0, 0);
+    this.setBoneEuler(skel, H_BONE.spine, torsoLean + tiltBack, torsoYaw, tiltSide);
+    this.setBoneEuler(skel, H_BONE.head, 0, u.stunned ? Math.sin(simTimeSec * 22) * 0.35 : 0, 0);
+    this.setBoneEuler(skel, H_BONE.armL, armLAngle, 0, 0);
+    this.setBoneEuler(skel, H_BONE.armR, armRAngle, 0, 0);
+    const capeSwing = 0.16 + Math.min(0.58, speed * 0.08) + Math.sin(phase * 1.15) * 0.1;
+    this.setBoneEuler(skel, H_BONE.cape, capeSwing, 0, 0);
+    skel.updateMatrices();
+  }
+
+  private tickUnitAnim(u: SimUnitSnapshot, dt: number, speed: number): UnitAnimState {
+    let anim = this.animById.get(u.id);
+    if (!anim) {
+      anim = {
+        lastPhase: 'idle',
+        phaseElapsed: 0,
+        swingParity: 1,
+        walkPhase: (u.id * 1.37) % 6.28,
+      };
+      this.animById.set(u.id, anim);
+    }
+    anim.walkPhase += speed > 0 ? dt * (4.5 + Math.min(8, speed * 1.15)) : dt * 1.6;
     if (anim.lastPhase !== u.attackPhase) {
       anim.lastPhase = u.attackPhase;
       anim.phaseElapsed = 0;
@@ -666,387 +768,99 @@ export class VoxelRigRenderer {
     } else {
       anim.phaseElapsed += dt;
     }
-    const parity = anim.swingParity;
-    const isSuper = u.archetypeId === 'minion_super';
-    const isMeleeHero =
-      u.isHero && (u.role === 'vanguard' || u.role === 'bruiser' || u.role === 'assassin');
-    const isMeleeMinion = u.archetypeId === 'minion_melee' || isSuper;
-    const isMelee = isMeleeHero || isMeleeMinion;
-    const strikeFlash = isMelee && u.attackPhase === 'backswing' && anim.phaseElapsed < 0.14;
+    return anim;
+  }
 
-    let armRAngle = -armSwing;
-    let armLAngle = armSwing;
-    const windupDur = Math.max(0.06, u.attackWindupSec);
-    const backswingDur = Math.max(0.06, u.attackBackswingSec);
-    if (u.attackPhase === 'windup') {
-      const tw = Math.min(1, anim.phaseElapsed / windupDur);
-      const e = 1 - (1 - tw) * (1 - tw);
-      if (u.role === 'vanguard') {
-        armRAngle = -2.15 * e;
-        armLAngle = -0.62 * e;
-        torsoLean = -0.18 * e;
-        torsoYaw = -0.32 * parity * e;
-        lungeZ = -0.06 * e;
-      } else if (u.role === 'bruiser') {
-        armRAngle = -1.9 * e;
-        armLAngle = 0.54 * e;
-        torsoLean = -0.16 * e;
-        torsoYaw = -0.52 * parity * e;
-        lungeZ = -0.08 * e;
-      } else if (u.role === 'assassin') {
-        armRAngle = -1.65 * e;
-        armLAngle = 1.15 * e;
-        torsoLean = -0.14 * e;
-        torsoYaw = -0.44 * parity * e;
-        lungeZ = -0.06 * e;
-      } else if (isMeleeMinion) {
-        armRAngle = -1.7 * e;
-        armLAngle = -0.52 * e;
-        torsoLean = -0.14 * e;
-        torsoYaw = -0.3 * parity * e;
-        lungeZ = -0.05 * e;
-      } else {
-        armRAngle = -1.7;
-        armLAngle = 0.42;
-        torsoLean = -0.16;
+  private createUnitPbrMat(id: string, pal?: UnitPaletteTextures): Material {
+    return new Material({
+      id,
+      shadingModel: 'pbr',
+      baseColor: { r: 1, g: 1, b: 1, a: 1 },
+      ...(pal
+        ? {
+            baseColorTexture: pal.albedo,
+            metallicRoughnessTexture: pal.mr,
+            emissiveTexture: pal.emissive,
+            emissiveColor: { r: 1, g: 1, b: 1, a: 1 },
+          }
+        : {}),
+      roughness: 1.0,
+      metallic: 1.0,
+      castShadow: true,
+      receiveShadow: true,
+      stylized: createStylizedMaterialParams({
+        rimColor: { ...NORMAL_RIM },
+        rimIntensity: 0.24,
+        rimPower: 3.0,
+        rimSkyBias: 0.8,
+      }),
+    });
+  }
+
+  private applyHitPulse(mat: Material, hitFlashing: boolean): void {
+    if (hitFlashing) {
+      mat.baseColor.r = 1.35;
+      mat.baseColor.g = 1.24;
+      mat.baseColor.b = 1.12;
+      if (mat.stylized) {
+        mat.stylized.rimColor.r = HIT_RIM.r;
+        mat.stylized.rimColor.g = HIT_RIM.g;
+        mat.stylized.rimColor.b = HIT_RIM.b;
+        mat.stylized.rimIntensity = 1.35;
       }
-    } else if (u.attackPhase === 'backswing') {
-      const tb = Math.min(1, anim.phaseElapsed / backswingDur);
-      const e = 1 - (1 - tb) * (1 - tb);
-      const settle = 1 - tb;
-      if (u.role === 'vanguard') {
-        armRAngle = -2.15 + 3.6 * e;
-        armLAngle = -0.62 + 0.42 * e;
-        torsoLean = 0.28 * settle;
-        torsoYaw = 0.38 * parity * settle;
-        lungeZ = 0.18 * settle;
-      } else if (u.role === 'bruiser') {
-        armRAngle = -1.9 + 3.32 * e;
-        armLAngle = 0.54 - 1.0 * e;
-        torsoLean = 0.26 * settle;
-        torsoYaw = 0.58 * parity * settle;
-        lungeZ = 0.2 * settle;
-      } else if (u.role === 'assassin') {
-        armRAngle = -1.65 + 3.0 * e;
-        armLAngle = 1.15 - 2.65 * e;
-        torsoLean = 0.26 * settle;
-        torsoYaw = 0.48 * parity * settle;
-        lungeZ = 0.18 * settle;
-      } else if (isMeleeMinion) {
-        armRAngle = -1.7 + 3.05 * e;
-        armLAngle = -0.52 + 0.32 * e;
-        torsoLean = 0.24 * settle;
-        torsoYaw = 0.36 * parity * settle;
-        lungeZ = 0.11 * settle;
-      } else {
-        armRAngle = 1.22;
-        armLAngle = -0.36;
-        torsoLean = 0.24;
+    } else {
+      mat.baseColor.r = 1;
+      mat.baseColor.g = 1;
+      mat.baseColor.b = 1;
+      if (mat.stylized) {
+        mat.stylized.rimColor.r = NORMAL_RIM.r;
+        mat.stylized.rimColor.g = NORMAL_RIM.g;
+        mat.stylized.rimColor.b = NORMAL_RIM.b;
+        mat.stylized.rimIntensity = 0.24;
       }
-    }
-
-    const headYaw = u.stunned ? Math.sin(simTimeSec * 22) * 0.35 : 0;
-
-    const scaleBase = u.isHero
-      ? u.role === 'vanguard' || u.role === 'bruiser'
-        ? 1.12
-        : 1.02
-      : isSuper
-        ? 0.96
-        : u.archetypeId === 'minion_ranged'
-          ? 0.62
-          : 0.68;
-
-    const armorHex = u.isHero ? u.tintHex : u.team === 'blue' ? 0x2b7de9 : 0xb91c1c;
-    const armorMat = hitFlashing
-      ? this.hitFlashMat
-      : u.inStasis
-        ? this.glowGoldMat
-        : u.inBrushStealth
-          ? this.getStealthMat(armorHex)
-          : this.getArmorMat(armorHex);
-    const trimMat = u.inStasis
-      ? this.glowGoldMat
-      : u.team === 'blue'
-        ? this.getArmorMat(0xd8e4ef)
-        : this.getArmorMat(0x3b353a);
-    const limbMat = hitFlashing ? this.hitFlashMat : u.inStasis ? this.glowGoldMat : this.darkMat;
-    const headMat = hitFlashing ? this.hitFlashMat : u.inStasis ? this.glowGoldMat : this.skinMat;
-    const eyeMat =
-      isSuper || u.inStasis
-        ? this.glowGoldMat
-        : !u.isHero && u.team === 'red'
-          ? this.glowPinkMat
-          : this.eyeMat;
-
-    // Root transform (with squash/stretch & hit-flinch bounce)
-    this.qYaw.fromAxisAngle(Vector3.UP, uyaw);
-    this.vScale.set(scaleBase * stretchXZ, scaleBase * squashY, scaleBase * stretchXZ);
-    this.mRoot.compose({ x: ux, y: uy, z: uz }, this.qYaw, this.vScale);
-
-    // Legs (hip height y = 0.54)
-    this.qLocal.fromAxisAngle(Vector3.RIGHT, legSwing);
-    this.mLocal.compose({ x: -0.14, y: 0.54, z: 0 }, this.qLocal, Vector3.ONE);
-    out.push({
-      mesh: this.legMesh,
-      material: limbMat,
-      worldMatrix: this.allocMatrix().multiplyMatrices(this.mRoot, this.mLocal),
-      castShadow: true,
-    });
-
-    this.qLocal.fromAxisAngle(Vector3.RIGHT, -legSwing);
-    this.mLocal.compose({ x: 0.14, y: 0.54, z: 0 }, this.qLocal, Vector3.ONE);
-    out.push({
-      mesh: this.legMesh,
-      material: limbMat,
-      worldMatrix: this.allocMatrix().multiplyMatrices(this.mRoot, this.mLocal),
-      castShadow: true,
-    });
-
-    // Torso (waist height y = 0.54 + bob, incl. attack lunge, twist & hit-flinch tilt)
-    this.qLocal.fromEuler(torsoLean + tiltBack, torsoYaw, tiltSide);
-    this.mLocal.compose({ x: 0, y: 0.54 + bobY, z: lungeZ }, this.qLocal, Vector3.ONE);
-    this.mTorso.multiplyMatrices(this.mRoot, this.mLocal);
-    const torsoWorld = this.allocMatrix().copy(this.mTorso);
-    out.push({
-      mesh: this.torsoMesh,
-      material: armorMat,
-      worldMatrix: torsoWorld,
-      castShadow: true,
-    });
-    if (u.isHero || isSuper) {
-      out.push({
-        mesh: this.shoulderTrimMesh,
-        material: u.inStasis ? this.glowGoldMat : trimMat,
-        worldMatrix: torsoWorld,
-        castShadow: true,
-      });
-      const capeSwing = 0.16 + Math.min(0.65, speed * 0.08) + Math.sin(phase * 1.15) * 0.1;
-      this.qChild.fromAxisAngle(Vector3.RIGHT, capeSwing);
-      this.mLocal.compose({ x: 0, y: 0.48, z: -0.15 }, this.qChild, Vector3.ONE);
-      this.mCape.multiplyMatrices(this.mTorso, this.mLocal);
-      out.push({
-        mesh: this.capeMesh,
-        material: hitFlashing ? this.hitFlashMat : armorMat,
-        worldMatrix: this.allocMatrix().copy(this.mCape),
-        castShadow: true,
-      });
-    }
-
-    // Head + eyes
-    this.qChild.fromAxisAngle(Vector3.UP, headYaw);
-    this.mLocal.compose({ x: 0, y: 0.56, z: 0 }, this.qChild, Vector3.ONE);
-    const headWorld = this.allocMatrix().multiplyMatrices(this.mTorso, this.mLocal);
-    out.push({
-      mesh: this.headMesh,
-      material: headMat,
-      worldMatrix: headWorld,
-      castShadow: true,
-    });
-    out.push({
-      mesh: this.eyesMesh,
-      material: eyeMat,
-      worldMatrix: headWorld,
-      castShadow: false,
-    });
-
-    // Left Arm (shoulder pivot)
-    this.qChild.fromAxisAngle(Vector3.RIGHT, armLAngle);
-    this.mLocal.compose({ x: -0.34, y: 0.5, z: 0 }, this.qChild, Vector3.ONE);
-    this.mArmL.multiplyMatrices(this.mTorso, this.mLocal);
-    const armLWorld = this.allocMatrix().copy(this.mArmL);
-    out.push({ mesh: this.armMesh, material: armorMat, worldMatrix: armLWorld, castShadow: true });
-
-    // Right Arm (shoulder pivot)
-    this.qChild.fromAxisAngle(Vector3.RIGHT, armRAngle);
-    this.mLocal.compose({ x: 0.34, y: 0.5, z: 0 }, this.qChild, Vector3.ONE);
-    this.mArmR.multiplyMatrices(this.mTorso, this.mLocal);
-    const armRWorld = this.allocMatrix().copy(this.mArmR);
-    out.push({ mesh: this.armMesh, material: armorMat, worldMatrix: armRWorld, castShadow: true });
-
-    // Role / minion headgear & weapons
-    if (u.isHero && u.role) {
-      this.appendHeroGear(out, u.role, headWorld, armLWorld, armRWorld, strikeFlash);
-    } else if (isSuper) {
-      out.push({
-        mesh: this.helmHornMesh,
-        material: this.glowGoldMat,
-        worldMatrix: headWorld,
-        castShadow: false,
-      });
-      out.push({
-        mesh: this.shieldMesh,
-        material: u.inStasis ? this.glowGoldMat : this.metalMat,
-        worldMatrix: armLWorld,
-        castShadow: false,
-      });
-      out.push({
-        mesh: this.axeMesh,
-        material: strikeFlash || u.inStasis ? this.glowGoldMat : this.metalMat,
-        worldMatrix: armRWorld,
-        castShadow: false,
-      });
-    } else if (u.archetypeId === 'minion_melee') {
-      out.push({
-        mesh: this.swordMesh,
-        material: strikeFlash ? this.glowSteelMat : this.metalMat,
-        worldMatrix: armRWorld,
-        castShadow: false,
-      });
-      out.push({
-        mesh: this.shieldMesh,
-        material: this.woodMat,
-        worldMatrix: armLWorld,
-        castShadow: false,
-      });
-    } else if (u.archetypeId === 'minion_ranged') {
-      out.push({
-        mesh: this.wizardHatMesh,
-        material: armorMat,
-        worldMatrix: headWorld,
-        castShadow: false,
-      });
-      out.push({
-        mesh: this.wandMesh,
-        material: this.glowCyanMat,
-        worldMatrix: armRWorld,
-        castShadow: false,
-      });
     }
   }
 
-  private appendHeroGear(
-    out: RenderSubmissionItem[],
-    role: HeroRole,
-    headWorld: Matrix4,
-    armLWorld: Matrix4,
-    armRWorld: Matrix4,
-    strikeFlash: boolean,
+  private bindSlotPalette(
+    slot: HeroRigSlot,
+    key: HeroModelKey,
+    tintHex: number,
+    pal: UnitPaletteTextures,
   ): void {
-    switch (role) {
-      case 'vanguard':
-        out.push({
-          mesh: this.helmHornMesh,
-          material: this.metalMat,
-          worldMatrix: headWorld,
-          castShadow: false,
-        });
-        out.push({
-          mesh: this.shieldMesh,
-          material: this.metalMat,
-          worldMatrix: armLWorld,
-          castShadow: true,
-        });
-        out.push({
-          mesh: this.hammerMesh,
-          material: strikeFlash ? this.glowGoldMat : this.metalMat,
-          worldMatrix: armRWorld,
-          castShadow: true,
-        });
-        break;
-      case 'bruiser':
-        out.push({
-          mesh: this.helmHornMesh,
-          material: this.darkMat,
-          worldMatrix: headWorld,
-          castShadow: false,
-        });
-        out.push({
-          mesh: this.axeMesh,
-          material: strikeFlash ? this.glowAmberMat : this.metalMat,
-          worldMatrix: armRWorld,
-          castShadow: true,
-        });
-        break;
-      case 'controller':
-        out.push({
-          mesh: this.wizardHatMesh,
-          material: this.glowVioletMat,
-          worldMatrix: headWorld,
-          castShadow: false,
-        });
-        out.push({
-          mesh: this.staffMesh,
-          material: this.glowVioletMat,
-          worldMatrix: armRWorld,
-          castShadow: false,
-        });
-        break;
-      case 'marksman':
-        out.push({
-          mesh: this.hoodMesh,
-          material: this.darkMat,
-          worldMatrix: headWorld,
-          castShadow: false,
-        });
-        out.push({
-          mesh: this.bowMesh,
-          material: this.woodMat,
-          worldMatrix: armRWorld,
-          castShadow: false,
-        });
-        break;
-      case 'assassin':
-        out.push({
-          mesh: this.hoodMesh,
-          material: this.darkMat,
-          worldMatrix: headWorld,
-          castShadow: false,
-        });
-        out.push({
-          mesh: this.daggerMesh,
-          material: strikeFlash ? this.glowSteelMat : this.glowPinkMat,
-          worldMatrix: armLWorld,
-          castShadow: false,
-        });
-        out.push({
-          mesh: this.daggerMesh,
-          material: strikeFlash ? this.glowSteelMat : this.glowPinkMat,
-          worldMatrix: armRWorld,
-          castShadow: false,
-        });
-        break;
-      case 'enchanter':
-        out.push({
-          mesh: this.haloMesh,
-          material: this.glowGoldMat,
-          worldMatrix: headWorld,
-          castShadow: false,
-        });
-        out.push({
-          mesh: this.staffMesh,
-          material: this.glowCyanMat,
-          worldMatrix: armRWorld,
-          castShadow: false,
-        });
-        break;
-    }
+    if (slot.boundKey === key && slot.boundHex === tintHex) return;
+    slot.boundKey = key;
+    slot.boundHex = tintHex;
+    slot.material.baseColorTexture = pal.albedo;
+    slot.material.metallicRoughnessTexture = pal.mr;
+    slot.material.emissiveTexture = pal.emissive;
+    slot.material.emissiveColor.r = 1;
+    slot.material.emissiveColor.g = 1;
+    slot.material.emissiveColor.b = 1;
   }
 
-  private getArmorMat(hex: number): Material {
-    let m = this.armorMatCache.get(hex);
-    if (!m) {
-      m = new Material({
-        id: `sw.vx.armor.${hex.toString(16)}`,
-        shadingModel: 'pbr',
-        baseColor: colorLin(hex),
-        roughness: 0.55,
-        metallic: 0.14,
-        castShadow: true,
-        receiveShadow: true,
-      });
-      this.armorMatCache.set(hex, m);
+  private getOrUploadHeroPalette(key: HeroModelKey, tintHex: number): UnitPaletteTextures {
+    const cacheKey = `${key}|${tintHex.toString(16)}`;
+    let pal = this.heroPalettes.get(cacheKey);
+    if (!pal) {
+      pal = uploadUnitPaletteAtlas(
+        this.renderer,
+        `sw.vx.pal.${key}.${tintHex.toString(16)}`,
+        getHeroPaletteSpec(key, tintHex),
+      );
+      this.heroPalettes.set(cacheKey, pal);
     }
-    return m;
+    return pal;
   }
 
-  private getStealthMat(hex: number): Material {
-    let m = this.stealthMatCache.get(hex);
+  private getStealthMat(key: HeroModelKey, tintHex: number, pal: UnitPaletteTextures): Material {
+    const cacheKey = `${key}|${tintHex.toString(16)}`;
+    let m = this.stealthMatCache.get(cacheKey);
     if (!m) {
       m = new Material({
-        id: `sw.vx.stealth.${hex.toString(16)}`,
+        id: `sw.vx.stealth.${key}.${tintHex.toString(16)}`,
         shadingModel: 'pbr',
-        baseColor: colorLin(hex, 0.48),
+        baseColor: { r: 1, g: 1, b: 1, a: 0.48 },
+        baseColorTexture: pal.albedo,
         alphaMode: 'blend',
         depthWrite: false,
         roughness: 0.6,
@@ -1054,7 +868,7 @@ export class VoxelRigRenderer {
         castShadow: false,
         receiveShadow: false,
       });
-      this.stealthMatCache.set(hex, m);
+      this.stealthMatCache.set(cacheKey, m);
     }
     return m;
   }

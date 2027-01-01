@@ -1,6 +1,6 @@
 import { EngineError } from '@ure/core';
 import type { PrewarmAbortSignal } from '@ure/renderer-core';
-import { bindLightsUboBlock } from './gl-lights-ubo';
+import { bindProgramUbos } from './gl-scene-ubo';
 import {
   GL_BUILT_IN_PROGRAM_SPECS,
   type GlBuiltInProgramKey,
@@ -410,7 +410,7 @@ class LazyGlBuiltInResources implements GlBuiltInResources {
     program: CompiledGlProgram,
   ): void {
     const s = GL_BUILT_IN_PROGRAM_SPECS[key];
-    if (s.lightsUbo) bindLightsUboBlock(gl, program.program);
+    if (s.sceneUbo || s.lightsUbo) bindProgramUbos(gl, program.program, s.lightsUbo);
     this.programs.set(key, program);
   }
 

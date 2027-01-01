@@ -165,4 +165,57 @@ describe('Pipeline prewarm contract (@ure/renderer-core, ADR-0110)', () => {
     const disposed = await session.prewarm();
     expect(disposed.cancelled).toBe(true);
   });
+
+  it('deduplicates grassMeshes and propagates halfRes & hasDebugLines (ADR-0144)', async () => {
+    const mock = new MockRenderBackend();
+    mock.initialize(new CapabilityRegistry());
+    const renderer = new ForwardRenderer(mock);
+    const bladeA = renderer.uploadMesh(createBoxGeometry({ id: 'grass.blade.a' }));
+    const bladeB = renderer.uploadMesh(createBoxGeometry({ id: 'grass.blade.b' }));
+
+    await renderer.prewarm({
+      grassBatches: [
+        {
+          id: 'g1',
+          bladeMesh: bladeA,
+          instanceData: new Float32Array(8),
+          instanceCount: 1,
+          baseColor: { r: 0.1, g: 0.25, b: 0.08, a: 1 },
+          tipColor: { r: 0.28, g: 0.52, b: 0.16, a: 1 },
+        },
+        {
+          id: 'g2',
+          bladeMesh: bladeA,
+          instanceData: new Float32Array(8),
+          instanceCount: 1,
+          baseColor: { r: 0.1, g: 0.25, b: 0.08, a: 1 },
+          tipColor: { r: 0.28, g: 0.52, b: 0.16, a: 1 },
+        },
+        {
+          id: 'g3',
+          bladeMesh: bladeB,
+          instanceData: new Float32Array(8),
+          instanceCount: 1,
+          baseColor: { r: 0.1, g: 0.25, b: 0.08, a: 1 },
+          tipColor: { r: 0.28, g: 0.52, b: 0.16, a: 1 },
+        },
+      ],
+      billboardBatches: [
+        {
+          id: 'smoke',
+          instanceData: new Float32Array(BILLBOARD_INSTANCE_FLOATS),
+          instanceCount: 1,
+          blendMode: 'alpha',
+          shadingMode: 'smoke',
+          halfRes: true,
+        },
+      ],
+      includeDebugLines: true,
+    });
+    const plan = mock.lastPrewarmPlan;
+    expect(plan?.hasGrass).toBe(true);
+    expect(plan?.grassMeshes?.map((m) => m.id)).toEqual(['grass.blade.a', 'grass.blade.b']);
+    expect(plan?.billboards[0]?.halfRes).toBe(true);
+    expect(plan?.hasDebugLines).toBe(true);
+  });
 });

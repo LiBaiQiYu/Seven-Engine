@@ -7,7 +7,7 @@ import type {
   TextureHandle,
 } from '@ure/renderer-core';
 import type { CompiledMap } from '../sim/map-compiler';
-import { resolveGroundQualityBudget } from './env-assets/env-asset-spec';
+import { resolveGroundQualityBudget, type GroundQualityBudget } from './env-assets/env-asset-spec';
 import { createRefactoredDualBiomeGroundAtlas } from './env-assets/ground-material-library';
 
 /**
@@ -261,8 +261,8 @@ function buildWeightAndBiomeMaps(
             aoMul = Math.min(aoMul, 0.76 + 0.24 * k);
           }
         }
-        if (Math.abs(wx) <= 10.5 && absZ >= 4.2 && absZ <= 5.5) {
-          const pDist = Math.abs(absZ - 4.85);
+        if (Math.abs(wx) <= 15.2 && absZ >= 4.4 && absZ <= 5.45) {
+          const pDist = Math.abs(absZ - 5.15);
           aoMul = Math.min(aoMul, 0.82 + 0.18 * smoothstep(0.15, 0.65, pDist));
         }
         if (rimWarp < 2.5) {
@@ -331,22 +331,69 @@ export interface Stage1TerrainSplatBundle {
   readonly params: TerrainSplatParamsOptions;
 }
 
+export interface PrebakedGroundAtlasBuffers {
+  readonly width: number;
+  readonly height: number;
+  readonly albedoData: Uint8Array;
+  readonly nhData: Uint8Array;
+}
+
+export interface Stage1TerrainSplatOptions {
+  readonly budgetOverride?: GroundQualityBudget;
+  readonly prebakedAtlas?: PrebakedGroundAtlasBuffers;
+}
+
 export function buildStage1TerrainSplat(
   renderer: ForwardRenderer,
   map: CompiledMap,
   qualityTier: QualityTier = 'balanced',
+  options?: Stage1TerrainSplatOptions,
 ): Stage1TerrainSplatBundle {
-  const budget = resolveGroundQualityBudget(qualityTier);
-  const atlas = createRefactoredDualBiomeGroundAtlas(
-    'sw.p0.ground',
-    budget.atlasTileSize,
-    budget.maxAnisotropy,
-  );
+  const budget = options?.budgetOverride ?? resolveGroundQualityBudget(qualityTier);
   const maps = buildWeightAndBiomeMaps(map, budget.weightMapWidth, budget.weightMapHeight);
 
   // Shaders sample `albedoAtlas` with explicit `srgbToLinear`, so upload as linear.
-  const albedoTex = renderer.uploadTexture({ ...atlas.albedoAtlas, colorSpace: 'linear' });
-  const nhTex = renderer.uploadTexture({ ...atlas.normalHeightAtlas, colorSpace: 'linear' });
+  let albedoTex: TextureHandle;
+  let nhTex: TextureHandle;
+  if (options?.prebakedAtlas) {
+    const pb = options.prebakedAtlas;
+    albedoTex = renderer.uploadTexture({
+      id: 'sw.p0.ground:dual-albedo-atlas',
+      width: pb.width,
+      height: pb.height,
+      format: 'rgba8',
+      colorSpace: 'linear',
+      minFilter: 'linear-mipmap-linear',
+      magFilter: 'linear',
+      wrapS: 'clamp-to-edge',
+      wrapT: 'clamp-to-edge',
+      generateMipmaps: true,
+      maxAnisotropy: budget.maxAnisotropy,
+      data: pb.albedoData,
+    });
+    nhTex = renderer.uploadTexture({
+      id: 'sw.p0.ground:dual-normal-height-atlas',
+      width: pb.width,
+      height: pb.height,
+      format: 'rgba8',
+      colorSpace: 'linear',
+      minFilter: 'linear-mipmap-linear',
+      magFilter: 'linear',
+      wrapS: 'clamp-to-edge',
+      wrapT: 'clamp-to-edge',
+      generateMipmaps: true,
+      maxAnisotropy: budget.maxAnisotropy,
+      data: pb.nhData,
+    });
+  } else {
+    const atlas = createRefactoredDualBiomeGroundAtlas(
+      'sw.p0.ground',
+      budget.atlasTileSize,
+      budget.maxAnisotropy,
+    );
+    albedoTex = renderer.uploadTexture({ ...atlas.albedoAtlas, colorSpace: 'linear' });
+    nhTex = renderer.uploadTexture({ ...atlas.normalHeightAtlas, colorSpace: 'linear' });
+  }
   const weightTex = renderer.uploadTexture(maps.weightMap);
   const biomeTint = renderer.uploadTexture(maps.biomeTint);
 

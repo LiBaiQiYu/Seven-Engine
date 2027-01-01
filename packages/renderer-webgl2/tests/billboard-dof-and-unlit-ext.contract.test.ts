@@ -87,7 +87,14 @@ describe('WebGL2 billboard DOF bokeh, depthWrite & unlit shader ext (ADR-0121)',
     const renderer = new GlBillboardInstancedRenderer();
     renderer.initialize(gl);
     const store = new GlStateAndResources();
-    const prog = { id: '1', program: {} as WebGLProgram, uniforms: new Map() };
+    const prog = {
+      id: '1',
+      program: {} as WebGLProgram,
+      uniforms: new Map(),
+      samplerUnits: new Map(),
+      lastOverlayFrameId: -1,
+      lastSkinEnabled: -1,
+    };
     const env = createDefaultEnvironment();
     env.postProcess.dofEnabled = true;
     env.postProcess.dofFocusDistance = 3.3;

@@ -12,6 +12,7 @@ import {
   type GpuRenderPassEncoderLike,
   type GpuTextureViewLike,
 } from './gpu-types';
+import type { WebGpuPipelineLayouts } from './mesh-layouts';
 import type { Pipeline } from './mesh-pipeline';
 
 interface InstanceSlot {
@@ -33,6 +34,7 @@ interface InstanceSlot {
 }
 interface PaletteSlot {
   buffer: GpuBufferLike;
+  sharedGroup: object | null;
   groups: Map<Pipeline, object>;
   frame: number;
   source: Float32Array | null;
@@ -46,11 +48,15 @@ export class VertexStreams {
   private readonly zeroTail = new Float32Array(MAX_GPU_SKIN_JOINTS * 16);
   private readonly palettes: PaletteSlot[] = [];
   private readonly byPose = new WeakMap<Float32Array, PaletteSlot>();
+  private readonly vatSharedGroups = new WeakMap<GpuTextureViewLike, object>();
   private readonly vatGroups = new WeakMap<GpuTextureViewLike, Map<Pipeline, object>>();
   private readonly grass = new Map<string, InstanceSlot>();
   private readonly instances = new Map<string, InstanceSlot>();
   private readonly batches: InstanceSlot[] = [];
-  public constructor(private readonly device: GpuDeviceLike) {}
+  public constructor(
+    private readonly device: GpuDeviceLike,
+    private readonly layouts: WebGpuPipelineLayouts | null = null,
+  ) {}
 
   public bindInstances(
     pass: GpuRenderPassEncoderLike,
@@ -172,18 +178,30 @@ export class VertexStreams {
       pass.setVertexBuffer(2, skinBuffer);
       pass.setVertexBuffer(3, slot.animBuffer);
     }
-    let byPipe = this.vatGroups.get(vatView);
-    if (!byPipe) {
-      byPipe = new Map();
-      this.vatGroups.set(vatView, byPipe);
-    }
-    let group = byPipe.get(pipeline);
-    if (!group) {
-      group = this.device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(1),
-        entries: [{ binding: 1, resource: vatView }],
-      });
-      byPipe.set(pipeline, group);
+    let group: object | undefined;
+    if (this.layouts?.supported && this.layouts.vatBgl) {
+      group = this.vatSharedGroups.get(vatView);
+      if (!group) {
+        group = this.device.createBindGroup({
+          layout: this.layouts.vatBgl,
+          entries: [{ binding: 1, resource: vatView }],
+        });
+        this.vatSharedGroups.set(vatView, group);
+      }
+    } else {
+      let byPipe = this.vatGroups.get(vatView);
+      if (!byPipe) {
+        byPipe = new Map();
+        this.vatGroups.set(vatView, byPipe);
+      }
+      group = byPipe.get(pipeline);
+      if (!group) {
+        group = this.device.createBindGroup({
+          layout: pipeline.getBindGroupLayout(1),
+          entries: [{ binding: 1, resource: vatView }],
+        });
+        byPipe.set(pipeline, group);
+      }
     }
     pass.setBindGroup(1, group);
   }
@@ -211,7 +229,14 @@ export class VertexStreams {
           size: MAX_GPU_SKIN_JOINTS * 64,
           usage: GPU_BUFFER_USAGE.COPY_DST | GPU_BUFFER_USAGE.UNIFORM,
         });
-        slot = { buffer, groups: new Map(), frame: this.frame, source: pose, count: 0 };
+        slot = {
+          buffer,
+          sharedGroup: null,
+          groups: new Map(),
+          frame: this.frame,
+          source: pose,
+          count: 0,
+        };
         this.palettes.push(slot);
       }
       slot.frame = this.frame;
@@ -230,13 +255,25 @@ export class VertexStreams {
         );
       slot.count = count;
     }
-    let group = slot.groups.get(pipeline);
-    if (!group) {
-      group = this.device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(1),
-        entries: [{ binding: 0, resource: { buffer: slot.buffer } }],
-      });
-      slot.groups.set(pipeline, group);
+    let group: object | undefined;
+    if (this.layouts?.supported && this.layouts.skinBgl) {
+      group = slot.sharedGroup ?? undefined;
+      if (!group) {
+        group = this.device.createBindGroup({
+          layout: this.layouts.skinBgl,
+          entries: [{ binding: 0, resource: { buffer: slot.buffer } }],
+        });
+        slot.sharedGroup = group;
+      }
+    } else {
+      group = slot.groups.get(pipeline);
+      if (!group) {
+        group = this.device.createBindGroup({
+          layout: pipeline.getBindGroupLayout(1),
+          entries: [{ binding: 0, resource: { buffer: slot.buffer } }],
+        });
+        slot.groups.set(pipeline, group);
+      }
     }
     pass.setVertexBuffer(1, vertices);
     pass.setBindGroup(1, group);

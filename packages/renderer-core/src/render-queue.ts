@@ -1,4 +1,4 @@
-import type { AABB, Matrix4 } from '@ure/math';
+import { AABB, type Matrix4 } from '@ure/math';
 import type { MeshHandle } from './handles';
 import type { RenderLodLevel } from './lod';
 import type { Material } from './material';
@@ -36,10 +36,14 @@ export interface RenderSubmissionOverride {
 export interface QueuedRenderItem {
   mesh: MeshHandle;
   material: Material;
+  materialId: string;
   worldMatrix: Matrix4;
+  readonly worldBounds: AABB;
+  hasWorldBounds: boolean;
   renderOrder: number;
   distanceSq: number;
   shadingSortKey: number;
+  pipelineSortKey: number;
   blendSortKey: number;
   refractionLayerKey: number;
   castShadow: boolean;
@@ -49,6 +53,8 @@ export interface QueuedRenderItem {
 function compareOpaque(a: QueuedRenderItem, b: QueuedRenderItem): number {
   if (a.renderOrder !== b.renderOrder) return a.renderOrder - b.renderOrder;
   if (a.shadingSortKey !== b.shadingSortKey) return a.shadingSortKey - b.shadingSortKey;
+  if (a.pipelineSortKey !== b.pipelineSortKey) return a.pipelineSortKey - b.pipelineSortKey;
+  if (a.materialId !== b.materialId) return a.materialId < b.materialId ? -1 : 1;
   if (a.mesh.id !== b.mesh.id) return a.mesh.id < b.mesh.id ? -1 : 1;
   // Front-to-back reduces overdraw on mobile tile GPUs
   return a.distanceSq - b.distanceSq;
@@ -171,6 +177,16 @@ export class RenderQueue {
       material.refractionStyle === 'water' ? 0 : material.refractionStyle === 'lens' ? 1 : 2;
     const castShadow = override?.castShadow ?? item.castShadow ?? material.castShadow;
     const jointMatrices = override?.jointMatrices ?? item.jointMatrices ?? null;
+    const cullKey = material.cullMode === 'none' ? 0 : material.cullMode === 'front' ? 1 : 2;
+    const pipelineSortKey =
+      (material.alphaMode === 'mask' ? 1 : 0) |
+      (cullKey << 1) |
+      ((material.isTerrainSplat ? 1 : 0) << 3) |
+      ((material.normalTexture ? 1 : 0) << 4) |
+      ((jointMatrices && jointMatrices.length >= 16 ? 1 : 0) << 5) |
+      ((material.shaderExtension ? 1 : 0) << 6) |
+      ((material.depthWrite ? 1 : 0) << 7) |
+      ((material.wireframe ? 1 : 0) << 8);
 
     const targetPool = material.isDistortion
       ? this.distortionPool
@@ -197,10 +213,14 @@ export class RenderQueue {
       slot = {
         mesh,
         material,
+        materialId: material.id,
         worldMatrix: item.worldMatrix,
+        worldBounds: new AABB(),
+        hasWorldBounds: false,
         renderOrder,
         distanceSq,
         shadingSortKey,
+        pipelineSortKey,
         blendSortKey,
         refractionLayerKey,
         castShadow,
@@ -210,14 +230,22 @@ export class RenderQueue {
     } else {
       slot.mesh = mesh;
       slot.material = material;
+      slot.materialId = material.id;
       slot.worldMatrix = item.worldMatrix;
       slot.renderOrder = renderOrder;
       slot.distanceSq = distanceSq;
       slot.shadingSortKey = shadingSortKey;
+      slot.pipelineSortKey = pipelineSortKey;
       slot.blendSortKey = blendSortKey;
       slot.refractionLayerKey = refractionLayerKey;
       slot.castShadow = castShadow;
       slot.jointMatrices = jointMatrices;
+    }
+    if (bounds && !bounds.isEmpty()) {
+      slot.worldBounds.copy(bounds);
+      slot.hasWorldBounds = true;
+    } else {
+      slot.hasWorldBounds = false;
     }
     targetList.push(slot);
 

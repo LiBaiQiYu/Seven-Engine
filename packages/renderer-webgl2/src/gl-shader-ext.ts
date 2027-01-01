@@ -1,7 +1,7 @@
 import type { BackendPrewarmPlan } from '@ure/renderer-core/contract';
 import type { MaterialShaderExtension } from '@ure/renderer-core/material';
 import { isFeatherMaterial } from '@ure/renderer-core/experimental';
-import { bindLightsUboBlock } from './gl-lights-ubo';
+import { bindProgramUbos } from './gl-scene-ubo';
 import {
   type CompiledGlProgram,
   type PendingGlProgram,
@@ -16,152 +16,34 @@ import {
 import { INSTANCED_MESH_VERTEX_SHADER } from './instanced-mesh-shader';
 import { PBR_FRAGMENT_SHADER, SHARED_VERTEX_SHADER, UNLIT_FRAGMENT_SHADER } from './shaders';
 import { SHADOW_DEPTH_FRAGMENT_SHADER, SHADOW_DEPTH_VERTEX_SHADER } from './postprocess-shaders';
+import { DEPTH_PREPASS_FRAGMENT_SHADER, REFRACTION_FRAGMENT_SHADER } from './refraction-shader';
+import {
+  GLSL_EXT_FS_HEADER_MARKER,
+  GLSL_EXT_FS_HOOK_MARKER,
+  GLSL_EXT_VS_HEADER_MARKER,
+  GLSL_EXT_VS_HOOK_MARKER,
+  hasGlslExtensionChunks,
+  patchGlslFragmentShader,
+  patchGlslInstancedVertexShader,
+  patchGlslRefractionFragmentShader,
+  patchGlslShadowVertexShader,
+  patchGlslUnlitFragmentShader,
+  patchGlslVertexShader,
+} from './gl-shader-ext-patch';
 
-export const GLSL_EXT_VS_HEADER_MARKER = '/*__URE_EXT_VS_HEADER__*/';
-export const GLSL_EXT_VS_HOOK_MARKER = '/*__URE_EXT_VS_HOOK__*/';
-export const GLSL_EXT_FS_HEADER_MARKER = '/*__URE_EXT_FS_HEADER__*/';
-export const GLSL_EXT_FS_HOOK_MARKER = '/*__URE_EXT_FS_HOOK__*/';
-
-/** Return whether an extension defines any GLSL vertex or fragment snippet. */
-export function hasGlslExtensionChunks(ext: MaterialShaderExtension | null | undefined): boolean {
-  const g = ext?.glsl;
-  return Boolean(
-    g && (g.vertexHeader || g.vertexTransform || g.fragmentHeader || g.fragmentSurface),
-  );
-}
-
-/** Patch `SHARED_VERTEX_SHADER` with a user material extension's GLSL vertex hooks (ADR-0112). */
-export function patchGlslVertexShader(baseSource: string, ext: MaterialShaderExtension): string {
-  const g = ext.glsl;
-  let code = baseSource.replace(GLSL_EXT_VS_HEADER_MARKER, g?.vertexHeader ?? '');
-  code = code.replace(
-    GLSL_EXT_VS_HOOK_MARKER,
-    g?.vertexTransform
-      ? [
-          'vec2 extUv = a_texcoord * u_uvScale + u_uvOffset;',
-          'vec3 extLocalPos = localPos.xyz;',
-          'vec3 extLocalNormal = localNorm;',
-          'vec3 extWorldPos = worldPos.xyz;',
-          'mat4 extModel = u_model;',
-          g.vertexTransform,
-          'localPos.xyz = extLocalPos;',
-          'localNorm = extLocalNormal;',
-          'worldPos.xyz = extWorldPos;',
-        ].join('\n')
-      : '',
-  );
-  return code;
-}
-
-/** Patch `INSTANCED_MESH_VERTEX_SHADER` with a user extension's GLSL vertex hooks (ADR-0112). */
-export function patchGlslInstancedVertexShader(
-  baseSource: string,
-  ext: MaterialShaderExtension,
-): string {
-  const g = ext.glsl;
-  let code = baseSource.replace(GLSL_EXT_VS_HEADER_MARKER, g?.vertexHeader ?? '');
-  code = code.replace(
-    GLSL_EXT_VS_HOOK_MARKER,
-    g?.vertexTransform
-      ? [
-          'vec2 extUv = a_texcoord * u_uvScale + u_uvOffset;',
-          'vec3 extLocalPos = localPos.xyz;',
-          'vec3 extLocalNormal = localNorm;',
-          'vec3 extWorldPos = worldPos.xyz;',
-          'mat4 extModel = instModel;',
-          g.vertexTransform,
-          'localPos.xyz = extLocalPos;',
-          'localNorm = extLocalNormal;',
-          'worldPos.xyz = extWorldPos;',
-        ].join('\n')
-      : '',
-  );
-  return code;
-}
-
-/** Patch `SHADOW_DEPTH_VERTEX_SHADER` with a user extension's GLSL vertex hooks (ADR-0112). */
-export function patchGlslShadowVertexShader(
-  baseSource: string,
-  ext: MaterialShaderExtension,
-): string {
-  const g = ext.glsl;
-  let code = baseSource.replace(GLSL_EXT_VS_HEADER_MARKER, g?.vertexHeader ?? '');
-  code = code.replace(
-    GLSL_EXT_VS_HOOK_MARKER,
-    g?.vertexTransform
-      ? [
-          'vec2 extUv = a_texcoord * u_uvScale + u_uvOffset;',
-          'vec3 extLocalPos = localPos.xyz;',
-          'vec3 extLocalNormal = vec3(0.0, 1.0, 0.0);',
-          'vec3 extWorldPos = worldPos.xyz;',
-          'mat4 extModel = u_model;',
-          g.vertexTransform,
-          'localPos.xyz = extLocalPos;',
-          'worldPos.xyz = extWorldPos;',
-        ].join('\n')
-      : '',
-  );
-  return code;
-}
-
-/** Patch `PBR_FRAGMENT_SHADER` with a user extension's GLSL surface hooks (ADR-0112). */
-export function patchGlslFragmentShader(baseSource: string, ext: MaterialShaderExtension): string {
-  const g = ext.glsl;
-  let code = baseSource.replace(GLSL_EXT_FS_HEADER_MARKER, g?.fragmentHeader ?? '');
-  code = code.replace(
-    GLSL_EXT_FS_HOOK_MARKER,
-    g?.fragmentSurface
-      ? [
-          'vec3 extWorldPos = v_worldPos;',
-          'vec3 extViewDir = V;',
-          'vec2 extUv = uv;',
-          'float extLocalY = v_localY;',
-          'vec3 extAlbedo = albedo.rgb;',
-          'float extAlpha = albedo.a;',
-          'float extRoughness = roughness;',
-          'float extMetallic = metallic;',
-          'vec3 extNormal = N;',
-          g.fragmentSurface,
-          'if (extAlpha < u_alphaCutoff) discard;',
-          'albedo = vec4(extAlbedo, extAlpha);',
-          'roughness = clamp(extRoughness, 0.04, 1.0);',
-          'metallic = clamp(extMetallic, 0.0, 1.0);',
-          'N = normalize(extNormal);',
-          'F0 = mix(vec3(mix(0.04, 0.075, wetMask)), albedo.rgb, metallic);',
-        ].join('\n')
-      : '',
-  );
-  return code;
-}
-
-/** Patch `UNLIT_FRAGMENT_SHADER` with a user extension's GLSL surface hooks (ADR-0112). */
-export function patchGlslUnlitFragmentShader(
-  baseSource: string,
-  ext: MaterialShaderExtension,
-): string {
-  const g = ext.glsl;
-  let code = baseSource.replace(GLSL_EXT_FS_HEADER_MARKER, g?.fragmentHeader ?? '');
-  code = code.replace(
-    GLSL_EXT_FS_HOOK_MARKER,
-    g?.fragmentSurface
-      ? [
-          'vec3 extWorldPos = v_worldPos;',
-          'vec3 extViewDir = normalize(u_cameraPos - v_worldPos);',
-          'vec2 extUv = v_uv;',
-          'float extLocalY = v_localY;',
-          'vec3 extAlbedo = color.rgb;',
-          'float extAlpha = color.a;',
-          'float extRoughness = 1.0;',
-          'float extMetallic = 0.0;',
-          'vec3 extNormal = normalize(v_worldNormal);',
-          g.fragmentSurface,
-          'if (u_alphaCutoff > 0.0 && extAlpha < u_alphaCutoff) discard;',
-          'color = vec4(extAlbedo, extAlpha);',
-        ].join('\n')
-      : '',
-  );
-  return code;
-}
+export {
+  GLSL_EXT_FS_HEADER_MARKER,
+  GLSL_EXT_FS_HOOK_MARKER,
+  GLSL_EXT_VS_HEADER_MARKER,
+  GLSL_EXT_VS_HOOK_MARKER,
+  hasGlslExtensionChunks,
+  patchGlslFragmentShader,
+  patchGlslInstancedVertexShader,
+  patchGlslRefractionFragmentShader,
+  patchGlslShadowVertexShader,
+  patchGlslUnlitFragmentShader,
+  patchGlslVertexShader,
+};
 
 export interface GlExtPrewarmResult {
   readonly compiled: number;
@@ -187,6 +69,33 @@ function collectExtSpecs(plan: BackendPrewarmPlan): ExtPrewarmSpec[] {
     const ext = mat.shaderExtension;
     if (!ext || !hasGlslExtensionChunks(ext)) continue;
     const instanced = Boolean(entry.instanced);
+    if (!instanced && mat.isRefractive) {
+      const rKey = `refraction:${ext.id}`;
+      if (!seen.has(rKey)) {
+        seen.add(rKey);
+        specs.push({
+          key: rKey,
+          id: `ure.refraction.ext:${ext.id}`,
+          vert: patchGlslVertexShader(SHARED_VERTEX_SHADER, ext),
+          frag: patchGlslRefractionFragmentShader(REFRACTION_FRAGMENT_SHADER, ext),
+          bindLightsUbo: false,
+        });
+      }
+      if (mat.refractionDepthPrePass && ext.glsl?.vertexTransform) {
+        const dKey = `depth-prepass:${ext.id}`;
+        if (!seen.has(dKey)) {
+          seen.add(dKey);
+          specs.push({
+            key: dKey,
+            id: `ure.depth-prepass.ext:${ext.id}`,
+            vert: patchGlslVertexShader(SHARED_VERTEX_SHADER, ext),
+            frag: DEPTH_PREPASS_FRAGMENT_SHADER,
+            bindLightsUbo: false,
+          });
+        }
+      }
+      continue;
+    }
     if (mat.shadingModel === 'unlit') {
       const key = `${instanced ? 'instanced-unlit' : 'unlit'}:${ext.id}`;
       if (!seen.has(key)) {
@@ -266,7 +175,41 @@ export class GlShaderExtensionCache {
         ? patchGlslFragmentShader(baseFrag, ext)
         : patchGlslUnlitFragmentShader(baseFrag, ext);
     const prog = compileGlProgram(gl, `ure.${kind}.ext:${ext.id}`, vert, frag);
-    if (kind === 'pbr') bindLightsUboBlock(gl, prog.program);
+    bindProgramUbos(gl, prog.program, kind === 'pbr');
+    this.programs.set(key, prog);
+    return prog;
+  }
+
+  public getRefractionProgram(
+    gl: WebGL2RenderingContext,
+    ext: MaterialShaderExtension,
+  ): CompiledGlProgram {
+    const key = `refraction:${ext.id}`;
+    const cached = this.finalizePending(gl, key) ?? this.programs.get(key);
+    if (cached) return cached;
+    const vert = patchGlslVertexShader(SHARED_VERTEX_SHADER, ext);
+    const frag = patchGlslRefractionFragmentShader(REFRACTION_FRAGMENT_SHADER, ext);
+    const prog = compileGlProgram(gl, `ure.refraction.ext:${ext.id}`, vert, frag);
+    bindProgramUbos(gl, prog.program, false);
+    this.programs.set(key, prog);
+    return prog;
+  }
+
+  public getDepthPrePassProgram(
+    gl: WebGL2RenderingContext,
+    ext: MaterialShaderExtension,
+  ): CompiledGlProgram {
+    const key = `depth-prepass:${ext.id}`;
+    const cached = this.finalizePending(gl, key) ?? this.programs.get(key);
+    if (cached) return cached;
+    const vert = patchGlslVertexShader(SHARED_VERTEX_SHADER, ext);
+    const prog = compileGlProgram(
+      gl,
+      `ure.depth-prepass.ext:${ext.id}`,
+      vert,
+      DEPTH_PREPASS_FRAGMENT_SHADER,
+    );
+    bindProgramUbos(gl, prog.program, false);
     this.programs.set(key, prog);
     return prog;
   }
@@ -285,7 +228,7 @@ export class GlShaderExtensionCache {
         ? patchGlslFragmentShader(PBR_FRAGMENT_SHADER, ext)
         : patchGlslUnlitFragmentShader(UNLIT_FRAGMENT_SHADER, ext);
     const prog = compileGlProgram(gl, `ure.instanced-${kind}.ext:${ext.id}`, vert, frag);
-    if (kind === 'pbr') bindLightsUboBlock(gl, prog.program);
+    bindProgramUbos(gl, prog.program, kind === 'pbr');
     this.programs.set(key, prog);
     return prog;
   }
@@ -324,7 +267,7 @@ export class GlShaderExtensionCache {
         continue;
       }
       const prog = compileGlProgram(gl, s.id, s.vert, s.frag);
-      if (s.bindLightsUbo) bindLightsUboBlock(gl, prog.program);
+      if (!s.key.startsWith('shadow:')) bindProgramUbos(gl, prog.program, s.bindLightsUbo);
       this.programs.set(s.key, prog);
       compiled++;
     }
@@ -355,7 +298,7 @@ export class GlShaderExtensionCache {
         try {
           if (!this.finalizePending(gl, s.key)) {
             const prog = compileGlProgram(gl, s.id, s.vert, s.frag);
-            if (s.bindLightsUbo) bindLightsUboBlock(gl, prog.program);
+            if (!s.key.startsWith('shadow:')) bindProgramUbos(gl, prog.program, s.bindLightsUbo);
             this.programs.set(s.key, prog);
           }
           compiled++;
@@ -410,7 +353,7 @@ export class GlShaderExtensionCache {
         watched.delete(key);
         try {
           const prog = completeGlProgram(gl, item.pending);
-          if (item.bindLightsUbo) bindLightsUboBlock(gl, prog.program);
+          if (!key.startsWith('shadow:')) bindProgramUbos(gl, prog.program, item.bindLightsUbo);
           this.programs.set(key, prog);
           compiled++;
         } catch {
@@ -441,7 +384,7 @@ export class GlShaderExtensionCache {
     if (!item) return null;
     this.pending.delete(key);
     const prog = completeGlProgram(gl, item.pending);
-    if (item.bindLightsUbo) bindLightsUboBlock(gl, prog.program);
+    if (!key.startsWith('shadow:')) bindProgramUbos(gl, prog.program, item.bindLightsUbo);
     this.programs.set(key, prog);
     return prog;
   }

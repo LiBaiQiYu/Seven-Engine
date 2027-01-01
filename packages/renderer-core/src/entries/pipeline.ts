@@ -118,10 +118,10 @@ export {
   ParticleRenderPass,
   type RenderPass,
   type RenderPassContext,
-  ShadowRenderPass,
   SkyRenderPass,
   TransparentRenderPass,
 } from '../render-pass';
+export { ShadowRenderPass } from '../shadow-pass';
 export { DebugRenderPass, PostProcessRenderPass } from '../postprocess-pass';
 export { SceneOverlayRenderPass, type SceneOverlayOptions } from '../overlay-pass';
 export { DecalRenderPass } from '../decal-pass';

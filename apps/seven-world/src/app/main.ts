@@ -2,7 +2,17 @@ import '../style.css';
 import { parseWaterDebugView } from '@ure/renderer-core';
 import { ARENA_V1_BLUEPRINT } from '../data/map-blueprint';
 import type { DebugOverlayMode } from '../render/debug-overlay';
-import { ArenaRenderer, type CameraViewPreset } from '../render/arena-renderer';
+import {
+  ArenaRenderer,
+  type CameraViewPreset,
+  type EnigmaCameraAngle,
+} from '../render/arena-renderer';
+import {
+  cycleSevenWorldQualityTier,
+  loadSavedQualitySelection,
+  parseSevenWorldQualitySelection,
+  saveQualityTier,
+} from '../render/quality-config';
 import { compileMap } from '../sim/map-compiler';
 import { SIM_DT, SimWorld } from '../sim/sim-world';
 import { CombatHud } from '../ui/combat-hud';
@@ -11,8 +21,22 @@ import { DraftHud } from '../ui/draft-hud';
 import { M0Hud } from '../ui/m0-hud';
 import { ShopHud } from '../ui/shop-hud';
 import { AudioDebugPanel } from '../ui/audio-debug-panel';
+import { KeybindSettingsModal } from '../ui/keybind-modal';
+import { SelectionBoxOverlay } from '../ui/selection-box-overlay';
 import { SevenWorldAudioDirector } from '../audio/audio-director';
+import { MotionTestHud } from '../render/living-singularity/motion-test-hud';
+import {
+  evaluateMotionScenario,
+  parseMotionTestId,
+  type MotionTestId,
+} from '../render/living-singularity/motion-test-scenarios';
+import {
+  parseFluidBuildStage,
+  type FluidBuildStage,
+} from '../render/living-singularity/singularity-types';
 import { CAST_MODE_LABELS, MobaInputController } from './input-controller';
+import { KeybindManager } from './keybindings';
+import { SelectionManager } from './selection-manager';
 
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('viewport-canvas') as HTMLCanvasElement | null;
@@ -87,6 +111,24 @@ async function bootstrap(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   const forceWebGL2 = params.get('backend') === 'webgl2';
   const requestedHero = params.get('hero') ?? undefined;
+  const initialMotionTest = parseMotionTestId(params.get('motionTest'));
+  const initialFluidStage = parseFluidBuildStage(params.get('fluidStage'));
+  const camAngleParam = params.get('camAngle')?.trim().toLowerCase() ?? '';
+  const initialCameraAngle: EnigmaCameraAngle | null =
+    camAngleParam === 'top' ||
+    camAngleParam === 'oblique' ||
+    camAngleParam === 'front' ||
+    camAngleParam === 'side' ||
+    camAngleParam === 'back'
+      ? camAngleParam
+      : null;
+  let motionTestId: MotionTestId | null = initialMotionTest;
+  let fluidStage: FluidBuildStage = initialFluidStage ?? 5;
+  let motionTestElapsed = 0;
+  const initialQuality =
+    parseSevenWorldQualitySelection(params.get('quality')) ?? loadSavedQualitySelection();
+  const drsParam = params.get('drs');
+  const drsOverride = drsParam === '0' ? false : drsParam === '1' ? true : undefined;
 
   setProgress(15, '正在编译地图与导航网格...');
   await nextFrame();
@@ -97,8 +139,22 @@ async function bootstrap(): Promise<void> {
     enableAugments: true,
     ...(requestedHero ? { playerHeroId: requestedHero } : {}),
   });
-  const renderer = await ArenaRenderer.create(canvas, compiledMap, forceWebGL2, setProgress);
+  const renderer = await ArenaRenderer.create(
+    canvas,
+    compiledMap,
+    forceWebGL2,
+    setProgress,
+    initialQuality,
+    drsOverride,
+  );
   renderer.setWaterDebugView(parseWaterDebugView(params.get('waterDebug')));
+  renderer.setEnigmaFluidStage(fluidStage);
+  if (initialCameraAngle) {
+    renderer.setEnigmaCameraAngle(initialCameraAngle);
+  }
+  if (params.get('inspect') === '1') {
+    renderer.setHeroInspectMode(true, params.get('inspectOrbit') !== '0');
+  }
   const dayNightParam = params.get('dayNight');
   if (
     dayNightParam === 'auto' ||
@@ -131,6 +187,26 @@ async function bootstrap(): Promise<void> {
     shrines: renderer.getShrineAnchors(),
   });
   const audioDebugPanel = new AudioDebugPanel(hudRoot);
+  const motionTestHud =
+    initialMotionTest || initialFluidStage !== null || initialCameraAngle !== null
+      ? new MotionTestHud(
+          hudRoot,
+          initialMotionTest ?? 'idle_recover',
+          fluidStage,
+          (nextId) => {
+            motionTestId = nextId;
+            motionTestElapsed = 0;
+          },
+          (nextStage) => {
+            fluidStage = nextStage;
+            renderer.setEnigmaFluidStage(nextStage);
+          },
+          (angle) => {
+            renderer.setEnigmaCameraAngle(angle);
+          },
+          initialCameraAngle,
+        )
+      : null;
   if (params.get('audioDebug') === '1' || params.get('debug') === '1') {
     audioDebugPanel.setVisible(params.get('audioDebug') === '1');
   }
@@ -142,8 +218,45 @@ async function bootstrap(): Promise<void> {
           readonly world: SimWorld;
           readonly audio: SevenWorldAudioDirector;
         };
+        __livingSingularityV3?: {
+          setTest: (id: MotionTestId) => void;
+          setStage: (stage: FluidBuildStage) => void;
+          setCameraAngle: (angle: EnigmaCameraAngle | null) => void;
+          setElapsed: (sec: number) => void;
+          getTelemetry: () => ReturnType<ArenaRenderer['getEnigmaMotionTelemetry']>;
+        };
       }
     ).__sevenWorldDebug = { renderer, world, audio: audioDirector };
+    (
+      window as Window & {
+        __livingSingularityV3?: {
+          setTest: (id: MotionTestId) => void;
+          setStage: (stage: FluidBuildStage) => void;
+          setCameraAngle: (angle: EnigmaCameraAngle | null) => void;
+          setElapsed: (sec: number) => void;
+          getTelemetry: () => ReturnType<ArenaRenderer['getEnigmaMotionTelemetry']>;
+        };
+      }
+    ).__livingSingularityV3 = {
+      setTest: (id: MotionTestId) => {
+        motionTestId = id;
+        motionTestElapsed = 0;
+        motionTestHud?.setSelected(id);
+      },
+      setStage: (nextStage: FluidBuildStage) => {
+        fluidStage = nextStage;
+        renderer.setEnigmaFluidStage(nextStage);
+        motionTestHud?.setStage(nextStage);
+      },
+      setCameraAngle: (angle: EnigmaCameraAngle | null) => {
+        renderer.setEnigmaCameraAngle(angle);
+        motionTestHud?.setCameraAngle(angle);
+      },
+      setElapsed: (sec: number) => {
+        motionTestElapsed = Math.max(0, sec);
+      },
+      getTelemetry: () => renderer.getEnigmaMotionTelemetry(),
+    };
   }
 
   // Tower ranges are hidden by default; hold Alt to reveal, T optionally pins them on.
@@ -195,11 +308,24 @@ async function bootstrap(): Promise<void> {
     );
   };
 
+  const keybinds = new KeybindManager();
+  const selection = new SelectionManager();
+  const selectionBox = new SelectionBoxOverlay(hudRoot);
+  let keybindModal: KeybindSettingsModal | null = null;
+  let latestSnapshot = world.getSnapshot();
+
   const hud = new M0Hud(hudRoot, renderer.backendLabel, compiledMap, {
     onOverlayMode: setOverlay,
     onCameraPreset: setCameraPreset,
     onToggleTowerRanges: setTowerRanges,
     onToggleFollow: setFollow,
+    onOpenKeybinds: () => keybindModal?.toggle(),
+    onCycleQuality() {
+      const next = cycleSevenWorldQualityTier(renderer.getQualityTier());
+      renderer.setQualityTier(next);
+      saveQualityTier(next);
+      hud.setQualityTier(next, false);
+    },
     onSwitchTeam(team) {
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'switchTeam', payload: { team } });
     },
@@ -234,6 +360,7 @@ async function bootstrap(): Promise<void> {
     showTowerRanges,
     lockFollow,
   );
+  hud.setQualityTier(renderer.getQualityTier(), renderer.isQualityAuto());
 
   const combatHud = new CombatHud(hudRoot);
 
@@ -309,16 +436,59 @@ async function bootstrap(): Promise<void> {
     onCycleCastMode() {
       return inputCtrl ? CAST_MODE_LABELS[inputCtrl.cycleCastMode()] : '';
     },
+    onOpenKeybinds: () => keybindModal?.toggle(),
+    onSelectUnitFromHud(unitId, additive) {
+      if (additive) selection.selectSingle(unitId, latestSnapshot, true);
+      else selection.focusInCurrentGroup(unitId, latestSnapshot);
+      renderer.setSelectionState(
+        selection.getSelectedIds(),
+        selection.getActiveUnitId(),
+        selection.getPreviewIds(),
+      );
+      dotaHud.setSelectionState(selection.getSelectedIds(), selection.getActiveUnitId());
+    },
+    onSelectSameKindFromHud(unitId) {
+      selection.selectSameKind(unitId, latestSnapshot);
+      renderer.setSelectionState(
+        selection.getSelectedIds(),
+        selection.getActiveUnitId(),
+        selection.getPreviewIds(),
+      );
+      dotaHud.setSelectionState(selection.getSelectedIds(), selection.getActiveUnitId());
+    },
+    onSelectMainHero() {
+      selection.selectMainHero(latestSnapshot);
+      renderer.setSelectionState(
+        selection.getSelectedIds(),
+        selection.getActiveUnitId(),
+        selection.getPreviewIds(),
+      );
+      dotaHud.setSelectionState(selection.getSelectedIds(), selection.getActiveUnitId());
+    },
+  });
+  dotaHud.syncKeybindLabels(keybinds);
+  const unsubKeybinds = keybinds.subscribe(() => dotaHud.syncKeybindLabels(keybinds));
+
+  keybindModal = new KeybindSettingsModal(hudRoot, keybinds, {
+    onApplyCastMode(mode) {
+      inputCtrl?.setCastMode(mode);
+    },
   });
 
   const draftHud = new DraftHud(hudRoot, {
     onPickHero(heroId) {
+      audioDirector.unlock();
+      audioDirector.playUiDraft('pick');
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'pickHero', payload: { heroId } });
     },
     onRerollHero() {
+      audioDirector.unlock();
+      audioDirector.playUiDraft('reroll');
       world.enqueueCommand({ tick: world.tick, actorId: 0, kind: 'rerollHero', payload: {} });
     },
     onPickAugment(augmentId) {
+      audioDirector.unlock();
+      audioDirector.playUiDraft('augment');
       world.enqueueCommand({
         tick: world.tick,
         actorId: 0,
@@ -327,6 +497,8 @@ async function bootstrap(): Promise<void> {
       });
     },
     onRerollAugment() {
+      audioDirector.unlock();
+      audioDirector.playUiDraft('reroll');
       world.enqueueCommand({
         tick: world.tick,
         actorId: 0,
@@ -335,6 +507,8 @@ async function bootstrap(): Promise<void> {
       });
     },
     onSetTeamSize(teamSize) {
+      audioDirector.unlock();
+      audioDirector.playUiClick();
       world.enqueueCommand({
         tick: world.tick,
         actorId: 0,
@@ -349,10 +523,14 @@ async function bootstrap(): Promise<void> {
     world,
     renderer,
     map: compiledMap,
-    isModalBlocking: () => draftHud.isModalOpen(),
+    keybinds,
+    selection,
+    selectionBox,
+    isModalBlocking: () => draftHud.isModalOpen() || (keybindModal?.isOpen() ?? false),
     onUnlockAudio: () => audioDirector.unlock(),
     onInspectUnit: (id) => dotaHud.setInspectedUnit(id),
     onInspectStructure: (id) => dotaHud.setInspectedStructure(id),
+    onHoverRune: (rune) => combatHud.setHoveredRune(rune),
     onArmedSlotChange: (slot) => dotaHud.setArmedAbility(slot),
     onSlotPulse: (slot) => dotaHud.triggerSlotPulse(slot),
     onCastModeChange: (mode) => dotaHud.setCastModeLabel(CAST_MODE_LABELS[mode]),
@@ -370,6 +548,24 @@ async function bootstrap(): Promise<void> {
       zoomDelta += z;
     },
     onDisableFollowForPan: () => setFollow(false),
+    onSelectionChanged: () => {
+      renderer.setSelectionState(
+        selection.getSelectedIds(),
+        selection.getActiveUnitId(),
+        selection.getPreviewIds(),
+      );
+      dotaHud.setSelectionState(selection.getSelectedIds(), selection.getActiveUnitId());
+    },
+    onFocusWorldPoint: (x, y, z) => {
+      renderer.cameraController.focusOn({ x, y, z });
+    },
+    onSummonCastBlocked: () => {
+      dotaHud.showToast(
+        `当前选中召唤物 · 按 ${keybinds.getLabel('selectHero')} 或 ${keybinds.getLabel('cycleUnit')} 切回英雄施法`,
+      );
+    },
+    onPlayUiOrder: (kind) => audioDirector.playUiOrder(kind),
+    onPlayAbilityDenied: () => audioDirector.playAbilityDenied(),
   });
   dotaHud.setCastModeLabel(CAST_MODE_LABELS[inputCtrl.getCastMode()]);
 
@@ -386,6 +582,9 @@ async function bootstrap(): Promise<void> {
     if (e.code === 'F8') {
       e.preventDefault();
       audioDebugPanel.toggle();
+    } else if (e.code === 'F9') {
+      e.preventDefault();
+      renderer.setHeroInspectMode(!renderer.isHeroInspectMode());
     }
   });
   document.addEventListener('visibilitychange', () => {
@@ -418,7 +617,7 @@ async function bootstrap(): Promise<void> {
   const frame = (now: number): void => {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
-    if (snapshot.simTimeSec < 0.5 && draftHud.isModalOpen()) {
+    if (!motionTestId && snapshot.simTimeSec < 0.5 && draftHud.isModalOpen()) {
       accumulator = 0;
       snapshot = world.flushPreMatchCommands();
     } else {
@@ -430,6 +629,23 @@ async function bootstrap(): Promise<void> {
     }
     const alpha = Math.max(0, Math.min(1, accumulator / SIM_DT));
 
+    let motionSample: ReturnType<typeof evaluateMotionScenario> | null = null;
+    if (motionTestId) {
+      motionTestElapsed += dt;
+      motionSample = evaluateMotionScenario(motionTestId, motionTestElapsed, (x, z) =>
+        compiledMap.getHeightAt(x, z),
+      );
+      renderer.setEnigmaMotionOverride(motionSample.override);
+    }
+
+    latestSnapshot = snapshot;
+    selection.syncWithSnapshot(snapshot);
+    renderer.setSelectionState(
+      selection.getSelectedIds(),
+      selection.getActiveUnitId(),
+      selection.getPreviewIds(),
+    );
+    dotaHud.setSelectionState(selection.getSelectedIds(), selection.getActiveUnitId());
     inputCtrl.updateFrame(snapshot, alpha);
 
     const keys = inputCtrl.pressedKeys;
@@ -457,6 +673,14 @@ async function bootstrap(): Promise<void> {
     dotaHud.update(snapshot, dt, renderer.getDayNightState());
     shopHud.update(snapshot);
     draftHud.update(snapshot);
+    if (motionTestHud) {
+      motionTestHud.update(
+        renderer.getEnigmaMotionTelemetry(),
+        stats.fps,
+        motionSample ? motionSample.activeId : 'idle_recover',
+        motionSample ? motionSample.phaseTimeSec : snapshot.simTimeSec,
+      );
+    }
     audioDirector.update(
       snapshot,
       dt,
@@ -474,7 +698,10 @@ async function bootstrap(): Promise<void> {
   rafId = window.requestAnimationFrame(frame);
   window.addEventListener('beforeunload', () => {
     window.cancelAnimationFrame(rafId);
+    unsubKeybinds();
+    keybindModal?.dispose();
     audioDirector.dispose();
+    motionTestHud?.dispose();
     renderer.dispose();
   });
 }

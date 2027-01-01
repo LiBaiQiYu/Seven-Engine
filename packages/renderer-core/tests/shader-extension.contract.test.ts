@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CoreMaterial,
   Material,
+  SHADER_EXT_FRAGMENT_VARS,
+  SHADER_EXT_REFRACTION_FRAGMENT_VARS,
   SHADER_EXT_UNIFORM_FLOATS,
   SHADER_EXT_VEC4_COUNT,
   assertShaderExtensionParity,
@@ -141,6 +143,30 @@ describe('MaterialShaderExtension parity audit (ADR-0143)', () => {
       }),
     );
     expect(misuse.errors.filter((e) => e.code === 'STAGE_VARIABLE_MISUSE').length).toBe(4);
+  });
+
+  it('includes optical refraction fragment vars in SHADER_EXT_REFRACTION_FRAGMENT_VARS and rejects them in vertex stages (ADR-0149)', () => {
+    for (const v of SHADER_EXT_FRAGMENT_VARS) {
+      expect(SHADER_EXT_REFRACTION_FRAGMENT_VARS).toContain(v);
+    }
+    for (const v of [
+      'extVertexColor',
+      'extTransmission',
+      'extThickness',
+      'extSceneDepth',
+      'extFragDepth',
+      'extScreenUv',
+    ]) {
+      expect(SHADER_EXT_REFRACTION_FRAGMENT_VARS).toContain(v);
+    }
+    const optMisuse = auditShaderExtension(
+      createShaderExtension({
+        id: 'e.opt-misuse',
+        glsl: { vertexTransform: 'extLocalPos.x += extSceneDepth + extTransmission;' },
+        wgsl: { vertexTransform: 'extLocalPos.x += extFragDepth + extThickness;' },
+      }),
+    );
+    expect(optMisuse.errors.filter((e) => e.code === 'STAGE_VARIABLE_MISUSE').length).toBe(4);
   });
 });
 

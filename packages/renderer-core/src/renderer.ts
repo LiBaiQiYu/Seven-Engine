@@ -35,10 +35,10 @@ import {
   OpaqueRenderPass,
   ParticleRenderPass,
   type RenderPass,
-  ShadowRenderPass,
   SkyRenderPass,
   TransparentRenderPass,
 } from './render-pass';
+import { ShadowRenderPass } from './shadow-pass';
 import { DebugRenderPass, PostProcessRenderPass } from './postprocess-pass';
 import type { DecalDesc } from './decal';
 import type { InstancedMeshBatch } from './instanced-mesh';
@@ -396,6 +396,7 @@ export class ForwardRenderer {
       grassBatches,
       surfaceStrandBatches,
       instancedMeshBatches: this.culler.visible,
+      instancedMeshBounds: this.culler.visibleBounds,
       debugLines,
     };
 

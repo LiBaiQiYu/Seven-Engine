@@ -405,7 +405,7 @@ describe('Contract: @ure/renderer-webgpu drop-in IRenderBackend & zero GPU leaks
     expect(spy.depthCopies).toBe(1);
     expect(stats.sceneColorPyramidMips).toBe(5);
     expect(spy.drawCalls - drawsBefore).toBe(14); // 8 scene/post draws, HDR blit and five mip levels
-    expect(spy.submittedCmdBuffers - submitsBefore).toBe(3); // shadow + main + postprocess
+    expect(spy.submittedCmdBuffers - submitsBefore).toBe(1); // unified single-encoder submission: shadow + main + postprocess
 
     // Simulate WebGPU device lost & restore with a fresh device
     backend.simulateDeviceLost();

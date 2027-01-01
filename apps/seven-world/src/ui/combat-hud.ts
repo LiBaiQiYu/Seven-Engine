@@ -1,4 +1,6 @@
+import { RUNE_DEFS } from '../data/runes-defs';
 import type { ArenaRenderer } from '../render/arena-renderer';
+import type { RuneSlotSnapshot } from '../sim/objective-system';
 import type { SimWorldSnapshot } from '../sim/sim-types';
 import { getRoleSvg } from './hud-icons';
 
@@ -64,6 +66,10 @@ export class CombatHud {
   private readonly floatRoot: HTMLElement;
   private readonly vignetteEl: HTMLElement;
   private readonly feedRoot: HTMLElement;
+  private readonly runeHoverEl: HTMLElement;
+  private readonly runeHoverTitleEl: HTMLElement;
+  private readonly runeHoverDescEl: HTMLElement;
+  private hoveredRune: RuneSlotSnapshot | null = null;
   private readonly unitBars = new Map<number, UnitBarEls>();
   private readonly structBars = new Map<string, UnitBarEls>();
   private readonly floats: FloatingText[] = [];
@@ -81,18 +87,31 @@ export class CombatHud {
     this.vignetteEl.className = 'sw-hit-vignette';
     this.feedRoot = document.createElement('div');
     this.feedRoot.className = 'sw-kill-feed';
-    root.append(this.overlayRoot, this.floatRoot, this.vignetteEl, this.feedRoot);
+    this.runeHoverEl = document.createElement('div');
+    this.runeHoverEl.className = 'sw-rune-hover-tip';
+    this.runeHoverTitleEl = document.createElement('div');
+    this.runeHoverTitleEl.className = 'sw-rune-hover-title';
+    this.runeHoverDescEl = document.createElement('div');
+    this.runeHoverDescEl.className = 'sw-rune-hover-desc';
+    this.runeHoverEl.append(this.runeHoverTitleEl, this.runeHoverDescEl);
+    root.append(this.overlayRoot, this.floatRoot, this.vignetteEl, this.feedRoot, this.runeHoverEl);
+  }
+
+  public setHoveredRune(rune: RuneSlotSnapshot | null): void {
+    this.hoveredRune = rune;
   }
 
   public update(snapshot: SimWorldSnapshot, renderer: ArenaRenderer, dt: number, alpha = 1): void {
     // 1. Sync screen-space HP / Damage-Drain / Shield / CC bars.
     const seen = new Set<number>();
+    const visibleUnitIds = new Set<number>();
     const unitNameById = new Map<
       number,
       { label: string; team: 'blue' | 'red'; isHero: boolean }
     >();
     for (const u of snapshot.units) {
       unitNameById.set(u.id, { label: u.label, team: u.team, isHero: u.isHero });
+      if (u.visibleToActiveTeam) visibleUnitIds.add(u.id);
       seen.add(u.id);
       let bar = this.unitBars.get(u.id);
       if (!bar) {
@@ -237,6 +256,10 @@ export class CombatHud {
         bar.ccBadge.style.display = 'inline-block';
         bar.ccBadge.className = 'sw-cc-badge sw-cc-badge--slow';
         bar.ccBadge.textContent = '减速';
+      } else if (u.revealedInFog) {
+        bar.ccBadge.style.display = 'inline-block';
+        bar.ccBadge.className = 'sw-cc-badge sw-cc-badge--revealed';
+        bar.ccBadge.textContent = '暴露';
       } else {
         bar.ccBadge.style.display = 'none';
       }
@@ -310,8 +333,11 @@ export class CombatHud {
     // 3. Emit floating combat text, vignette pulses & tactical kill feed once per sim tick.
     if (snapshot.tick !== this.lastEventTick && snapshot.combatEvents.length > 0) {
       this.lastEventTick = snapshot.tick;
+      const isTargetHidden = (targetId: number): boolean =>
+        unitNameById.has(targetId) && !visibleUnitIds.has(targetId);
       for (const ev of snapshot.combatEvents) {
         if (ev.kind === 'damage') {
+          if (isTargetHidden(ev.targetId)) continue;
           const isCrit = ev.amount >= 145;
           const text =
             ev.amount > 0 ? (isCrit ? `✦-${ev.amount}` : `-${ev.amount}`) : `吸收 ${ev.absorbed}`;
@@ -339,8 +365,10 @@ export class CombatHud {
             );
           }
         } else if (ev.kind === 'miss') {
+          if (isTargetHidden(ev.targetId)) continue;
           this.spawnFloat('MISS', ev.x, ev.y + 2.6, ev.z, 'sw-float--miss', 0.9, 1.8, 1.2);
         } else if (ev.kind === 'heal' && ev.amount > 0) {
+          if (isTargetHidden(ev.targetId)) continue;
           this.spawnFloat(
             `+${ev.amount}`,
             ev.x,
@@ -352,6 +380,13 @@ export class CombatHud {
             1.3,
           );
         } else if (ev.kind === 'wallSlam') {
+          if (isTargetHidden(ev.targetId)) {
+            const tgt = unitNameById.get(ev.targetId);
+            if (tgt?.isHero) {
+              this.pushFeed(`${tgt.label} 遭遇壁撞晕眩`, tgt.team === 'blue' ? 'red' : 'blue');
+            }
+            continue;
+          }
           this.spawnFloat('壁撞!', ev.x, ev.y + 3.0, ev.z, 'sw-float--slam', 1.2, 2.7, 1.8);
           if (ev.targetId === 1) {
             this.vignetteStrength = Math.min(1, this.vignetteStrength + 0.72);
@@ -361,8 +396,10 @@ export class CombatHud {
             this.pushFeed(`${tgt.label} 遭遇壁撞晕眩`, tgt.team === 'blue' ? 'red' : 'blue');
           }
         } else if (ev.kind === 'shieldBreak') {
+          if (isTargetHidden(ev.targetId)) continue;
           this.spawnFloat('破盾!', ev.x, ev.y + 2.9, ev.z, 'sw-float--shield', 1.05, 2.3, 1.55);
         } else if (ev.kind === 'dispel' && ev.removedCount > 0) {
+          if (isTargetHidden(ev.targetId)) continue;
           this.spawnFloat('净化', ev.x, ev.y + 2.8, ev.z, 'sw-float--heal', 0.95, 2.0, 1.35);
         } else if (ev.kind === 'ccApplied' && ev.targetId === 1 && ev.durationSec >= 0.6) {
           this.vignetteStrength = Math.min(1, this.vignetteStrength + 0.42);
@@ -393,7 +430,18 @@ export class CombatHud {
               : '防御塔';
           this.pushFeed(`${sideLabel}${kindLabel}已被摧毁`, ev.team === 'blue' ? 'red' : 'blue');
         } else if (ev.kind === 'runeCaptured') {
-          this.pushFeed(`${ev.team === 'blue' ? '蓝方' : '红方'}夺取潮汐符印 (+160盾)`, ev.team);
+          const teamLabel = ev.team === 'blue' ? '蓝方' : '红方';
+          const picker = ev.pickerUnitId !== undefined ? unitNameById.get(ev.pickerUnitId) : null;
+          const rDef = ev.runeKind ? RUNE_DEFS[ev.runeKind] : null;
+          const rLabel = ev.runeLabel ?? rDef?.label ?? '神符';
+          this.pushFeed(
+            picker
+              ? `${teamLabel}·${picker.label} 拾取了 ${rLabel}`
+              : `${teamLabel}拾取了 ${rLabel}`,
+            ev.team,
+          );
+          const floatTxt = rDef ? `${rDef.shortLabel}!` : '神符!';
+          this.spawnFloat(floatTxt, ev.x, ev.y + 2.4, ev.z, 'sw-float--shield', 1.25, 2.2, 1.55);
         }
       }
     }
@@ -444,6 +492,27 @@ export class CombatHud {
       } else if (item.remaining < 0.55) {
         item.el.style.opacity = `${Math.max(0, item.remaining / 0.55).toFixed(2)}`;
       }
+    }
+
+    // 7. World-projected Dota 2 river rune hover tooltip
+    const hovered = this.hoveredRune;
+    const runeKind = hovered?.runeKind;
+    if (hovered && hovered.state === 'active' && runeKind) {
+      const proj = renderer.projectToScreen(hovered.x, 0.9, hovered.z);
+      if (proj.visible) {
+        const def = RUNE_DEFS[runeKind];
+        const col = `#${def.colorHex.toString(16).padStart(6, '0')}`;
+        this.runeHoverEl.style.display = 'block';
+        this.runeHoverEl.style.setProperty('--rune-col', col);
+        this.runeHoverEl.style.left = `${Math.round(proj.x)}px`;
+        this.runeHoverEl.style.top = `${Math.round(proj.y)}px`;
+        this.runeHoverTitleEl.textContent = `${def.label} · 右键立即拾取`;
+        this.runeHoverDescEl.textContent = def.description;
+      } else {
+        this.runeHoverEl.style.display = 'none';
+      }
+    } else {
+      this.runeHoverEl.style.display = 'none';
     }
   }
 

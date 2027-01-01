@@ -1,5 +1,6 @@
 import type { Texture3DDesc, Texture3DFormat } from '@ure/renderer-core';
-import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
+import { type GlFrameStateCache, setSamplerUnit } from './gl-frame-cache';
+import type { CompiledGlProgram } from './gl-utils';
 
 export interface GlTexture3DRecord {
   readonly id: string;
@@ -157,8 +158,14 @@ export function bindVoxelTexture3D(
   prog: CompiledGlProgram,
   rec: GlTexture3DRecord | null,
   fallback: GlTexture3DRecord,
+  texCache?: GlFrameStateCache,
 ): void {
-  gl.activeTexture(gl.TEXTURE0 + 7);
-  gl.bindTexture(gl.TEXTURE_3D, rec ? rec.texture : fallback.texture);
-  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_voxelOcclusionMap'), 7);
+  const tex = rec ? rec.texture : fallback.texture;
+  if (texCache) {
+    texCache.bindTexture3D(gl, 7, tex);
+  } else {
+    gl.activeTexture(gl.TEXTURE0 + 7);
+    gl.bindTexture(gl.TEXTURE_3D, tex);
+  }
+  setSamplerUnit(gl, prog, 'u_voxelOcclusionMap', 7);
 }

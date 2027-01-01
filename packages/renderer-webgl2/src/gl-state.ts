@@ -15,6 +15,7 @@ import {
   type TextureHandle,
   pipelineStatesEqual,
 } from '@ure/renderer-core';
+import { GlFrameStateCache } from './gl-frame-cache';
 import {
   type GlTexture3DRecord,
   createGlTexture3D,
@@ -60,6 +61,7 @@ export class GlStateAndResources {
   public readonly framebuffers = new Map<string, GlFramebufferRecord>();
   public readonly shadowMaps = new Map<string, GlShadowMapRecord>();
 
+  public readonly frameCache = new GlFrameStateCache();
   public activePipelineState: RenderPipelineState | null = null;
   public activeProgramId: string | null = null;
   public boundFramebufferId: string | null = null;
@@ -67,6 +69,7 @@ export class GlStateAndResources {
   public renderTargetSwitches = 0;
 
   public resetCache(): void {
+    this.frameCache.resetAll();
     this.activePipelineState = null;
     this.activeProgramId = null;
     this.boundFramebufferId = null;
@@ -133,6 +136,7 @@ export class GlStateAndResources {
     if (prev) destroyGlTexture(gl, prev);
     const record = createGlTexture(gl, desc);
     this.textures.set(desc.id, record);
+    this.frameCache.invalidateTextures();
     return { id: desc.id, width: desc.width, height: desc.height };
   }
 
@@ -146,6 +150,7 @@ export class GlStateAndResources {
     const record = this.textures.get(handle.id);
     if (!record) return;
     updateGlTexture(gl, record, data);
+    this.frameCache.invalidateTextures();
   }
 
   public destroyTexture(
@@ -157,6 +162,7 @@ export class GlStateAndResources {
     if (!record) return;
     if (gl && !contextLost) destroyGlTexture(gl, record);
     this.textures.delete(handle.id);
+    this.frameCache.invalidateTextures();
   }
 
   public createCubemap(gl: WebGL2RenderingContext, desc: CubemapDesc): CubemapHandle {
@@ -164,6 +170,7 @@ export class GlStateAndResources {
     if (prev) destroyGlCubemap(gl, prev);
     const record = createGlCubemap(gl, desc);
     this.cubemaps.set(desc.id, record);
+    this.frameCache.invalidateTextures();
     return { id: desc.id, size: record.size, mipLevels: record.mipLevels };
   }
 
@@ -176,6 +183,7 @@ export class GlStateAndResources {
     if (!record) return;
     if (gl && !contextLost) destroyGlCubemap(gl, record);
     this.cubemaps.delete(handle.id);
+    this.frameCache.invalidateTextures();
   }
 
   public createTexture3D(gl: WebGL2RenderingContext, desc: Texture3DDesc): Texture3DHandle {
@@ -183,6 +191,7 @@ export class GlStateAndResources {
     if (prev) destroyGlTexture3D(gl, prev);
     const rec = createGlTexture3D(gl, desc);
     this.textures3d.set(desc.id, rec);
+    this.frameCache.invalidateTextures();
     return {
       id: desc.id,
       width: rec.width,
@@ -198,7 +207,10 @@ export class GlStateAndResources {
     data: Uint8Array,
   ): void {
     const rec = this.textures3d.get(h.id);
-    if (gl && !lost && rec) updateGlTexture3D(gl, rec, data);
+    if (gl && !lost && rec) {
+      updateGlTexture3D(gl, rec, data);
+      this.frameCache.invalidateTextures();
+    }
   }
   public destroyTexture3D(
     gl: WebGL2RenderingContext | null,
@@ -209,6 +221,7 @@ export class GlStateAndResources {
     if (!rec) return;
     if (gl && !lost) destroyGlTexture3D(gl, rec);
     this.textures3d.delete(h.id);
+    this.frameCache.invalidateTextures();
   }
 
   public createFramebuffer(
@@ -235,6 +248,7 @@ export class GlStateAndResources {
     if (!dst) return;
     const src = source ? (this.framebuffers.get(source.id) ?? null) : null;
     copyGlFramebuffer(gl, src, dst, options);
+    this.frameCache.invalidateTextures();
     this.boundFramebufferId = src ? src.id : null;
   }
 
@@ -247,6 +261,7 @@ export class GlStateAndResources {
     if (!record) return;
     if (gl && !contextLost) destroyGlFramebuffer(gl, record);
     this.framebuffers.delete(handle.id);
+    this.frameCache.invalidateTextures();
     if (this.boundFramebufferId === handle.id) {
       this.boundFramebufferId = null;
     }
@@ -261,6 +276,7 @@ export class GlStateAndResources {
     if (prev) destroyGlShadowMap(gl, prev);
     const record = createGlShadowMap(gl, id, resolution);
     this.shadowMaps.set(id, record);
+    this.frameCache.invalidateTextures();
     return { id, resolution };
   }
 
@@ -273,6 +289,7 @@ export class GlStateAndResources {
     if (!record) return;
     if (gl && !contextLost) destroyGlShadowMap(gl, record);
     this.shadowMaps.delete(handle.id);
+    this.frameCache.invalidateTextures();
   }
 
   public applyPipelineState(gl: WebGL2RenderingContext, state: RenderPipelineState): void {

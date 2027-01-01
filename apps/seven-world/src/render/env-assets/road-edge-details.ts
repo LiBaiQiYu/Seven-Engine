@@ -109,6 +109,7 @@ function buildRubbleCluster(id: string): Mesh {
 export class RoadEdgeDetailsLayer {
   private readonly batches: InstancedMeshBatch[] = [];
   private readonly decals: DecalDesc[] = [];
+  private readonly visibleDecals: DecalDesc[] = [];
 
   public constructor(
     renderer: ForwardRenderer,
@@ -271,16 +272,20 @@ export class RoadEdgeDetailsLayer {
     push(makeBatch('sw.p3.mossEdge', mossMesh, mossEdgeMat, mossClumps, false));
     push(makeBatch('sw.iter2.edgeFerns', edgeFernMesh, edgeFernMat, edgeFerns, false));
 
-    // Static depth-projected environment decals (8 stone crack wear + 6 damp seepage puddles)
+    // Static depth-projected environment decals (soft weathered cracks + subtle damp seepage puddles)
     const crackSpots: readonly [number, number, number][] = [
       [-122, -2.5, 4.4],
+      [-114, 1.5, 3.8],
       [-104, 3.2, 4.8],
       [-80, 0.5, 4.2],
+      [-64, -2.2, 3.9],
       [-52, -1.8, 4.6],
       [-24, 1.4, 4.0],
       [24, -1.4, 4.0],
       [52, 1.8, 4.6],
+      [64, 2.2, 3.9],
       [106, -2.8, 4.8],
+      [114, -1.5, 3.8],
     ];
     for (let i = 0; i < crackSpots.length; i++) {
       const sp = crackSpots[i];
@@ -291,20 +296,20 @@ export class RoadEdgeDetailsLayer {
         position: { x: dx, y: map.getHeightAt(dx, dz), z: dz },
         size: { x: size, y: 2.2, z: size },
         pattern: 'crack',
-        color: { r: 0.14, g: 0.14, b: 0.12, a: 1 },
-        opacity: 0.44 + (i % 3) * 0.05,
-        angleFade: 0.48,
+        color: { r: 0.055, g: 0.06, b: 0.05, a: 1 },
+        opacity: 0.28 + (i % 3) * 0.04,
+        angleFade: 0.5,
         layerOrder: 1,
       });
     }
 
     const puddleSpots: readonly [number, number, number][] = [
-      [-18.5, -8.5, 3.6],
-      [-18.5, 8.5, 3.6],
-      [-98.0, 9.8, 3.4],
-      [-118.0, -9.2, 3.8],
-      [18.5, -8.5, 3.6],
-      [18.5, 8.5, 3.6],
+      [-18.5, -8.5, 3.2],
+      [-18.5, 8.5, 3.2],
+      [-98.0, 9.8, 3.0],
+      [-118.0, -9.2, 3.4],
+      [18.5, -8.5, 3.2],
+      [18.5, 8.5, 3.2],
     ];
     for (let i = 0; i < puddleSpots.length; i++) {
       const sp = puddleSpots[i];
@@ -315,11 +320,11 @@ export class RoadEdgeDetailsLayer {
         position: { x: px, y: map.getHeightAt(px, pz), z: pz },
         size: { x: size, y: 2.0, z: size },
         pattern: 'puddle',
-        color: { r: 0.14, g: 0.18, b: 0.17, a: 1 },
-        opacity: 0.34 + (i % 2) * 0.08,
-        roughnessOverride: 0.28,
-        wetnessBoost: 0.22,
-        angleFade: 0.52,
+        color: { r: 0.055, g: 0.072, b: 0.068, a: 1 },
+        opacity: 0.2 + (i % 2) * 0.04,
+        roughnessOverride: 0.34,
+        wetnessBoost: 0.16,
+        angleFade: 0.55,
         layerOrder: 2,
       });
     }
@@ -331,5 +336,23 @@ export class RoadEdgeDetailsLayer {
 
   public getEnvironmentDecals(): readonly DecalDesc[] {
     return this.decals;
+  }
+
+  public getVisibleEnvironmentDecals(
+    camTargetX: number,
+    enabled: boolean,
+    maxHalfSpan = 58,
+  ): readonly DecalDesc[] {
+    const out = this.visibleDecals;
+    out.length = 0;
+    if (!enabled) return out;
+    for (let i = 0; i < this.decals.length; i++) {
+      const d = this.decals[i];
+      if (!d) continue;
+      if (Math.abs(d.position.x - camTargetX) <= maxHalfSpan) {
+        out.push(d);
+      }
+    }
+    return out;
   }
 }

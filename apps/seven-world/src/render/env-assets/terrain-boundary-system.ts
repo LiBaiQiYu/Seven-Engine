@@ -447,18 +447,18 @@ export class TerrainBoundarySystem {
     // 1. Hero river-to-lane grass corners & flanks behind the 4 river brushes (exact focal vistas!)
     for (const xSign of [-1, 1] as const) {
       for (const zSign of [-1, 1] as const) {
-        // Curved river-to-lane headland corner boulders (covers the exact straight grass notch!)
+        // Curved river-to-lane headland corner boulders (aligned to smoothed 14.6->11.0 plaza taper)
         const cornerPts: readonly [number, number, number][] = [
-          [15.6, 17.0, 1.06],
-          [16.2, 16.0, 1.08],
-          [17.2, 15.2, 1.18],
-          [18.1, 13.7, 1.12],
-          [18.8, 12.4, 1.02],
-          [19.9, 12.0, 0.96],
-          [21.4, 11.9, 0.92],
-          [11.8, 17.4, 0.98],
-          [9.4, 17.4, 1.04],
-          [13.8, 17.4, 0.92],
+          [16.4, 17.4, 1.06],
+          [17.6, 16.5, 1.08],
+          [18.8, 15.6, 1.18],
+          [19.9, 14.8, 1.12],
+          [21.2, 13.8, 1.02],
+          [22.4, 13.0, 0.96],
+          [23.8, 12.2, 0.92],
+          [11.8, 17.9, 0.98],
+          [9.4, 17.9, 1.04],
+          [13.8, 17.9, 0.92],
         ];
         for (const [ax, az, sc] of cornerPts) {
           const wx = xSign * (ax + (rng.nextFloat() - 0.5) * 0.35);
@@ -507,16 +507,17 @@ export class TerrainBoundarySystem {
 
     // 3. Smooth wet riverbank stones & partially submerged mossy river cobbles
     for (const zSign of [-1, 1] as const) {
-      // Bank-edge transition cobbles framing bridge abutments, river corners & river brushes
-      const bankXs = [-16.6, -15.4, -13.8, -11.4, -9.2, -7.2, -4.4, 4.6, 7.6, 10.2, 12.8, 15.6];
+      // Bank-edge transition cobbles strictly on non-walkable outer riverbank cliff lip (skip spillway)
+      const bankXs = [-16.6, -15.4, -13.8, -11.4, -9.2, -7.2, 7.6, 10.2, 12.8, 15.6];
       for (const bx of bankXs) {
-        const bz = zSign * (15.4 + rng.nextFloat() * 1.5);
-        const by = map.getHeightAt(bx, bz);
-        if (Math.abs(bx) < 9.5 && Math.abs(bz) < 6.8) continue;
+        const cx = bx + (rng.nextFloat() - 0.5) * 0.55;
+        const cz = zSign * (17.5 + rng.nextFloat() * 0.65);
+        if (map.isWalkable(cx, cz)) continue;
+        const by = map.getHeightAt(cx, cz);
         riverCobbles.push({
-          x: bx + (rng.nextFloat() - 0.5) * 0.65,
-          y: Math.max(by - 0.08, waterY - 0.24),
-          z: bz,
+          x: cx,
+          y: by - 0.05,
+          z: cz,
           yaw: rng.nextFloat() * Math.PI * 2,
           sx: 0.78 + rng.nextFloat() * 0.58,
           sy: 0.72 + rng.nextFloat() * 0.42,
@@ -525,17 +526,21 @@ export class TerrainBoundarySystem {
         });
       }
 
-      // Wet shoreline stones hugging the bridge-to-water seam (eliminates stark straight rim)
-      const bridgeSeamXs = [-9.4, -5.2, -1.6, 2.2, 5.8, 9.2];
+      // Grounded wet shoreline stones hugging outer stone bridge wall (clear of cutwater piers ±10.2, ±3.4)
+      const bridgeSeamXs = [-8.1, -5.6, -1.3, 1.3, 5.6, 8.1];
       for (const bx of bridgeSeamXs) {
+        const cx = bx + (rng.nextFloat() - 0.5) * 0.45;
+        const cz = zSign * (6.28 + rng.nextFloat() * 0.52);
+        if (Math.abs(Math.abs(cx) - 10.2) < 1.2 || Math.abs(Math.abs(cx) - 3.4) < 1.2) continue;
+        const by = map.getHeightAt(cx, cz);
         riverCobbles.push({
-          x: bx + (rng.nextFloat() - 0.5) * 0.65,
-          y: waterY - 0.14 + rng.nextFloat() * 0.08,
-          z: zSign * (5.55 + rng.nextFloat() * 0.65),
+          x: cx,
+          y: by - 0.03,
+          z: cz,
           yaw: rng.nextFloat() * Math.PI * 2,
-          sx: 0.55 + rng.nextFloat() * 0.48,
-          sy: 0.58 + rng.nextFloat() * 0.34,
-          sz: 0.52 + rng.nextFloat() * 0.42,
+          sx: 0.55 + rng.nextFloat() * 0.44,
+          sy: 0.52 + rng.nextFloat() * 0.28,
+          sz: 0.52 + rng.nextFloat() * 0.38,
           tintHex: bx < 0 ? 0x627368 : 0x4b5458,
         });
       }

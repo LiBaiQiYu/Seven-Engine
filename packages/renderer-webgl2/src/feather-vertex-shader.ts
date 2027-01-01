@@ -2,13 +2,13 @@
  * GLSL ES 3.00 procedural feather vertex + shadow vertex shaders (ADR-0107).
  */
 import { SKINNING_UBO_CHUNK } from './gl-skinning-ubo';
+import { SCENE_UBO_CHUNK } from './gl-scene-ubo';
 
 const FEATHER_VERTEX_UNIFORMS = /* glsl */ `
+${SCENE_UBO_CHUNK}
 uniform mat4 u_model;
-uniform mat4 u_viewProjection;
 uniform mat4 u_lightViewProjection;
 uniform mat3 u_normalMatrix;
-uniform float u_shadowNormalBias;
 uniform int u_skinningEnabled;
 uniform vec4 u_featherParams; // fluff, gorget, crest, flash
 uniform float u_featherLift[8];

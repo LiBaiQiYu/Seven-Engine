@@ -84,6 +84,34 @@ export function createFallbackCubemap(device: GpuDeviceLike): MeshCubemap {
   });
 }
 
+export function createMeshPassStaticResources(device: GpuDeviceLike): {
+  depthSampler: object;
+  sceneSampler: object;
+  dummy: GpuTextureLike;
+  dummyView: GpuTextureViewLike;
+} {
+  const depthSampler = device.createSampler({
+    minFilter: 'nearest',
+    magFilter: 'nearest',
+    addressModeU: 'clamp-to-edge',
+    addressModeV: 'clamp-to-edge',
+  });
+  const sceneSampler = device.createSampler({
+    minFilter: 'linear',
+    magFilter: 'linear',
+    mipmapFilter: 'linear',
+    addressModeU: 'clamp-to-edge',
+    addressModeV: 'clamp-to-edge',
+  });
+  const dummy = device.createTexture({
+    label: 'ure.empty-shadow',
+    size: { width: 1, height: 1 },
+    format: 'depth24plus',
+    usage: GPU_TEXTURE_USAGE.TEXTURE_BINDING,
+  });
+  return { depthSampler, sceneSampler, dummy, dummyView: dummy.createView() };
+}
+
 export interface MeshPassSlot {
   height: MeshTexture | null;
   probes: GpuTextureViewLike | null;
@@ -149,6 +177,7 @@ export function meshSlotMatches(slot: MeshPassSlot | undefined, k: MeshSlotKey):
 
 export interface MeshBindGroupInputs {
   readonly buffer: object;
+  readonly bufferBindingSize?: number | undefined;
   readonly distortion: boolean;
   readonly lens: boolean;
   readonly terrain: boolean;
@@ -177,9 +206,13 @@ export function buildMeshBindGroupEntries(
   input: MeshBindGroupInputs,
 ): { binding: number; resource: object }[] {
   const { buffer, base, shadow } = input;
+  const bufRes =
+    input.bufferBindingSize !== undefined
+      ? { buffer, offset: 0, size: input.bufferBindingSize }
+      : { buffer };
   if (input.distortion) {
     return [
-      { binding: 0, resource: { buffer } },
+      { binding: 0, resource: bufRes },
       { binding: 10, resource: shadow },
       { binding: 13, resource: input.depthSampler },
     ];
@@ -187,7 +220,7 @@ export function buildMeshBindGroupEntries(
   if (input.feather) {
     const ov = input.overlay ?? base;
     return [
-      { binding: 0, resource: { buffer } },
+      { binding: 0, resource: bufRes },
       { binding: 9, resource: { buffer: input.lightsBuffer } },
       { binding: 10, resource: shadow },
       { binding: 14, resource: ov.view },
@@ -202,7 +235,7 @@ export function buildMeshBindGroupEntries(
     const n = input.normal ?? base;
     const ov = input.overlay ?? base;
     return [
-      { binding: 0, resource: { buffer } },
+      { binding: 0, resource: bufRes },
       { binding: 1, resource: base.view },
       { binding: 2, resource: base.sampler },
       { binding: 3, resource: input.scene ?? base.view },
@@ -218,7 +251,7 @@ export function buildMeshBindGroupEntries(
   const h = input.height ?? base;
   const a = input.alpha ?? base;
   return [
-    { binding: 0, resource: { buffer } },
+    { binding: 0, resource: bufRes },
     { binding: 1, resource: base.view },
     { binding: 2, resource: base.sampler },
     { binding: 3, resource: input.mr.view },
@@ -253,4 +286,22 @@ export function buildMeshBindGroupEntries(
         ]
       : []),
   ];
+}
+
+export function buildMeshBindGroupKey(
+  idOf: (obj: object | null | undefined) => number,
+  family: string,
+  buffer: object,
+  lightsBuffer: object,
+  k: MeshSlotKey,
+): string {
+  const b =
+    family === 'distortion'
+      ? `${idOf(k.shadow)}`
+      : family === 'lens'
+        ? `${idOf(k.base)},${idOf(k.scene)},${idOf(k.shadow)},${idOf(k.normal)},${idOf(k.overlay)}`
+        : family === 'feather'
+          ? `${idOf(k.shadow)},${idOf(k.localShadow)},${idOf(k.overlay)},${idOf(k.envCube)},${idOf(k.brdf)}`
+          : `${idOf(k.base)},${idOf(k.mr)},${idOf(k.ao)},${idOf(k.emission)},${idOf(k.shadow)},${idOf(k.localShadow)},${idOf(k.overlay)},${idOf(k.probes)},${idOf(k.envCube)},${idOf(k.brdf)},${idOf(k.voxelTex)},${idOf(k.height)},${idOf(k.alpha)},${idOf(k.normal)}`;
+  return `${family}|${idOf(buffer)}|${idOf(lightsBuffer)}|${b}`;
 }

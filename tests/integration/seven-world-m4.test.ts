@@ -125,9 +125,9 @@ describe('Seven World M4 — AP/AD scaling, live tooltips, combat events & Tidal
     expect(sawSlash).toBe(true);
   });
 
-  it('grants upgraded Tidal Blessing (AP + Haste) and 160 team shield on rune capture', () => {
+  it('spawns non-repeating Dota 2 Power Runes at 45s/60s and applies immediate pickup effects', () => {
     expect(RUNE_FIRST_SPAWN_SEC).toBe(45.0);
-    expect(RUNE_RESPAWN_SEC).toBe(62.0);
+    expect(RUNE_RESPAWN_SEC).toBe(60.0);
     expect(TIDAL_BLESSING_BUFF.statMods?.some((m) => m.stat === 'abilityPower')).toBe(true);
     expect(TIDAL_BLESSING_BUFF.statMods?.some((m) => m.stat === 'cooldownHaste')).toBe(true);
 
@@ -138,33 +138,39 @@ describe('Seven World M4 — AP/AD scaling, live tooltips, combat events & Tidal
       playerHeroId: 'hero_vanguard',
     });
 
-    // Advance until Tidal Rune becomes active (45s).
+    // Advance until Power Rune spawns at 45s.
     let snap = world.getSnapshot();
     for (let i = 0; i < Math.ceil(46 * SIM_HZ); i++) {
       snap = world.step();
-      if (snap.tidalRune.state === 'active') break;
+      if (snap.runes.some((r) => r.state === 'active' && r.runeKind !== 'bounty')) break;
     }
-    expect(snap.tidalRune.state).toBe('active');
+    const powerSlot = snap.runes.find((r) => r.state === 'active' && r.runeKind !== 'bounty');
+    expect(powerSlot).toBeDefined();
+    if (!powerSlot) return;
 
     world.enqueueCommand({
       tick: world.tick,
       actorId: 0,
       kind: 'teleport',
-      payload: { x: snap.tidalRune.x, z: snap.tidalRune.z },
+      payload: { x: powerSlot.x, z: powerSlot.z },
     });
-    let captured = false;
-    let grantedShield = 0;
-    for (let i = 0; i < Math.ceil(4 * SIM_HZ); i++) {
-      snap = world.step();
-      if (snap.combatEvents.some((e) => e.kind === 'runeCaptured')) {
-        captured = true;
-        const p = snap.units.find((u) => u.isPlayer);
-        grantedShield = p?.shield ?? 0;
-        break;
-      }
-    }
-    expect(captured).toBe(true);
-    expect(grantedShield).toBeGreaterThanOrEqual(160);
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'pickupRune',
+      payload: { anchorId: powerSlot.anchorId },
+    });
+    const afterSnap = world.step();
+    expect(
+      afterSnap.combatEvents.some(
+        (e) =>
+          e.kind === 'runeCaptured' &&
+          e.anchorId === powerSlot.anchorId &&
+          e.runeKind === powerSlot.runeKind,
+      ),
+    ).toBe(true);
+    const p = afterSnap.units.find((u) => u.isPlayer);
+    expect((p?.activeRuneBuffs ?? []).some((b) => b.kind === powerSlot.runeKind)).toBe(true);
   });
 
   it('tracks blueKills and redKills cleanly on SimWorldSnapshot when heroes die', () => {

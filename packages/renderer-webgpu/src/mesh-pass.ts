@@ -8,47 +8,45 @@ import type {
   RenderPipelineState,
   TextureHandle,
 } from '@ure/renderer-core/contract';
-import { packClippingPlanes } from '@ure/renderer-core/material';
-import { getFeatherParams, packFeatherUniforms } from '@ure/renderer-core/experimental';
+import { getFeatherParams } from '@ure/renderer-core/experimental';
 import { packFoliageWind } from './foliage-wind';
-import { packShaderExtUniforms } from './shader-ext-wgsl';
 import { WaterPass } from './water-pass';
 import type { VertexStreams } from './vertex-streams';
 import {
-  GPU_BUFFER_USAGE,
-  GPU_TEXTURE_USAGE,
   type GpuTextureViewLike,
   type GpuTextureLike,
   type GpuDeviceLike,
   type GpuShaderModuleLike,
   type GpuRenderPassEncoderLike,
 } from './gpu-types';
-import { MeshPipelines } from './mesh-pipeline';
+import {
+  bindMeshGroupAndUpload,
+  createMeshUniformRing,
+  resolveMeshUniformUpload,
+} from './mesh-bind';
+import { BindGroupCache, type WebGpuPipelineLayouts } from './mesh-layouts';
+import { MeshPipelines, type Pipeline } from './mesh-pipeline';
+import type { DynamicUniformRing } from './uniform-ring';
 import {
   type MeshCubemap,
   type MeshPassSlot,
-  buildMeshBindGroupEntries,
   createFallbackCubemap,
-  meshSlotMatches,
+  createMeshPassStaticResources,
 } from './mesh-cubemap';
 import { MeshTexture } from './mesh-texture';
 import { type MeshTexture3D, createFallbackTexture3D } from './texture3d';
 import { packMeshPassUniforms } from './mesh-pass-pack';
-import {
-  CLIP_FULL_MESH_FLOATS,
-  CLIP_OFFSET_FLOATS,
-  EXT_FULL_MESH_FLOATS,
-  EXT_OFFSET_FLOATS,
-  FEATHER_OFFSET_FLOATS,
-  FULL_MESH_FLOATS,
-  WIND_OFFSET_FLOATS,
-} from './mesh-uniforms';
+import { CLIP_FULL_MESH_FLOATS, FEATHER_OFFSET_FLOATS, WIND_OFFSET_FLOATS } from './mesh-uniforms';
 import { ForwardLights } from './forward-lights';
 import type { WebGpuResourceStore } from './webgpu-resources';
 
 export class MeshPass {
   public readonly pipelines: MeshPipelines;
   private readonly slots: MeshPassSlot[] = [];
+  private readonly uniformRing: DynamicUniformRing | null;
+  private readonly bgCache = new BindGroupCache();
+  private readonly dynOffsets = [0];
+  private lastPipeline: Pipeline | null = null;
   private readonly withWind = new Float32Array(CLIP_FULL_MESH_FLOATS);
   private readonly zeroClipMeta = new Float32Array(4);
   private readonly windScratch = this.withWind.subarray(WIND_OFFSET_FLOATS, FEATHER_OFFSET_FLOATS);
@@ -75,32 +73,26 @@ export class MeshPass {
     shader: GpuShaderModuleLike,
     private readonly store: WebGpuResourceStore,
     private readonly streams: VertexStreams,
+    private readonly layouts: WebGpuPipelineLayouts | null = null,
   ) {
-    this.depthSampler = device.createSampler({
-      minFilter: 'nearest',
-      magFilter: 'nearest',
-      addressModeU: 'clamp-to-edge',
-      addressModeV: 'clamp-to-edge',
-    });
-    this.sceneSampler = device.createSampler({
-      minFilter: 'linear',
-      magFilter: 'linear',
-      mipmapFilter: 'linear',
-      addressModeU: 'clamp-to-edge',
-      addressModeV: 'clamp-to-edge',
-    });
+    const res = createMeshPassStaticResources(device);
+    this.depthSampler = res.depthSampler;
+    this.sceneSampler = res.sceneSampler;
+    this.dummy = res.dummy;
+    this.dummyView = res.dummyView;
     this.lights = new ForwardLights(device);
-    this.dummy = device.createTexture({
-      label: 'ure.empty-shadow',
-      size: { width: 1, height: 1 },
-      format: 'depth24plus',
-      usage: GPU_TEXTURE_USAGE.TEXTURE_BINDING,
-    });
-    this.dummyView = this.dummy.createView();
-    this.pipelines = new MeshPipelines(device, shader);
+    this.pipelines = new MeshPipelines(device, shader, layouts);
+    this.uniformRing = createMeshUniformRing(device, layouts);
   }
   private mrt = false;
   private samples: 1 | 4 = 1;
+  public resetPassState(): void {
+    this.lastPipeline = null;
+  }
+  public endFrame(): void {
+    this.uniformRing?.endFrame();
+    this.lastPipeline = null;
+  }
   public setTarget(
     format: string,
     depth: boolean,
@@ -110,6 +102,7 @@ export class MeshPass {
   ) {
     this.mrt = mrt;
     this.samples = samples;
+    this.lastPipeline = null;
     if (reset) {
       this.grass?.begin();
       this.lightsReady = false;
@@ -139,9 +132,8 @@ export class MeshPass {
       this.lightsReady = true;
     }
   }
-  public drawGrass(pass: GpuRenderPassEncoderLike, cmd: DrawInstancedGrassCommand) {
-    this.prepareLights(cmd);
-    this.grass ??= new GrassPass(
+  public ensureGrass(): GrassPass {
+    return (this.grass ??= new GrassPass(
       this.device,
       this.store,
       this.streams,
@@ -149,14 +141,39 @@ export class MeshPass {
       this.lights,
       this.texture(null),
       this.dummyView,
-    );
-    return this.grass.draw(pass, cmd, this.format, this.depth, this.mrt, this.samples);
+    ));
+  }
+  public ensureDecals(): DecalPass {
+    return (this.decals ??= new DecalPass(this.device, this.store, this.texture(null)));
+  }
+  public ensureWater(): WaterPass {
+    return (this.water ??= new WaterPass(
+      this.device,
+      this.store,
+      this.texture(null),
+      this.dummyView,
+      this.sceneSampler,
+      this.lights,
+    ));
+  }
+  public drawGrass(pass: GpuRenderPassEncoderLike, cmd: DrawInstancedGrassCommand) {
+    this.lastPipeline = null;
+    this.prepareLights(cmd);
+    return this.ensureGrass().draw(pass, cmd, this.format, this.depth, this.mrt, this.samples);
   }
   public drawDecals(pass: GpuRenderPassEncoderLike, cmd: DrawDecalsCommand) {
     const depth = this.store.framebuffers.get(cmd.sceneDepthCopy.id)?.depthView;
     if (!depth || !cmd.decals.length) return 0;
-    this.decals ??= new DecalPass(this.device, this.store, this.texture(null));
-    return this.decals.draw(pass, cmd, depth, this.format, this.depth, this.mrt, this.samples);
+    this.lastPipeline = null;
+    return this.ensureDecals().draw(
+      pass,
+      cmd,
+      depth,
+      this.format,
+      this.depth,
+      this.mrt,
+      this.samples,
+    );
   }
   public draw(
     pass: GpuRenderPassEncoderLike,
@@ -176,16 +193,9 @@ export class MeshPass {
         'WebGPU mesh pass requires float32 positions and optional float32 normals and UVs',
       );
     if (!('batch' in command) && !command.depthOnly && m.isWater && m.water) {
+      this.lastPipeline = null;
       this.prepareLights(command);
-      this.water ??= new WaterPass(
-        this.device,
-        this.store,
-        this.texture(null),
-        this.dummyView,
-        this.sceneSampler,
-        this.lights,
-      );
-      return this.water.draw(
+      return this.ensureWater().draw(
         pass,
         command,
         m.water,
@@ -312,7 +322,6 @@ export class MeshPass {
       ? ((voxHandle ? this.store.textures3d.get(voxHandle.id) : null) ??
         (this.fallbackTex3d ??= createFallbackTexture3D(this.device)))
       : null;
-    let slot = this.slots[this.cursor];
     const key = {
       pipeline,
       probes,
@@ -331,47 +340,6 @@ export class MeshPass {
       brdf,
       voxelTex,
     };
-    if (!slot || !meshSlotMatches(slot, key)) {
-      const boundVoxel = voxelTex ?? (this.fallbackTex3d ??= createFallbackTexture3D(this.device));
-      const buffer =
-        slot?.buffer ??
-        this.device.createBuffer({
-          size: this.withWind.byteLength,
-          usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
-        });
-      const boundCube = envCube ?? (this.fallbackCube ??= createFallbackCubemap(this.device));
-      const group = this.device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
-        entries: buildMeshBindGroupEntries({
-          buffer,
-          distortion,
-          lens,
-          terrain: Boolean(terrain),
-          feather: featherMaterial,
-          depthSampler: this.depthSampler,
-          sceneSampler: this.sceneSampler,
-          scene,
-          shadow,
-          localShadow,
-          base,
-          mr,
-          ao,
-          emission,
-          alpha,
-          normal,
-          overlay,
-          height,
-          probes,
-          lightsBuffer: this.lights.buffer,
-          cube: boundCube,
-          brdfView: (brdf ?? base).view,
-          voxelTex: boundVoxel,
-        }),
-      });
-      slot = { ...key, buffer, group, hasClip: false };
-      this.slots[this.cursor] = slot;
-    }
-    this.cursor++;
     const count = packMeshPassUniforms({
       scratch: this.scratch,
       command,
@@ -390,38 +358,65 @@ export class MeshPass {
       emission,
       fallback: this.fallback,
     });
-    const hasClip = Boolean(m.clippingPlanes && m.clippingPlanes.length > 0);
-    if (!hasClip && slot.hasClip) {
-      this.device.queue.writeBuffer(slot.buffer, CLIP_OFFSET_FLOATS * 4, this.zeroClipMeta, 0, 4);
-      slot.hasClip = false;
+    const { hasClip, uploadLen, uploadData } = resolveMeshUniformUpload(
+      m,
+      featherParams,
+      foliage,
+      count,
+      this.scratch,
+      this.legacyWithWind,
+      this.withWind,
+    );
+    const bound = bindMeshGroupAndUpload(
+      {
+        device: this.device,
+        layouts: this.layouts,
+        uniformRing: this.uniformRing,
+        bgCache: this.bgCache,
+        slots: this.slots,
+        zeroClipMeta: this.zeroClipMeta,
+        lightsBuffer: this.lights.buffer,
+        depthSampler: this.depthSampler,
+        sceneSampler: this.sceneSampler,
+        ensureFallbackCube: () => (this.fallbackCube ??= createFallbackCubemap(this.device)),
+        ensureFallbackTex3d: () => (this.fallbackTex3d ??= createFallbackTexture3D(this.device)),
+      },
+      {
+        key,
+        cursor: this.cursor,
+        distortion,
+        lens,
+        terrain: Boolean(terrain),
+        feather: featherMaterial,
+        hasClip,
+        uploadData,
+        uploadLen,
+        fullByteLength: this.withWind.byteLength,
+        scene,
+        shadow,
+        localShadow,
+        base,
+        mr,
+        ao,
+        emission,
+        alpha,
+        normal,
+        overlay,
+        height,
+        probes,
+        envCube,
+        brdf,
+        voxelTex,
+      },
+      this.dynOffsets,
+    );
+    this.cursor = bound.nextCursor;
+    if (pipeline !== this.lastPipeline) {
+      pass.setPipeline(pipeline);
+      this.lastPipeline = pipeline;
     }
-    if (hasClip || m.shaderExtension || featherParams) {
-      if (!foliage) {
-        for (let i = WIND_OFFSET_FLOATS; i < FEATHER_OFFSET_FLOATS; i++) this.withWind[i] = 0;
-      }
-      if (featherParams) {
-        packFeatherUniforms(this.withWind, FEATHER_OFFSET_FLOATS, featherParams);
-      }
-      if (hasClip || m.shaderExtension) {
-        packShaderExtUniforms(this.withWind, EXT_OFFSET_FLOATS, m.shaderExtension);
-      }
-      if (hasClip) {
-        packClippingPlanes(this.withWind, CLIP_OFFSET_FLOATS, m.clippingPlanes);
-        slot.hasClip = true;
-      }
-      const uploadLen = hasClip
-        ? CLIP_FULL_MESH_FLOATS
-        : m.shaderExtension
-          ? EXT_FULL_MESH_FLOATS
-          : FULL_MESH_FLOATS;
-      this.device.queue.writeBuffer(slot.buffer, 0, this.withWind, 0, uploadLen);
-    } else if (foliage) {
-      this.device.queue.writeBuffer(slot.buffer, 0, this.legacyWithWind, 0, FEATHER_OFFSET_FLOATS);
-    } else {
-      this.device.queue.writeBuffer(slot.buffer, 0, this.scratch, 0, count);
-    }
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, slot.group);
+    if (bound.useDynOffset) pass.setBindGroup(0, bound.group, this.dynOffsets);
+    else pass.setBindGroup(0, bound.group);
     if (vatTex && batch && primitive.skinBuffer) {
       this.streams.bindVatInstances(pass, pipeline, batch, primitive.skinBuffer, vatTex.view);
     } else if (batch) this.streams.bindInstances(pass, batch, hasInstEmissive);
@@ -435,6 +430,8 @@ export class MeshPass {
     );
   }
   public dispose() {
+    this.uniformRing?.dispose();
+    this.bgCache.clear();
     for (const slot of this.slots) slot.buffer.destroy();
     this.slots.length = 0;
     this.pipelines.clearExtensions();

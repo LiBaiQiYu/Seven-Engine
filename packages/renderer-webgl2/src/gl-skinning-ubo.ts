@@ -21,6 +21,7 @@ layout(std140) uniform SkinPalette {
 
 interface SkinningUboState {
   buffer: WebGLBuffer | null;
+  bound: boolean;
 }
 
 const STATES = new WeakMap<WebGL2RenderingContext, SkinningUboState>();
@@ -29,7 +30,7 @@ const BOUND_PROGRAMS = new WeakSet<WebGLProgram>();
 function stateFor(gl: WebGL2RenderingContext): SkinningUboState {
   let state = STATES.get(gl);
   if (!state) {
-    state = { buffer: null };
+    state = { buffer: null, bound: false };
     STATES.set(gl, state);
   }
   return state;
@@ -60,8 +61,9 @@ function ensureBuffer(gl: WebGL2RenderingContext, state: SkinningUboState): WebG
     gl.bindBuffer(uboTarget, buffer);
     gl.bufferData(uboTarget, SKINNING_UBO_FLOATS * 4, gl.DYNAMIC_DRAW);
   }
-  if (typeof gl.bindBufferBase === 'function') {
+  if (!state.bound && typeof gl.bindBufferBase === 'function') {
     gl.bindBufferBase(uboTarget, SKINNING_UBO_BINDING, state.buffer);
+    state.bound = true;
   }
   return state.buffer;
 }
@@ -101,7 +103,10 @@ export function uploadSkinningPalette(
 export function invalidateSkinningUbo(gl: WebGL2RenderingContext | null): void {
   if (!gl) return;
   const state = STATES.get(gl);
-  if (state) state.buffer = null;
+  if (state) {
+    state.buffer = null;
+    state.bound = false;
+  }
 }
 
 /** Deletes the per-context skinning UBO (call on backend dispose while the context is alive). */

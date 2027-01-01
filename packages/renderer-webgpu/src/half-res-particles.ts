@@ -1,6 +1,7 @@
 import type { DrawInstancedBillboardsCommand } from '@ure/renderer-core';
 import {
   GPU_TEXTURE_USAGE,
+  compilePipelineAsync,
   type GpuDeviceLike,
   type GpuRenderPassEncoderLike,
   type GpuShaderModuleLike,
@@ -57,6 +58,7 @@ export class HalfResParticles {
   private sampler: object | null = null;
   private depthDownPipeline: Pipeline | null = null;
   private readonly compositePipelines = new Map<string, Pipeline>();
+  private readonly inFlight = new Map<string, Promise<Pipeline>>();
 
   private colorTex: GpuTextureLike | null = null;
   private colorView: GpuTextureViewLike | null = null;
@@ -226,18 +228,130 @@ export class HalfResParticles {
     }
   }
 
-  private resolveDepthDownPipeline(module: GpuShaderModuleLike): Pipeline {
-    return (this.depthDownPipeline ??= this.device.createRenderPipeline({
-      layout: 'auto',
+  private depthDownDescriptor(module: GpuShaderModuleLike) {
+    return {
+      layout: 'auto' as const,
       vertex: { module, entryPoint: 'vs_quad', buffers: [] },
       fragment: { module, entryPoint: 'fs_depth_down', targets: [] },
-      primitive: { topology: 'triangle-list' },
+      primitive: { topology: 'triangle-list' as const },
       depthStencil: {
-        format: 'depth24plus',
-        depthCompare: 'always',
+        format: 'depth24plus' as const,
+        depthCompare: 'always' as const,
         depthWriteEnabled: true,
       },
+    };
+  }
+
+  private compositeDescriptor(
+    module: GpuShaderModuleLike,
+    format: string,
+    hasDepth: boolean,
+    mrt: boolean,
+    isAdditive: boolean,
+    samples: 1 | 4,
+  ) {
+    const colorBlend = isAdditive
+      ? ({ srcFactor: 'one', dstFactor: 'one' } as const)
+      : ({ srcFactor: 'one', dstFactor: 'src-alpha' } as const);
+    const alphaBlend = isAdditive
+      ? ({ srcFactor: 'one', dstFactor: 'one' } as const)
+      : ({ srcFactor: 'zero', dstFactor: 'one' } as const);
+    return {
+      layout: 'auto' as const,
+      vertex: { module, entryPoint: 'vs_quad', buffers: [] },
+      fragment: {
+        module,
+        entryPoint: 'fs_halfres_composite',
+        targets: [
+          { format, blend: { color: colorBlend, alpha: alphaBlend } },
+          ...(mrt ? [{ format: 'rgba16float', writeMask: 0 }] : []),
+        ],
+      },
+      primitive: { topology: 'triangle-list' as const },
+      ...(hasDepth
+        ? {
+            depthStencil: {
+              format: 'depth24plus' as const,
+              depthCompare: 'always' as const,
+              depthWriteEnabled: false,
+            },
+          }
+        : {}),
+      ...(samples > 1 ? { multisample: { count: samples } } : {}),
+    };
+  }
+
+  public async prewarm(
+    format: string,
+    hasDepth: boolean,
+    mrt: boolean,
+    isAdditive: boolean,
+    samples: 1 | 4,
+    isStale: () => boolean,
+  ): Promise<{ compiled: number; cached: number; failed: number }> {
+    const module = (this.shader ??= this.device.createShaderModule({
+      label: 'ure.wgsl.halfres-particles',
+      code: WGSL_HALF_RES,
     }));
+    let compiled = 0;
+    let cached = 0;
+    let failed = 0;
+    const runTask = async (
+      key: string,
+      isCached: () => boolean,
+      desc: Parameters<GpuDeviceLike['createRenderPipeline']>[0],
+      store: (pipe: Pipeline) => void,
+    ) => {
+      if (isCached()) {
+        cached++;
+        return;
+      }
+      const pending = this.inFlight.get(key);
+      if (pending) {
+        await pending;
+        if (!isStale()) cached++;
+        return;
+      }
+      const task = compilePipelineAsync(this.device, desc);
+      this.inFlight.set(key, task);
+      try {
+        const pipe = await task;
+        if (!isStale()) {
+          if (!isCached()) store(pipe);
+          compiled++;
+        }
+      } catch {
+        if (!isStale()) failed++;
+      } finally {
+        if (this.inFlight.get(key) === task) this.inFlight.delete(key);
+      }
+    };
+    const compKey = `${format}|${hasDepth ? 1 : 0}|${mrt ? 1 : 0}|${isAdditive ? 1 : 0}|${samples}`;
+    await Promise.all([
+      runTask(
+        'depthDown',
+        () => this.depthDownPipeline !== null,
+        this.depthDownDescriptor(module),
+        (p) => {
+          this.depthDownPipeline = p;
+        },
+      ),
+      runTask(
+        `comp|${compKey}`,
+        () => this.compositePipelines.has(compKey),
+        this.compositeDescriptor(module, format, hasDepth, mrt, isAdditive, samples),
+        (p) => {
+          this.compositePipelines.set(compKey, p);
+        },
+      ),
+    ]);
+    return { compiled, cached, failed };
+  }
+
+  private resolveDepthDownPipeline(module: GpuShaderModuleLike): Pipeline {
+    return (this.depthDownPipeline ??= this.device.createRenderPipeline(
+      this.depthDownDescriptor(module),
+    ));
   }
 
   private resolveCompositePipeline(
@@ -251,35 +365,9 @@ export class HalfResParticles {
     const key = `${format}|${hasDepth ? 1 : 0}|${mrt ? 1 : 0}|${isAdditive ? 1 : 0}|${samples}`;
     const existing = this.compositePipelines.get(key);
     if (existing) return existing;
-    const colorBlend = isAdditive
-      ? ({ srcFactor: 'one', dstFactor: 'one' } as const)
-      : ({ srcFactor: 'one', dstFactor: 'src-alpha' } as const);
-    const alphaBlend = isAdditive
-      ? ({ srcFactor: 'one', dstFactor: 'one' } as const)
-      : ({ srcFactor: 'zero', dstFactor: 'one' } as const);
-    const pipe = this.device.createRenderPipeline({
-      layout: 'auto',
-      vertex: { module, entryPoint: 'vs_quad', buffers: [] },
-      fragment: {
-        module,
-        entryPoint: 'fs_halfres_composite',
-        targets: [
-          { format, blend: { color: colorBlend, alpha: alphaBlend } },
-          ...(mrt ? [{ format: 'rgba16float', writeMask: 0 }] : []),
-        ],
-      },
-      primitive: { topology: 'triangle-list' },
-      ...(hasDepth
-        ? {
-            depthStencil: {
-              format: 'depth24plus',
-              depthCompare: 'always' as const,
-              depthWriteEnabled: false,
-            },
-          }
-        : {}),
-      ...(samples > 1 ? { multisample: { count: samples } } : {}),
-    });
+    const pipe = this.device.createRenderPipeline(
+      this.compositeDescriptor(module, format, hasDepth, mrt, isAdditive, samples),
+    );
     this.compositePipelines.set(key, pipe);
     return pipe;
   }

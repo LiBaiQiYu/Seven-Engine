@@ -1,4 +1,4 @@
-import { clamp, smoothstep } from '@ure/math';
+import { clamp } from '@ure/math';
 import type { Heightmap } from './heightmap';
 import { PolarViewshedWorkspace } from './viewshed-polar';
 
@@ -135,6 +135,29 @@ export class HeightmapViewshedSolver {
   private readonly groundHeights: Float32Array;
   private readonly blockerHeights: Float32Array;
   private readonly polar: PolarViewshedWorkspace;
+  private readonly polarParams: {
+    obsX: number;
+    obsZ: number;
+    obsGround: number;
+    radius: number;
+    innerRadius: number;
+    eyeHeight: number;
+    targetHeight: number;
+    maxElevationGain: number | undefined;
+    elevationBlend: number;
+    tacticalDownhill: boolean;
+    bias: number;
+    gridWidth: number;
+    gridHeight: number;
+    originX: number;
+    originZ: number;
+    cellWorldX: number;
+    cellWorldZ: number;
+    maxWorldGroundHeight: number;
+    groundHeights: Float32Array;
+    blockerHeights: Float32Array;
+    outVisibility: Float32Array;
+  };
   private readonly cellWorldX: number;
   private readonly cellWorldZ: number;
   private readonly bias: number;
@@ -154,6 +177,29 @@ export class HeightmapViewshedSolver {
     this.cellWorldZ = heightmap.worldDepth / this.gridHeight;
     const maxSteps = Math.max(64, Math.ceil(Math.max(this.gridWidth, this.gridHeight) * 1.4));
     this.polar = new PolarViewshedWorkspace(options.polarRays ?? 360, maxSteps);
+    this.polarParams = {
+      obsX: 0,
+      obsZ: 0,
+      obsGround: 0,
+      radius: 0,
+      innerRadius: 0,
+      eyeHeight: 0.85,
+      targetHeight: 0.35,
+      maxElevationGain: undefined,
+      elevationBlend: 0.35,
+      tacticalDownhill: true,
+      bias: this.bias,
+      gridWidth: this.gridWidth,
+      gridHeight: this.gridHeight,
+      originX: heightmap.originX,
+      originZ: heightmap.originZ,
+      cellWorldX: this.cellWorldX,
+      cellWorldZ: this.cellWorldZ,
+      maxWorldGroundHeight: 0,
+      groundHeights: this.groundHeights,
+      blockerHeights: this.blockerHeights,
+      outVisibility: this.visibility,
+    };
 
     this.rebakeHeights(options.extraHeightAt, options.occluders);
   }
@@ -255,8 +301,8 @@ export class HeightmapViewshedSolver {
 
       if (obs.flying) {
         const radiusSq = radius * radius;
-        const minGx = Math.max(0, Math.floor((obs.x - radius - hm.originX) * invCellX));
-        const maxGx = Math.min(gw - 1, Math.ceil((obs.x + radius - hm.originX) * invCellX));
+        const innerRadiusSq = innerRadius * innerRadius;
+        const invSoftEdge = 1 / Math.max(1e-6, radius - innerRadius);
         const minGz = Math.max(0, Math.floor((obs.z - radius - hm.originZ) * invCellZ));
         const maxGz = Math.min(gh - 1, Math.ceil((obs.z + radius - hm.originZ) * invCellZ));
 
@@ -264,15 +310,23 @@ export class HeightmapViewshedSolver {
           const wz = hm.originZ + (gz + 0.5) * this.cellWorldZ;
           const dz = wz - obs.z;
           const dzSq = dz * dz;
+          if (dzSq > radiusSq) continue;
+          const halfX = Math.sqrt(radiusSq - dzSq);
+          const minGx = Math.max(0, Math.floor((obs.x - halfX - hm.originX) * invCellX));
+          const maxGx = Math.min(gw - 1, Math.ceil((obs.x + halfX - hm.originX) * invCellX));
           const row = gz * gw;
-          for (let gx = minGx; gx <= maxGx; gx++) {
-            const wx = hm.originX + (gx + 0.5) * this.cellWorldX;
+          let wx = hm.originX + (minGx + 0.5) * this.cellWorldX;
+          for (let gx = minGx; gx <= maxGx; gx++, wx += this.cellWorldX) {
             const dx = wx - obs.x;
             const distSq = dx * dx + dzSq;
             if (distSq > radiusSq) continue;
-            const dist = Math.sqrt(distSq);
-            const radial = dist <= innerRadius ? 1 : 1 - smoothstep(innerRadius, radius, dist);
             const cellIdx = row + gx;
+            if (distSq <= innerRadiusSq) {
+              vis[cellIdx] = 1;
+              continue;
+            }
+            const t = (Math.sqrt(distSq) - innerRadius) * invSoftEdge;
+            const radial = 1 - t * t * (3 - 2 * t);
             if (radial > (vis[cellIdx] ?? 0)) {
               vis[cellIdx] = radial;
             }
@@ -281,29 +335,19 @@ export class HeightmapViewshedSolver {
         continue;
       }
 
-      this.polar.evaluateObserver({
-        obsX: obs.x,
-        obsZ: obs.z,
-        obsGround: hm.getHeightAt(obs.x, obs.z),
-        radius,
-        innerRadius,
-        eyeHeight: obs.eyeHeight ?? 0.85,
-        targetHeight: obs.targetHeight ?? 0.35,
-        maxElevationGain: obs.maxElevationGain,
-        elevationBlend: Math.max(0.05, obs.elevationBlend ?? 0.35),
-        tacticalDownhill: obs.tacticalDownhill ?? true,
-        bias: this.bias,
-        gridWidth: gw,
-        gridHeight: gh,
-        originX: hm.originX,
-        originZ: hm.originZ,
-        cellWorldX: this.cellWorldX,
-        cellWorldZ: this.cellWorldZ,
-        maxWorldGroundHeight: this.maxWorldGroundHeight,
-        groundHeights: this.groundHeights,
-        blockerHeights: this.blockerHeights,
-        outVisibility: vis,
-      });
+      const pp = this.polarParams;
+      pp.obsX = obs.x;
+      pp.obsZ = obs.z;
+      pp.obsGround = hm.getHeightAt(obs.x, obs.z);
+      pp.radius = radius;
+      pp.innerRadius = innerRadius;
+      pp.eyeHeight = obs.eyeHeight ?? 0.85;
+      pp.targetHeight = obs.targetHeight ?? 0.35;
+      pp.maxElevationGain = obs.maxElevationGain;
+      pp.elevationBlend = Math.max(0.05, obs.elevationBlend ?? 0.35);
+      pp.tacticalDownhill = obs.tacticalDownhill ?? true;
+      pp.maxWorldGroundHeight = this.maxWorldGroundHeight;
+      this.polar.evaluateObserver(pp);
     }
 
     return vis;

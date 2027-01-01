@@ -127,7 +127,7 @@ export class ImpactFxPool {
     this.slashVanguardMat = new Material({
       id: 'sw.fx.mat.slashVanguard',
       shadingModel: 'unlit',
-      baseColor: { r: 0.18, g: 0.78, b: 1.35, a: 0.72 },
+      baseColor: { r: 0.16, g: 0.68, b: 1.18, a: 0.48 },
       alphaMode: 'blend',
       blendMode: 'additive',
       depthWrite: false,
@@ -138,7 +138,7 @@ export class ImpactFxPool {
     this.slashBruiserMat = new Material({
       id: 'sw.fx.mat.slashBruiser',
       shadingModel: 'unlit',
-      baseColor: { r: 1.38, g: 0.42, b: 0.08, a: 0.76 },
+      baseColor: { r: 1.18, g: 0.36, b: 0.08, a: 0.5 },
       alphaMode: 'blend',
       blendMode: 'additive',
       depthWrite: false,
@@ -149,7 +149,7 @@ export class ImpactFxPool {
     this.slashAssassinMat = new Material({
       id: 'sw.fx.mat.slashAssassin',
       shadingModel: 'unlit',
-      baseColor: { r: 1.32, g: 0.16, b: 0.68, a: 0.78 },
+      baseColor: { r: 1.16, g: 0.15, b: 0.58, a: 0.52 },
       alphaMode: 'blend',
       blendMode: 'additive',
       depthWrite: false,
@@ -160,7 +160,7 @@ export class ImpactFxPool {
     this.slashSuperMat = new Material({
       id: 'sw.fx.mat.slashSuper',
       shadingModel: 'unlit',
-      baseColor: { r: 1.28, g: 0.9, b: 0.14, a: 0.74 },
+      baseColor: { r: 1.12, g: 0.78, b: 0.14, a: 0.48 },
       alphaMode: 'blend',
       blendMode: 'additive',
       depthWrite: false,
@@ -171,7 +171,7 @@ export class ImpactFxPool {
     this.slashMinionBlueMat = new Material({
       id: 'sw.fx.mat.slashMinionBlue',
       shadingModel: 'unlit',
-      baseColor: { r: 0.32, g: 0.65, b: 1.05, a: 0.56 },
+      baseColor: { r: 0.28, g: 0.58, b: 0.96, a: 0.42 },
       alphaMode: 'blend',
       blendMode: 'additive',
       depthWrite: false,
@@ -182,7 +182,7 @@ export class ImpactFxPool {
     this.slashMinionRedMat = new Material({
       id: 'sw.fx.mat.slashMinionRed',
       shadingModel: 'unlit',
-      baseColor: { r: 1.05, g: 0.34, b: 0.36, a: 0.56 },
+      baseColor: { r: 0.96, g: 0.3, b: 0.32, a: 0.42 },
       alphaMode: 'blend',
       blendMode: 'additive',
       depthWrite: false,
@@ -388,6 +388,17 @@ export class ImpactFxPool {
     };
   }
 
+  public getPrewarmItems(identity: Matrix4): RenderSubmissionItem[] {
+    return [
+      {
+        mesh: this.slashMesh,
+        material: this.slashVanguardMat,
+        worldMatrix: identity,
+        castShadow: false,
+      },
+    ];
+  }
+
   public appendSubmissions(out: RenderSubmissionItem[], dt: number): void {
     // Advance and render single-layer sweeping crescent slash wakes for heroes/super/abilities.
     for (let i = 0; i < this.slashes.length; i++) {
@@ -401,9 +412,10 @@ export class ImpactFxPool {
       }
       const t = sl.elapsed / sl.duration;
       const easeOut = 1 - (1 - t) * (1 - t);
+      const env = Math.sin(t * Math.PI);
       const sweepYaw = sl.yaw + sl.swingSign * (-0.58 + easeOut * 1.24);
-      const rad = sl.radius * (0.68 + easeOut * 0.5);
-      const thickness = Math.max(0.06, 1 - t * t);
+      const rad = sl.radius * (0.68 + easeOut * 0.5) * (0.45 + 0.55 * env);
+      const thickness = Math.max(0.01, env * (1 - t * 0.35));
       this.scratchQuat.fromEuler(sl.pitchTilt, sweepYaw, sl.tiltRoll);
       this.scratchScale.set(rad, thickness, rad);
       mat4.compose({ x: sl.x, y: sl.y, z: sl.z }, this.scratchQuat, this.scratchScale);

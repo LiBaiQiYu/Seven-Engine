@@ -10,6 +10,7 @@ export function uploadRefractionUniforms(
   prog: CompiledGlProgram,
   cmd: DrawPrimitiveCommand,
   primHasSkinning: boolean,
+  primHasVertexColor: boolean,
   textures: ReadonlyMap<string, GlTextureRecord>,
   sceneCopy: GlFramebufferRecord | null,
   fallbackWhite: GlTextureRecord,
@@ -42,6 +43,7 @@ export function uploadRefractionUniforms(
   gl.uniform1f(getCachedUniformLocation(gl, prog, 'u_shadowNormalBias'), 0);
   gl.uniform2f(getCachedUniformLocation(gl, prog, 'u_uvScale'), mat.uvScale[0], mat.uvScale[1]);
   gl.uniform2f(getCachedUniformLocation(gl, prog, 'u_uvOffset'), mat.uvOffset[0], mat.uvOffset[1]);
+  gl.uniform1i(getCachedUniformLocation(gl, prog, 'u_hasVertexColor'), primHasVertexColor ? 1 : 0);
 
   gl.uniform4f(
     getCachedUniformLocation(gl, prog, 'u_baseColor'),

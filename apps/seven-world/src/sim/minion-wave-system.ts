@@ -9,6 +9,7 @@ import {
   getUnitAttackRangeToStructure,
   getUnitAttackRangeToUnit,
   isUnitBrushStealthedFromTeam,
+  isUnitStealthConcealedFromTeam,
   isUnitCannotAttack,
   isValidAttackTargetStructure,
   isValidAttackTargetUnit,
@@ -33,6 +34,7 @@ export interface MinionAttackHandlers {
   onAttackStructure(attacker: SimUnit, structureId: string): void;
   onSpawnMinion(team: TeamId, kind: MinionKind, x: number, z: number): SimUnit;
   onSummonAttacked?: (summon: SimUnit) => void;
+  canSeeUnit?: (observerTeam: TeamId, target: SimUnit) => boolean;
 }
 
 export class MinionWaveSystem {
@@ -124,6 +126,7 @@ export class MinionWaveSystem {
         const unitStillValid =
           tUnit !== undefined &&
           isValidAttackTargetUnit(m, tUnit, this.map, units, false) &&
+          !isUnitStealthConcealedFromTeam(tUnit, m.team, structures) &&
           !isUnitBrushStealthedFromTeam(tUnit, m.team, units, this.map) &&
           Math.hypot(tUnit.x - m.x, tUnit.z - m.z) <=
             getUnitAttackRangeToUnit(m, tUnit) + ATTACK_WINDUP_BREAK_BUFFER;
@@ -165,81 +168,148 @@ export class MinionWaveSystem {
         else continue;
       }
 
-      // 2. Keep current target if still valid and within leash, else acquire best target.
+      // 2. Manual player orders for summons (move / hold / attack-unit / attack-structure / attack-move).
+      const isVisibleToTeam = (cand: SimUnit): boolean =>
+        handlers.canSeeUnit
+          ? handlers.canSeeUnit(m.team, cand)
+          : !isUnitStealthConcealedFromTeam(cand, m.team, structures) &&
+            !isUnitBrushStealthedFromTeam(cand, m.team, units, this.map);
       let targetUnit: SimUnit | null = null;
-      if (m.isSummon && m.ownerUnitId !== null) {
-        const owner = unitsById.get(m.ownerUnitId);
-        if (owner?.alive && owner.attackTargetId !== null) {
-          const ownersTgt = unitsById.get(owner.attackTargetId);
-          if (
-            isValidAttackTargetUnit(m, ownersTgt, this.map, units, false) &&
-            !isUnitBrushStealthedFromTeam(ownersTgt, m.team, units, this.map) &&
-            Math.hypot(ownersTgt.x - m.x, ownersTgt.z - m.z) <= 16.0
-          ) {
-            targetUnit = ownersTgt;
+      let targetStructId: string | null = null;
+      const isManualSummon = m.isSummon && m.manualOrderKind !== 'none';
+
+      if (isManualSummon) {
+        if (m.manualOrderKind === 'hold') {
+          m.attackTargetId = null;
+          m.attackStructureId = null;
+          m.hasAttackSlot = false;
+          m.behaviorState = 'idle';
+          continue;
+        }
+        if (m.manualOrderKind === 'move') {
+          m.attackTargetId = null;
+          m.attackStructureId = null;
+          m.hasAttackSlot = false;
+          if (m.waypointIndex >= m.waypoints.length && m.targetX === null) {
+            m.manualOrderKind = 'none';
+            m.behaviorState = 'idle';
+          } else {
+            m.behaviorState = 'moving';
           }
+          continue;
         }
-      }
-      if (!targetUnit && m.attackTargetId !== null) {
-        const cur = unitsById.get(m.attackTargetId);
-        if (
-          isValidAttackTargetUnit(m, cur, this.map, units, false) &&
-          !isUnitBrushStealthedFromTeam(cur, m.team, units, this.map) &&
-          Math.hypot(cur.x - m.x, cur.z - m.z) <= MINION_ACQUIRE_RANGE + 2.0
-        ) {
-          targetUnit = cur;
-        }
-      }
-      if (!targetUnit) {
-        let bestUnitDist = MINION_ACQUIRE_RANGE;
-        const jStart = reverseOrder ? units.length - 1 : 0;
-        const jEnd = reverseOrder ? -1 : units.length;
-        const jStep = reverseOrder ? -1 : 1;
-        for (let j = jStart; j !== jEnd; j += jStep) {
-          const cand = units[j];
-          if (!isValidAttackTargetUnit(m, cand, this.map, units, false)) continue;
-          if (isUnitBrushStealthedFromTeam(cand, m.team, units, this.map)) continue;
-          const d = Math.hypot(cand.x - m.x, cand.z - m.z);
-          if (d < bestUnitDist || (targetUnit === null && d <= bestUnitDist)) {
-            bestUnitDist = d;
-            targetUnit = cand;
+        if (m.manualOrderKind === 'attack-unit') {
+          const forced = m.attackTargetId !== null ? unitsById.get(m.attackTargetId) : undefined;
+          if (
+            isValidAttackTargetUnit(m, forced, this.map, units, false) &&
+            isVisibleToTeam(forced)
+          ) {
+            targetUnit = forced;
+          } else {
+            m.attackTargetId = null;
+            m.hasAttackSlot = false;
+            m.manualOrderKind = 'none';
+          }
+        } else if (m.manualOrderKind === 'attack-structure') {
+          const forcedSt = m.attackStructureId
+            ? structures.getState(m.attackStructureId)
+            : undefined;
+          if (isValidAttackTargetStructure(m, forcedSt)) {
+            targetStructId = forcedSt.def.id;
+          } else {
+            m.attackStructureId = null;
+            m.hasAttackSlot = false;
+            m.manualOrderKind = 'none';
           }
         }
       }
 
-      let targetStructId: string | null = null;
-      if (targetUnit) {
-        if (m.attackTargetId !== targetUnit.id || m.attackStructureId !== null) {
-          m.hasAttackSlot = false;
-        }
-        m.attackTargetId = targetUnit.id;
-        m.attackStructureId = null;
-      } else {
-        m.attackTargetId = null;
-        if (m.attackStructureId) {
-          const curSt = structures.getState(m.attackStructureId);
-          if (
-            isValidAttackTargetStructure(m, curSt) &&
-            Math.hypot(curSt.def.x - m.x, curSt.def.z - m.z) <= MINION_ACQUIRE_RANGE + 4.5
-          ) {
-            targetStructId = curSt.def.id;
-          }
-        }
-        if (!targetStructId) {
-          let bestSDist = MINION_ACQUIRE_RANGE + 3.0;
-          for (const st of structures.getAllStates()) {
-            if (!isValidAttackTargetStructure(m, st)) continue;
-            const d = Math.hypot(st.def.x - m.x, st.def.z - m.z);
-            if (d <= bestSDist) {
-              bestSDist = d;
-              targetStructId = st.def.id;
+      // 3. Keep current target if still valid and within leash, else acquire best target.
+      if (!isManualSummon || m.manualOrderKind === 'attack-move') {
+        if (!targetUnit && m.isSummon && m.ownerUnitId !== null && m.manualOrderKind === 'none') {
+          const owner = unitsById.get(m.ownerUnitId);
+          if (owner?.alive && owner.attackTargetId !== null) {
+            const ownersTgt = unitsById.get(owner.attackTargetId);
+            if (
+              isValidAttackTargetUnit(m, ownersTgt, this.map, units, false) &&
+              isVisibleToTeam(ownersTgt) &&
+              Math.hypot(ownersTgt.x - m.x, ownersTgt.z - m.z) <= 16.0
+            ) {
+              targetUnit = ownersTgt;
             }
           }
         }
-        if (m.attackStructureId !== targetStructId) {
-          m.hasAttackSlot = false;
+        if (!targetUnit && m.attackTargetId !== null) {
+          const cur = unitsById.get(m.attackTargetId);
+          if (
+            isValidAttackTargetUnit(m, cur, this.map, units, false) &&
+            isVisibleToTeam(cur) &&
+            Math.hypot(cur.x - m.x, cur.z - m.z) <= MINION_ACQUIRE_RANGE + 2.0
+          ) {
+            targetUnit = cur;
+          }
         }
-        m.attackStructureId = targetStructId;
+        if (!targetUnit) {
+          let bestUnitDist = MINION_ACQUIRE_RANGE;
+          const jStart = reverseOrder ? units.length - 1 : 0;
+          const jEnd = reverseOrder ? -1 : units.length;
+          const jStep = reverseOrder ? -1 : 1;
+          for (let j = jStart; j !== jEnd; j += jStep) {
+            const cand = units[j];
+            if (!isValidAttackTargetUnit(m, cand, this.map, units, false)) continue;
+            if (!isVisibleToTeam(cand)) continue;
+            const d = Math.hypot(cand.x - m.x, cand.z - m.z);
+            if (d < bestUnitDist || (targetUnit === null && d <= bestUnitDist)) {
+              bestUnitDist = d;
+              targetUnit = cand;
+            }
+          }
+        }
+
+        if (targetUnit) {
+          if (m.attackTargetId !== targetUnit.id || m.attackStructureId !== null) {
+            m.hasAttackSlot = false;
+          }
+          m.attackTargetId = targetUnit.id;
+          m.attackStructureId = null;
+        } else {
+          m.attackTargetId = null;
+          if (m.attackStructureId) {
+            const curSt = structures.getState(m.attackStructureId);
+            if (
+              isValidAttackTargetStructure(m, curSt) &&
+              Math.hypot(curSt.def.x - m.x, curSt.def.z - m.z) <= MINION_ACQUIRE_RANGE + 4.5
+            ) {
+              targetStructId = curSt.def.id;
+            }
+          }
+          if (!targetStructId) {
+            let bestSDist = MINION_ACQUIRE_RANGE + 3.0;
+            for (const st of structures.getAllStates()) {
+              if (!isValidAttackTargetStructure(m, st)) continue;
+              const d = Math.hypot(st.def.x - m.x, st.def.z - m.z);
+              if (d <= bestSDist) {
+                bestSDist = d;
+                targetStructId = st.def.id;
+              }
+            }
+          }
+          if (m.attackStructureId !== targetStructId) {
+            m.hasAttackSlot = false;
+          }
+          m.attackStructureId = targetStructId;
+        }
+
+        if (
+          m.manualOrderKind === 'attack-move' &&
+          !targetUnit &&
+          !targetStructId &&
+          m.attackMoveTarget &&
+          Math.hypot(m.attackMoveTarget.x - m.x, m.attackMoveTarget.z - m.z) <= 0.75
+        ) {
+          m.attackMoveTarget = null;
+          m.manualOrderKind = 'none';
+        }
       }
 
       // 3. Initiate windup when in effective range & off cooldown; otherwise clear slot on march.

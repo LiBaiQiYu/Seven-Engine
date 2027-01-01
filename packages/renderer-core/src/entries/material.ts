@@ -36,6 +36,7 @@ export {
 } from '../shader-extension';
 export {
   SHADER_EXT_FRAGMENT_VARS,
+  SHADER_EXT_REFRACTION_FRAGMENT_VARS,
   SHADER_EXT_VERTEX_VARS,
   type ShaderExtensionAuditIssue,
   type ShaderExtensionAuditResult,

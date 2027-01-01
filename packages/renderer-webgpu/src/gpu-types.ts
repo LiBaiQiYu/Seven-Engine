@@ -22,6 +22,35 @@ export const GPU_TEXTURE_USAGE = Object.freeze({
   RENDER_ATTACHMENT: 0x10,
 });
 
+export const GPU_SHADER_STAGE = Object.freeze({
+  VERTEX: 0x1,
+  FRAGMENT: 0x2,
+  COMPUTE: 0x4,
+});
+
+export interface GpuBindGroupLayoutEntryLike {
+  readonly binding: number;
+  readonly visibility: number;
+  readonly buffer?: {
+    readonly type?: 'uniform' | 'storage' | 'read-only-storage' | undefined;
+    readonly hasDynamicOffset?: boolean | undefined;
+    readonly minBindingSize?: number | undefined;
+  };
+  readonly sampler?: {
+    readonly type?: 'filtering' | 'non-filtering' | 'comparison' | undefined;
+  };
+  readonly texture?: {
+    readonly sampleType?: 'float' | 'unfilterable-float' | 'depth' | 'sint' | 'uint' | undefined;
+    readonly viewDimension?: '2d' | 'cube' | '2d-array' | '3d' | undefined;
+    readonly multisampled?: boolean | undefined;
+  };
+}
+
+export interface GpuBindGroupLayoutDescLike {
+  readonly label?: string | undefined;
+  readonly entries: readonly GpuBindGroupLayoutEntryLike[];
+}
+
 interface BlendComponent {
   srcFactor: 'zero' | 'src-alpha' | 'one' | 'constant';
   dstFactor: 'one-minus-src-alpha' | 'one' | 'src-alpha';
@@ -61,7 +90,7 @@ interface PipelineLike {
 export interface GpuRenderPassEncoderLike {
   setBlendConstant?(color: { r: number; g: number; b: number; a: number }): void;
   setPipeline(pipeline: PipelineLike): void;
-  setBindGroup(index: number, group: object): void;
+  setBindGroup(index: number, group: object, dynamicOffsets?: readonly number[]): void;
   setViewport?(
     x: number,
     y: number,
@@ -90,7 +119,7 @@ export interface GpuRenderPassEncoderLike {
 
 export interface GpuComputePassEncoderLike {
   setPipeline(pipeline: PipelineLike): void;
-  setBindGroup(index: number, group: object): void;
+  setBindGroup(index: number, group: object, dynamicOffsets?: readonly number[]): void;
   dispatchWorkgroups(
     workgroupCountX: number,
     workgroupCountY?: number,
@@ -236,8 +265,13 @@ export interface GpuDeviceLike {
     addressModeW?: string | undefined;
     maxAnisotropy?: number | undefined;
   }): object;
+  createBindGroupLayout?(desc: GpuBindGroupLayoutDescLike): object;
+  createPipelineLayout?(desc: {
+    readonly label?: string | undefined;
+    readonly bindGroupLayouts: readonly object[];
+  }): object;
   createRenderPipeline(desc: {
-    layout: 'auto';
+    layout: 'auto' | object;
     vertex: {
       module: GpuShaderModuleLike;
       entryPoint: string;
@@ -287,6 +321,7 @@ export interface GpuDeviceLike {
     readonly maxColorAttachments?: number | undefined;
     readonly maxVertexAttributes?: number | undefined;
     readonly maxVertexBuffers?: number | undefined;
+    readonly minUniformBufferOffsetAlignment?: number | undefined;
   };
   readonly queue: GpuQueueLike;
   readonly lost?: Promise<{ readonly reason: string; readonly message: string }> | undefined;

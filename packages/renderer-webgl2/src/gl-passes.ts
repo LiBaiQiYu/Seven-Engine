@@ -7,12 +7,14 @@ export {
 import { uploadDistortionUniforms } from './distortion-shader';
 import { uploadFoliageWindUniforms } from './foliage-wind-chunk';
 import { isFeatherMaterial } from '@ure/renderer-core/experimental';
+import { setCachedUniform1i } from './gl-frame-cache';
 import { uploadFeatherUniforms } from './gl-feather-uniforms';
 import { type GlLightsUbo, bindLocalShadowSampler } from './gl-lights-ubo';
 import { bindVoxelTexture3D } from './gl-texture3d';
 import type { GlLightProbeAtlas } from './gl-probe-atlas';
 import type { GlBuiltInResources } from './gl-programs';
 import { uploadRefractionUniforms } from './gl-refraction-uniforms';
+import type { GlSceneUbo } from './gl-scene-ubo';
 import { type GlShaderExtensionCache, hasGlslExtensionChunks } from './gl-shader-ext';
 import { PBR_FRAGMENT_SHADER, SHARED_VERTEX_SHADER, UNLIT_FRAGMENT_SHADER } from './shaders';
 import type { GlStateAndResources } from './gl-state';
@@ -34,6 +36,54 @@ import { uploadSurfaceFxUniforms } from './surface-fx-chunk';
  * Low-level WebGL2 mesh draw dispatch helpers (PBR, Refraction, Distortion).
  */
 
+function useProg(
+  gl: WebGL2RenderingContext,
+  store: GlStateAndResources,
+  prog: { id: string; program: WebGLProgram },
+): void {
+  if (store.activeProgramId !== prog.id) {
+    gl.useProgram(prog.program);
+    store.activeProgramId = prog.id;
+  }
+}
+
+function drawPrim(
+  gl: WebGL2RenderingContext,
+  prim: {
+    vao: WebGLVertexArrayObject;
+    ibo: WebGLBuffer | null;
+    indexCount: number;
+    mode: number;
+    indexType: number;
+    vertexCount: number;
+  },
+): void {
+  gl.bindVertexArray(prim.vao);
+  if (prim.ibo && prim.indexCount > 0) {
+    gl.drawElements(prim.mode, prim.indexCount, prim.indexType, 0);
+  } else {
+    gl.drawArrays(prim.mode, 0, prim.vertexCount);
+  }
+  gl.bindVertexArray(null);
+}
+
+function syncSceneUbo(
+  gl: WebGL2RenderingContext,
+  store: GlStateAndResources,
+  command: DrawPrimitiveCommand,
+  sceneUbo?: GlSceneUbo,
+): void {
+  sceneUbo?.ensureUploaded(
+    gl,
+    command.camera,
+    command.environment,
+    command.csm,
+    command.applyOutputEncoding,
+    store.cubemaps,
+    store.textures,
+  );
+}
+
 export function executeDrawMeshPrimitive(
   gl: WebGL2RenderingContext,
   store: GlStateAndResources,
@@ -44,16 +94,15 @@ export function executeDrawMeshPrimitive(
   probeAtlas?: GlLightProbeAtlas,
   lightsUbo?: GlLightsUbo,
   extCache?: GlShaderExtensionCache,
+  sceneUbo?: GlSceneUbo,
 ): void {
   const prim = store.meshes.get(command.mesh.id)?.primitives[command.primitiveIndex];
   if (!prim) return;
+  const cache = store.frameCache;
 
   if (command.material.isWater) {
     const prog = builtIn.waterProgram;
-    if (store.activeProgramId !== prog.id) {
-      gl.useProgram(prog.program);
-      store.activeProgramId = prog.id;
-    }
+    useProg(gl, store, prog);
     const sceneCopy = command.sceneColorCopy
       ? (store.framebuffers.get(command.sceneColorCopy.id) ?? null)
       : null;
@@ -79,30 +128,19 @@ export function executeDrawMeshPrimitive(
       builtIn.fallbackWhiteTex,
       shadowRec,
     );
-    gl.bindVertexArray(prim.vao);
-    if (prim.ibo && prim.indexCount > 0) {
-      gl.drawElements(prim.mode, prim.indexCount, prim.indexType, 0);
-    } else {
-      gl.drawArrays(prim.mode, 0, prim.vertexCount);
+    drawPrim(gl, prim);
+    for (const unit of [7, 8, 9, 10]) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, null);
     }
-    gl.bindVertexArray(null);
-    gl.activeTexture(gl.TEXTURE0 + 7);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.activeTexture(gl.TEXTURE0 + 8);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.activeTexture(gl.TEXTURE0 + 9);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.activeTexture(gl.TEXTURE0 + 10);
-    gl.bindTexture(gl.TEXTURE_2D, null);
+    cache?.invalidateTextures();
     return;
   }
 
   if (command.material.isDistortion) {
     const prog = builtIn.distortionProgram;
-    if (store.activeProgramId !== prog.id) {
-      gl.useProgram(prog.program);
-      store.activeProgramId = prog.id;
-    }
+    useProg(gl, store, prog);
+    syncSceneUbo(gl, store, command, sceneUbo);
     const depthSrc = command.sceneDepthSource
       ? (store.framebuffers.get(command.sceneDepthSource.id) ?? null)
       : null;
@@ -120,51 +158,42 @@ export function executeDrawMeshPrimitive(
       hasFloatColorBuffer,
       scratch,
     );
-    gl.bindVertexArray(prim.vao);
-    if (prim.ibo && prim.indexCount > 0) {
-      gl.drawElements(prim.mode, prim.indexCount, prim.indexType, 0);
-    } else {
-      gl.drawArrays(prim.mode, 0, prim.vertexCount);
-    }
-    gl.bindVertexArray(null);
+    drawPrim(gl, prim);
     gl.activeTexture(gl.TEXTURE0 + 8);
     gl.bindTexture(gl.TEXTURE_2D, null);
+    cache?.invalidateTextures();
     return;
   }
 
   if (command.depthOnly) {
-    const prog = builtIn.depthPrePassProgram;
-    if (store.activeProgramId !== prog.id) {
-      gl.useProgram(prog.program);
-      store.activeProgramId = prog.id;
-    }
+    const ext = command.material.shaderExtension;
+    const useDepthExt = Boolean(extCache && ext?.glsl?.vertexTransform);
+    const prog =
+      useDepthExt && extCache && ext
+        ? extCache.getDepthPrePassProgram(gl, ext)
+        : builtIn.depthPrePassProgram;
+    useProg(gl, store, prog);
+    syncSceneUbo(gl, store, command, sceneUbo);
     uploadSkinningUniforms(gl, prog, prim.hasSkinning, command.jointMatrices);
+    if (useDepthExt && extCache && ext) extCache.uploadUniforms(gl, prog, ext);
     gl.uniformMatrix4fv(
       getCachedUniformLocation(gl, prog, 'u_model'),
       false,
       command.modelMatrix.elements,
     );
-    gl.uniformMatrix4fv(
-      getCachedUniformLocation(gl, prog, 'u_viewProjection'),
-      false,
-      command.camera.viewProjectionMatrix.elements,
-    );
-    gl.bindVertexArray(prim.vao);
-    if (prim.ibo && prim.indexCount > 0) {
-      gl.drawElements(prim.mode, prim.indexCount, prim.indexType, 0);
-    } else {
-      gl.drawArrays(prim.mode, 0, prim.vertexCount);
-    }
-    gl.bindVertexArray(null);
+    drawPrim(gl, prim);
     return;
   }
 
   if (command.material.isRefractive) {
-    const prog = builtIn.refractionProgram;
-    if (store.activeProgramId !== prog.id) {
-      gl.useProgram(prog.program);
-      store.activeProgramId = prog.id;
-    }
+    const ext = command.material.shaderExtension;
+    const useRefExt = Boolean(extCache && hasGlslExtensionChunks(ext));
+    const prog =
+      useRefExt && extCache && ext
+        ? extCache.getRefractionProgram(gl, ext)
+        : builtIn.refractionProgram;
+    useProg(gl, store, prog);
+    syncSceneUbo(gl, store, command, sceneUbo);
     const sceneCopy = command.sceneColorCopy
       ? (store.framebuffers.get(command.sceneColorCopy.id) ?? null)
       : null;
@@ -173,31 +202,26 @@ export function executeDrawMeshPrimitive(
       prog,
       command,
       prim.hasSkinning,
+      prim.hasVertexColor,
       store.textures,
       sceneCopy,
       builtIn.fallbackWhiteTex,
       scratch,
     );
-    gl.bindVertexArray(prim.vao);
-    if (prim.ibo && prim.indexCount > 0) {
-      gl.drawElements(prim.mode, prim.indexCount, prim.indexType, 0);
-    } else {
-      gl.drawArrays(prim.mode, 0, prim.vertexCount);
-    }
-    gl.bindVertexArray(null);
+    if (useRefExt && extCache && ext) extCache.uploadUniforms(gl, prog, ext);
+    drawPrim(gl, prim);
     gl.activeTexture(gl.TEXTURE0 + 7);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0 + 8);
     gl.bindTexture(gl.TEXTURE_2D, null);
+    cache?.invalidateTextures();
     return;
   }
 
   if (isFeatherMaterial(command.material)) {
     const program = builtIn.featherProgram;
-    if (store.activeProgramId !== program.id) {
-      gl.useProgram(program.program);
-      store.activeProgramId = program.id;
-    }
+    useProg(gl, store, program);
+    syncSceneUbo(gl, store, command, sceneUbo);
     const shadowRec = command.shadowMap
       ? (store.shadowMaps.get(command.shadowMap.id) ?? null)
       : null;
@@ -210,6 +234,7 @@ export function executeDrawMeshPrimitive(
       shadowRec,
       builtIn.fallbackWhiteTex,
       scratch,
+      cache,
     );
     lightsUbo?.ensureUploaded(
       gl,
@@ -220,7 +245,7 @@ export function executeDrawMeshPrimitive(
     const localRec = command.localShadowMap
       ? (store.shadowMaps.get(command.localShadowMap.id) ?? null)
       : null;
-    bindLocalShadowSampler(gl, program, localRec, builtIn.fallbackWhiteTex);
+    bindLocalShadowSampler(gl, program, localRec, builtIn.fallbackWhiteTex, cache);
     uploadSurfaceFxUniforms(gl, program, command);
     uploadFeatherUniforms(gl, program, command.material);
     uploadEnvIblUniforms(
@@ -231,18 +256,18 @@ export function executeDrawMeshPrimitive(
       store.cubemaps,
       builtIn.fallbackWhiteTex,
       builtIn.fallbackCubemap,
+      cache,
     );
-    gl.bindVertexArray(prim.vao);
-    if (prim.ibo && prim.indexCount > 0) {
-      gl.drawElements(prim.mode, prim.indexCount, prim.indexType, 0);
+    drawPrim(gl, prim);
+    if (cache) {
+      cache.unbindTextureCube(gl, 13);
+      cache.unbindTexture2D(gl, 14);
     } else {
-      gl.drawArrays(prim.mode, 0, prim.vertexCount);
+      gl.activeTexture(gl.TEXTURE0 + 13);
+      gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
+      gl.activeTexture(gl.TEXTURE0 + 14);
+      gl.bindTexture(gl.TEXTURE_2D, null);
     }
-    gl.bindVertexArray(null);
-    gl.activeTexture(gl.TEXTURE0 + 13);
-    gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
-    gl.activeTexture(gl.TEXTURE0 + 14);
-    gl.bindTexture(gl.TEXTURE_2D, null);
     return;
   }
 
@@ -269,11 +294,8 @@ export function executeDrawMeshPrimitive(
             ? builtIn.terrainSplatProgram
             : builtIn.pbrProgram;
 
-  if (store.activeProgramId !== program.id) {
-    gl.useProgram(program.program);
-    store.activeProgramId = program.id;
-  }
-
+  useProg(gl, store, program);
+  syncSceneUbo(gl, store, command, sceneUbo);
   const shadowRec = command.shadowMap ? (store.shadowMaps.get(command.shadowMap.id) ?? null) : null;
   uploadDrawUniforms(
     gl,
@@ -284,16 +306,14 @@ export function executeDrawMeshPrimitive(
     shadowRec,
     builtIn.fallbackWhiteTex,
     scratch,
+    cache,
   );
   uploadFoliageWindUniforms(gl, program, command.environment, command.material);
-  gl.uniform1i(
-    getCachedUniformLocation(gl, program, 'u_hasVertexColor'),
-    prim.hasVertexColor ? 1 : 0,
-  );
+  setCachedUniform1i(gl, program, 'u_hasVertexColor', prim.hasVertexColor ? 1 : 0);
   if (useExt && extCache && ext) {
     extCache.uploadUniforms(gl, program, ext);
   }
-  if (isPbr) {
+  if (isPbr || program.id === builtIn.terrainSplatProgram.id) {
     lightsUbo?.ensureUploaded(
       gl,
       command.environment,
@@ -303,64 +323,64 @@ export function executeDrawMeshPrimitive(
     const localRec = command.localShadowMap
       ? (store.shadowMaps.get(command.localShadowMap.id) ?? null)
       : null;
-    bindLocalShadowSampler(gl, program, localRec, builtIn.fallbackWhiteTex);
-    const voxHandle = command.environment.iblShadows?.voxelTexture ?? null;
-    const voxRec = voxHandle ? (store.textures3d.get(voxHandle.id) ?? null) : null;
-    bindVoxelTexture3D(gl, program, voxRec, builtIn.fallbackTexture3D);
-    if (probeAtlas) {
-      probeAtlas.uploadUniforms(gl, program, command.environment.gi, builtIn.fallbackWhiteTex);
+    bindLocalShadowSampler(gl, program, localRec, builtIn.fallbackWhiteTex, cache);
+    if (isPbr) {
+      const voxHandle = command.environment.iblShadows?.voxelTexture ?? null;
+      const voxRec = voxHandle ? (store.textures3d.get(voxHandle.id) ?? null) : null;
+      bindVoxelTexture3D(gl, program, voxRec, builtIn.fallbackTexture3D, cache);
     }
-    uploadSurfaceFxUniforms(gl, program, command);
-    uploadParallaxUniforms(gl, program, command, store.textures, builtIn.fallbackWhiteTex);
-    uploadStylizedUniforms(gl, program, command);
-    uploadPbrExtensionUniforms(
+    probeAtlas?.uploadUniforms(
       gl,
       program,
-      command.material,
-      command.environment,
-      prim.hasVertexColor,
-      prim.hasTangent,
-    );
-    uploadEnvIblUniforms(
-      gl,
-      program,
-      command.environment,
-      store.textures,
-      store.cubemaps,
+      command.environment.gi,
       builtIn.fallbackWhiteTex,
-      builtIn.fallbackCubemap,
+      cache,
     );
-  } else if (program.id === builtIn.terrainSplatProgram.id) {
-    lightsUbo?.ensureUploaded(
-      gl,
-      command.environment,
-      command.camera.worldPosition,
-      command.localShadows,
-    );
-    const localRec = command.localShadowMap
-      ? (store.shadowMaps.get(command.localShadowMap.id) ?? null)
-      : null;
-    bindLocalShadowSampler(gl, program, localRec, builtIn.fallbackWhiteTex);
-    if (probeAtlas) {
-      probeAtlas.uploadUniforms(gl, program, command.environment.gi, builtIn.fallbackWhiteTex);
-    }
     uploadSurfaceFxUniforms(gl, program, command);
-    uploadTerrainSplatUniforms(gl, program, command, store.textures, builtIn.fallbackWhiteTex);
+    if (isPbr) {
+      uploadParallaxUniforms(gl, program, command, store.textures, builtIn.fallbackWhiteTex, cache);
+      uploadStylizedUniforms(gl, program, command);
+      uploadPbrExtensionUniforms(
+        gl,
+        program,
+        command.material,
+        command.environment,
+        prim.hasVertexColor,
+        prim.hasTangent,
+      );
+      uploadEnvIblUniforms(
+        gl,
+        program,
+        command.environment,
+        store.textures,
+        store.cubemaps,
+        builtIn.fallbackWhiteTex,
+        builtIn.fallbackCubemap,
+        cache,
+      );
+    } else {
+      uploadTerrainSplatUniforms(
+        gl,
+        program,
+        command,
+        store.textures,
+        builtIn.fallbackWhiteTex,
+        cache,
+      );
+    }
   }
 
-  gl.bindVertexArray(prim.vao);
-  if (prim.ibo && prim.indexCount > 0) {
-    gl.drawElements(prim.mode, prim.indexCount, prim.indexType, 0);
-  } else {
-    gl.drawArrays(prim.mode, 0, prim.vertexCount);
-  }
-  gl.bindVertexArray(null);
+  drawPrim(gl, prim);
   if (isTerrainSplat) {
-    gl.activeTexture(gl.TEXTURE0 + 7);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.activeTexture(gl.TEXTURE0 + 8);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.activeTexture(gl.TEXTURE0 + 9);
-    gl.bindTexture(gl.TEXTURE_2D, null);
+    if (cache) {
+      cache.unbindTexture2D(gl, 7);
+      cache.unbindTexture2D(gl, 8);
+      cache.unbindTexture2D(gl, 9);
+    } else {
+      for (const unit of [7, 8, 9]) {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+      }
+    }
   }
 }

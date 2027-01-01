@@ -37,26 +37,20 @@ import type {
   GpuRenderPassEncoderLike,
   WebGpuPostSceneHook,
 } from './gpu-types';
-import type { MainFrame } from './main-frame';
-import type { BillboardPass } from './billboard-pass';
-import type { VertexStreams } from './vertex-streams';
 import { PostPass } from './post-pass';
-import type { SkyPass } from './sky-pass';
-import type { ShadowPass } from './shadow-pass';
-import type { MeshPass } from './mesh-pass';
 import type { SurfaceStrandPass } from './surface-strand-pass';
-import type { DebugLines } from './debug-lines';
-import type { PassTimer } from './pass-timer';
 import { runWebGpuPrewarm } from './pipeline-prewarm';
 import { captureWebGpuFrame } from './gpu-capture';
 import {
-  disposeSubsystems,
+  type WebGpuBackendSubsystems,
+  disposeBackendBundle,
   ensureWebGpuSurfaceStrands,
+  executeWebGpuPostProcess,
   initWebGpuBackendSubsystems,
-  invokePostSceneHook,
-  runWebGpuPostProcess,
+  selectWebGpuTarget,
+  submitWebGpuFrame,
 } from './webgpu-passes';
-import { WebGpuResourceStore, type WebGpuFramebufferRecord } from './webgpu-resources';
+import { WebGpuResourceStore } from './webgpu-resources';
 
 export interface WebGPUBackendOptions {
   readonly device: GpuDeviceLike;
@@ -75,18 +69,10 @@ export class WebGPUBackend implements IRenderBackend {
   private readonly format: string;
   private readonly store = new WebGpuResourceStore();
   private post: PostPass | null = null;
-  private sky: SkyPass | null = null;
-  private lines: DebugLines | null = null;
-  private streams: VertexStreams | null = null;
-  private shadows: ShadowPass | null = null;
-  private meshPass: MeshPass | null = null;
   private strands: SurfaceStrandPass | null = null;
-
-  private timer: PassTimer | null = null;
-  private frame: MainFrame | null = null;
-  private particles: BillboardPass | null = null;
+  private subs: WebGpuBackendSubsystems | null = null;
   private get activePass(): GpuRenderPassEncoderLike | null {
-    return this.frame?.pass ?? null;
+    return this.subs?.frame.pass ?? null;
   }
   private boundFramebufferId: string | null = null;
 
@@ -118,7 +104,7 @@ export class WebGPUBackend implements IRenderBackend {
     this.prepareDevice(this.requireDevice());
   }
   private prepareDevice(device: GpuDeviceLike): void {
-    const sub = initWebGpuBackendSubsystems(
+    this.subs = initWebGpuBackendSubsystems(
       device,
       this.context,
       this.format,
@@ -127,14 +113,6 @@ export class WebGPUBackend implements IRenderBackend {
       this.store,
       this.capabilities,
     );
-    this.timer = sub.timer;
-    this.frame = sub.frame;
-    this.particles = sub.particles;
-    this.sky = sub.sky;
-    this.lines = sub.lines;
-    this.streams = sub.streams;
-    this.meshPass = sub.meshPass;
-    this.shadows = sub.shadows;
     void device.lost?.then(() => {
       if (!this.disposed && device === this.device) this.simulateDeviceLost();
     });
@@ -153,8 +131,11 @@ export class WebGPUBackend implements IRenderBackend {
     primitiveIndex: number,
     vertexData: Float32Array,
   ): boolean {
-    if (!this.device || this._contextLost) return false;
-    return this.store.updateMeshVertices(this.device, handle, primitiveIndex, vertexData);
+    return (
+      !!this.device &&
+      !this._contextLost &&
+      this.store.updateMeshVertices(this.device, handle, primitiveIndex, vertexData)
+    );
   }
   public destroyMesh(handle: MeshHandle): void {
     if (!this._contextLost) this.store.destroyMesh(handle);
@@ -187,7 +168,7 @@ export class WebGPUBackend implements IRenderBackend {
     return this.store.createFramebuffer(this.requireDevice(), desc);
   }
   public copyFramebuffer(...args: Parameters<IRenderBackend['copyFramebuffer']>): void {
-    if (!this._contextLost && this.frame?.copy(...args)) this.submittedFramebufferCopies++;
+    if (!this._contextLost && this.subs?.frame.copy(...args)) this.submittedFramebufferCopies++;
   }
   public destroyFramebuffer(handle: FramebufferHandle): void {
     if (!this._contextLost) this.store.destroyFramebuffer(handle);
@@ -200,17 +181,17 @@ export class WebGPUBackend implements IRenderBackend {
   }
 
   public beginShadowPass(shadowMap: ShadowMapHandle, viewportRect?: ShadowViewportRect): void {
-    this.shadows?.begin(shadowMap, viewportRect);
+    this.subs?.shadows.begin(shadowMap, viewportRect);
   }
   public drawShadowCaster(command: DrawShadowCasterCommand): void {
-    if (this.shadows?.draw(command)) this.submittedShadowCalls++;
+    if (this.subs?.shadows.draw(command)) this.submittedShadowCalls++;
   }
   public endShadowPass(): void {
-    this.shadows?.end();
+    this.subs?.shadows.end();
   }
 
   public beginFrame(viewport: ViewportMetrics, clear: ClearOptions): void {
-    if (!this.device || this._contextLost) return;
+    if (!this.device || this._contextLost || !this.subs) return;
     this.resize(viewport.physicalWidth, viewport.physicalHeight);
     const fbo = this.boundFramebufferId
       ? this.store.framebuffers.get(this.boundFramebufferId)
@@ -218,8 +199,8 @@ export class WebGPUBackend implements IRenderBackend {
     const colorTex = fbo ? fbo.colorTexture : (this.context?.getCurrentTexture() ?? null);
     const depthTex = fbo ? fbo.depthTexture : this.store.getBackbufferDepth();
     if (!colorTex) return;
-    this.selectTarget(fbo, true);
-    this.frame?.begin(
+    selectWebGpuTarget({ ...this.subs, strands: this.strands }, this.store, this.format, fbo, true);
+    this.subs.frame.begin(
       colorTex,
       depthTex,
       viewport.physicalWidth,
@@ -228,40 +209,38 @@ export class WebGPUBackend implements IRenderBackend {
       fbo,
     );
   }
-  private selectTarget(target: WebGpuFramebufferRecord | null | undefined, reset: boolean) {
-    const format = target ? 'rgba16float' : this.format;
-    const depth = target ? !!target.depthView : !!this.store.getBackbufferDepth();
-    const mrt = !!target?.surfaceView;
-    const s: 1 | 4 = target?.sampleCount ?? 1;
-    this.meshPass?.setTarget(format, depth, mrt, reset, s);
-    this.strands?.begin(format, depth, mrt, reset, s);
-    this.sky?.begin(format, depth, mrt, s);
-    this.lines?.begin(format, depth, mrt, reset, s);
-    this.particles?.begin(format, depth, mrt, reset, s);
-  }
   public bindFramebuffer(target: FramebufferHandle | null): void {
     const nextId = target ? target.id : null;
-    if (nextId !== this.boundFramebufferId) {
-      this.frame?.bind(target);
-      const attachment = target ? this.store.framebuffers.get(target.id) : null;
-      this.selectTarget(attachment, false);
+    if (nextId !== this.boundFramebufferId && this.subs) {
+      this.subs.frame.bind(target);
+      selectWebGpuTarget(
+        { ...this.subs, strands: this.strands },
+        this.store,
+        this.format,
+        target ? this.store.framebuffers.get(target.id) : null,
+        false,
+      );
       this.renderTargetSwitches++;
     }
     this.boundFramebufferId = nextId;
   }
   public clearTarget(clear: ClearOptions): void {
-    this.frame?.clear(clear);
+    this.subs?.frame.clear(clear);
   }
   public setPipelineState(state: RenderPipelineState): void {
-    if (this.meshPass) this.meshPass.state = state;
+    if (this.subs) this.subs.meshPass.state = state;
   }
 
   public drawMeshPrimitive(command: DrawPrimitiveCommand): void {
-    if (this.activePass && !this._contextLost && this.meshPass?.draw(this.activePass, command))
+    if (this.activePass && !this._contextLost && this.subs?.meshPass.draw(this.activePass, command))
       this.submittedDrawCalls++;
   }
   public drawInstancedGrass(command: DrawInstancedGrassCommand): void {
-    if (!this._contextLost && this.activePass && this.meshPass?.drawGrass(this.activePass, command))
+    if (
+      !this._contextLost &&
+      this.activePass &&
+      this.subs?.meshPass.drawGrass(this.activePass, command)
+    )
       this.submittedInstancedCalls++;
   }
   public drawSurfaceStrands(command: DrawSurfaceStrandsCommand): void {
@@ -276,87 +255,103 @@ export class WebGPUBackend implements IRenderBackend {
     if (this.strands.draw(this.activePass, command)) this.submittedInstancedCalls++;
   }
   public drawInstancedMesh(command: DrawInstancedMeshCommand): void {
-    if (this.activePass && this.meshPass?.draw(this.activePass, command))
+    if (this.activePass && this.subs?.meshPass.draw(this.activePass, command))
       this.submittedInstancedCalls++;
   }
   public drawInstancedShadowCasters(command: DrawInstancedShadowCommand): void {
-    if (this.shadows?.draw(command)) this.submittedShadowCalls++;
+    if (this.subs?.shadows.draw(command)) this.submittedShadowCalls++;
   }
   public drawInstancedBillboards(command: DrawInstancedBillboardsCommand): void {
     if (
       this.activePass &&
       !this._contextLost &&
       command.batch.instanceCount > 0 &&
-      this.particles?.draw(this.activePass, command)
+      this.subs?.particles.draw(this.activePass, command)
     )
       this.submittedInstancedCalls++;
   }
   public drawRibbons(command: DrawRibbonsCommand): void {
-    if (this.activePass && !this._contextLost && this.particles?.draw(this.activePass, command))
+    if (
+      this.activePass &&
+      !this._contextLost &&
+      this.subs?.particles.draw(this.activePass, command)
+    )
       this.submittedDrawCalls++;
   }
 
   public drawDebugLines(command: DrawDebugLinesCommand): void {
     if (this.device && this.activePass && !this._contextLost && command.batch.vertexCount >= 2) {
-      if (this.lines?.draw(this.activePass, command))
+      if (this.subs?.lines.draw(this.activePass, command))
         this.submittedDebugLineVertices += command.batch.vertexCount;
     }
   }
   public drawDecals(command: DrawDecalsCommand): void {
     if (this._contextLost || this.boundFramebufferId === command.sceneDepthCopy.id) return;
-    if (this.activePass && this.meshPass)
-      this.submittedDecalCalls += this.meshPass.drawDecals(this.activePass, command);
+    if (this.activePass && this.subs)
+      this.submittedDecalCalls += this.subs.meshPass.drawDecals(this.activePass, command);
   }
   public renderSky(command: DrawSkyCommand): void {
-    if (this.activePass && !this._contextLost) this.sky?.draw(this.activePass, command);
+    if (this.activePass && !this._contextLost) this.subs?.sky.draw(this.activePass, command);
   }
 
   public renderPostProcess(...args: Parameters<IRenderBackend['renderPostProcess']>): void {
-    if (!this.device || this._contextLost || !this.context) return;
-    const source = this.store.framebuffers.get(args[0].id);
-    if (!source) return;
-    if (invokePostSceneHook(this.postSceneHook, this.activePass, source))
-      this.submittedInstancedCalls++;
-    this.frame?.resolveDepth(source);
-    this.finishMainPass();
-    this.post ??= new PostPass(this.device, this.format, this.store, this.timer);
-    this.renderTargetSwitches += runWebGpuPostProcess(this.post, source, this.context, args);
+    if (!this.device || this._contextLost || !this.context || !this.subs) return;
+    const res = executeWebGpuPostProcess(
+      this.post,
+      this.device,
+      this.context,
+      this.format,
+      this.store,
+      this.subs,
+      this.postSceneHook,
+      args,
+    );
+    this.post = res.post;
+    this.renderTargetSwitches += res.switches;
+    if (res.hooked) this.submittedInstancedCalls++;
   }
 
   public prewarmPipelines(plan: BackendPrewarmPlan): Promise<PrewarmResult> {
     const dev = this.device;
+    const s = this.subs;
     return runWebGpuPrewarm(
       {
         device: dev,
         format: this.format,
         store: this.store,
-        meshPass: this.meshPass,
-        shadows: this.shadows,
-        particles: this.particles,
-        sky: this.sky,
-        frame: this.frame,
+        meshPass: s?.meshPass ?? null,
+        shadows: s?.shadows ?? null,
+        particles: s?.particles ?? null,
+        sky: s?.sky ?? null,
+        lines: s?.lines ?? null,
+        frame: s?.frame ?? null,
         ensurePostPass: () =>
-          (this.post ??= new PostPass(this.requireDevice(), this.format, this.store, this.timer)),
+          (this.post ??= new PostPass(
+            this.requireDevice(),
+            this.format,
+            this.store,
+            s?.timer ?? null,
+          )),
         isStale: () => this.disposed || this._contextLost || this.device !== dev,
       },
       plan,
     );
   }
   public beginPassTimer(name: string) {
-    if (!this.timer?.sampling) return;
-    this.frame?.split();
-    this.timer.name = name;
+    if (!this.subs?.timer?.sampling) return;
+    this.subs.frame.split();
+    this.subs.timer.name = name;
   }
   public endPassTimer(name: string) {
-    if (!this.timer?.sampling || this.timer.name !== name) return;
-    this.frame?.split();
-    this.timer.name = 'clear';
+    if (!this.subs?.timer?.sampling || this.subs.timer.name !== name) return;
+    this.subs.frame.split();
+    this.subs.timer.name = 'clear';
   }
   public getGpuPassTimings(): ReadonlyMap<string, number> | null {
-    return this.timer?.timings ?? null;
+    return this.subs?.timer?.timings ?? null;
   }
   public getLastGpuFrameTimeMs() {
-    return this.timer?.frameMs ?? null;
+    return this.subs?.timer?.frameMs ?? null;
   }
   public captureFrame(options?: FrameCaptureOptions): Promise<FrameCaptureResult | null> {
     if (this.disposed || this._contextLost || !this.device) return Promise.resolve(null);
@@ -365,11 +360,11 @@ export class WebGPUBackend implements IRenderBackend {
   }
   public endFrame(): void {
     this.finishMainPass();
-    this.timer?.finish();
     this.renderTargetSwitches = 0;
   }
   private finishMainPass() {
-    if (this.frame?.finish()) this.streams?.endFrame();
+    const s = this.subs;
+    if (s) submitWebGpuFrame(s.frame, s.frameEncoder, s.timer, s.streams, s.shadows, s.meshPass);
   }
   public getRenderTargetSwitchCount(): number {
     return this.renderTargetSwitches;
@@ -382,7 +377,6 @@ export class WebGPUBackend implements IRenderBackend {
     this.restoredListeners.add(listener);
     return () => this.restoredListeners.delete(listener);
   }
-
   public simulateDeviceLost(): void {
     if (this._contextLost) return;
     this._contextLost = true;
@@ -412,23 +406,9 @@ export class WebGPUBackend implements IRenderBackend {
     this.postSceneHook = null;
     this.device = null;
   }
-
   private resetInternalState(): void {
-    disposeSubsystems([
-      this.timer,
-      this.post,
-      this.sky,
-      this.lines,
-      this.streams,
-      this.shadows,
-      this.meshPass,
-      this.strands,
-      this.particles,
-      this.frame,
-    ]);
-    this.timer = this.post = this.sky = this.lines = this.streams = null;
-    this.shadows = this.meshPass = this.strands = this.particles = this.frame = null;
-    this.boundFramebufferId = null;
+    disposeBackendBundle(this.subs, this.post, this.strands);
+    this.subs = this.post = this.strands = this.boundFramebufferId = null;
   }
 
   public setPostSceneRenderHook(hook: WebGpuPostSceneHook | null): void {

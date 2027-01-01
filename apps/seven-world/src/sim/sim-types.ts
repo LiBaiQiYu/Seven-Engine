@@ -14,7 +14,8 @@ import type { TeamId } from '../data/game-mode';
 import type { CombatEvent, CombatUnitState } from './combat-resolver';
 import type { EconomySystem } from './economy-system';
 import type { HeroTravelPhase, M0StructureState, M0WorldSnapshot } from './m0-sandbox';
-import type { TidalRuneSnapshot } from './objective-system';
+import type { TidalRuneSnapshot, RuneSlotSnapshot } from './objective-system';
+import type { RuneKind } from '../data/runes-defs';
 import type { ModifierContainer } from './stats-and-modifiers';
 
 /** Internal & snapshot contracts for Seven World M1/M2 SimWorld (Layer 2: zero DOM / renderer deps). */
@@ -26,6 +27,8 @@ export interface M2StructureState extends M0StructureState {
   readonly maxHp: number;
   readonly targetUnitId: number | null;
   readonly backdoorActive: boolean;
+  readonly attackChargeProgress?: number | undefined;
+  readonly heatStacks?: number | undefined;
 }
 
 export interface InventorySlotSnapshot {
@@ -43,6 +46,9 @@ export type AbilityIndicatorKind =
   'none' | 'direction' | 'line' | 'circle' | 'cone' | 'unit-target' | 'dash';
 
 export type AbilityTargetFilter = 'none' | 'ground' | 'enemy-unit' | 'ally-hero' | 'any-unit';
+
+export type ManualOrderKind =
+  'none' | 'move' | 'attack-unit' | 'attack-structure' | 'attack-move' | 'hold';
 
 export type CombatActionState =
   | 'idle'
@@ -88,6 +94,14 @@ export interface AbilitySlotSnapshot {
   readonly summary: string;
 }
 
+export interface ActiveRuneBuffSnapshot {
+  readonly kind: RuneKind;
+  readonly label: string;
+  readonly colorHex: number;
+  readonly remainingSec: number;
+  readonly durationSec: number;
+}
+
 export interface SimUnitSnapshot {
   readonly id: number;
   readonly archetypeId: string;
@@ -98,6 +112,17 @@ export interface SimUnitSnapshot {
   readonly isAi: boolean;
   readonly isDummy: boolean;
   readonly isSummon: boolean;
+  readonly ownerUnitId?: number | null | undefined;
+  readonly summonRemainingSec?: number | undefined;
+  readonly summonDurationSec?: number | undefined;
+  readonly summonAttackCount?: number | undefined;
+  readonly summonSplitAfter?: number | undefined;
+  readonly primaryShieldId?: string | null | undefined;
+  readonly manualOrderKind?: ManualOrderKind | undefined;
+  readonly waypoints?: readonly NavPoint2D[] | undefined;
+  readonly waypointIndex?: number | undefined;
+  readonly targetX?: number | null | undefined;
+  readonly targetZ?: number | null | undefined;
   readonly channeling: boolean;
   readonly channelProgress: number;
   /** Unified active cast/channel indicator payload (none while idle). */
@@ -135,7 +160,9 @@ export interface SimUnitSnapshot {
   readonly stunned: boolean;
   readonly inStasis: boolean;
   readonly inBrushStealth: boolean;
+  readonly activeRuneBuffs?: readonly ActiveRuneBuffSnapshot[] | undefined;
   readonly visibleToActiveTeam: boolean;
+  readonly revealedInFog: boolean;
   readonly stats: StatBlock;
   readonly respawnRemaining: number;
 }
@@ -203,6 +230,17 @@ export interface SimVortexSnapshot {
   readonly visionRadius: number;
 }
 
+export interface SimPeriodicPulseSnapshot {
+  readonly id: number;
+  readonly abilityId: string;
+  readonly sourceId: number;
+  readonly targetId: number;
+  readonly pulsesRemaining: number;
+  readonly totalPulses: number;
+  readonly nextPulseInSec: number;
+  readonly intervalSec: number;
+}
+
 export interface SimVisionZoneSnapshot {
   readonly id: number;
   readonly team: TeamId;
@@ -245,6 +283,7 @@ export interface SimWorldSnapshot extends M0WorldSnapshot {
   readonly inventory: readonly InventorySlotSnapshot[];
   readonly structures: readonly M2StructureState[];
   readonly tidalRune: TidalRuneSnapshot;
+  readonly runes: readonly RuneSlotSnapshot[];
   readonly waveCount: number;
   readonly nextWaveSec: number;
   readonly minionsEnabled: boolean;
@@ -253,6 +292,7 @@ export interface SimWorldSnapshot extends M0WorldSnapshot {
   readonly delayedAoes: readonly SimDelayedAoeSnapshot[];
   readonly zones: readonly SimZoneSnapshot[];
   readonly vortices: readonly SimVortexSnapshot[];
+  readonly periodicPulses?: readonly SimPeriodicPulseSnapshot[] | undefined;
   readonly visionZones: readonly SimVisionZoneSnapshot[];
   readonly heroVisionRadius: number;
   readonly isNightVision: boolean;
@@ -372,6 +412,7 @@ export interface SimUnit extends CombatUnitState {
   attackTargetId: number | null;
   attackStructureId: string | null;
   attackMoveTarget: { x: number; z: number } | null;
+  manualOrderKind: ManualOrderKind;
   behaviorState: CombatActionState;
   attackPhase: 'idle' | 'windup' | 'backswing';
   attackTimer: number;
@@ -383,6 +424,10 @@ export interface SimUnit extends CombatUnitState {
   knockbackState: ActiveKnockbackState | null;
   travelPhase: HeroTravelPhase;
   respawnTimer: number;
+  pendingRuneAnchorId: string | null;
+  runeInvisFadeSec: number;
+  runeRegenHealAccum: number;
+  runeRegenEmitTimer: number;
 }
 
 export interface SimProjectile {
@@ -488,6 +533,7 @@ export interface SimPeriodicPulse {
   readonly abilityId: string;
   readonly debuffId: string;
   remainingPulses: number;
+  readonly totalPulses: number;
   pulseIndex: number;
   readonly intervalSec: number;
   timerSec: number;

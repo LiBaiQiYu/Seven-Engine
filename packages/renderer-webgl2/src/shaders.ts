@@ -1,6 +1,7 @@
 import { FOLIAGE_WIND_VERTEX_CHUNK } from './foliage-wind-chunk';
 import { SKINNING_UBO_CHUNK } from './gl-skinning-ubo';
 import { CLIPPING_PLANES_CHUNK } from './gl-clipping';
+import { SCENE_UBO_CHUNK } from './gl-scene-ubo';
 import {
   OCT_NORMAL_CHUNK,
   OUTPUT_ENCODING_CHUNK,
@@ -21,6 +22,7 @@ export const SHARED_VERTEX_SHADER = `#version 300 es
 precision highp float;
 
 ${SKINNING_UBO_CHUNK}
+${SCENE_UBO_CHUNK}
 
 layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec3 a_normal;
@@ -32,10 +34,8 @@ layout(location = 6) in vec4 a_weights;
 layout(location = 12) in vec2 a_texcoord1;
 
 uniform mat4 u_model;
-uniform mat4 u_viewProjection;
 uniform mat3 u_normalMatrix;
 uniform mat4 u_lightViewProjection;
-uniform float u_shadowNormalBias;
 uniform vec2 u_uvScale;
 uniform vec2 u_uvOffset;
 uniform int u_hasVertexColor;
@@ -100,7 +100,6 @@ in vec4 v_instanceColor;
 
 uniform vec4 u_baseColor;
 uniform vec3 u_emissive;
-uniform vec3 u_cameraPos;
 uniform vec4 u_ext[8];
 uniform float u_alphaCutoff;
 uniform int u_hasBaseColorMap;
@@ -110,13 +109,10 @@ uniform sampler2D u_alphaMap;
 uniform int u_useVertexAlpha;
 uniform int u_hasEmissiveMap;
 uniform sampler2D u_emissiveMap;
-uniform int u_applyOutputEncoding;
-uniform int u_toneMappingMode;
-uniform float u_exposure;
-uniform float u_gamma;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outSurface;
+${SCENE_UBO_CHUNK}
 ${OUTPUT_ENCODING_CHUNK}
 ${CLIPPING_PLANES_CHUNK}
 /*__URE_EXT_FS_HEADER__*/
@@ -162,26 +158,12 @@ uniform int u_hasAlphaMap;
 uniform sampler2D u_alphaMap;
 uniform int u_useVertexAlpha;
 
-uniform vec3 u_cameraPos;
-uniform vec3 u_ambientSky;
-uniform vec3 u_ambientGround;
-uniform float u_ambientIntensity;
-uniform vec3 u_sunDir;
-uniform vec3 u_sunColor;
-uniform float u_sunIntensity;
-
 uniform int u_shadowEnabled;
-uniform float u_shadowBias;
-uniform int u_shadowPcf;
 uniform sampler2D u_shadowMap;
-
-uniform int u_applyOutputEncoding;
-uniform int u_toneMappingMode;
-uniform float u_exposure;
-uniform float u_gamma;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outSurface;
+${SCENE_UBO_CHUNK}
 ${OCT_NORMAL_CHUNK}
 ${SHADOW_SAMPLING_CHUNK}
 ${WORLD_OVERLAY_CHUNK}

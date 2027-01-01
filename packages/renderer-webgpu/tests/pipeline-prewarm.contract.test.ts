@@ -4,11 +4,13 @@ import { createBoxGeometry } from '@ure/geometry';
 import { Frustum, Matrix4, Vector3, degToRad } from '@ure/math';
 import {
   BILLBOARD_INSTANCE_FLOATS,
+  DEBUG_LINE_FLOATS,
   ForwardRenderer,
   Material,
   RIBBON_VERTEX_FLOATS,
   type RenderCameraView,
   createDefaultEnvironment,
+  createDefaultWaterMaterialParams,
 } from '@ure/renderer-core';
 import { WebGPUBackend, type GpuDeviceLike } from '../src';
 import { createMockWebGpuDevice } from './mock-device';
@@ -252,6 +254,104 @@ describe('WebGPU async pipeline prewarm contract (ADR-0110)', () => {
     expect(r3.cancelled).toBe(false);
     expect(r3.compiledPipelines).toBe(1);
     expect(nextCounters.asyncCalls).toBe(1);
+    renderer.dispose();
+    backend.dispose();
+  });
+
+  it('prewarms water, grass, GTAO, half-res smoke, distortion warp, decals & debug lines with zero sync compiles (ADR-0144)', async () => {
+    const { device, context } = createMockWebGpuDevice();
+    const counters = attachAsyncSpy(device);
+    const backend = new WebGPUBackend({ device, context, presentationFormat: 'bgra8unorm' });
+    backend.initialize(new CapabilityRegistry());
+
+    const env = createDefaultEnvironment();
+    env.shadows.enabled = false;
+    env.sky.enabled = false;
+    env.postProcess.enabled = true;
+    env.postProcess.bloomEnabled = false;
+    env.postProcess.fxaaEnabled = false;
+    env.gtao.enabled = true;
+
+    const renderer = new ForwardRenderer(backend, env);
+    const box = renderer.uploadMesh(createBoxGeometry({ id: 'p144.box' }));
+    const waterMat = new Material({
+      id: 'p144.water',
+      shadingModel: 'pbr',
+      water: createDefaultWaterMaterialParams(),
+      castShadow: false,
+    });
+    const distMat = new Material({
+      id: 'p144.dist',
+      shadingModel: 'distortion',
+      distortionMode: 'shockwave',
+      castShadow: false,
+    });
+    const items = [
+      { mesh: box, material: waterMat, worldMatrix: new Matrix4(), castShadow: false },
+      { mesh: box, material: distMat, worldMatrix: new Matrix4(), castShadow: false },
+    ];
+    const grassBatch = {
+      id: 'p144.grass',
+      bladeMesh: box,
+      instanceData: new Float32Array(8),
+      instanceCount: 1,
+      baseColor: { r: 0.1, g: 0.25, b: 0.08, a: 1 },
+      tipColor: { r: 0.28, g: 0.52, b: 0.16, a: 1 },
+    };
+    const smokeBatch = {
+      id: 'p144.smoke',
+      instanceData: new Float32Array(BILLBOARD_INSTANCE_FLOATS),
+      instanceCount: 1,
+      blendMode: 'alpha' as const,
+      shadingMode: 'smoke' as const,
+      halfRes: true,
+    };
+    const decal = {
+      id: 'p144.decal',
+      position: { x: 0, y: 0, z: 0 },
+      size: { x: 2, y: 2, z: 2 },
+      pattern: 'scorch' as const,
+      color: { r: 0.1, g: 0.1, b: 0.1, a: 0.8 },
+      opacity: 0.8,
+      roughnessOverride: 0.9,
+    };
+    const lines = {
+      vertices: new Float32Array(DEBUG_LINE_FLOATS * 2),
+      vertexCount: 2,
+      depthTest: true,
+    };
+
+    const res = await renderer.prewarm({
+      items,
+      grassBatches: [grassBatch],
+      billboardBatches: [smokeBatch],
+      decals: [decal],
+      includeDebugLines: true,
+    });
+    expect(res.cancelled).toBe(false);
+    expect(res.failedPipelines).toBe(0);
+    expect(counters.syncLabels).toEqual([]);
+    expect(counters.syncCalls).toBe(0);
+    expect(res.compiledPipelines).toBeGreaterThanOrEqual(15);
+
+    counters.resetSync();
+    const vp = computeViewportMetrics(
+      { logicalWidth: 800, logicalHeight: 600, devicePixelRatio: 1 },
+      QUALITY_PRESETS.quality,
+    );
+    renderer.renderFrame(
+      makeCamera(),
+      vp,
+      items,
+      undefined,
+      0xffffffff,
+      [smokeBatch],
+      lines,
+      [decal],
+      [grassBatch],
+    );
+    expect(counters.syncLabels).toEqual([]);
+    expect(counters.syncCalls).toBe(0);
     renderer.dispose();
     backend.dispose();
   });

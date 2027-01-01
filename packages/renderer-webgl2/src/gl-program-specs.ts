@@ -114,6 +114,8 @@ export interface GlBuiltInProgramSpec {
   readonly fragmentSource: string;
   /** Bind the shared 32-light + extensions std140 UBO block before linking. */
   readonly lightsUbo: boolean;
+  /** Bind the shared per-frame `SceneBlock` std140 UBO block before linking (ADR-0147). */
+  readonly sceneUbo: boolean;
 }
 
 function spec(
@@ -121,8 +123,9 @@ function spec(
   vertexSource: string,
   fragmentSource: string,
   lightsUbo = false,
+  sceneUbo = false,
 ): GlBuiltInProgramSpec {
-  return { id, vertexSource, fragmentSource, lightsUbo };
+  return { id, vertexSource, fragmentSource, lightsUbo, sceneUbo };
 }
 
 /**
@@ -133,13 +136,14 @@ function spec(
 export const GL_BUILT_IN_PROGRAM_SPECS: Readonly<
   Record<GlBuiltInProgramKey, GlBuiltInProgramSpec>
 > = {
-  unlitProgram: spec('ure.unlit', SHARED_VERTEX_SHADER, UNLIT_FRAGMENT_SHADER),
-  litProgram: spec('ure.lit-basic', SHARED_VERTEX_SHADER, LIT_BASIC_FRAGMENT_SHADER),
-  pbrProgram: spec('ure.pbr', SHARED_VERTEX_SHADER, PBR_FRAGMENT_SHADER, true),
+  unlitProgram: spec('ure.unlit', SHARED_VERTEX_SHADER, UNLIT_FRAGMENT_SHADER, false, true),
+  litProgram: spec('ure.lit-basic', SHARED_VERTEX_SHADER, LIT_BASIC_FRAGMENT_SHADER, false, true),
+  pbrProgram: spec('ure.pbr', SHARED_VERTEX_SHADER, PBR_FRAGMENT_SHADER, true, true),
   instancedPbrProgram: spec(
     'ure.pbr-instanced',
     INSTANCED_MESH_VERTEX_SHADER,
     PBR_FRAGMENT_SHADER,
+    true,
     true,
   ),
   instancedShadowProgram: spec(
@@ -152,8 +156,9 @@ export const GL_BUILT_IN_PROGRAM_SPECS: Readonly<
     SHARED_VERTEX_SHADER,
     TERRAIN_SPLAT_FRAGMENT_SHADER,
     true,
+    true,
   ),
-  featherProgram: spec('ure.feather', FEATHER_VERTEX_SHADER, FEATHER_FRAGMENT_SHADER, true),
+  featherProgram: spec('ure.feather', FEATHER_VERTEX_SHADER, FEATHER_FRAGMENT_SHADER, true, true),
   featherShadowProgram: spec(
     'ure.feather-shadow',
     FEATHER_SHADOW_VERTEX_SHADER,
@@ -163,15 +168,29 @@ export const GL_BUILT_IN_PROGRAM_SPECS: Readonly<
     'ure.depth-prepass',
     SHARED_VERTEX_SHADER,
     DEPTH_PREPASS_FRAGMENT_SHADER,
+    false,
+    true,
   ),
-  refractionProgram: spec('ure.refraction', SHARED_VERTEX_SHADER, REFRACTION_FRAGMENT_SHADER),
+  refractionProgram: spec(
+    'ure.refraction',
+    SHARED_VERTEX_SHADER,
+    REFRACTION_FRAGMENT_SHADER,
+    false,
+    true,
+  ),
   waterProgram: spec('ure.water', WATER_VERTEX_SHADER, WATER_FRAGMENT_SHADER, true),
   underwaterProgram: spec(
     'ure.underwater-post',
     POSTPROCESS_VERTEX_SHADER,
     UNDERWATER_POST_FRAGMENT_SHADER,
   ),
-  distortionProgram: spec('ure.distortion', SHARED_VERTEX_SHADER, DISTORTION_FRAGMENT_SHADER),
+  distortionProgram: spec(
+    'ure.distortion',
+    SHARED_VERTEX_SHADER,
+    DISTORTION_FRAGMENT_SHADER,
+    false,
+    true,
+  ),
   distortionResolveProgram: spec(
     'ure.distortion-resolve',
     POSTPROCESS_VERTEX_SHADER,

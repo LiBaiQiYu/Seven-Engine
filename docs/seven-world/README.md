@@ -33,13 +33,14 @@ Seven Engine（`packages/@ure/*`）依然是唯一共享的通用引擎底座。
 
 ## 3. 文档索引
 
-| 文档                                                                           | 状态               | 核心内容                                                                                                                                                    |
-| ------------------------------------------------------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [01-design-blueprint.md](./01-design-blueprint.md)                             | `v0.2 Living`      | 游戏设计总纲：定位支柱、核心循环、单局流程、战斗规则内核、英雄/技能规范、装备与强化边界、从零渐进式地图设计、经济/胜负/平衡原则、V1 范围与 V2/V3 扩展路径。 |
-| [02-v1-architecture-and-data-model.md](./02-v1-architecture-and-data-model.md) | `v0.1 Living`      | V1 系统架构与数据契约：独立目录与五层单向依赖、30Hz 确定性模拟循环、核心概念接口、Stage 0 参数化白模管线、M0–M5 渐进里程碑与变更弹性边界。                  |
-| [03-v1-graybox-map-spec.md](./03-v1-graybox-map-spec.md)                       | `v0.1 Active (M0)` | Stage 0 标准白模竞技场精确参数表、ASCII 俯视图、坡度/射程/DAG 保护链与视野压制校验记录。                                                                    |
-| [04-v1-prototype-roster-catalog.md](./04-v1-prototype-roster-catalog.md)       | `v0.1 Active (M3)` | 6 名原型英雄、24 张标签驱动强化（Ⅰ/Ⅱ/Ⅲ 阶）与原语/标签覆盖目录。                                                                                            |
-| [05-playtest-tuning-log.md](./05-playtest-tuning-log.md)                       | `v0.3 Active (M5)` | 每次无头批跑与实机试玩的观察、指标快照与调参决策记录。                                                                                                      |
+| 文档                                                                               | 状态               | 核心内容                                                                                                                                                    |
+| ---------------------------------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [01-design-blueprint.md](./01-design-blueprint.md)                                 | `v0.2 Living`      | 游戏设计总纲：定位支柱、核心循环、单局流程、战斗规则内核、英雄/技能规范、装备与强化边界、从零渐进式地图设计、经济/胜负/平衡原则、V1 范围与 V2/V3 扩展路径。 |
+| [02-v1-architecture-and-data-model.md](./02-v1-architecture-and-data-model.md)     | `v0.1 Living`      | V1 系统架构与数据契约：独立目录与五层单向依赖、30Hz 确定性模拟循环、核心概念接口、Stage 0 参数化白模管线、M0–M5 渐进里程碑与变更弹性边界。                  |
+| [03-v1-graybox-map-spec.md](./03-v1-graybox-map-spec.md)                           | `v0.1 Active (M0)` | Stage 0 标准白模竞技场精确参数表、ASCII 俯视图、坡度/射程/DAG 保护链与视野压制校验记录。                                                                    |
+| [04-v1-prototype-roster-catalog.md](./04-v1-prototype-roster-catalog.md)           | `v0.1 Active (M3)` | 6 名原型英雄、24 张标签驱动强化（Ⅰ/Ⅱ/Ⅲ 阶）与原语/标签覆盖目录。                                                                                            |
+| [05-playtest-tuning-log.md](./05-playtest-tuning-log.md)                           | `v0.3 Active (M5)` | 每次无头批跑与实机试玩的观察、指标快照与调参决策记录。                                                                                                      |
+| [06-enigma-living-singularity-design.md](./06-enigma-living-singularity-design.md) | `v1.0 Active Spec` | 谜团（`hero_enigma`）Living Singularity 外形设计文案、原画四视图精读、四维动态变形、V2 五层混合建模拓扑、程序化纹理与双后端视觉验收红线。                   |
 
 ---
 

@@ -2,8 +2,10 @@ import type { GtaoConfig, RenderCameraView } from '@ure/renderer-core';
 import {
   GPU_TEXTURE_USAGE,
   GPU_BUFFER_USAGE,
+  compilePipelineAsync,
   type GpuDeviceLike,
   type GpuCommandEncoderLike,
+  type GpuShaderModuleLike,
   type GpuTextureLike,
   type GpuTextureViewLike,
 } from './gpu-types';
@@ -28,32 +30,77 @@ interface Targets {
 export class GtaoPass {
   private readonly data = new Float32Array(48);
   private readonly buffer;
-  private readonly horizon;
-  private readonly x;
-  private readonly y;
-  private readonly composite;
+  private readonly module: GpuShaderModuleLike;
+  private readonly stages = new Map<string, Pipeline>();
+  private readonly inFlight = new Map<string, Promise<Pipeline>>();
   private inverse?: RenderCameraView['projectionMatrix'];
   private targets: Targets | null = null;
   constructor(
     private readonly device: GpuDeviceLike,
     private readonly sampler: object,
   ) {
-    const module = device.createShaderModule({ label: 'ure.wgsl.gtao', code: WGSL_GTAO });
-    const create = (entryPoint: string, format = 'rg16float') =>
-      device.createRenderPipeline({
-        layout: 'auto',
-        vertex: { module, entryPoint: 'vs_ao', buffers: [] },
-        fragment: { module, entryPoint, targets: [{ format }] },
-        primitive: { topology: 'triangle-list' },
-      });
-    this.horizon = create('fs_gtao');
-    this.x = create('fs_ao_x');
-    this.y = create('fs_ao_y');
-    this.composite = create('fs_ao_composite', 'rgba16float');
+    this.module = device.createShaderModule({ label: 'ure.wgsl.gtao', code: WGSL_GTAO });
     this.buffer = device.createBuffer({
       size: this.data.byteLength,
       usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
     });
+  }
+  private stageDescriptor(entryPoint: string, format = 'rg16float') {
+    return {
+      layout: 'auto' as const,
+      vertex: { module: this.module, entryPoint: 'vs_ao', buffers: [] },
+      fragment: { module: this.module, entryPoint, targets: [{ format }] },
+      primitive: { topology: 'triangle-list' as const },
+    };
+  }
+  private resolveStage(entryPoint: string, format = 'rg16float'): Pipeline {
+    let pipeline = this.stages.get(entryPoint);
+    if (!pipeline) {
+      pipeline = this.device.createRenderPipeline(this.stageDescriptor(entryPoint, format));
+      this.stages.set(entryPoint, pipeline);
+    }
+    return pipeline;
+  }
+  public async prewarm(
+    isStale: () => boolean,
+  ): Promise<{ compiled: number; cached: number; failed: number }> {
+    const specs: [string, string][] = [
+      ['fs_gtao', 'rg16float'],
+      ['fs_ao_x', 'rg16float'],
+      ['fs_ao_y', 'rg16float'],
+      ['fs_ao_composite', 'rgba16float'],
+    ];
+    let compiled = 0;
+    let cached = 0;
+    let failed = 0;
+    await Promise.all(
+      specs.map(async ([entry, format]) => {
+        if (this.stages.has(entry)) {
+          cached++;
+          return;
+        }
+        const pending = this.inFlight.get(entry);
+        if (pending) {
+          await pending;
+          if (!isStale()) cached++;
+          return;
+        }
+        const task = compilePipelineAsync(this.device, this.stageDescriptor(entry, format));
+        this.inFlight.set(entry, task);
+        try {
+          const pipeline = await task;
+          if (!isStale()) {
+            if (!this.stages.has(entry)) this.stages.set(entry, pipeline);
+            compiled++;
+          }
+        } catch {
+          if (!isStale()) failed++;
+        } finally {
+          if (this.inFlight.get(entry) === task) this.inFlight.delete(entry);
+        }
+      }),
+    );
+    return { compiled, cached, failed };
   }
   private create(
     color: GpuTextureLike,
@@ -74,6 +121,10 @@ export class GtaoPass {
       output = make(true);
     const a = ping.createView(),
       b = pong.createView();
+    const horizon = this.resolveStage('fs_gtao');
+    const x = this.resolveStage('fs_ao_x');
+    const y = this.resolveStage('fs_ao_y');
+    const composite = this.resolveStage('fs_ao_composite', 'rgba16float');
     const stage = (
       pipeline: Pipeline,
       view: GpuTextureViewLike,
@@ -82,11 +133,11 @@ export class GtaoPass {
       const entries: { binding: number; resource: object }[] = [
         { binding: 0, resource: { buffer: this.buffer } },
       ];
-      if (pipeline === this.horizon || pipeline === this.composite)
+      if (pipeline === horizon || pipeline === composite)
         entries.push({ binding: 1, resource: depth });
-      if (pipeline === this.horizon) entries.push({ binding: 2, resource: surface.createView() });
+      if (pipeline === horizon) entries.push({ binding: 2, resource: surface.createView() });
       if (ao) entries.push({ binding: 3, resource: ao }, { binding: 4, resource: this.sampler });
-      if (pipeline === this.composite) entries.push({ binding: 5, resource: color.createView() });
+      if (pipeline === composite) entries.push({ binding: 5, resource: color.createView() });
       return {
         pipeline,
         group: this.device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries }),
@@ -101,10 +152,10 @@ export class GtaoPass {
       pong,
       output,
       stages: [
-        stage(this.horizon, a),
-        stage(this.x, b, a),
-        stage(this.y, a, b),
-        stage(this.composite, output.createView(), a),
+        stage(horizon, a),
+        stage(x, b, a),
+        stage(y, a, b),
+        stage(composite, output.createView(), a),
       ],
     };
   }

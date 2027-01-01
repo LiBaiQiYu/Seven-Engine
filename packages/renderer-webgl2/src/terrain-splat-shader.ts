@@ -11,6 +11,7 @@ import {
 import { SURFACE_FX_CHUNK } from './surface-fx-chunk';
 import { TERRAIN_POM_CHUNK } from './terrain-pom-chunk';
 import { CLIPPING_PLANES_CHUNK } from './gl-clipping';
+import { SCENE_UBO_CHUNK } from './gl-scene-ubo';
 
 /**
  * GLSL ES 3.00 4-Layer Height-Blended Terrain Material Fragment Shader (ADR-0025):
@@ -61,35 +62,12 @@ uniform float u_terrainPomCavity;
 uniform vec3 u_shoreWetParams;
 uniform int u_dualBiomeAtlas;
 
-uniform vec3 u_cameraPos;
-uniform vec3 u_ambientSky;
-uniform vec3 u_ambientGround;
-uniform float u_ambientIntensity;
-uniform float u_iblIntensity;
-uniform vec3 u_sunDir;
-uniform vec3 u_sunColor;
-uniform float u_sunIntensity;
-
 uniform int u_shadowEnabled;
-uniform float u_shadowBias;
-uniform float u_shadowNormalBias;
-uniform int u_shadowPcf;
 uniform sampler2D u_shadowMap;
-uniform int u_csmCascadeCount;
-uniform mat4 u_csmMatrices[4];
-uniform vec4 u_csmSplits;
-uniform float u_csmBlendFraction;
-uniform vec4 u_viewRow2;
-
-uniform int u_applyOutputEncoding;
-uniform int u_toneMappingMode;
-uniform float u_exposure;
-uniform float u_gamma;
-uniform int u_debugViewMode;
-uniform float u_cameraFar;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outSurface;
+${SCENE_UBO_CHUNK}
 ${OCT_NORMAL_CHUNK}
 ${WET_PUDDLE_CHUNK}
 ${SHADOW_SAMPLING_CHUNK}

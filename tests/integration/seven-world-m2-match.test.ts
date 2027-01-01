@@ -6,8 +6,8 @@ import {
   StructureSystem,
 } from '../../apps/seven-world/src/sim/structure-system';
 import {
-  RUNE_CAPTURE_SEC,
   RUNE_FIRST_SPAWN_SEC,
+  RUNE_PICKUP_RANGE,
 } from '../../apps/seven-world/src/sim/objective-system';
 import { SIM_HZ, SimWorld } from '../../apps/seven-world/src/sim/sim-world';
 import { computeMitigation } from '../../apps/seven-world/src/sim/stats-and-modifiers';
@@ -79,35 +79,51 @@ describe('Seven World M2 — full match loop (waves, towers, runes, shop, victor
     expect(snap.gold).toBeGreaterThanOrEqual(startGold + 250);
   });
 
-  it('telegraphs, spawns, and captures shallow Tidal Runes for gold, XP, buff, and airdrop', () => {
+  it('spawns 0:00 dual Bounty runes, telegraphs 45s Power runes, and picks up immediately on right-click', () => {
     const map = compileMap(ARENA_V1_BLUEPRINT);
     const world = new SimWorld(map, 'blue', 777, { matchLoop: true });
 
-    // Advance to just after first rune spawns at 45s.
-    for (let i = 0; i < Math.ceil((RUNE_FIRST_SPAWN_SEC + 0.5) * SIM_HZ); i++) {
-      world.step();
-    }
-    const activeSnap = world.getSnapshot();
-    expect(activeSnap.tidalRune.state).toBe('active');
-    const goldBefore = activeSnap.gold;
+    // 0:00 spawns dual Bounty runes in both North and South river slots.
+    const startSnap = world.getSnapshot();
+    expect(startSnap.runes.length).toBe(2);
+    expect(startSnap.runes.every((r) => r.state === 'active' && r.runeKind === 'bounty')).toBe(
+      true,
+    );
 
+    const northBounty = startSnap.runes[0];
+    expect(northBounty).toBeDefined();
+    if (!northBounty) return;
+    const gold0 = startSnap.gold;
+    // Walking / teleporting onto a rune WITHOUT right-clicking does NOT pick it up!
     world.enqueueCommand({
       tick: world.tick,
       actorId: 0,
       kind: 'teleport',
-      payload: { x: activeSnap.tidalRune.x, z: activeSnap.tidalRune.z },
+      payload: { x: northBounty.x, z: northBounty.z },
     });
-    for (let i = 0; i < Math.ceil((RUNE_CAPTURE_SEC + 0.6) * SIM_HZ); i++) {
+    for (let i = 0; i < 15; i++) world.step();
+    expect(world.getSnapshot().runes[0]?.state).toBe('active');
+
+    // Right-click pickupRune within pickup range consumes IMMEDIATELY (0s delay!).
+    expect(RUNE_PICKUP_RANGE).toBeCloseTo(2.8, 2);
+    world.enqueueCommand({
+      tick: world.tick,
+      actorId: 0,
+      kind: 'pickupRune',
+      payload: { anchorId: northBounty.anchorId },
+    });
+    const afterBounty = world.step();
+    expect(afterBounty.runes.find((r) => r.anchorId === northBounty.anchorId)?.state).toBe('empty');
+    expect(afterBounty.gold).toBeGreaterThanOrEqual(gold0 + 160);
+    expect(afterBounty.airdropRemainingSec).toBeGreaterThan(5);
+    expect(afterBounty.combatEvents.some((e) => e.kind === 'runeCaptured')).toBe(true);
+
+    // Advance to 45s -> Power Rune spawns after telegraph.
+    for (let i = 0; i < Math.ceil((RUNE_FIRST_SPAWN_SEC + 0.5) * SIM_HZ); i++) {
       world.step();
     }
-
-    const afterSnap = world.getSnapshot();
-    expect(afterSnap.tidalRune.state).toBe('cooldown');
-    expect(afterSnap.gold).toBeGreaterThanOrEqual(goldBefore + 200);
-    expect(afterSnap.airdropRemainingSec).toBeGreaterThan(5);
-    expect(
-      world.getPlayer().modifiers.modifiers.some((m) => m.def.id === 'buff_tidal_blessing'),
-    ).toBe(true);
+    const powerSnap = world.getSnapshot();
+    expect(powerSnap.runes.some((r) => r.state === 'active' && r.runeKind !== 'bounty')).toBe(true);
   });
 
   it('enforces modified death-spend shop rules, 4-slot cap, max-2 active items, and active usage', () => {

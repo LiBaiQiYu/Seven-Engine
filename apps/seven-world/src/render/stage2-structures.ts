@@ -2,6 +2,7 @@ import {
   createBoxGeometry,
   createConeGeometry,
   createCylinderGeometry,
+  createPlaneGeometry,
   createSphereGeometry,
   createTorusGeometry,
   mergeMeshes,
@@ -12,17 +13,54 @@ import { Color, Matrix4, Quaternion, Vector3 } from '@ure/math';
 import {
   Material,
   createProceduralEmissiveTexture,
+  createStylizedMaterialParams,
   type ForwardRenderer,
   type MeshHandle,
   type RenderSubmissionItem,
+  type TextureHandle,
 } from '@ure/renderer-core';
 import type { StructureKind } from '../data/map-blueprint';
 import type { M0WorldSnapshot } from '../sim/m0-sandbox';
 import type { CompiledMap } from '../sim/map-compiler';
 import type { SimWorldSnapshot } from '../sim/sim-types';
-import { buildRingMesh } from './graybox-mesh-builder';
+import { buildStaticTerrainRingMesh } from './terrain-overlay';
 import type { IndicatorTextureAtlas } from './indicator-textures';
-import type { Stage1PbrTextureCache } from './stage1-pbr-cache';
+import type { Stage1PbrTextureCache, UploadedPbrTextureSet } from './stage1-pbr-cache';
+
+function createSoftAoCollarTexture(
+  renderer: ForwardRenderer,
+  id: string,
+  size = 64,
+): TextureHandle {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x + 0.5) / size - 0.5;
+      const dy = (y + 0.5) / size - 0.5;
+      const r = Math.hypot(dx, dy) * 2;
+      // Soft dark contact ring peaking under the outer masonry skirt and fading smoothly outward.
+      const alpha = r >= 1 ? 0 : Math.pow(1 - r * r, 2.2) * (r < 0.42 ? 0.55 : 0.78);
+      const o = (y * size + x) * 4;
+      data[o] = 10;
+      data[o + 1] = 14;
+      data[o + 2] = 18;
+      data[o + 3] = Math.round(Math.max(0, Math.min(255, alpha * 255)));
+    }
+  }
+  return renderer.uploadTexture({
+    id,
+    width: size,
+    height: size,
+    format: 'rgba8',
+    colorSpace: 'srgb',
+    wrapS: 'clamp-to-edge',
+    wrapT: 'clamp-to-edge',
+    minFilter: 'linear',
+    magFilter: 'linear',
+    generateMipmaps: false,
+    data,
+  });
+}
 
 function colorLin(hex: number, a = 1, lift = 1): Color {
   const c = new Color().fromHex(hex).convertSRGBToLinear();
@@ -68,13 +106,16 @@ interface StructureEntry {
   readonly rangeModel: Matrix4 | null;
   readonly ringBaseMesh: MeshHandle;
   readonly ringBaseModel: Matrix4;
+  readonly aoCollarModel: Matrix4;
   readonly coreModel: Matrix4;
   readonly orbitModel: Matrix4;
 }
 
 interface FountainEntry {
   readonly team: 'blue' | 'red';
+  readonly ringMesh: MeshHandle;
   readonly model: Matrix4;
+  readonly aoCollarModel: Matrix4;
   readonly spireModel: Matrix4;
   readonly coreModel: Matrix4;
   readonly ringMat: Material;
@@ -85,6 +126,7 @@ interface FountainEntry {
 
 interface ShopEntry {
   readonly team: 'blue' | 'red';
+  readonly ringMesh: MeshHandle;
   readonly stallModel: Matrix4;
   readonly roofModel: Matrix4;
   readonly lanternL: Matrix4;
@@ -100,6 +142,18 @@ function buildRadiantTowerMeshes(
   const r = radius;
   const h = height;
   const body = mergeMeshes(`${id}.body`, `${id}.body`, [
+    // Subtle ground seat apron keeps octagonal bases firmly planted on uneven flagstones.
+    {
+      primitive: reqPrim(
+        createCylinderGeometry({
+          radiusTop: r * 1.12,
+          radiusBottom: r * 1.24,
+          height: 0.28,
+          radialSegments: 8,
+        }),
+      ),
+      matrix: new Matrix4().makeTranslation(0, -0.02, 0),
+    },
     // Stepped octagonal marble plinth
     {
       primitive: reqPrim(
@@ -201,29 +255,57 @@ function buildRadiantTowerMeshes(
   ]);
 
   const core = mergeMeshes(`${id}.core`, `${id}.core`, [
+    // Sharp multi-faceted elongated diamond prism with equatorial crystal facets
     {
-      primitive: reqPrim(createConeGeometry({ radius: r * 0.34, height: 0.92, radialSegments: 6 })),
-      matrix: new Matrix4().makeTranslation(0, 0.46, 0),
+      primitive: reqPrim(createConeGeometry({ radius: r * 0.34, height: 0.96, radialSegments: 6 })),
+      matrix: new Matrix4().makeTranslation(0, 0.48, 0),
     },
     {
-      primitive: reqPrim(createConeGeometry({ radius: r * 0.34, height: 0.72, radialSegments: 6 })),
+      primitive: reqPrim(createConeGeometry({ radius: r * 0.34, height: 0.78, radialSegments: 6 })),
       matrix: new Matrix4().compose(
-        new Vector3(0, -0.36, 0),
+        new Vector3(0, -0.39, 0),
         new Quaternion().fromAxisAngle(Vector3.RIGHT, Math.PI),
         new Vector3(1, 1, 1),
       ),
     },
+    ...[0, 1, 2].map((k) => {
+      const ang = (k * Math.PI * 2) / 3;
+      return {
+        primitive: reqPrim(
+          createConeGeometry({ radius: r * 0.14, height: 0.56, radialSegments: 4 }),
+        ),
+        matrix: new Matrix4().compose(
+          new Vector3(Math.cos(ang) * r * 0.24, 0.04, Math.sin(ang) * r * 0.24),
+          new Quaternion().fromEuler(0.18, ang, -0.2),
+          new Vector3(0.85, 1.0, 0.85),
+        ),
+      };
+    }),
   ]);
 
   const ring = mergeMeshes(`${id}.ring`, `${id}.ring`, [
+    // Interlocking dual-ring gilded bronze astrolabe catching canyon HDR speculars
     {
       primitive: createTorusGeometry({
-        radius: r * 0.52,
-        tubeRadius: 0.075,
+        radius: r * 0.54,
+        tubeRadius: 0.068,
         radialSegments: 8,
         tubularSegments: 24,
       }),
       matrix: new Matrix4(),
+    },
+    {
+      primitive: createTorusGeometry({
+        radius: r * 0.44,
+        tubeRadius: 0.052,
+        radialSegments: 6,
+        tubularSegments: 20,
+      }),
+      matrix: new Matrix4().compose(
+        new Vector3(0, 0, 0),
+        new Quaternion().fromEuler(Math.PI * 0.42, 0.35, 0),
+        new Vector3(1, 1, 1),
+      ),
     },
   ]);
   return { body, trim, core, ring, coreY: 0.9 + h * 0.98 + 0.38 };
@@ -237,6 +319,18 @@ function buildDireTowerMeshes(
   const r = radius;
   const h = height;
   const body = mergeMeshes(`${id}.body`, `${id}.body`, [
+    // Subtle ground seat apron keeps dark basalt bases planted solidly on uneven stone.
+    {
+      primitive: reqPrim(
+        createCylinderGeometry({
+          radiusTop: r * 1.12,
+          radiusBottom: r * 1.24,
+          height: 0.28,
+          radialSegments: 6,
+        }),
+      ),
+      matrix: new Matrix4().makeTranslation(0, -0.02, 0),
+    },
     // Jagged dark basalt base
     {
       primitive: reqPrim(
@@ -307,24 +401,74 @@ function buildDireTowerMeshes(
   ]);
 
   const core = mergeMeshes(`${id}.core`, `${id}.core`, [
+    // Sharp faceted inner molten crystal spire (replaces smooth egg sphere)
     {
-      primitive: reqPrim(
-        createSphereGeometry({ radius: r * 0.34, widthSegments: 10, heightSegments: 8 }),
+      primitive: reqPrim(createConeGeometry({ radius: r * 0.28, height: 0.88, radialSegments: 6 })),
+      matrix: new Matrix4().makeTranslation(0, 0.38, 0),
+    },
+    {
+      primitive: reqPrim(createConeGeometry({ radius: r * 0.28, height: 0.68, radialSegments: 6 })),
+      matrix: new Matrix4().compose(
+        new Vector3(0, -0.32, 0),
+        new Quaternion().fromAxisAngle(Vector3.RIGHT, Math.PI),
+        new Vector3(1, 1, 1),
       ),
-      matrix: new Matrix4().makeScale(0.95, 1.35, 0.95),
+    },
+    // Tilted inner magma shards breaking silhouette symmetry
+    {
+      primitive: reqPrim(createConeGeometry({ radius: r * 0.14, height: 0.64, radialSegments: 5 })),
+      matrix: new Matrix4().compose(
+        new Vector3(r * 0.14, 0.08, 0),
+        new Quaternion().fromEuler(0.18, 0.4, -0.34),
+        new Vector3(1, 1, 1),
+      ),
+    },
+    {
+      primitive: reqPrim(createConeGeometry({ radius: r * 0.13, height: 0.58, radialSegments: 5 })),
+      matrix: new Matrix4().compose(
+        new Vector3(-r * 0.12, -0.02, r * 0.09),
+        new Quaternion().fromEuler(-0.24, 1.2, 0.3),
+        new Vector3(1, 1, 1),
+      ),
     },
   ]);
 
   const ring = mergeMeshes(`${id}.ring`, `${id}.ring`, [
+    // Cracked obsidian rib cage: equatorial iron collar + 4 arching claw ribs framing molten core
     {
       primitive: createTorusGeometry({
         radius: r * 0.54,
-        tubeRadius: 0.08,
+        tubeRadius: 0.085,
         radialSegments: 6,
-        tubularSegments: 18,
+        tubularSegments: 16,
       }),
       matrix: new Matrix4(),
     },
+    ...[0, 1, 2, 3].map((k) => {
+      const ang = (k * Math.PI) / 2 + Math.PI / 4;
+      const dist = r * 0.48;
+      return {
+        primitive: reqPrim(createBoxGeometry({ width: r * 0.13, height: 0.96, depth: r * 0.16 })),
+        matrix: new Matrix4().compose(
+          new Vector3(Math.cos(ang) * dist, 0.02, Math.sin(ang) * dist),
+          new Quaternion().fromEuler(0, -ang, 0.24),
+          new Vector3(1, 1, 1),
+        ),
+      };
+    }),
+    ...[0, 1, 2, 3].map((k) => {
+      const ang = (k * Math.PI) / 2;
+      return {
+        primitive: reqPrim(
+          createConeGeometry({ radius: r * 0.09, height: 0.34, radialSegments: 4 }),
+        ),
+        matrix: new Matrix4().compose(
+          new Vector3(Math.cos(ang) * r * 0.58, 0.1, Math.sin(ang) * r * 0.58),
+          new Quaternion().fromEuler(0, -ang, -1.1),
+          new Vector3(1, 1, 1),
+        ),
+      };
+    }),
   ]);
   return { body, trim, core, ring, coreY: 0.75 + h * 0.94 + 0.32 };
 }
@@ -520,35 +664,67 @@ function buildAncientMeshes(
 }
 
 function buildRubbleMesh(id: string, radius: number): Mesh {
+  // Low-profile shattered stone foundation (strictly <= 0.035m high) matching walkable navGrid
+  // so contact shadows (0.04m), unit rings (0.08m), move pings (0.12-0.14m), indicators & paths never clip.
   return mergeMeshes(`${id}.rubble`, `${id}.rubble`, [
     {
       primitive: reqPrim(
         createCylinderGeometry({
-          radiusTop: radius * 0.72,
-          radiusBottom: radius * 1.05,
-          height: 0.62,
-          radialSegments: 7,
+          radiusTop: radius * 0.86,
+          radiusBottom: radius * 1.02,
+          height: 0.024,
+          radialSegments: 8,
         }),
       ),
-      matrix: new Matrix4().makeTranslation(0, 0.31, 0),
+      matrix: new Matrix4().makeTranslation(0, 0.012, 0),
     },
     {
       primitive: reqPrim(
-        createBoxGeometry({ width: radius * 0.65, height: 0.38, depth: radius * 0.5 }),
+        createBoxGeometry({ width: radius * 0.56, height: 0.032, depth: radius * 0.38 }),
       ),
       matrix: new Matrix4().compose(
-        new Vector3(radius * 0.58, 0.19, radius * 0.35),
-        new Quaternion().fromAxisAngle(Vector3.UP, 0.72),
+        new Vector3(radius * 0.62, 0.016, radius * 0.32),
+        new Quaternion().fromAxisAngle(Vector3.UP, 0.68),
         new Vector3(1, 1, 1),
       ),
     },
     {
       primitive: reqPrim(
-        createBoxGeometry({ width: radius * 0.52, height: 0.3, depth: radius * 0.42 }),
+        createBoxGeometry({ width: radius * 0.48, height: 0.03, depth: radius * 0.34 }),
       ),
       matrix: new Matrix4().compose(
-        new Vector3(-radius * 0.54, 0.15, -radius * 0.32),
-        new Quaternion().fromAxisAngle(Vector3.UP, -0.58),
+        new Vector3(-radius * 0.58, 0.015, -radius * 0.36),
+        new Quaternion().fromAxisAngle(Vector3.UP, -0.56),
+        new Vector3(1, 1, 1),
+      ),
+    },
+    {
+      primitive: reqPrim(
+        createBoxGeometry({ width: radius * 0.42, height: 0.034, depth: radius * 0.28 }),
+      ),
+      matrix: new Matrix4().compose(
+        new Vector3(-radius * 0.46, 0.017, radius * 0.62),
+        new Quaternion().fromAxisAngle(Vector3.UP, 1.15),
+        new Vector3(1, 1, 1),
+      ),
+    },
+    {
+      primitive: reqPrim(
+        createBoxGeometry({ width: radius * 0.4, height: 0.028, depth: radius * 0.3 }),
+      ),
+      matrix: new Matrix4().compose(
+        new Vector3(radius * 0.48, 0.014, -radius * 0.6),
+        new Quaternion().fromAxisAngle(Vector3.UP, -1.08),
+        new Vector3(1, 1, 1),
+      ),
+    },
+    {
+      primitive: reqPrim(
+        createBoxGeometry({ width: radius * 0.32, height: 0.03, depth: radius * 0.26 }),
+      ),
+      matrix: new Matrix4().compose(
+        new Vector3(radius * 0.84, 0.015, -radius * 0.08),
+        new Quaternion().fromAxisAngle(Vector3.UP, 0.32),
         new Vector3(1, 1, 1),
       ),
     },
@@ -638,11 +814,11 @@ export class Stage2StructuresLayer {
   private readonly fountainDireBaseMesh: MeshHandle;
   private readonly fountainDireSpireMesh: MeshHandle;
   private readonly fountainCoreMesh: MeshHandle;
-  private readonly fountainRingMesh: MeshHandle;
   private readonly shopStallMesh: MeshHandle;
   private readonly shopRoofMesh: MeshHandle;
   private readonly shopLanternMesh: MeshHandle;
-  private readonly shopRingMesh: MeshHandle;
+  private readonly aoCollarMesh: MeshHandle;
+  private readonly aoCollarMat: Material;
 
   private readonly scratchQuat = new Quaternion();
   private readonly scratchQuatB = new Quaternion();
@@ -657,47 +833,73 @@ export class Stage2StructuresLayer {
     map: CompiledMap,
     pbrCache: Stage1PbrTextureCache,
     indicators: IndicatorTextureAtlas,
+    bastionTex?: UploadedPbrTextureSet,
   ) {
     const lime = pbrCache.getOrUpload('sw.s2.lime', 'carved-sanctuary-limestone', 256);
-    const inlay = pbrCache.getOrUpload('sw.s2.inlay', 'verdigris-sun-inlay', 256);
     const basalt = pbrCache.getOrUpload('sw.s2.basalt', 'fractured-basalt-paver', 256);
     const magma = pbrCache.getOrUpload('sw.s2.magma', 'molten-fissure-basalt', 256);
     const wood = pbrCache.getOrUpload('sw.s2.wood', 'weathered-wood', 256);
     const magmaEmissive = renderer.uploadTexture(
       createProceduralEmissiveTexture('sw.s2.magma', 'molten-fissure-basalt', 256),
     );
+    const stoneSet = bastionTex ?? lime;
+    this.aoCollarMesh = renderer.uploadMesh(
+      createPlaneGeometry({ width: 1, depth: 1, id: 'sw.s2.aoCollar' }),
+    );
+    this.aoCollarMat = new Material({
+      id: 'sw.s2.mat.aoCollar',
+      shadingModel: 'unlit',
+      baseColor: { r: 1, g: 1, b: 1, a: 0.72 },
+      baseColorTexture: createSoftAoCollarTexture(renderer, 'sw.s2.aoCollarTex', 64),
+      alphaMode: 'blend',
+      blendMode: 'alpha',
+      depthWrite: false,
+      castShadow: false,
+      receiveShadow: false,
+    });
 
+    // Warm carved sanctuary ashlar without high-contrast horizontal banding stripes.
     this.radStoneMat = new Material({
       id: 'sw.s2.mat.radStone',
       shadingModel: 'pbr',
-      baseColor: colorLin(0xc8c2b4),
-      baseColorTexture: lime.albedo,
-      normalTexture: lime.normal,
-      normalScale: 1.35,
-      metallicRoughnessTexture: lime.mr,
-      roughness: 0.8,
+      baseColor: colorLin(0xd6cfc2),
+      baseColorTexture: stoneSet.albedo,
+      normalTexture: stoneSet.normal,
+      normalScale: 1.05,
+      metallicRoughnessTexture: stoneSet.mr,
+      uvScale: bastionTex ? [1.6, 1.8] : [2.0, 2.0],
+      roughness: 0.82,
       metallic: 0.04,
       castShadow: true,
       receiveShadow: true,
+      stylized: createStylizedMaterialParams({
+        rimColor: { r: 0.68, g: 0.76, b: 0.88, a: 1 },
+        rimIntensity: 0.14,
+        rimPower: 3.4,
+        rimSkyBias: 0.72,
+      }),
     });
+    // Antique gilded bronze reflecting the outdoor canyon HDR IBL cleanly.
     this.radTrimMat = new Material({
       id: 'sw.s2.mat.radTrim',
       shadingModel: 'pbr',
-      baseColor: colorLin(0xb09462),
-      baseColorTexture: inlay.albedo,
-      normalTexture: inlay.normal,
-      normalScale: 1.1,
-      metallicRoughnessTexture: inlay.mr,
-      roughness: 0.44,
-      metallic: 0.65,
+      baseColor: colorLin(0xd4ad6a),
+      roughness: 0.34,
+      metallic: 0.76,
       castShadow: true,
       receiveShadow: true,
+      stylized: createStylizedMaterialParams({
+        rimColor: { r: 0.96, g: 0.84, b: 0.56, a: 1 },
+        rimIntensity: 0.22,
+        rimPower: 2.8,
+        rimSkyBias: 0.65,
+      }),
     });
     this.radCoreMat = new Material({
       id: 'sw.s2.mat.radCore',
       shadingModel: 'pbr',
       baseColor: colorLin(0x4ee6ff),
-      emissiveColor: { r: 0.35, g: 1.35, b: 1.95, a: 1 },
+      emissiveColor: { r: 0.28, g: 1.15, b: 1.65, a: 1 },
       roughness: 0.18,
       metallic: 0.1,
       castShadow: false,
@@ -706,9 +908,9 @@ export class Stage2StructuresLayer {
     this.radCoreAggroMat = new Material({
       id: 'sw.s2.mat.radCoreAggro',
       shadingModel: 'pbr',
-      baseColor: colorLin(0xa8f8ff),
-      emissiveColor: { r: 0.9, g: 2.25, b: 2.8, a: 1 },
-      roughness: 0.12,
+      baseColor: colorLin(0x7be8ff),
+      emissiveColor: { r: 0.52, g: 1.45, b: 1.95, a: 1 },
+      roughness: 0.14,
       metallic: 0.1,
       castShadow: false,
       receiveShadow: false,
@@ -724,50 +926,63 @@ export class Stage2StructuresLayer {
       receiveShadow: true,
     });
 
+    // Lifted charcoal-slate Dire basalt with cool sky-biased rim for clean silhouette separation.
     this.direStoneMat = new Material({
       id: 'sw.s2.mat.direStone',
       shadingModel: 'pbr',
-      baseColor: colorLin(0x70747c),
+      baseColor: colorLin(0x9094a2),
       baseColorTexture: basalt.albedo,
       normalTexture: basalt.normal,
       normalScale: 1.25,
       metallicRoughnessTexture: basalt.mr,
-      roughness: 0.78,
-      metallic: 0.12,
+      roughness: 0.76,
+      metallic: 0.14,
       castShadow: true,
       receiveShadow: true,
+      stylized: createStylizedMaterialParams({
+        rimColor: { r: 0.58, g: 0.66, b: 0.84, a: 1 },
+        rimIntensity: 0.26,
+        rimPower: 3.1,
+        rimSkyBias: 0.75,
+      }),
     });
     this.direTrimMat = new Material({
       id: 'sw.s2.mat.direTrim',
       shadingModel: 'pbr',
-      baseColor: colorLin(0xa8867c),
+      baseColor: colorLin(0xba9084),
       baseColorTexture: magma.albedo,
       normalTexture: magma.normal,
       normalScale: 1.15,
       emissiveTexture: magmaEmissive,
-      emissiveColor: { r: 1.25, g: 0.7, b: 0.35, a: 1 },
-      roughness: 0.52,
-      metallic: 0.45,
+      emissiveColor: { r: 1.15, g: 0.62, b: 0.3, a: 1 },
+      roughness: 0.46,
+      metallic: 0.52,
       castShadow: true,
       receiveShadow: true,
+      stylized: createStylizedMaterialParams({
+        rimColor: { r: 0.92, g: 0.56, b: 0.42, a: 1 },
+        rimIntensity: 0.22,
+        rimPower: 2.9,
+        rimSkyBias: 0.65,
+      }),
     });
     this.direCoreMat = new Material({
       id: 'sw.s2.mat.direCore',
       shadingModel: 'pbr',
-      baseColor: colorLin(0xff5228),
-      emissiveColor: { r: 2.15, g: 0.46, b: 0.16, a: 1 },
-      roughness: 0.22,
-      metallic: 0.1,
+      baseColor: colorLin(0xff4a1e),
+      emissiveColor: { r: 1.48, g: 0.32, b: 0.08, a: 1 },
+      roughness: 0.26,
+      metallic: 0.14,
       castShadow: false,
       receiveShadow: false,
     });
     this.direCoreAggroMat = new Material({
       id: 'sw.s2.mat.direCoreAggro',
       shadingModel: 'pbr',
-      baseColor: colorLin(0xffa44c),
-      emissiveColor: { r: 2.85, g: 0.85, b: 0.22, a: 1 },
-      roughness: 0.14,
-      metallic: 0.1,
+      baseColor: colorLin(0xff5a22),
+      emissiveColor: { r: 1.85, g: 0.42, b: 0.11, a: 1 },
+      roughness: 0.2,
+      metallic: 0.14,
       castShadow: false,
       receiveShadow: false,
     });
@@ -857,8 +1072,11 @@ export class Stage2StructuresLayer {
     });
     this.hitFlashMat = new Material({
       id: 'sw.s2.mat.hitFlash',
-      shadingModel: 'unlit',
-      baseColor: colorLin(0xfff4d6, 0.96),
+      shadingModel: 'pbr',
+      baseColor: colorLin(0xd9cfc0),
+      emissiveColor: { r: 0.72, g: 0.48, b: 0.28, a: 1 },
+      roughness: 0.35,
+      metallic: 0.15,
       castShadow: false,
       receiveShadow: false,
     });
@@ -940,11 +1158,33 @@ export class Stage2StructuresLayer {
       const rangeMesh =
         s.attackRange > 0
           ? renderer.uploadMesh(
-              buildRingMesh(`sw.s2.range.${s.id}`, s.attackRange - 0.62, s.attackRange + 0.08, 72),
+              buildStaticTerrainRingMesh(
+                map,
+                `sw.s2.range.${s.id}`,
+                s.x,
+                s.z,
+                s.attackRange - 0.42,
+                s.attackRange + 0.06,
+                0.11,
+                96,
+                true,
+                0.34,
+              ),
             )
           : null;
       const ringBaseMesh = renderer.uploadMesh(
-        buildRingMesh(`sw.s2.base.${s.id}`, s.radius + 0.16, s.radius + 0.76, 40),
+        buildStaticTerrainRingMesh(
+          map,
+          `sw.s2.base.${s.id}`,
+          s.x,
+          s.z,
+          s.radius + 0.16,
+          s.radius + 0.54,
+          0.08,
+          44,
+          true,
+          0.18,
+        ),
       );
       this.entries.push({
         id: s.id,
@@ -963,9 +1203,14 @@ export class Stage2StructuresLayer {
         model: new Matrix4().makeTranslation(s.x, y, s.z),
         rubbleModel: new Matrix4().makeTranslation(s.x, y, s.z),
         rangeMesh,
-        rangeModel: rangeMesh ? new Matrix4().makeTranslation(s.x, y + 0.08, s.z) : null,
+        rangeModel: rangeMesh ? new Matrix4() : null,
         ringBaseMesh,
-        ringBaseModel: new Matrix4().makeTranslation(s.x, y + 0.09, s.z),
+        ringBaseModel: new Matrix4(),
+        aoCollarModel: new Matrix4().compose({ x: s.x, y: y + 0.015, z: s.z }, new Quaternion(), {
+          x: s.radius * 3.15,
+          y: 1,
+          z: s.radius * 3.15,
+        }),
         coreModel: new Matrix4().makeTranslation(s.x, y + spec.coreY, s.z),
         orbitModel: new Matrix4().makeTranslation(s.x, y + spec.coreY, s.z),
       });
@@ -993,17 +1238,35 @@ export class Stage2StructuresLayer {
         id: 'sw.s2.fCore',
       }),
     );
-    this.fountainRingMesh = renderer.uploadMesh(buildRingMesh('sw.s2.fountainRing', 4.2, 5.05, 48));
     for (const sp of map.blueprint.spawnZones) {
-      const sy = map.getHeightAt(sp.x, sp.z);
       const backX = sp.team === 'blue' ? sp.x - 4.4 : sp.x + 4.4;
       const by = map.getHeightAt(backX, sp.z);
+      const ringMesh = renderer.uploadMesh(
+        buildStaticTerrainRingMesh(
+          map,
+          `sw.s2.fountainRing.${sp.id}`,
+          sp.x,
+          sp.z,
+          4.54,
+          5.04,
+          0.08,
+          56,
+          true,
+          0.18,
+        ),
+      );
       this.fountains.push({
         team: sp.team,
+        ringMesh,
         baseX: backX,
         baseY: by,
         baseZ: sp.z,
-        model: new Matrix4().makeTranslation(sp.x, sy + 0.09, sp.z),
+        model: new Matrix4(),
+        aoCollarModel: new Matrix4().compose(
+          { x: backX, y: by + 0.025, z: sp.z },
+          new Quaternion(),
+          { x: 6.8, y: 1, z: 6.8 },
+        ),
         spireModel: new Matrix4().makeTranslation(backX, by, sp.z),
         coreModel: new Matrix4().makeTranslation(backX, by + 6.1, sp.z),
         ringMat: sp.team === 'blue' ? this.blueRangeMat : this.redRangeMat,
@@ -1045,17 +1308,30 @@ export class Stage2StructuresLayer {
         id: 'sw.s2.lantern',
       }),
     );
-    this.shopRingMesh = renderer.uploadMesh(buildRingMesh('sw.s2.shop.ring', 9.6, 10.55, 56));
     for (const sz of map.blueprint.shopZones) {
-      const sy = map.getHeightAt(sz.x, sz.z);
       const stY = map.getHeightAt(sz.stallX, sz.stallZ);
+      const ringMesh = renderer.uploadMesh(
+        buildStaticTerrainRingMesh(
+          map,
+          `sw.s2.shop.ring.${sz.id}`,
+          sz.x,
+          sz.z,
+          10.02,
+          10.52,
+          0.08,
+          76,
+          true,
+          0.18,
+        ),
+      );
       this.shops.push({
         team: sz.team,
+        ringMesh,
         stallModel: new Matrix4().makeTranslation(sz.stallX, stY, sz.stallZ),
         roofModel: new Matrix4().makeTranslation(sz.stallX, stY, sz.stallZ),
         lanternL: new Matrix4().makeTranslation(sz.stallX - 2.1, stY + 2.45, sz.stallZ - 0.9),
         lanternR: new Matrix4().makeTranslation(sz.stallX + 2.1, stY + 2.45, sz.stallZ - 0.9),
-        ringModel: new Matrix4().makeTranslation(sz.x, sy + 0.08, sz.z),
+        ringModel: new Matrix4(),
       });
     }
   }
@@ -1069,11 +1345,28 @@ export class Stage2StructuresLayer {
     const e0 = this.entries[0];
     if (e0) {
       items.push(
+        { mesh: this.aoCollarMesh, material: this.aoCollarMat, worldMatrix: e0.aoCollarModel },
         { mesh: e0.bodyMesh, material: this.radStoneMat, worldMatrix: e0.model },
         { mesh: e0.trimMesh, material: this.radTrimMat, worldMatrix: e0.model },
         { mesh: e0.coreMesh, material: this.radCoreMat, worldMatrix: e0.coreModel },
         { mesh: e0.rubbleMesh, material: this.rubbleRadMat, worldMatrix: e0.rubbleModel },
+        { mesh: e0.ringBaseMesh, material: this.vulnRingMat, worldMatrix: e0.ringBaseModel },
       );
+      if (e0.rangeMesh && e0.rangeModel) {
+        items.push({
+          mesh: e0.rangeMesh,
+          material: this.blueRangeMat,
+          worldMatrix: e0.rangeModel,
+        });
+      }
+    }
+    const f0 = this.fountains[0];
+    if (f0) {
+      items.push({ mesh: f0.ringMesh, material: f0.ringMat, worldMatrix: f0.model });
+    }
+    const s0 = this.shops[0];
+    if (s0) {
+      items.push({ mesh: s0.ringMesh, material: this.shopRingMat, worldMatrix: s0.ringModel });
     }
     const ed = this.entries.find((e) => e.team === 'red');
     if (ed) {
@@ -1122,9 +1415,15 @@ export class Stage2StructuresLayer {
       if (!fe) continue;
       const isBlue = fe.team === 'blue';
       out.push({
-        mesh: this.fountainRingMesh,
+        mesh: fe.ringMesh,
         material: fe.ringMat,
         worldMatrix: fe.model,
+        castShadow: false,
+      });
+      out.push({
+        mesh: this.aoCollarMesh,
+        material: this.aoCollarMat,
+        worldMatrix: fe.aoCollarModel,
         castShadow: false,
       });
       out.push({
@@ -1178,7 +1477,7 @@ export class Stage2StructuresLayer {
         castShadow: false,
       });
       out.push({
-        mesh: this.shopRingMesh,
+        mesh: se.ringMesh,
         material: this.shopRingMat,
         worldMatrix: se.ringModel,
         castShadow: false,
@@ -1194,6 +1493,12 @@ export class Stage2StructuresLayer {
 
       if (!st.alive) {
         out.push({
+          mesh: this.aoCollarMesh,
+          material: this.aoCollarMat,
+          worldMatrix: entry.aoCollarModel,
+          castShadow: false,
+        });
+        out.push({
           mesh: entry.rubbleMesh,
           material: isBlue ? this.rubbleRadMat : this.rubbleDireMat,
           worldMatrix: entry.rubbleModel,
@@ -1203,8 +1508,17 @@ export class Stage2StructuresLayer {
       }
 
       const aggro = 'targetUnitId' in st && st.targetUnitId !== null;
+      const charge = 'attackChargeProgress' in st ? (st.attackChargeProgress ?? 0) : 0;
+      const heat = 'heatStacks' in st ? (st.heatStacks ?? 0) : 0;
+      const chargeRamp = charge >= 0.72 ? (charge - 0.72) / 0.28 : 0;
       const hitFlashing = this.hitFlashTimers.has(st.def.id);
       const lowHp = 'hp' in st && st.maxHp > 0 && st.hp / st.maxHp < 0.4;
+      out.push({
+        mesh: this.aoCollarMesh,
+        material: this.aoCollarMat,
+        worldMatrix: entry.aoCollarModel,
+        castShadow: false,
+      });
       out.push({
         mesh: entry.bodyMesh,
         material: isBlue ? this.radStoneMat : this.direStoneMat,
@@ -1213,14 +1527,16 @@ export class Stage2StructuresLayer {
       });
       out.push({
         mesh: entry.trimMesh,
-        material: hitFlashing ? this.hitFlashMat : isBlue ? this.radTrimMat : this.direTrimMat,
+        material: isBlue ? this.radTrimMat : this.direTrimMat,
         worldMatrix: entry.model,
         castShadow: true,
       });
 
-      const bob = Math.sin(simTimeSec * (aggro ? 4.8 : 2.3) + i * 1.1) * 0.16;
-      const spin = simTimeSec * (aggro ? 2.6 : 0.95) + i * 0.7;
-      const pulse = (aggro ? 1.16 + Math.sin(simTimeSec * 11) * 0.08 : 1.0) * (lowHp ? 0.86 : 1.0);
+      const bob = Math.sin(simTimeSec * (aggro ? 4.8 + chargeRamp * 4.5 : 2.3) + i * 1.1) * 0.16;
+      const spin = simTimeSec * (aggro ? 2.6 + chargeRamp * 3.8 + heat * 0.4 : 0.95) + i * 0.7;
+      const pulse =
+        (aggro ? 1.14 + chargeRamp * 0.22 + heat * 0.04 + Math.sin(simTimeSec * 11) * 0.07 : 1.0) *
+        (lowHp ? 0.88 : 1.0);
       this.scratchQuat.fromAxisAngle(Vector3.UP, spin);
       this.scratchScale.set(pulse, pulse, pulse);
       entry.coreModel.compose(
@@ -1262,7 +1578,7 @@ export class Stage2StructuresLayer {
         );
         out.push({
           mesh: entry.ringMesh,
-          material: isBlue ? this.radTrimMat : this.direTrimMat,
+          material: isBlue ? this.radTrimMat : this.direStoneMat,
           worldMatrix: entry.orbitModel,
           castShadow: false,
         });

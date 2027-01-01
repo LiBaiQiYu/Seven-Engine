@@ -53,6 +53,8 @@ export const GRIEVOUS_WOUNDS_DEBUFF: ModifierDef = {
   statusFlags: ['grievous'],
 };
 
+export const COMBAT_EXPOSURE_MAX_RANGE = 28.0;
+
 export const ATTACK_EXPOSURE_DEBUFF: ModifierDef = {
   id: 'debuff_attack_exposure',
   label: '开火暴露',
@@ -60,7 +62,7 @@ export const ATTACK_EXPOSURE_DEBUFF: ModifierDef = {
   dispelTier: 'undispellable',
   stackRule: 'refresh',
   maxStacks: 1,
-  durationSec: 1.5,
+  durationSec: 2.0,
   statusFlags: ['revealed'],
 };
 

@@ -1,4 +1,5 @@
 import type { AudioEventDef } from '@ure/audio';
+import { buildSevenWorldSkillEvents } from './sfx-skill-events';
 
 /**
  * Complete declarative Audio Event catalog for Seven World MOBA (ADR-0139).
@@ -51,17 +52,17 @@ export function buildSevenWorldAudioEvents(): AudioEventDef[] {
     cooldownMs: 260,
   });
 
-  // 2. Normal Attacks (melee & ranged differentiated by archetype)
+  // 2. Normal Attacks (melee & ranged differentiated by archetype, 3 variants per hero style)
   for (const style of ['vanguard', 'bruiser', 'assassin', 'minion'] as const) {
     const isMinion = style === 'minion';
     events.push({
       id: `attack.melee.${style}`,
-      clips: [`sw:melee.${style}.0`, `sw:melee.${style}.1`],
+      clips: [`sw:melee.${style}.0`, `sw:melee.${style}.1`, `sw:melee.${style}.2`],
       bus: 'combat',
       priority: isMinion ? 2 : 1,
       volume: isMinion ? 0.18 : 0.46,
       volumeJitter: 0.04,
-      pitchJitter: 0.07,
+      pitchJitter: 0.06,
       attenuation: 'close-combat',
       groupId: isMinion ? 'minion-atk' : 'hero-atk',
       maxInstances: isMinion ? 2 : 4,
@@ -69,14 +70,18 @@ export function buildSevenWorldAudioEvents(): AudioEventDef[] {
       coalesceRadius: isMinion ? 7 : 2,
     });
   }
-  for (const style of ['bow', 'arcane', 'starlight', 'minion', 'siege'] as const) {
+  for (const style of ['bow', 'arcane', 'starlight', 'void', 'minion', 'siege'] as const) {
     const isMinion = style === 'minion';
+    const clips =
+      style === 'minion' || style === 'siege'
+        ? [`sw:ranged.${style}.0`, `sw:ranged.${style}.1`]
+        : [`sw:ranged.${style}.0`, `sw:ranged.${style}.1`, `sw:ranged.${style}.2`];
     events.push({
       id: `attack.ranged.${style}`,
-      clips: [`sw:ranged.${style}.0`, `sw:ranged.${style}.1`],
+      clips,
       bus: 'combat',
       priority: isMinion ? 2 : 1,
-      volume: isMinion ? 0.16 : style === 'siege' ? 0.52 : 0.4,
+      volume: isMinion ? 0.16 : style === 'siege' ? 0.52 : 0.42,
       volumeJitter: 0.04,
       pitchJitter: 0.06,
       attenuation: 'close-combat',
@@ -87,16 +92,16 @@ export function buildSevenWorldAudioEvents(): AudioEventDef[] {
     });
   }
 
-  // 3. Impacts / Hits
+  // 3. Impacts / Hits (3 variants per kind)
   for (const kind of ['physical', 'heavy', 'magic', 'true', 'shield', 'miss'] as const) {
     events.push({
       id: `attack.hit.${kind}`,
-      clips: [`sw:hit.${kind}.0`, `sw:hit.${kind}.1`],
+      clips: [`sw:hit.${kind}.0`, `sw:hit.${kind}.1`, `sw:hit.${kind}.2`],
       bus: 'combat',
       priority: kind === 'heavy' ? 1 : 2,
       volume: kind === 'heavy' ? 0.58 : kind === 'miss' ? 0.28 : 0.36,
       volumeJitter: 0.05,
-      pitchJitter: 0.08,
+      pitchJitter: 0.07,
       attenuation: 'close-combat',
       groupId: kind === 'heavy' ? 'hit-heavy' : 'hit-norm',
       maxInstances: kind === 'heavy' ? 3 : 4,
@@ -105,52 +110,8 @@ export function buildSevenWorldAudioEvents(): AudioEventDef[] {
     });
   }
 
-  // 4. Skills (11 elemental/mechanic families, multi-stage)
-  const skillSpecs: readonly [string, string, number, number, string, boolean?][] = [
-    ['skill.fire.cast', 'sw:skill.fire-cast', 1, 0.62, 'ability-standard'],
-    ['skill.fire.hit', 'sw:skill.fire-hit', 1, 0.58, 'ability-standard'],
-    ['skill.frost.cast', 'sw:skill.frost-cast', 1, 0.54, 'ability-standard'],
-    ['skill.frost.loop', 'sw:skill.frost-loop', 2, 0.28, 'ability-standard', true],
-    ['skill.lightning.cast', 'sw:skill.lightning-cast', 1, 0.6, 'ability-standard'],
-    ['skill.arcane.cast', 'sw:skill.arcane-cast', 1, 0.52, 'ability-standard'],
-    ['skill.arcane.detonate', 'sw:skill.arcane-detonate', 1, 0.66, 'ability-standard'],
-    ['skill.nature.heal', 'sw:skill.nature-heal', 1, 0.48, 'ability-standard'],
-    ['skill.shadow.cast', 'sw:skill.shadow-cast', 1, 0.5, 'ability-standard'],
-    ['skill.shadow.loop', 'sw:skill.shadow-loop', 2, 0.28, 'ability-standard', true],
-    ['skill.shadow.execute', 'sw:skill.shadow-execute', 0, 0.72, 'ability-standard'],
-    ['skill.light.cast', 'sw:skill.light-cast', 1, 0.5, 'ability-standard'],
-    ['skill.light.loop', 'sw:skill.light-loop', 2, 0.26, 'ability-standard', true],
-    ['skill.light.cleanse', 'sw:skill.light-cleanse', 0, 0.56, 'ability-standard'],
-    ['skill.physical.shockwave', 'sw:skill.physical-shockwave', 1, 0.62, 'ability-standard'],
-    ['skill.physical.hook', 'sw:skill.physical-hook', 1, 0.56, 'ability-standard'],
-    ['skill.physical.cleave', 'sw:skill.physical-cleave', 1, 0.64, 'ability-standard'],
-    ['skill.physical.whirlwind', 'sw:skill.physical-whirlwind', 2, 0.34, 'close-combat', true],
-    ['skill.physical.wallslam', 'sw:skill.physical-wallslam', 0, 0.78, 'ability-standard'],
-    ['skill.warp.blink', 'sw:skill.warp-blink', 1, 0.52, 'ability-standard'],
-    ['skill.warp.hexgate.channel', 'sw:skill.hexgate-channel', 0, 0.46, 'structure'],
-    ['skill.warp.hexgate.launch', 'sw:skill.hexgate-launch', 0, 0.62, 'structure'],
-    ['skill.warp.hexgate.land', 'sw:skill.hexgate-land', 0, 0.58, 'structure'],
-    ['skill.gravity.snare', 'sw:skill.gravity-snare', 1, 0.56, 'ability-standard'],
-    ['skill.shield.apply', 'sw:skill.shield-apply', 1, 0.44, 'ability-standard'],
-    ['skill.shield.break', 'sw:skill.shield-break', 0, 0.64, 'ability-standard'],
-    ['skill.shield.stasis', 'sw:skill.stasis', 0, 0.62, 'ability-standard'],
-  ];
-  for (const [id, clip, prio, vol, atten, loop] of skillSpecs) {
-    events.push({
-      id,
-      clips: [clip],
-      bus: 'combat',
-      priority: prio as 0 | 1 | 2,
-      volume: vol,
-      pitchJitter: loop ? 0.02 : 0.06,
-      attenuation: atten,
-      loop: loop ?? false,
-      fadeInSec: loop ? 0.14 : 0.005,
-      fadeOutSec: loop ? 0.25 : 0.08,
-      maxInstances: loop ? 2 : 4,
-      cooldownMs: loop ? 0 : 60,
-    });
-  }
+  // 4. Skills & Hero Signatures
+  events.push(...buildSevenWorldSkillEvents());
 
   // 5. Structures & Towers
   events.push(
@@ -165,7 +126,7 @@ export function buildSevenWorldAudioEvents(): AudioEventDef[] {
     },
     {
       id: 'tower.fire',
-      clips: ['sw:tower.fire'],
+      clips: ['sw:tower.fire.0', 'sw:tower.fire.1'],
       bus: 'combat',
       priority: 1,
       volume: 0.56,
@@ -176,7 +137,7 @@ export function buildSevenWorldAudioEvents(): AudioEventDef[] {
     },
     {
       id: 'tower.hit.hero',
-      clips: ['sw:tower.hit-hero'],
+      clips: ['sw:tower.hit-hero.0', 'sw:tower.hit-hero.1'],
       bus: 'combat',
       priority: 0,
       volume: 0.62,
@@ -194,7 +155,7 @@ export function buildSevenWorldAudioEvents(): AudioEventDef[] {
     },
     {
       id: 'structure.hit',
-      clips: ['sw:tower.struct-hit'],
+      clips: ['sw:tower.struct-hit.0', 'sw:tower.struct-hit.1'],
       bus: 'combat',
       priority: 2,
       volume: 0.36,
@@ -204,7 +165,7 @@ export function buildSevenWorldAudioEvents(): AudioEventDef[] {
     },
     {
       id: 'structure.hit.backdoor',
-      clips: ['sw:tower.struct-backdoor'],
+      clips: ['sw:tower.struct-backdoor.0', 'sw:tower.struct-backdoor.1'],
       bus: 'combat',
       priority: 1,
       volume: 0.42,
@@ -233,7 +194,7 @@ export function buildSevenWorldAudioEvents(): AudioEventDef[] {
   events.push(
     {
       id: 'cc.stun',
-      clips: ['sw:out.cc-stun'],
+      clips: ['sw:out.cc-stun.0', 'sw:out.cc-stun.1'],
       bus: 'combat',
       priority: 1,
       volume: 0.48,
@@ -242,7 +203,7 @@ export function buildSevenWorldAudioEvents(): AudioEventDef[] {
     },
     {
       id: 'cc.root',
-      clips: ['sw:out.cc-root'],
+      clips: ['sw:out.cc-root.0', 'sw:out.cc-root.1'],
       bus: 'combat',
       priority: 1,
       volume: 0.44,
@@ -251,7 +212,7 @@ export function buildSevenWorldAudioEvents(): AudioEventDef[] {
     },
     {
       id: 'cc.silence',
-      clips: ['sw:out.cc-silence'],
+      clips: ['sw:out.cc-silence.0', 'sw:out.cc-silence.1'],
       bus: 'combat',
       priority: 1,
       volume: 0.46,
@@ -268,7 +229,7 @@ export function buildSevenWorldAudioEvents(): AudioEventDef[] {
     },
     {
       id: 'unit.death.minion',
-      clips: ['sw:out.minion-death'],
+      clips: ['sw:out.minion-death.0', 'sw:out.minion-death.1'],
       bus: 'combat',
       priority: 2,
       volume: 0.24,
@@ -366,6 +327,52 @@ export function buildSevenWorldAudioEvents(): AudioEventDef[] {
       volume: 0.34,
       spatial: false,
       cooldownMs: 220,
+    },
+    {
+      id: 'combat.hero.kill',
+      clips: ['sw:out.hero-kill'],
+      bus: 'ui',
+      priority: 0,
+      volume: 0.62,
+      spatial: false,
+      cooldownMs: 250,
+    },
+    {
+      id: 'ui.kill.bounty',
+      clips: ['sw:ui.bounty'],
+      bus: 'ui',
+      priority: 0,
+      volume: 0.44,
+      spatial: false,
+      pitchJitter: 0.06,
+      cooldownMs: 120,
+    },
+    {
+      id: 'ui.draft.pick',
+      clips: ['sw:ui.draft-pick'],
+      bus: 'ui',
+      priority: 0,
+      volume: 0.52,
+      spatial: false,
+      cooldownMs: 120,
+    },
+    {
+      id: 'ui.draft.reroll',
+      clips: ['sw:ui.draft-reroll'],
+      bus: 'ui',
+      priority: 0,
+      volume: 0.42,
+      spatial: false,
+      cooldownMs: 100,
+    },
+    {
+      id: 'ui.augment.pick',
+      clips: ['sw:ui.augment-pick'],
+      bus: 'ui',
+      priority: 0,
+      volume: 0.56,
+      spatial: false,
+      cooldownMs: 150,
     },
   );
 

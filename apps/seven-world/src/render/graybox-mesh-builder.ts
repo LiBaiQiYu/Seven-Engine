@@ -72,6 +72,36 @@ function terrainNoise(x: number, z: number): number {
   return Math.max(0, Math.min(1, 0.5 + n1 * 0.35 + n2 * 0.2));
 }
 
+const CLIFF_SPINE_HALF_LEN = 136;
+const CLIFF_CAP_RADIUS = 18;
+const CLIFF_PERIMETER = 4 * CLIFF_SPINE_HALF_LEN + 2 * Math.PI * CLIFF_CAP_RADIUS;
+const CLIFF_U_SCALE = Math.round(CLIFF_PERIMETER * 0.075) / CLIFF_PERIMETER;
+
+/**
+ * Continuous stadium-perimeter arc-length UV projection for arena cliff walls.
+ * Eliminates the 45° diagonal shear of `(wx + wz)` on north/south faces and guarantees
+ * an exact integer tile count wrap at the far-west base cap (zero visible seam).
+ */
+export function computeCliffPerimeterU(wx: number, wz: number): number {
+  let s: number;
+  if (wx > CLIFF_SPINE_HALF_LEN) {
+    s = CLIFF_SPINE_HALF_LEN + Math.atan2(wx - CLIFF_SPINE_HALF_LEN, -wz) * CLIFF_CAP_RADIUS;
+    if (wz > 0 && wx - CLIFF_SPINE_HALF_LEN < 1e-6) {
+      s = CLIFF_SPINE_HALF_LEN + Math.PI * CLIFF_CAP_RADIUS;
+    }
+  } else if (wx < -CLIFF_SPINE_HALF_LEN) {
+    s =
+      3 * CLIFF_SPINE_HALF_LEN +
+      Math.PI * CLIFF_CAP_RADIUS +
+      Math.atan2(-CLIFF_SPINE_HALF_LEN - wx, wz) * CLIFF_CAP_RADIUS;
+  } else if (wz < 0) {
+    s = wx;
+  } else {
+    s = CLIFF_SPINE_HALF_LEN + Math.PI * CLIFF_CAP_RADIUS + (CLIFF_SPINE_HALF_LEN - wx);
+  }
+  return s * CLIFF_U_SCALE;
+}
+
 function lerpRgb(
   a: readonly [number, number, number],
   b: readonly [number, number, number],
@@ -398,7 +428,7 @@ function buildTerrainGridData(map: CompiledMap): {
       cliffData[dst + 3] = nx;
       cliffData[dst + 4] = ny;
       cliffData[dst + 5] = nz;
-      cliffData[dst + 6] = (wx + wz) * 0.068;
+      cliffData[dst + 6] = computeCliffPerimeterU(wx, wz);
       cliffData[dst + 7] = wy * 0.088;
       cliffData[dst + 8] = cr;
       cliffData[dst + 9] = cg;
@@ -419,6 +449,8 @@ function buildTerrainGridData(map: CompiledMap): {
       const idx = iz * w + ix;
       if (isVoid[idx] === 1) continue;
       const wx = hm.originX + ix * hm.cellSizeX;
+      // Keep central bridge & wingwall connection edges strictly rectilinear (zero wavy displacement).
+      if (Math.abs(wx) <= 16.0 && Math.abs(wz) <= 7.0) continue;
       // Keep central river shoreline flush with water plane
       if (Math.abs(wx) <= 13.5 && map.sampleAt(wx, wz).zone === 'river') continue;
       let touchesVoid = false;
@@ -514,7 +546,7 @@ function buildTerrainGridData(map: CompiledMap): {
       cliffData[dst] = finalX;
       cliffData[dst + 1] = finalY;
       cliffData[dst + 2] = finalZ;
-      cliffData[dst + 6] = (finalX + finalZ) * 0.068;
+      cliffData[dst + 6] = computeCliffPerimeterU(finalX, finalZ);
       cliffData[dst + 7] = finalY * 0.088;
 
       // Soften rim visual normal slightly outward so green shelf rounds softly into moss/soil lip

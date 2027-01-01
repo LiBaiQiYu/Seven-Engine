@@ -2,6 +2,7 @@ import type { SeededRandom } from '@ure/math';
 import { TEST_VANGUARD_ARCHETYPE } from '../data/combat-defs';
 import type { GameModeConfig, TeamId } from '../data/game-mode';
 import { HEROES_BY_ID } from '../data/heroes-defs';
+import { RUNE_DEFS, RUNE_MODIFIER_TO_KIND } from '../data/runes-defs';
 import type { FastTravelDestDef, FastTravelGateDef } from '../data/map-blueprint';
 import type { AugmentSystem } from './augment-system';
 import type { CombatEvent } from './combat-resolver';
@@ -14,9 +15,15 @@ import { Fnv1aHasher } from './sim-geometry';
 import { type AbilityDef, type AbilitySlot } from '../data/combat-defs';
 import { scaleAbilityAmount } from './ability-executor';
 import { deriveAbilityTargetingSpec, resolveAbilityAim } from './ability-spatial';
-import { getEffectiveAttackTimings, isUnitVisibleToTeam } from './attack-targeting';
+import {
+  BRUSH_REVEAL_PROXIMITY,
+  getEffectiveAttackTimings,
+  isUnitStealthConcealedFromTeam,
+  isUnitVisibleToTeam,
+} from './attack-targeting';
 import type {
   AbilitySlotSnapshot,
+  ActiveRuneBuffSnapshot,
   AugmentDraftSnapshot,
   HeroDraftSnapshot,
   M2StructureState,
@@ -24,6 +31,7 @@ import type {
   SimDelayedAoe,
   SimDelayedAoeSnapshot,
   SimPeriodicPulse,
+  SimPeriodicPulseSnapshot,
   SimProjectile,
   SimProjectileSnapshot,
   SimUnit,
@@ -42,6 +50,41 @@ import type { StructureSystem } from './structure-system';
 /** Extracted visibility evaluator, deterministic state hasher, and snapshot builder (Layer 2). */
 
 export { isUnitVisibleToTeam };
+
+const abilitySpecCache = new WeakMap<AbilityDef, ReturnType<typeof deriveAbilityTargetingSpec>>();
+const abilitySummaryCache = new WeakMap<
+  AbilityDef,
+  { ap: number; bonusAd: number; text: string }
+>();
+
+function getCachedAbilitySpec(ab: AbilityDef): ReturnType<typeof deriveAbilityTargetingSpec> {
+  let spec = abilitySpecCache.get(ab);
+  if (!spec) {
+    spec = deriveAbilityTargetingSpec(ab);
+    abilitySpecCache.set(ab, spec);
+  }
+  return spec;
+}
+
+function getCachedAbilitySummary(ab: AbilityDef, caster: SimUnit): string {
+  const ap = Math.round(caster.stats.abilityPower * 100);
+  const bonusAd = Math.round(
+    (caster.stats.attackDamage - caster.archetype.baseStats.attackDamage) * 100,
+  );
+  const cached = abilitySummaryCache.get(ab);
+  if (cached && cached.ap === ap && cached.bonusAd === bonusAd) {
+    return cached.text;
+  }
+  const text = summarizeAbility(ab, caster);
+  if (cached) {
+    cached.ap = ap;
+    cached.bonusAd = bonusAd;
+    cached.text = text;
+  } else {
+    abilitySummaryCache.set(ab, { ap, bonusAd, text });
+  }
+  return text;
+}
 
 function summarizeAbility(ab: AbilityDef, caster: SimUnit): string {
   const parts: string[] = [];
@@ -114,6 +157,7 @@ export function computeSimWorldHash(params: {
   vortices: readonly SimVortex[];
   periodicPulses: readonly SimPeriodicPulse[];
   visionZones: readonly SimVisionZone[];
+  objectives?: ObjectiveSystem | undefined;
 }): number {
   const h = new Fnv1aHasher();
   h.pushInt(params.tickCount);
@@ -130,6 +174,7 @@ export function computeSimWorldHash(params: {
     h.pushFloat(u.hp, 10);
     h.pushFloat(u.modifiers.getShieldTotal(), 10);
     h.pushInt(u.modifiers.modifiers.length);
+    if (u.isSummon) h.pushInt(u.manualOrderKind.length);
   }
   for (const st of params.structures.getAllStates()) {
     h.pushInt(st.alive ? 1 : 0);
@@ -161,6 +206,12 @@ export function computeSimWorldHash(params: {
     h.pushInt(vz.id);
     h.pushFloat(vz.remainingSec);
   }
+  if (params.objectives) {
+    for (const rs of params.objectives.getSlotsSnapshot()) {
+      h.pushInt(rs.state === 'active' ? 2 : rs.state === 'telegraph' ? 1 : 0);
+      h.pushInt(rs.runeKind ? rs.runeKind.length : 0);
+    }
+  }
   return h.digest();
 }
 
@@ -188,6 +239,7 @@ export interface BuildSnapshotParams {
   readonly delayedAoes: readonly SimDelayedAoe[];
   readonly zones: readonly SimZone[];
   readonly vortices: readonly SimVortex[];
+  readonly periodicPulses?: readonly SimPeriodicPulse[] | undefined;
   readonly visionZones: readonly SimVisionZone[];
   readonly heroVisionRadius: number;
   readonly isNightVision: boolean;
@@ -214,6 +266,11 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
     maxHp: st.maxHp,
     targetUnitId: st.targetUnitId,
     backdoorActive: st.backdoorActive,
+    attackChargeProgress:
+      st.targetUnitId !== null && st.attackCooldownSec > 0
+        ? Math.max(0, Math.min(1, 1 - st.attackTimer / st.attackCooldownSec))
+        : 0,
+    heatStacks: st.heatStacks,
   }));
 
   const gates: M0GateState[] = p.map.blueprint.fastTravelGates.map((def) => {
@@ -228,9 +285,60 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
         ? Math.min(1, p.travelTimer / p.travelGate.flightSec)
         : 0;
 
+  // Precompute active-team alive units & occupied brush IDs once in O(N) instead of O(N^2) brush lookups.
+  const activeAllies: SimUnit[] = [];
+  const activeAllyBrushIds = new Set<string>();
+  for (let i = 0; i < p.units.length; i++) {
+    const ally = p.units[i];
+    if (!ally || !ally.alive || ally.team !== p.activeTeam) continue;
+    activeAllies.push(ally);
+    const allyBrush = p.map.getBrushAt(ally.x, ally.z);
+    if (allyBrush) activeAllyBrushIds.add(allyBrush.id);
+  }
+
   const unitSnaps: SimUnitSnapshot[] = p.units.map((u) => {
     const heroDef = u.heroId ? HEROES_BY_ID.get(u.heroId) : undefined;
     const timings = getEffectiveAttackTimings(u);
+    const uBrush = p.map.getBrushAt(u.x, u.z);
+    const revealed = u.modifiers.hasFlag('revealed');
+    const hasStealth = u.modifiers.hasFlag('stealth');
+    let visibleNormally = true;
+    if (u.team !== p.activeTeam && !u.isDummy) {
+      if (isUnitStealthConcealedFromTeam(u, p.activeTeam, p.structures)) {
+        visibleNormally = false;
+      } else if (!p.map.viewshed.isVisible(u.x, u.z, 0.25)) {
+        visibleNormally = false;
+      } else if (uBrush && !activeAllyBrushIds.has(uBrush.id)) {
+        let revealedByProximity = false;
+        for (let a = 0; a < activeAllies.length; a++) {
+          const ally = activeAllies[a];
+          if (ally && Math.hypot(ally.x - u.x, ally.z - u.z) <= BRUSH_REVEAL_PROXIMITY) {
+            revealedByProximity = true;
+            break;
+          }
+        }
+        visibleNormally = revealedByProximity;
+      }
+    }
+    const activeRuneBuffs: ActiveRuneBuffSnapshot[] = [];
+    if (u.isHero) {
+      for (let mIdx = 0; mIdx < u.modifiers.modifiers.length; mIdx++) {
+        const mod = u.modifiers.modifiers[mIdx];
+        if (!mod) continue;
+        const rk = RUNE_MODIFIER_TO_KIND.get(mod.def.id);
+        if (!rk) continue;
+        const rDef = RUNE_DEFS[rk];
+        activeRuneBuffs.push({
+          kind: rk,
+          label: mod.def.label || rDef.shortLabel,
+          colorHex: rDef.colorHex,
+          remainingSec: Math.max(0, mod.remainingSec),
+          durationSec: Math.max(0.1, mod.durationSec),
+        });
+      }
+    }
+    const visibleToActiveTeam = visibleNormally || revealed;
+    const revealedInFog = u.team !== p.activeTeam && !u.isDummy && !visibleNormally && revealed;
     const ch = u.channelState;
     const cs = u.castState;
     let castPhase: 'none' | 'windup' | 'channel' = 'none';
@@ -268,6 +376,21 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
       isAi: u.isAi,
       isDummy: u.isDummy,
       isSummon: u.isSummon,
+      ownerUnitId: u.ownerUnitId,
+      summonRemainingSec: u.summonRemainingSec,
+      summonDurationSec: u.summonDurationSec,
+      summonAttackCount: u.summonAttackCount,
+      summonSplitAfter: u.summonSplitAfter,
+      primaryShieldId: u.modifiers.shields[0]?.id ?? null,
+      manualOrderKind: u.manualOrderKind,
+      ...(u.isPlayer || (u.isSummon && u.ownerUnitId === 1)
+        ? {
+            waypoints: u.waypoints,
+            waypointIndex: u.waypointIndex,
+            targetX: u.targetX,
+            targetZ: u.targetZ,
+          }
+        : {}),
       channeling: ch !== null,
       channelProgress: ch ? castProgress : 0,
       castPhase,
@@ -303,8 +426,10 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
       debuffFlags: u.modifiers.getActiveDebuffFlags(),
       stunned: u.modifiers.hasFlag('stun') || u.modifiers.hasFlag('airborne'),
       inStasis: u.modifiers.hasFlag('stasis'),
-      inBrushStealth: p.map.getBrushAt(u.x, u.z) !== null && !u.modifiers.hasFlag('revealed'),
-      visibleToActiveTeam: isUnitVisibleToTeam(u, p.activeTeam, p.units, p.map),
+      inBrushStealth: (uBrush !== null || hasStealth) && !revealed,
+      activeRuneBuffs,
+      visibleToActiveTeam,
+      revealedInFog,
       stats: { ...u.stats },
       respawnRemaining: Math.max(0, u.respawnTimer),
     };
@@ -373,6 +498,17 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
     visionRadius: v.visionRadius,
   }));
 
+  const periodicPulseSnaps: SimPeriodicPulseSnapshot[] = (p.periodicPulses ?? []).map((pp) => ({
+    id: pp.id,
+    abilityId: pp.abilityId,
+    sourceId: pp.sourceId,
+    targetId: pp.targetId,
+    pulsesRemaining: pp.remainingPulses,
+    totalPulses: pp.totalPulses,
+    nextPulseInSec: Math.max(0, pp.timerSec),
+    intervalSec: pp.intervalSec,
+  }));
+
   const visionZoneSnaps: SimVisionZoneSnapshot[] = p.visionZones.map((vz) => ({
     id: vz.id,
     team: vz.team,
@@ -385,7 +521,7 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
   }));
 
   const abilitySnaps: AbilitySlotSnapshot[] = [...p.hero.abilities.values()].map((ab) => {
-    const spec = deriveAbilityTargetingSpec(ab);
+    const spec = getCachedAbilitySpec(ab);
     const heroChannel = p.hero.channelState;
     const heroCast = p.hero.castState;
     let castingPhase: 'none' | 'windup' | 'channel' = 'none';
@@ -428,12 +564,12 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
       castType: spec.castType,
       windupSec: spec.windupSec,
       mechanicTags: [...ab.mechanicTags],
-      summary: summarizeAbility(ab, p.hero),
+      summary: getCachedAbilitySummary(ab, p.hero),
     };
   });
 
   const cs = p.hero.castState;
-  const castSpec = cs ? deriveAbilityTargetingSpec(cs.ability) : null;
+  const castSpec = cs ? getCachedAbilitySpec(cs.ability) : null;
   const castAim =
     cs && castSpec && castSpec.kind !== 'none'
       ? resolveAbilityAim(p.map, p.hero.x, p.hero.z, p.hero.yaw, castSpec, cs.targetX, cs.targetZ)
@@ -520,6 +656,7 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
     structures,
     gates,
     tidalRune: p.objectives.getSnapshot(),
+    runes: p.objectives.getSlotsSnapshot(),
     waveCount: p.minions.currentWaveCount,
     nextWaveSec: p.minions.getNextWaveRemaining(p.simTimeSec),
     minionsEnabled: p.minionsEnabled,
@@ -530,6 +667,7 @@ export function buildSimWorldSnapshot(p: BuildSnapshotParams): SimWorldSnapshot 
     delayedAoes: aoeSnaps,
     zones: zoneSnaps,
     vortices: vortexSnaps,
+    periodicPulses: periodicPulseSnaps,
     visionZones: visionZoneSnaps,
     heroVisionRadius: p.heroVisionRadius,
     isNightVision: p.isNightVision,

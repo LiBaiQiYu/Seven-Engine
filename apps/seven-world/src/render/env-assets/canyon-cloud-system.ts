@@ -310,20 +310,20 @@ export class CanyonCloudSystem {
       (d * wDay + n * wNight) * (1 - wDusk * 0.6) + k * wDusk * 0.6;
 
     // Floor: cool deep-chasm slate-lavender trough
-    const fTopR = mix3(0.22, 0.2, 0.022);
-    const fTopG = mix3(0.28, 0.13, 0.045);
-    const fTopB = mix3(0.41, 0.17, 0.088);
-    const fBotR = mix3(0.06, 0.036, 0.006);
-    const fBotG = mix3(0.088, 0.03, 0.012);
-    const fBotB = mix3(0.16, 0.054, 0.026);
+    const fTopR = mix3(0.24, 0.24, 0.036);
+    const fTopG = mix3(0.3, 0.16, 0.068);
+    const fTopB = mix3(0.43, 0.2, 0.125);
+    const fBotR = mix3(0.068, 0.042, 0.01);
+    const fBotG = mix3(0.098, 0.036, 0.019);
+    const fBotB = mix3(0.17, 0.062, 0.042);
 
-    // Mid & upper mist banks: soft blue-grey & muted lavender-grey crests over slate undersides
-    const bTopR = mix3(0.57, 0.56, 0.05);
-    const bTopG = mix3(0.61, 0.34, 0.1);
-    const bTopB = mix3(0.74, 0.28, 0.19);
-    const bBotR = mix3(0.16, 0.085, 0.012);
-    const bBotG = mix3(0.19, 0.072, 0.022);
-    const bBotB = mix3(0.3, 0.115, 0.05);
+    // Mid & upper mist banks: sunlit pearl-blue crests over cool slate undersides
+    const bTopR = mix3(0.68, 0.66, 0.088);
+    const bTopG = mix3(0.72, 0.41, 0.155);
+    const bTopB = mix3(0.84, 0.34, 0.275);
+    const bBotR = mix3(0.17, 0.1, 0.02);
+    const bBotG = mix3(0.21, 0.086, 0.036);
+    const bBotB = mix3(0.33, 0.135, 0.074);
 
     const cx = cameraPos?.x ?? -110;
     const cy = cameraPos?.y ?? 32;

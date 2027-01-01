@@ -27,6 +27,17 @@ export const SHADER_EXT_FRAGMENT_VARS = [
   'extNormal',
 ] as const;
 
+/** Canonical optical refraction fragment hook variables shared across GLSL ES 3.00 and WGSL (ADR-0149). */
+export const SHADER_EXT_REFRACTION_FRAGMENT_VARS = [
+  ...SHADER_EXT_FRAGMENT_VARS,
+  'extVertexColor',
+  'extTransmission',
+  'extThickness',
+  'extSceneDepth',
+  'extFragDepth',
+  'extScreenUv',
+] as const;
+
 const FRAGMENT_ONLY_VARS = [
   'extAlbedo',
   'extAlpha',
@@ -36,6 +47,12 @@ const FRAGMENT_ONLY_VARS = [
   'extNormal',
   'extViewDir',
   'extLocalY',
+  'extVertexColor',
+  'extTransmission',
+  'extThickness',
+  'extSceneDepth',
+  'extFragDepth',
+  'extScreenUv',
 ] as const;
 
 const VERTEX_ONLY_VARS = ['extLocalPos', 'extLocalNormal', 'extModel'] as const;

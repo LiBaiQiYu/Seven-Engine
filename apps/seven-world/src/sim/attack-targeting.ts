@@ -1,14 +1,19 @@
 import type { TeamId } from '../data/game-mode';
+import { COMBAT_EXPOSURE_MAX_RANGE } from '../data/items-defs';
 import type { StructurePlacementDef } from '../data/map-blueprint';
+import { TOWER_TRUE_SIGHT_RADIUS } from '../data/runes-defs';
+import { VISION_MAX_ELEVATION_GAIN } from './m0-sandbox';
 import type { CompiledMap } from './map-compiler';
-import type { SimUnit } from './sim-types';
+import type { SimUnit, SimVisionZone, SimVortex } from './sim-types';
 import type { StructureRuntimeState, StructureSystem } from './structure-system';
+import { computeUnitVisionRadius, type VisionRadiiSample } from './vortex-and-pulses';
 
 /**
  * Unified attack range, AS-scaled attack timings, visibility, and target acquisition (Layer 2).
  * Shared by heroes, attack-move, minions, and snapshot builder to avoid duplicated rules.
  */
 
+export { COMBAT_EXPOSURE_MAX_RANGE };
 export const BRUSH_REVEAL_PROXIMITY = 3.2;
 export const ATTACK_WINDUP_BREAK_BUFFER = 2.4;
 export const STRUCTURE_WINDUP_BREAK_BUFFER = 1.6;
@@ -41,16 +46,108 @@ export function isUnitBrushStealthedFromTeam(
   return true;
 }
 
+/** Check whether `target` is concealed by `stealth` rune/buff from `observerTeam` (enemy towers grant 12m True Sight). */
+export function isUnitStealthConcealedFromTeam(
+  target: SimUnit,
+  observerTeam: TeamId,
+  structures?: StructureSystem,
+): boolean {
+  if (target.team === observerTeam || target.isDummy) return false;
+  if (!target.modifiers.hasFlag('stealth') || target.modifiers.hasFlag('revealed')) return false;
+  if (structures) {
+    const rSq = TOWER_TRUE_SIGHT_RADIUS * TOWER_TRUE_SIGHT_RADIUS;
+    const allStructs = structures.getAllStates();
+    for (let i = 0; i < allStructs.length; i++) {
+      const st = allStructs[i];
+      if (!st || !st.alive || st.def.team !== observerTeam) continue;
+      if (st.def.attackRange <= 0) continue;
+      const dx = target.x - st.def.x;
+      const dz = target.z - st.def.z;
+      if (dx * dx + dz * dz <= rSq) return false;
+    }
+  }
+  return true;
+}
+
 export function isUnitVisibleToTeam(
   target: SimUnit,
   activeTeam: TeamId,
   units: readonly SimUnit[],
   map: CompiledMap,
+  structures?: StructureSystem,
 ): boolean {
   if (target.team === activeTeam || target.isDummy) return true;
   if (target.modifiers.hasFlag('revealed')) return true;
+  if (isUnitStealthConcealedFromTeam(target, activeTeam, structures)) return false;
   if (!map.viewshed.isVisible(target.x, target.z, 0.25)) return false;
   return !isUnitBrushStealthedFromTeam(target, activeTeam, units, map);
+}
+
+/**
+ * Zero-allocation, team-symmetric tactical sight check (safe for both Blue and Red AI/minions;
+ * never reads the single-team `map.viewshed` grid). Respects elevation gain limits, brush stealth,
+ * invisibility rune stealth (+ tower true sight), allied structures, flying vision zones, vortices,
+ * and the `revealed` combat-exposure flag.
+ */
+export function hasTacticalElevationSight(
+  observerTeam: TeamId,
+  target: SimUnit,
+  units: readonly SimUnit[],
+  structures: StructureSystem,
+  visionZones: readonly SimVisionZone[],
+  vortices: readonly SimVortex[],
+  map: CompiledMap,
+  radii: VisionRadiiSample,
+): boolean {
+  if (target.team === observerTeam || target.isDummy) return true;
+  if (target.modifiers.hasFlag('revealed')) return true;
+  if (isUnitStealthConcealedFromTeam(target, observerTeam, structures)) return false;
+  if (isUnitBrushStealthedFromTeam(target, observerTeam, units, map)) return false;
+
+  const tx = target.x;
+  const ty = target.y;
+  const tz = target.z;
+
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u || !u.alive || u.team !== observerTeam) continue;
+    if (ty - u.y > VISION_MAX_ELEVATION_GAIN) continue;
+    const vr = computeUnitVisionRadius(u, radii);
+    const dx = tx - u.x;
+    const dz = tz - u.z;
+    if (dx * dx + dz * dz <= vr * vr) return true;
+  }
+
+  const allStructs = structures.getAllStates();
+  for (let i = 0; i < allStructs.length; i++) {
+    const st = allStructs[i];
+    if (!st || !st.alive || st.def.team !== observerTeam) continue;
+    const stY = map.getHeightAt(st.def.x, st.def.z);
+    if (ty - stY > VISION_MAX_ELEVATION_GAIN) continue;
+    const vr = st.def.visionRadius;
+    const dx = tx - st.def.x;
+    const dz = tz - st.def.z;
+    if (dx * dx + dz * dz <= vr * vr) return true;
+  }
+
+  for (let i = 0; i < visionZones.length; i++) {
+    const vz = visionZones[i];
+    if (!vz || vz.team !== observerTeam) continue;
+    if (!vz.flying && ty - map.getHeightAt(vz.x, vz.z) > VISION_MAX_ELEVATION_GAIN) continue;
+    const dx = tx - vz.x;
+    const dz = tz - vz.z;
+    if (dx * dx + dz * dz <= vz.radius * vz.radius) return true;
+  }
+
+  for (let i = 0; i < vortices.length; i++) {
+    const v = vortices[i];
+    if (!v || v.visionRadius <= 0) continue;
+    const dx = tx - v.x;
+    const dz = tz - v.z;
+    if (dx * dx + dz * dz <= v.visionRadius * v.visionRadius) return true;
+  }
+
+  return false;
 }
 
 export function getUnitAttackRangeToUnit(attacker: SimUnit, target: SimUnit): number {
@@ -96,6 +193,7 @@ export function isValidAttackTargetUnit(
   map: CompiledMap,
   units: readonly SimUnit[],
   checkVision: boolean,
+  structures?: StructureSystem,
 ): target is SimUnit {
   if (!target || !target.alive || target.team === attacker.team) return false;
   if (
@@ -105,7 +203,7 @@ export function isValidAttackTargetUnit(
   ) {
     return false;
   }
-  if (checkVision && !isUnitVisibleToTeam(target, attacker.team, units, map)) {
+  if (checkVision && !isUnitVisibleToTeam(target, attacker.team, units, map, structures)) {
     return false;
   }
   return true;

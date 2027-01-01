@@ -57,16 +57,15 @@ export class PassTimer {
     if (i < this.writes.length) this.names[i] = this.name;
     descriptor.timestampWrites = this.writes[i];
   }
-  finish() {
-    if (!this.sampling || !this.count) return;
+  public encodeResolve(encoder: GpuCommandEncoderLike): number {
+    if (!this.sampling || !this.count) return 0;
     const count = this.count;
     this.count = 0;
     if (count > capacity / 2) {
       this.timings.clear();
       this.frameMs = null;
-      return;
+      return 0;
     }
-    const encoder = this.device.createCommandEncoder({ label: 'ure.timestamps' });
     const read = this.read;
     if (
       !encoder.resolveQuerySet ||
@@ -74,11 +73,17 @@ export class PassTimer {
       !read.mapAsync ||
       !read.getMappedRange ||
       !read.unmap
-    )
-      return;
+    ) {
+      return 0;
+    }
     encoder.resolveQuerySet(this.queries, 0, count * 2, this.resolve, 0);
     encoder.copyBufferToBuffer(this.resolve, 0, read, 0, count * 16);
-    this.device.queue.submit([encoder.finish()]);
+    return count;
+  }
+  public beginReadback(count: number) {
+    if (count <= 0 || this.busy || this.disposed) return;
+    const read = this.read;
+    if (!read.mapAsync || !read.getMappedRange || !read.unmap) return;
     this.busy = true;
     void read
       .mapAsync(Usage.MAP_READ)
@@ -112,6 +117,14 @@ export class PassTimer {
       .finally(() => {
         this.busy = false;
       });
+  }
+  finish() {
+    if (!this.sampling || !this.count) return;
+    const encoder = this.device.createCommandEncoder({ label: 'ure.timestamps' });
+    const count = this.encodeResolve(encoder);
+    if (count <= 0) return;
+    this.device.queue.submit([encoder.finish()]);
+    this.beginReadback(count);
   }
   dispose() {
     this.disposed = true;

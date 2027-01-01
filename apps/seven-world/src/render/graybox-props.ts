@@ -106,7 +106,6 @@ function appendSculptedPier(
 
 export function buildAbyssPierMeshes(bp: MapBlueprint, depth = 68): { radiant: Mesh; dire: Mesh } {
   // Tuck pier top capitals cleanly beneath the rounded cliff brow so no square caps poke through grass.
-  const bridgeTopY = -1.75;
   const laneTopY = -4.2;
   const baseTopY = -1.8;
   const bottomY = -depth;
@@ -135,9 +134,6 @@ export function buildAbyssPierMeshes(bp: MapBlueprint, depth = 68): { radiant: M
   }
   const prims = { radShaft, direShaft, corbelTop, corbelMid, collar, archRib, braceStrut };
 
-  const bridge = bp.bridges[0];
-  const bx = (bridge?.halfLengthX ?? bp.riverHalfLengthX) - 2.5;
-  const bz = (bridge?.halfWidthZ ?? 4.5) + 0.9;
   const laneZ = bp.laneHalfWidth + 0.1;
   const bsx = bp.baseStartX + 6.0;
   const bmx = (bp.baseStartX + bp.baseEndX) * 0.5;
@@ -147,14 +143,12 @@ export function buildAbyssPierMeshes(bp: MapBlueprint, depth = 68): { radiant: M
   const radParts: { primitive: MeshPrimitive; matrix: Matrix4 }[] = [];
   const direParts: { primitive: MeshPrimitive; matrix: Matrix4 }[] = [];
 
-  const deckXs = [-bx, bx, -36, 36, -70, 70];
+  // Central bridge visible stone piers & arches now live in `center-bridge-mesh.ts`.
+  const deckXs = [-36, 36, -70, 70];
   for (const x of deckXs) {
-    const isBridge = Math.abs(x) === bx;
-    const zUse = isBridge ? bz : laneZ;
-    const topY = isBridge ? bridgeTopY : laneTopY;
     for (const side of [-1, 1]) {
       const target = x < 0 ? radParts : direParts;
-      appendSculptedPier(target, x, topY, bottomY, side * zUse, x >= 0, false, prims);
+      appendSculptedPier(target, x, laneTopY, bottomY, side * laneZ, x >= 0, false, prims);
     }
   }
 
@@ -163,36 +157,6 @@ export function buildAbyssPierMeshes(bp: MapBlueprint, depth = 68): { radiant: M
     for (const side of [-1, 1]) {
       const target = x < 0 ? radParts : direParts;
       appendSculptedPier(target, x, baseTopY, bottomY, side * baseZ, x >= 0, true, prims);
-    }
-  }
-
-  // Under-bridge central vaulted arch ribs curving between bridge piers
-  const segCount = 6;
-  const spanX = bx * 2;
-  const radSpanSeg = createBoxGeometry({
-    width: spanX / segCount + 0.35,
-    height: 1.05,
-    depth: 1.35,
-  }).primitives[0];
-  if (radSpanSeg) {
-    for (const side of [-1, 1]) {
-      const az = side * bz;
-      for (let i = 0; i < segCount; i++) {
-        const u0 = i / segCount;
-        const u1 = (i + 1) / segCount;
-        const um = (u0 + u1) * 0.5;
-        const ax = -bx + spanX * um;
-        const y0 = -6.8 + Math.sin(u0 * Math.PI) * 4.8;
-        const y1 = -6.8 + Math.sin(u1 * Math.PI) * 4.8;
-        const ay = (y0 + y1) * 0.5;
-        const pitch = Math.atan2(y1 - y0, spanX / segCount);
-        const rot = new Quaternion().fromAxisAngle(Vector3.FORWARD, pitch);
-        const dest = ax < 0 ? radParts : direParts;
-        dest.push({
-          primitive: radSpanSeg,
-          matrix: new Matrix4().compose({ x: ax, y: ay, z: az }, rot, { x: 1, y: 1, z: 1 }),
-        });
-      }
     }
   }
 

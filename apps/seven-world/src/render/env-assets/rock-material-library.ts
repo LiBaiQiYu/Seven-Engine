@@ -400,14 +400,13 @@ export function generateGeologicalCliffBuffers(
   return { size: s, albedoData, normalData, mrData };
 }
 
-/** Generate and upload a seamless P1 geological rock or masonry PBR texture set. */
-export function createGeologicalCliffPbr(
+/** Upload a pre-generated P1 geological rock or masonry PBR texture buffer set. */
+export function uploadGeologicalCliffPbr(
   renderer: ForwardRenderer,
   idPrefix: string,
-  style: GeologicalCliffStyle,
-  size = 384,
+  buf: GeologicalCliffBuffers,
+  maxAnisotropy = 8,
 ): UploadedPbrTextureSet {
-  const buf = generateGeologicalCliffBuffers(style, size);
   return {
     albedo: renderer.uploadTexture({
       id: `${idPrefix}.albedo`,
@@ -420,7 +419,7 @@ export function createGeologicalCliffPbr(
       minFilter: 'linear-mipmap-linear',
       magFilter: 'linear',
       generateMipmaps: true,
-      maxAnisotropy: 8,
+      maxAnisotropy,
       data: buf.albedoData,
     }),
     normal: renderer.uploadTexture({
@@ -434,7 +433,7 @@ export function createGeologicalCliffPbr(
       minFilter: 'linear-mipmap-linear',
       magFilter: 'linear',
       generateMipmaps: true,
-      maxAnisotropy: 8,
+      maxAnisotropy,
       data: buf.normalData,
     }),
     mr: renderer.uploadTexture({
@@ -448,8 +447,18 @@ export function createGeologicalCliffPbr(
       minFilter: 'linear-mipmap-linear',
       magFilter: 'linear',
       generateMipmaps: true,
-      maxAnisotropy: 4,
+      maxAnisotropy: Math.min(4, maxAnisotropy),
       data: buf.mrData,
     }),
   };
+}
+
+/** Generate and upload a seamless P1 geological rock or masonry PBR texture set. */
+export function createGeologicalCliffPbr(
+  renderer: ForwardRenderer,
+  idPrefix: string,
+  style: GeologicalCliffStyle,
+  size = 384,
+): UploadedPbrTextureSet {
+  return uploadGeologicalCliffPbr(renderer, idPrefix, generateGeologicalCliffBuffers(style, size));
 }

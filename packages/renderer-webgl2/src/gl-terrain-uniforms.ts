@@ -1,4 +1,5 @@
 import type { DrawPrimitiveCommand } from '@ure/renderer-core';
+import { type GlFrameStateCache, setSamplerUnit } from './gl-frame-cache';
 import type { GlTextureRecord } from './gl-resources';
 import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
 
@@ -11,6 +12,7 @@ export function uploadTerrainSplatUniforms(
   command: DrawPrimitiveCommand,
   textures: ReadonlyMap<string, GlTextureRecord>,
   fallbackWhite: GlTextureRecord | null,
+  cache?: GlFrameStateCache,
 ): void {
   const ts = command.material.terrainSplat;
   if (!ts) return;
@@ -20,17 +22,24 @@ export function uploadTerrainSplatUniforms(
   const albedoTex = ts.albedoAtlas ? (textures.get(ts.albedoAtlas.id) ?? null) : null;
   const nhTex = ts.normalHeightAtlas ? (textures.get(ts.normalHeightAtlas.id) ?? null) : null;
 
-  gl.activeTexture(gl.TEXTURE0 + 7);
-  gl.bindTexture(gl.TEXTURE_2D, weightTex?.texture ?? fallbackWhite?.texture ?? null);
-  gl.uniform1i(loc('u_splatWeightMap'), 7);
-
-  gl.activeTexture(gl.TEXTURE0 + 8);
-  gl.bindTexture(gl.TEXTURE_2D, albedoTex?.texture ?? fallbackWhite?.texture ?? null);
-  gl.uniform1i(loc('u_layerAlbedoAtlas'), 8);
-
-  gl.activeTexture(gl.TEXTURE0 + 9);
-  gl.bindTexture(gl.TEXTURE_2D, nhTex?.texture ?? fallbackWhite?.texture ?? null);
-  gl.uniform1i(loc('u_layerNormalHeightAtlas'), 9);
+  const wHandle = weightTex?.texture ?? fallbackWhite?.texture ?? null;
+  const aHandle = albedoTex?.texture ?? fallbackWhite?.texture ?? null;
+  const nHandle = nhTex?.texture ?? fallbackWhite?.texture ?? null;
+  if (cache) {
+    cache.bindTexture2D(gl, 7, wHandle);
+    cache.bindTexture2D(gl, 8, aHandle);
+    cache.bindTexture2D(gl, 9, nHandle);
+  } else {
+    gl.activeTexture(gl.TEXTURE0 + 7);
+    gl.bindTexture(gl.TEXTURE_2D, wHandle);
+    gl.activeTexture(gl.TEXTURE0 + 8);
+    gl.bindTexture(gl.TEXTURE_2D, aHandle);
+    gl.activeTexture(gl.TEXTURE0 + 9);
+    gl.bindTexture(gl.TEXTURE_2D, nHandle);
+  }
+  setSamplerUnit(gl, prog, 'u_splatWeightMap', 7);
+  setSamplerUnit(gl, prog, 'u_layerAlbedoAtlas', 8);
+  setSamplerUnit(gl, prog, 'u_layerNormalHeightAtlas', 9);
 
   gl.uniform4f(
     loc('u_layerTileScales'),

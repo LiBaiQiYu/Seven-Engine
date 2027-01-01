@@ -88,6 +88,8 @@ export class Stage1FoliageLayer {
     _outSubmissions: RenderSubmissionItem[],
     snapshot: SimWorldSnapshot | null,
     dt: number,
+    camTargetX?: number,
+    includePlumes = true,
   ): readonly GrassBatch[] {
     if (snapshot && snapshot.tick !== this.lastEventTick && snapshot.combatEvents.length > 0) {
       this.lastEventTick = snapshot.tick;
@@ -160,7 +162,7 @@ export class Stage1FoliageLayer {
     }
 
     const batches: GrassBatch[] = [];
-    this.tacticalBrushes.appendGrassBatches(batches, this.interactors);
+    this.tacticalBrushes.appendGrassBatches(batches, this.interactors, camTargetX, includePlumes);
     this.groundCover.appendGrassBatches(batches, this.interactors);
     return batches;
   }

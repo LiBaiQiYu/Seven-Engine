@@ -399,19 +399,20 @@ export class RoadBorderSystem {
       return true;
     };
 
-    // 1. Bridgehead corner brazier pilasters capping `buildBridgeParapetMesh` at x=±10.0, z=±4.78
+    // 1. Bridgehead corner brazier pilasters capping `buildCenterBridgeMeshes` at x=±10.2, z=±5.56
     for (const xSign of [-1, 1] as const) {
       const team: 'blue' | 'red' = xSign < 0 ? 'blue' : 'red';
       for (const zSign of [-1, 1] as const) {
-        const px = xSign * 9.5;
-        const pz = zSign * 5.5;
+        const px = xSign * 10.2;
+        const pz = zSign * 5.56;
         const py = 0.0; // Flush with bridge deck (deep -1.8m footing anchors firmly into river bed)
         if (pushModule(team, 'pillar', px, py, pz, 0, 1.0, 1.0, 1.0, 0.7)) {
           this.brazierAnchors.push({ x: px, y: py + 1.52, z: pz, team });
+          // Ground banner pole base solidly inside wingwall step 1 masonry (x=±11.4, z=±5.56, top y=+0.635)
           this.bannerAnchors.push({
-            x: px,
-            y: py - 0.15,
-            z: pz + zSign * 0.92,
+            x: xSign * 11.4,
+            y: py + 0.05,
+            z: pz,
             yaw: zSign < 0 ? Math.PI : 0,
             team,
           });

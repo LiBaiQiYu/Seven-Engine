@@ -1,7 +1,7 @@
 import type { ViewportMetrics } from '@ure/core';
-import type { Matrix3, Matrix4 } from '@ure/math';
-import { type CsmFrameData, getCascadeAtlasViewport } from './csm';
-import { type LocalShadowFrameData, getLocalShadowTileViewport } from './local-shadows';
+import type { AABB, Matrix3, Matrix4 } from '@ure/math';
+import type { CsmFrameData } from './csm';
+import type { LocalShadowFrameData } from './local-shadows';
 import type { DecalDesc } from './decal';
 import type {
   DebugLinesBatch,
@@ -16,6 +16,9 @@ import type { InstancedMeshBatch } from './instanced-mesh';
 import { TransparentInstancedBatchSorter } from './instanced-transparent';
 import type { RenderEnvironment } from './lighting';
 import type {
+  DrawInstancedGrassCommand,
+  DrawInstancedMeshCommand,
+  DrawPrimitiveCommand,
   FrameRenderStats,
   IRenderBackend,
   PostProcessDistortionInput,
@@ -72,6 +75,7 @@ export interface RenderPassContext {
   readonly grassBatches: readonly GrassBatch[];
   readonly surfaceStrandBatches?: readonly SurfaceStrandBatch[] | undefined;
   readonly instancedMeshBatches: readonly InstancedMeshBatch[];
+  readonly instancedMeshBounds?: readonly (AABB | null)[] | undefined;
   readonly debugLines: DebugLinesBatch | null;
 }
 
@@ -83,100 +87,47 @@ export interface RenderPass {
   execute(ctx: RenderPassContext): void;
 }
 
-/** Directional light depth shadow pass rendering shadow-casting opaque geometry. */
-export class ShadowRenderPass implements RenderPass {
-  public readonly name = 'shadow';
-  public readonly outputs = ['shadow-map'] as const;
-  public enabled = true;
+interface MutableDrawPrimitiveCommand {
+  mesh: DrawPrimitiveCommand['mesh'];
+  primitiveIndex: number;
+  material: DrawPrimitiveCommand['material'];
+  modelMatrix: DrawPrimitiveCommand['modelMatrix'];
+  normalMatrix: DrawPrimitiveCommand['normalMatrix'];
+  camera: DrawPrimitiveCommand['camera'];
+  environment: DrawPrimitiveCommand['environment'];
+  shadowMap: DrawPrimitiveCommand['shadowMap'];
+  lightViewProjection: DrawPrimitiveCommand['lightViewProjection'];
+  csm: DrawPrimitiveCommand['csm'];
+  localShadowMap: DrawPrimitiveCommand['localShadowMap'];
+  localShadows: DrawPrimitiveCommand['localShadows'];
+  applyOutputEncoding: boolean;
+  jointMatrices: DrawPrimitiveCommand['jointMatrices'];
+}
 
-  public execute(ctx: RenderPassContext): void {
-    const { backend, environment, queue, shadowMap, lightViewProjection, csm, stats } = ctx;
-    if (!environment.shadows.enabled) return;
-    const items = queue.opaqueItems;
-    const instanced = ctx.instancedMeshBatches;
-    if (environment.sun.castShadow && shadowMap && (lightViewProjection || csm)) {
-      const cascadeCount = csm && csm.cascadeCount > 1 ? csm.cascadeCount : 1;
-      for (let c = 0; c < cascadeCount; c++) {
-        const vpMat = csm && cascadeCount > 1 ? csm.cascadeMatrices[c] : lightViewProjection;
-        if (!vpMat) continue;
-        const rect =
-          cascadeCount > 1
-            ? getCascadeAtlasViewport(c, shadowMap.resolution, cascadeCount)
-            : undefined;
-        backend.beginShadowPass(shadowMap, rect);
-        for (let i = 0; i < items.length; i++) {
-          const item = items[i];
-          if (!item || !item.castShadow) continue;
-          for (let p = 0; p < item.mesh.primitiveCount; p++) {
-            backend.drawShadowCaster({
-              mesh: item.mesh,
-              primitiveIndex: p,
-              modelMatrix: item.worldMatrix,
-              lightViewProjection: vpMat,
-              jointMatrices: item.jointMatrices,
-              material: item.material,
-              environment,
-            });
-            stats.shadowDrawCalls++;
-            stats.drawCalls++;
-          }
-        }
-        if (backend.drawInstancedShadowCasters && instanced.length > 0) {
-          for (let i = 0; i < instanced.length; i++) {
-            const batch = instanced[i];
-            if (!batch || batch.instanceCount <= 0) continue;
-            const casts =
-              batch.castShadow ?? (!batch.material.isTransparent && batch.material.castShadow);
-            if (!casts) continue;
-            backend.drawInstancedShadowCasters({
-              batch,
-              lightViewProjection: vpMat,
-              environment,
-            });
-            stats.shadowDrawCalls++;
-            stats.drawCalls++;
-          }
-        }
-        backend.endShadowPass();
-      }
-      stats.shadowResolution = shadowMap.resolution;
-      stats.shadowCascades = cascadeCount;
-    }
-    const localMap = ctx.localShadowMap;
-    const local = ctx.localShadows;
-    if (localMap && local && local.tileCount > 0) {
-      for (let t = 0; t < local.tileCount; t++) {
-        const tile = local.tiles[t];
-        if (!tile) continue;
-        const rect = getLocalShadowTileViewport(t, localMap.resolution);
-        backend.beginShadowPass(localMap, rect);
-        for (let i = 0; i < items.length; i++) {
-          const item = items[i];
-          if (!item || !item.castShadow) continue;
-          for (let p = 0; p < item.mesh.primitiveCount; p++) {
-            backend.drawShadowCaster({
-              mesh: item.mesh,
-              primitiveIndex: p,
-              modelMatrix: item.worldMatrix,
-              lightViewProjection: tile.viewProjection,
-              jointMatrices: item.jointMatrices,
-              material: item.material,
-              environment,
-            });
-            stats.shadowDrawCalls++;
-            stats.drawCalls++;
-          }
-        }
-        backend.endShadowPass();
-      }
-    }
-  }
+function createScratchDrawCmd(): MutableDrawPrimitiveCommand {
+  return {
+    mesh: null as unknown as DrawPrimitiveCommand['mesh'],
+    primitiveIndex: 0,
+    material: null as unknown as DrawPrimitiveCommand['material'],
+    modelMatrix: null as unknown as DrawPrimitiveCommand['modelMatrix'],
+    normalMatrix: null as unknown as DrawPrimitiveCommand['normalMatrix'],
+    camera: null as unknown as DrawPrimitiveCommand['camera'],
+    environment: null as unknown as DrawPrimitiveCommand['environment'],
+    shadowMap: null,
+    lightViewProjection: null,
+    csm: null,
+    localShadowMap: null,
+    localShadows: null,
+    applyOutputEncoding: false,
+    jointMatrices: null,
+  };
 }
 
 function submitBucket(
   ctx: RenderPassContext,
   items: readonly QueuedRenderItem[],
   isTransparent: boolean,
+  cmd: MutableDrawPrimitiveCommand,
 ): void {
   const {
     backend,
@@ -189,6 +140,11 @@ function submitBucket(
     csm,
     applyOutputEncodingInMainPass,
   } = ctx;
+
+  cmd.normalMatrix = scratchNormalMatrix;
+  cmd.camera = camera;
+  cmd.environment = environment;
+  cmd.applyOutputEncoding = applyOutputEncodingInMainPass;
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -205,23 +161,19 @@ function submitBucket(
       item.material.wireframe && ctx.resolveWireframeMesh
         ? ctx.resolveWireframeMesh(item.mesh)
         : item.mesh;
+    const recv = item.material.receiveShadow;
+    cmd.mesh = drawMesh;
+    cmd.material = item.material;
+    cmd.modelMatrix = item.worldMatrix;
+    cmd.shadowMap = recv ? shadowMap : null;
+    cmd.lightViewProjection = recv ? lightViewProjection : null;
+    cmd.csm = recv ? csm : null;
+    cmd.localShadowMap = recv ? ctx.localShadowMap : null;
+    cmd.localShadows = recv ? ctx.localShadows : null;
+    cmd.jointMatrices = item.jointMatrices;
     for (let p = 0; p < drawMesh.primitiveCount; p++) {
-      backend.drawMeshPrimitive({
-        mesh: drawMesh,
-        primitiveIndex: p,
-        material: item.material,
-        modelMatrix: item.worldMatrix,
-        normalMatrix: scratchNormalMatrix,
-        camera,
-        environment,
-        shadowMap: item.material.receiveShadow ? shadowMap : null,
-        lightViewProjection: item.material.receiveShadow ? lightViewProjection : null,
-        csm: item.material.receiveShadow ? csm : null,
-        localShadowMap: item.material.receiveShadow ? ctx.localShadowMap : null,
-        localShadows: item.material.receiveShadow ? ctx.localShadows : null,
-        applyOutputEncoding: applyOutputEncodingInMainPass,
-        jointMatrices: item.jointMatrices,
-      });
+      cmd.primitiveIndex = p;
+      backend.drawMeshPrimitive(cmd);
       stats.drawCalls++;
       if (isTransparent) {
         stats.transparentCalls++;
@@ -243,9 +195,44 @@ export class OpaqueRenderPass implements RenderPass {
   public readonly inputs = ['shadow-map'] as const;
   public readonly outputs = ['scene-color', 'scene-depth'] as const;
   public enabled = true;
+  private readonly scratchDrawCmd = createScratchDrawCmd();
+  private readonly scratchInstCmd: {
+    batch: DrawInstancedMeshCommand['batch'];
+    camera: DrawInstancedMeshCommand['camera'];
+    environment: DrawInstancedMeshCommand['environment'];
+    shadowMap: DrawInstancedMeshCommand['shadowMap'];
+    lightViewProjection: DrawInstancedMeshCommand['lightViewProjection'];
+    csm: DrawInstancedMeshCommand['csm'];
+    applyOutputEncoding: boolean;
+  } = {
+    batch: null as unknown as DrawInstancedMeshCommand['batch'],
+    camera: null as unknown as DrawInstancedMeshCommand['camera'],
+    environment: null as unknown as DrawInstancedMeshCommand['environment'],
+    shadowMap: null,
+    lightViewProjection: null,
+    csm: null,
+    applyOutputEncoding: false,
+  };
+  private readonly scratchGrassCmd: {
+    batch: DrawInstancedGrassCommand['batch'];
+    camera: DrawInstancedGrassCommand['camera'];
+    environment: DrawInstancedGrassCommand['environment'];
+    shadowMap: DrawInstancedGrassCommand['shadowMap'];
+    lightViewProjection: DrawInstancedGrassCommand['lightViewProjection'];
+    csm: DrawInstancedGrassCommand['csm'];
+    applyOutputEncoding: boolean;
+  } = {
+    batch: null as unknown as DrawInstancedGrassCommand['batch'],
+    camera: null as unknown as DrawInstancedGrassCommand['camera'],
+    environment: null as unknown as DrawInstancedGrassCommand['environment'],
+    shadowMap: null,
+    lightViewProjection: null,
+    csm: null,
+    applyOutputEncoding: false,
+  };
 
   public execute(ctx: RenderPassContext): void {
-    submitBucket(ctx, ctx.queue.opaqueItems, false);
+    submitBucket(ctx, ctx.queue.opaqueItems, false, this.scratchDrawCmd);
     const {
       backend,
       camera,
@@ -259,19 +246,20 @@ export class OpaqueRenderPass implements RenderPass {
       stats,
     } = ctx;
     if (backend.drawInstancedMesh && instancedMeshBatches.length > 0) {
+      const cmd = this.scratchInstCmd;
+      cmd.camera = camera;
+      cmd.environment = environment;
+      cmd.applyOutputEncoding = applyOutputEncodingInMainPass;
       for (let i = 0; i < instancedMeshBatches.length; i++) {
         const batch = instancedMeshBatches[i];
         if (!batch || batch.instanceCount <= 0 || batch.material.isTransparent) continue;
         backend.setPipelineState(batch.material.getPipelineState());
-        backend.drawInstancedMesh({
-          batch,
-          camera,
-          environment,
-          shadowMap: batch.material.receiveShadow ? shadowMap : null,
-          lightViewProjection: batch.material.receiveShadow ? lightViewProjection : null,
-          csm: batch.material.receiveShadow ? csm : null,
-          applyOutputEncoding: applyOutputEncodingInMainPass,
-        });
+        const recv = batch.material.receiveShadow;
+        cmd.batch = batch;
+        cmd.shadowMap = recv ? shadowMap : null;
+        cmd.lightViewProjection = recv ? lightViewProjection : null;
+        cmd.csm = recv ? csm : null;
+        backend.drawInstancedMesh(cmd);
         stats.instancedMeshCalls++;
         stats.instancedMeshInstances += batch.instanceCount;
         stats.opaqueCalls++;
@@ -301,18 +289,18 @@ export class OpaqueRenderPass implements RenderPass {
       );
     }
     if (!backend.drawInstancedGrass || grassBatches.length === 0) return;
+    const gCmd = this.scratchGrassCmd;
+    gCmd.camera = camera;
+    gCmd.environment = environment;
+    gCmd.shadowMap = shadowMap;
+    gCmd.lightViewProjection = lightViewProjection;
+    gCmd.csm = csm;
+    gCmd.applyOutputEncoding = applyOutputEncodingInMainPass;
     for (let i = 0; i < grassBatches.length; i++) {
       const batch = grassBatches[i];
       if (!batch || batch.instanceCount <= 0) continue;
-      backend.drawInstancedGrass({
-        batch,
-        camera,
-        environment,
-        shadowMap,
-        lightViewProjection,
-        csm,
-        applyOutputEncoding: applyOutputEncodingInMainPass,
-      });
+      gCmd.batch = batch;
+      backend.drawInstancedGrass(gCmd);
       stats.grassCalls++;
       stats.grassBlades += batch.instanceCount;
       stats.drawCalls++;
@@ -348,9 +336,10 @@ export class TransparentRenderPass implements RenderPass {
   public readonly outputs = ['scene-color'] as const;
   public enabled = true;
   private readonly instancedSorter = new TransparentInstancedBatchSorter();
+  private readonly scratchDrawCmd = createScratchDrawCmd();
 
   public execute(ctx: RenderPassContext): void {
-    submitBucket(ctx, ctx.queue.transparentItems, true);
+    submitBucket(ctx, ctx.queue.transparentItems, true, this.scratchDrawCmd);
     this.instancedSorter.execute(
       ctx.backend,
       ctx.camera,

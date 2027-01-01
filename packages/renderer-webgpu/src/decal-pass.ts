@@ -5,6 +5,7 @@ import {
 } from '@ure/renderer-core';
 import {
   GPU_BUFFER_USAGE,
+  compilePipelineAsync,
   type GpuBufferLike,
   type GpuDeviceLike,
   type GpuRenderPassEncoderLike,
@@ -40,6 +41,7 @@ export class DecalPass {
   private readonly inverse = new InverseVP();
   private readonly slots: Slot[] = [];
   private readonly pipelines = new Map<string, Map<number, Pipeline>>();
+  private readonly inFlight = new Map<string, Promise<Pipeline>>();
   private readonly constant = { r: 0, g: 0, b: 0, a: 0 };
   private readonly shader;
   private cursor = 0;
@@ -53,6 +55,55 @@ export class DecalPass {
   public begin() {
     this.cursor = 0;
   }
+  private descriptor(format: string, depth: boolean, mrt: boolean, mask: number, samples: 1 | 4) {
+    const module = this.shader;
+    return {
+      layout: 'auto' as const,
+      vertex: { module, entryPoint: 'vs_decal', buffers: [] },
+      fragment: {
+        module,
+        entryPoint: mrt ? 'fs_decal_mrt' : 'fs_decal',
+        targets: [
+          {
+            format,
+            blend: {
+              color: { srcFactor: 'src-alpha' as const, dstFactor: 'one-minus-src-alpha' as const },
+              alpha: { srcFactor: 'src-alpha' as const, dstFactor: 'one-minus-src-alpha' as const },
+            },
+          },
+          ...(mrt
+            ? [
+                {
+                  format: 'rgba16float',
+                  writeMask: mask,
+                  blend: {
+                    color: {
+                      srcFactor: 'src-alpha' as const,
+                      dstFactor: 'one-minus-src-alpha' as const,
+                    },
+                    alpha: {
+                      srcFactor: 'constant' as const,
+                      dstFactor: 'one-minus-src-alpha' as const,
+                    },
+                  },
+                } as const,
+              ]
+            : []),
+        ],
+      },
+      primitive: { topology: 'triangle-list' as const, cullMode: 'front' as const },
+      ...(depth
+        ? {
+            depthStencil: {
+              format: 'depth24plus' as const,
+              depthWriteEnabled: false,
+              depthCompare: 'always' as const,
+            },
+          }
+        : {}),
+      ...(samples > 1 ? { multisample: { count: samples } } : {}),
+    };
+  }
   private resolve(format: string, depth: boolean, mrt: boolean, mask: number, samples: 1 | 4) {
     let cache = this.pipelines.get(format);
     if (!cache) {
@@ -62,50 +113,50 @@ export class DecalPass {
     const key = mask | (depth ? 16 : 0) | (mrt ? 32 : 0) | (samples > 1 ? 64 : 0);
     let pipeline = cache.get(key);
     if (!pipeline) {
-      const module = this.shader;
-      pipeline = this.device.createRenderPipeline({
-        layout: 'auto',
-        vertex: { module, entryPoint: 'vs_decal', buffers: [] },
-        fragment: {
-          module,
-          entryPoint: mrt ? 'fs_decal_mrt' : 'fs_decal',
-          targets: [
-            {
-              format,
-              blend: {
-                color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
-                alpha: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
-              },
-            },
-            ...(mrt
-              ? [
-                  {
-                    format: 'rgba16float',
-                    writeMask: mask,
-                    blend: {
-                      color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
-                      alpha: { srcFactor: 'constant', dstFactor: 'one-minus-src-alpha' },
-                    },
-                  } as const,
-                ]
-              : []),
-          ],
-        },
-        primitive: { topology: 'triangle-list', cullMode: 'front' },
-        ...(depth
-          ? {
-              depthStencil: {
-                format: 'depth24plus',
-                depthWriteEnabled: false,
-                depthCompare: 'always',
-              },
-            }
-          : {}),
-        ...(samples > 1 ? { multisample: { count: samples } } : {}),
-      });
+      pipeline = this.device.createRenderPipeline(
+        this.descriptor(format, depth, mrt, mask, samples),
+      );
       cache.set(key, pipeline);
     }
     return pipeline;
+  }
+  public async prewarm(
+    format: string,
+    depth: boolean,
+    mrt: boolean,
+    samples: 1 | 4,
+    isStale: () => boolean,
+  ): Promise<('cached' | 'compiled')[]> {
+    let cache = this.pipelines.get(format);
+    if (!cache) {
+      cache = new Map();
+      this.pipelines.set(format, cache);
+    }
+    const masks = mrt ? [0, 4, 12, 15] : [0];
+    return Promise.all(
+      masks.map(async (mask) => {
+        const key = mask | (depth ? 16 : 0) | (mrt ? 32 : 0) | (samples > 1 ? 64 : 0);
+        if (cache.has(key)) return 'cached' as const;
+        const fullKey = `${format}|${key}`;
+        const pending = this.inFlight.get(fullKey);
+        if (pending) {
+          await pending;
+          return 'cached' as const;
+        }
+        const task = compilePipelineAsync(
+          this.device,
+          this.descriptor(format, depth, mrt, mask, samples),
+        );
+        this.inFlight.set(fullKey, task);
+        try {
+          const pipeline = await task;
+          if (!isStale() && !cache.has(key)) cache.set(key, pipeline);
+          return 'compiled' as const;
+        } finally {
+          if (this.inFlight.get(fullKey) === task) this.inFlight.delete(fullKey);
+        }
+      }),
+    );
   }
   public draw(
     pass: GpuRenderPassEncoderLike,

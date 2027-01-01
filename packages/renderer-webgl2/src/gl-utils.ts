@@ -5,6 +5,9 @@ export interface CompiledGlProgram {
   readonly id: string;
   readonly program: WebGLProgram;
   readonly uniforms: Map<string, WebGLUniformLocation | null>;
+  readonly samplerUnits: Map<string, number>;
+  lastOverlayFrameId: number;
+  lastSkinEnabled: number;
 }
 
 /** Pending WebGL2 program object whose status is finalized with `completeGlProgram`. */
@@ -136,7 +139,14 @@ export function completeGlProgram(
       assertShaderCompiled(gl, pending.fragmentShader, `${pending.id}:fs`);
     }
     assertProgramLinked(gl, pending.program, pending.id);
-    return { id: pending.id, program: pending.program, uniforms: new Map() };
+    return {
+      id: pending.id,
+      program: pending.program,
+      uniforms: new Map(),
+      samplerUnits: new Map(),
+      lastOverlayFrameId: -1,
+      lastSkinEnabled: -1,
+    };
   } catch (error) {
     gl.deleteProgram(pending.program);
     throw error;

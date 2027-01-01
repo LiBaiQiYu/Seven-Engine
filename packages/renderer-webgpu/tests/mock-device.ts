@@ -15,6 +15,10 @@ interface WebGpuSpy {
   drawIndexedCalls: number;
   configuredCount: number;
   writeTextureCalls: number;
+  bindGroupCreations: number;
+  dynamicBindGroupCalls: number;
+  pipelineBindCalls: number;
+  encoderCreations: number;
 }
 
 export function createMockWebGpuDevice(): {
@@ -33,6 +37,10 @@ export function createMockWebGpuDevice(): {
     drawIndexedCalls: 0,
     configuredCount: 0,
     writeTextureCalls: 0,
+    bindGroupCreations: 0,
+    dynamicBindGroupCalls: 0,
+    pipelineBindCalls: 0,
+    encoderCreations: 0,
   };
 
   const makeTexture = (width: number, height: number, tracked: boolean): GpuTextureLike => {
@@ -51,7 +59,12 @@ export function createMockWebGpuDevice(): {
   const swapChainTex = makeTexture(800, 600, false);
 
   const device: GpuDeviceLike = {
-    limits: { maxTextureDimension2D: 8192, maxColorAttachments: 8, maxVertexBuffers: 8 },
+    limits: {
+      maxTextureDimension2D: 8192,
+      maxColorAttachments: 8,
+      maxVertexBuffers: 8,
+      minUniformBufferOffsetAlignment: 256,
+    },
     queue: {
       writeBuffer: () => {},
       writeTexture: () => {
@@ -87,31 +100,41 @@ export function createMockWebGpuDevice(): {
       );
       return { getBindGroupLayout: () => ({}) };
     },
-    createBindGroup: () => ({}),
-    createCommandEncoder: () => ({
-      copyTextureToTexture: () => {
-        spy.depthCopies++;
-      },
-      beginRenderPass: () => ({
-        setPipeline: () => {
-          spy.lines.push('pipeline');
+    createBindGroupLayout: () => ({}),
+    createPipelineLayout: () => ({}),
+    createBindGroup: () => {
+      spy.bindGroupCreations++;
+      return {};
+    },
+    createCommandEncoder: () => {
+      spy.encoderCreations++;
+      return {
+        copyTextureToTexture: () => {
+          spy.depthCopies++;
         },
-        setBindGroup: () => {
-          spy.lines.push('group');
-        },
-        setViewport: () => {},
-        setVertexBuffer: () => {},
-        setIndexBuffer: () => {},
-        draw: () => {
-          spy.drawCalls++;
-        },
-        drawIndexed: () => {
-          spy.drawIndexedCalls++;
-        },
-        end: () => {},
-      }),
-      finish: () => ({}),
-    }),
+        beginRenderPass: () => ({
+          setPipeline: () => {
+            spy.pipelineBindCalls++;
+            spy.lines.push('pipeline');
+          },
+          setBindGroup: (_index, _group, dynamicOffsets) => {
+            if (dynamicOffsets && dynamicOffsets.length > 0) spy.dynamicBindGroupCalls++;
+            spy.lines.push('group');
+          },
+          setViewport: () => {},
+          setVertexBuffer: () => {},
+          setIndexBuffer: () => {},
+          draw: () => {
+            spy.drawCalls++;
+          },
+          drawIndexed: () => {
+            spy.drawIndexedCalls++;
+          },
+          end: () => {},
+        }),
+        finish: () => ({}),
+      };
+    },
     destroy: () => {},
   };
 

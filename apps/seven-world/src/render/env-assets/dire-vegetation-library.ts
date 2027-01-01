@@ -414,13 +414,12 @@ export function generateDireBotanicalCardBuffers(
   };
 }
 
-export function createDireBotanicalCardPbr(
+/** Upload a pre-generated RGBA alpha-cutout Dire botanical card PBR texture buffer set. */
+export function uploadDireBotanicalCardPbr(
   renderer: ForwardRenderer,
   idPrefix: string,
-  style: DireLeafCardStyle,
-  size = 256,
+  buf: BotanicalLeafCardBuffers,
 ): UploadedPbrTextureSet {
-  const buf = generateDireBotanicalCardBuffers(style, size);
   return {
     albedo: renderer.uploadTexture({
       id: `${idPrefix}.card.albedo`,
@@ -465,6 +464,19 @@ export function createDireBotanicalCardPbr(
       data: buf.mrData,
     }),
   };
+}
+
+export function createDireBotanicalCardPbr(
+  renderer: ForwardRenderer,
+  idPrefix: string,
+  style: DireLeafCardStyle,
+  size = 256,
+): UploadedPbrTextureSet {
+  return uploadDireBotanicalCardPbr(
+    renderer,
+    idPrefix,
+    generateDireBotanicalCardBuffers(style, size),
+  );
 }
 
 function appendBranch(

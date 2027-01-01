@@ -262,6 +262,78 @@ body {
     not-allowed !important;
 }
 
+.sw-cursor--rune {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30' viewBox='0 0 30 30'%3E%3Cpath d='M15 3l10 12-10 12L5 15z' fill='%230b0f17' fill-opacity='0.6' stroke='%230b0f17' stroke-width='3.6'/%3E%3Cpath d='M15 3l10 12-10 12L5 15z' fill='none' stroke='%23fbbf24' stroke-width='2'/%3E%3Ccircle cx='15' cy='15' r='3.6' fill='%23fef08a' stroke='%230b0f17' stroke-width='1'/%3E%3C/svg%3E")
+      15 15,
+    pointer !important;
+}
+
+.sw-rune-buff-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 0;
+  margin-bottom: 4px;
+  pointer-events: none;
+}
+
+.sw-rune-buff-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(11, 16, 26, 0.88);
+  border: 1.5px solid var(--rune-col, #fbbf24);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--rune-col, #fbbf24) 45%, transparent);
+}
+
+.sw-rune-buff-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--rune-col, #fbbf24);
+  box-shadow: 0 0 6px var(--rune-col, #fbbf24);
+}
+
+.sw-rune-buff-time {
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+}
+
+.sw-rune-hover-tip {
+  position: fixed;
+  z-index: 42;
+  pointer-events: none;
+  display: none;
+  transform: translate(-50%, -100%);
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(10, 15, 24, 0.92);
+  border: 1.5px solid var(--rune-col, #fbbf24);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+}
+
+.sw-rune-hover-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--rune-col, #fbbf24);
+  line-height: 1.25;
+}
+
+.sw-rune-hover-desc {
+  font-size: 10.5px;
+  color: #e2e8f0;
+  margin-top: 2px;
+}
+
 .sw-ability-slot--armed {
   outline: 2px solid #67e8f9;
   outline-offset: 1px;
@@ -1727,6 +1799,11 @@ body {
 .sw-cc-badge--slow {
   background: linear-gradient(180deg, #7dd3fc, #0284c7);
   color: #082f49;
+}
+
+.sw-cc-badge--revealed {
+  background: linear-gradient(180deg, #fda4af, #e11d48);
+  color: #fff1f2;
 }
 
 /* Enhanced crit & impact floating combat text */
@@ -3229,5 +3306,266 @@ body {
   .sw-corner-gold-btn {
     min-width: 112px;
     padding: 5px 8px;
+  }
+}
+
+/* LMB Marquee box selection overlay */
+.sw-select-box {
+  position: fixed;
+  pointer-events: none;
+  z-index: 40;
+  border: 1.5px solid rgba(52, 211, 153, 0.92);
+  background: rgba(16, 185, 129, 0.14);
+  box-shadow: inset 0 0 12px rgba(52, 211, 153, 0.22);
+  border-radius: 2px;
+}
+
+/* Multi-unit selection strip above bottom console dock */
+.sw-dota-multisel {
+  pointer-events: auto;
+  position: fixed;
+  left: 50%;
+  bottom: 132px;
+  transform: translateX(-50%);
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(12, 18, 28, 0.9);
+  border: 1px solid rgba(180, 150, 96, 0.42);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+}
+
+.sw-dota-multisel-list {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sw-sel-card {
+  width: 60px;
+  padding: 4px 5px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #1d2738, #0f172a);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-top: 2px solid var(--hero-tint, #34d399);
+  color: #e2e8f0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sw-sel-card--active {
+  border-color: #facc15;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.48);
+}
+
+.sw-sel-card-name {
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sw-sel-card-hp,
+.sw-sel-card-life {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(2, 6, 23, 0.85);
+  overflow: hidden;
+}
+
+.sw-sel-card-hp-fill {
+  height: 100%;
+  background: #22c55e;
+}
+
+.sw-sel-card-life-fill {
+  height: 100%;
+  background: #a855f7;
+}
+
+.sw-dota-multisel-hint {
+  font-size: 10px;
+  color: #94a3b8;
+  white-space: nowrap;
+  padding-left: 4px;
+}
+
+/* Summon focus status panel replacing ability row */
+.sw-dota-summon-panel {
+  min-width: 312px;
+  min-height: 58px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(24, 16, 42, 0.86);
+  border: 1px solid rgba(168, 85, 247, 0.45);
+}
+
+.sw-dota-summon-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sw-dota-summon-meta {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e9d5ff;
+}
+
+.sw-dota-summon-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sw-dota-mini-track {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(2, 6, 23, 0.85);
+  overflow: hidden;
+}
+
+.sw-dota-mini-fill {
+  height: 100%;
+  transition: width 0.1s linear;
+}
+
+.sw-dota-mini-fill--split {
+  background: linear-gradient(90deg, #9333ea, #e879f9);
+}
+
+.sw-dota-mini-fill--life {
+  background: linear-gradient(90deg, #6366f1, #a855f7);
+}
+
+.sw-dota-toast {
+  pointer-events: none;
+  position: fixed;
+  left: 50%;
+  bottom: 186px;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(168, 85, 247, 0.65);
+  color: #f3e8ff;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+}
+
+/* Keybindings settings modal (Dota 2 / LoL / custom) */
+.sw-kb-card {
+  width: min(760px, 92vw);
+  max-height: 86vh;
+  overflow-y: auto;
+}
+
+.sw-kb-head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.sw-kb-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sw-kb-sync {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.sw-kb-status {
+  font-size: 12px;
+  color: #fde68a;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(250, 204, 21, 0.25);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-bottom: 12px;
+}
+
+.sw-kb-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sw-kb-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.sw-kb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sw-kb-label {
+  font-size: 12px;
+  color: #e2e8f0;
+}
+
+.sw-kb-cap {
+  min-width: 74px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  background: #1e293b;
+  border: 1px solid rgba(180, 150, 96, 0.5);
+  color: #f8fafc;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sw-kb-cap:hover {
+  border-color: #38bdf8;
+  background: #253449;
+}
+
+.sw-kb-cap--listening {
+  border-color: #facc15;
+  background: rgba(250, 204, 21, 0.2);
+  color: #fef08a;
+}
+
+.sw-kb-cap--empty {
+  color: #64748b;
+  border-style: dashed;
+}
+
+@media (max-width: 700px) {
+  .sw-kb-groups {
+    grid-template-columns: 1fr;
   }
 }

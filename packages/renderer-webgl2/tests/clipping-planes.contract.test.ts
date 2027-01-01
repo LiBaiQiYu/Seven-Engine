@@ -38,7 +38,14 @@ describe('WebGL2 local clipping planes contract (ADR-0113)', () => {
       ),
     } as unknown as WebGL2RenderingContext;
 
-    const prog = { id: 'pbr', program: { p: 1 }, uniforms: new Map() };
+    const prog = {
+      id: 'pbr',
+      program: { p: 1 },
+      uniforms: new Map(),
+      samplerUnits: new Map(),
+      lastOverlayFrameId: -1,
+      lastSkinEnabled: -1,
+    };
     const scratch = new Float32Array(16);
     const mat = new Material({
       id: 'clipped',

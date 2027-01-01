@@ -7,7 +7,9 @@ export type DebugOverlayMode = 'vision' | 'elevation' | 'navgrid' | 'brush' | 'n
 /**
  * Zero-allocation RGBA8 worldOverlay texture controller with 3-state smooth Fog of War
  * adapted from `elevation-arena/src/vision-system.ts`:
- * - Live sight (`1.0`), explored memory fog (`0.46`), unexplored shroud (`0.0`)
+ * - Live sight (`1.0`), explored memory fog (`0.40`), unexplored shroud (`0.0`)
+ * - Scenic non-playable backdrop ramp (`1.8m..9.0m` outside playable terrain) keeps cliffs,
+ *   waterfalls & clamped distant vistas untouched by Fog of War darkness
  * - Separable 3-tap blur `[1,2,1]/4` smoothing high-ground & parapet silhouettes
  * - Exponential temporal convergence (zero GPU texture upload once static)
  * - Subtle warm ramp guidance highlight on Channel B where explored/visible
@@ -21,12 +23,14 @@ export class DebugOverlayController {
   private readonly targetVis: Float32Array;
   private readonly blurScratchH: Float32Array;
   private readonly rampMask: Float32Array;
+  private readonly scenicFloor: Float32Array;
   private readonly textureHandle: TextureHandle;
   private mode: DebugOverlayMode = 'vision';
   private lastVisionVersion = -1;
   private lastNavVersion = -1;
   private lastTeam: TeamId = 'blue';
   private lastTick = -1;
+  private lastNightFactor = 0;
   private visConverged = false;
   private dirty = true;
 
@@ -43,16 +47,59 @@ export class DebugOverlayController {
     this.targetVis = new Float32Array(total);
     this.blurScratchH = new Float32Array(total);
     this.rampMask = new Float32Array(total);
+    this.scenicFloor = new Float32Array(total);
 
     const hm = map.heightmap;
     const cellX = hm.worldWidth / this.width;
     const cellZ = hm.worldDepth / this.height;
+    const diag = Math.hypot(cellX, cellZ);
+    const dist = new Float32Array(total);
     for (let gz = 0; gz < this.height; gz++) {
       const wz = hm.originZ + (gz + 0.5) * cellZ;
       const row = gz * this.width;
       for (let gx = 0; gx < this.width; gx++) {
         const wx = hm.originX + (gx + 0.5) * cellX;
-        this.rampMask[row + gx] = map.getZoneAt(wx, wz) === 'ramp' ? 0.22 : 0;
+        const zone = map.getZoneAt(wx, wz);
+        this.rampMask[row + gx] = zone === 'ramp' ? 0.22 : 0;
+        dist[row + gx] = zone === 'void' ? 1e6 : 0;
+      }
+    }
+    const w = this.width;
+    const h = this.height;
+    for (let gz = 0; gz < h; gz++) {
+      const row = gz * w;
+      for (let gx = 0; gx < w; gx++) {
+        const idx = row + gx;
+        let d = dist[idx] ?? 1e6;
+        if (gx > 0) d = Math.min(d, (dist[idx - 1] ?? 1e6) + cellX);
+        if (gz > 0) {
+          d = Math.min(d, (dist[idx - w] ?? 1e6) + cellZ);
+          if (gx > 0) d = Math.min(d, (dist[idx - w - 1] ?? 1e6) + diag);
+          if (gx + 1 < w) d = Math.min(d, (dist[idx - w + 1] ?? 1e6) + diag);
+        }
+        dist[idx] = d;
+      }
+    }
+    for (let gz = h - 1; gz >= 0; gz--) {
+      const row = gz * w;
+      for (let gx = w - 1; gx >= 0; gx--) {
+        const idx = row + gx;
+        let d = dist[idx] ?? 1e6;
+        if (gx + 1 < w) d = Math.min(d, (dist[idx + 1] ?? 1e6) + cellX);
+        if (gz + 1 < h) {
+          d = Math.min(d, (dist[idx + w] ?? 1e6) + cellZ);
+          if (gx + 1 < w) d = Math.min(d, (dist[idx + w + 1] ?? 1e6) + diag);
+          if (gx > 0) d = Math.min(d, (dist[idx + w - 1] ?? 1e6) + diag);
+        }
+        dist[idx] = d;
+        if (d <= 1.8) {
+          this.scenicFloor[idx] = 0;
+        } else if (d >= 9.0) {
+          this.scenicFloor[idx] = 1;
+        } else {
+          const t = (d - 1.8) / 7.2;
+          this.scenicFloor[idx] = t * t * (3 - 2 * t);
+        }
       }
     }
 
@@ -91,6 +138,10 @@ export class DebugOverlayController {
     return this.smoothedVis;
   }
 
+  public getScenicFloorField(): Float32Array {
+    return this.scenicFloor;
+  }
+
   public resetFogMemory(): void {
     this.explored.fill(0);
     this.smoothedVis.fill(0);
@@ -106,6 +157,7 @@ export class DebugOverlayController {
     dt = 0.016,
     activeTeam: TeamId = 'blue',
     tick = 0,
+    nightFactor = 0,
   ): void {
     if (activeTeam !== this.lastTeam || tick < this.lastTick) {
       this.lastTeam = activeTeam;
@@ -116,6 +168,9 @@ export class DebugOverlayController {
     if (this.mode === 'none') return;
 
     if (this.mode === 'vision') {
+      if (Math.abs(nightFactor - this.lastNightFactor) >= 0.01) {
+        this.syncVisionOverlayForNight(nightFactor);
+      }
       const visChanged = this.dirty || visionVersion !== this.lastVisionVersion;
       if (visChanged) {
         this.blurField3Tap(this.map.viewshed.visibility, this.targetVis);
@@ -185,8 +240,9 @@ export class DebugOverlayController {
       if (lv > prevExp) this.explored[i] = lv;
       const expVal = this.explored[i] ?? 0;
 
-      const rVis = Math.max(cur, expVal * 0.46);
-      const bAccent = (this.rampMask[i] ?? 0) * rVis * 0.38;
+      const tactVis = Math.max(cur, expVal * 0.4);
+      const rVis = Math.max(tactVis, this.scenicFloor[i] ?? 0);
+      const bAccent = (this.rampMask[i] ?? 0) * tactVis * 0.38;
 
       const o = i * 4;
       out[o] = Math.max(0, Math.min(255, Math.round(rVis * 255)));
@@ -200,6 +256,17 @@ export class DebugOverlayController {
     }
   }
 
+  private syncVisionOverlayForNight(nightFactor: number): void {
+    const nf = Math.max(0, Math.min(1, nightFactor));
+    this.lastNightFactor = nf;
+    const ov = this.renderer.environment.worldOverlay;
+    ov.minBrightness = 0.24 + (0.17 - 0.24) * nf;
+    ov.desaturation = 0.54 + (0.66 - 0.54) * nf;
+    ov.unseenTint.r = 0.045 + (0.022 - 0.045) * nf;
+    ov.unseenTint.g = 0.076 + (0.042 - 0.076) * nf;
+    ov.unseenTint.b = 0.132 + (0.088 - 0.132) * nf;
+  }
+
   private syncWorldOverlayConfig(): void {
     const ov = this.renderer.environment.worldOverlay;
     const hm = this.map.heightmap;
@@ -211,9 +278,7 @@ export class DebugOverlayController {
     ov.enabled = this.mode !== 'none';
 
     if (this.mode === 'vision') {
-      ov.minBrightness = 0.22;
-      ov.desaturation = 0.68;
-      Object.assign(ov.unseenTint, { r: 0.045, g: 0.085, b: 0.175, a: 1 });
+      this.syncVisionOverlayForNight(this.lastNightFactor);
       Object.assign(ov.highlightColor, { r: 0.18, g: 0.55, b: 0.25, a: 1 });
       Object.assign(ov.accentColor, { r: 0.96, g: 0.8, b: 0.38, a: 1 });
     } else if (this.mode === 'elevation') {

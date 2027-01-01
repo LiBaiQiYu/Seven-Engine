@@ -36,6 +36,7 @@ export interface BackendPrewarmBillboardEntry {
   readonly stretched: boolean;
   readonly aligned: boolean;
   readonly softParticles: boolean;
+  readonly halfRes?: boolean | undefined;
   readonly depthWrite?: boolean | undefined;
 }
 
@@ -44,7 +45,9 @@ export interface BackendPrewarmPlan {
   readonly meshes: readonly BackendPrewarmMeshEntry[];
   readonly billboards: readonly BackendPrewarmBillboardEntry[];
   readonly hasGrass: boolean;
+  readonly grassMeshes?: readonly MeshHandle[] | undefined;
   readonly hasDecals: boolean;
+  readonly hasDebugLines?: boolean | undefined;
   readonly environment: RenderEnvironment;
   readonly useHdrSceneTarget: boolean;
   readonly useSurfaceMrt: boolean;

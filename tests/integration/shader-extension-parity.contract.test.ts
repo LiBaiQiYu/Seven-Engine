@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { assertShaderExtensionParity, auditShaderExtension } from '@ure/renderer-core/material';
 import { createFlameShaderExtension } from '../../apps/seven-world/src/render/flame/flame-shader';
+import { createCoreFluidShaderExtension } from '../../apps/seven-world/src/render/living-singularity/core-fluid-shader';
+import { createWaveSheetShaderExtension } from '../../apps/seven-world/src/render/living-singularity/wave-sheet-shader';
+import { createSingularityDiskShaderExtension } from '../../apps/seven-world/src/render/living-singularity/singularity-disk-shader';
+import { createPhotonRingShaderExtension } from '../../apps/seven-world/src/render/living-singularity/photon-ring-shader';
+import { createBhCoronaShaderExtension } from '../../apps/seven-world/src/render/living-singularity/bh-corona-shader';
+import { createFluidMembraneShaderExtension } from '../../apps/seven-world/src/render/living-singularity/fluid-membrane-shader';
+import { createVolumetricFluidShaderExtension } from '../../apps/seven-world/src/render/living-singularity/volumetric-fluid-shader';
 import { createMountainAtmoExtension } from '../../apps/seven-world/src/render/env-assets/mountain-vista-library';
 import { createCanyonCloudExtension } from '../../apps/seven-world/src/render/env-assets/canyon-cloud-system';
 import { createVolcanicLavaFlowExtension } from '../../apps/seven-world/src/render/env-assets/volcanic-lava-system';
@@ -24,6 +31,13 @@ describe('Production MaterialShaderExtension dual-backend parity (ADR-0143)', ()
 
     const extensions = [
       createFlameShaderExtension(),
+      createCoreFluidShaderExtension(),
+      createWaveSheetShaderExtension(),
+      createSingularityDiskShaderExtension(),
+      createPhotonRingShaderExtension(),
+      createBhCoronaShaderExtension(),
+      createFluidMembraneShaderExtension(),
+      createVolumetricFluidShaderExtension(),
       createMountainAtmoExtension('sw.ext.mountainAtmo.near', 'near'),
       createCanyonCloudExtension(),
       createVolcanicLavaFlowExtension(),

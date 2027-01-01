@@ -1,4 +1,5 @@
 import { FOLIAGE_WIND_VERTEX_CHUNK } from './foliage-wind-chunk';
+import { SCENE_UBO_CHUNK } from './gl-scene-ubo';
 
 /**
  * GLSL ES 3.00 Generic GPU Instanced Mesh Vertex Shaders (ADR-0026) + Bone-Palette VAT Skinning (ADR-0130):
@@ -50,6 +51,7 @@ mat4 computeVatSkin(vec4 joints, vec4 weights, vec4 anim) {
 export const INSTANCED_MESH_VERTEX_SHADER = `#version 300 es
 precision highp float;
 
+${SCENE_UBO_CHUNK}
 layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec3 a_normal;
 layout(location = 2) in vec2 a_texcoord;
@@ -63,9 +65,7 @@ layout(location = 11) in vec4 a_instColor;
 layout(location = 13) in vec4 a_instEmissive;
 layout(location = 14) in vec4 a_instAnim;
 
-uniform mat4 u_viewProjection;
 uniform mat4 u_lightViewProjection;
-uniform float u_shadowNormalBias;
 uniform vec2 u_uvScale;
 uniform vec2 u_uvOffset;
 uniform int u_hasInstEmissive;
@@ -125,6 +125,7 @@ void main() {
 export const INSTANCED_SHADOW_VERTEX_SHADER = `#version 300 es
 precision highp float;
 
+${SCENE_UBO_CHUNK}
 layout(location = 0) in vec3 a_position;
 layout(location = 2) in vec2 a_texcoord;
 layout(location = 5) in vec4 a_joints;

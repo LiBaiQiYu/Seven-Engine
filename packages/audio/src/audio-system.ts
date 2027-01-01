@@ -65,10 +65,13 @@ export class AudioSystem implements IAudioSystem {
   private defaultReverbWet: number;
   private lastMusicDuckPush = -1;
   private lastAmbientDuckPush = -1;
+  private lastReverbPreset: AudioReverbPreset | null = null;
+  private lastReverbWet = -1;
   private nextOneShotId = 0;
   private unlocked = false;
   private suspended = false;
   private simClockMs = 0;
+  private readonly triggerCtx: VoiceTriggerContext;
 
   public constructor(
     backend: IAudioBackend = new MockAudioBackend(),
@@ -92,6 +95,22 @@ export class AudioSystem implements IAudioSystem {
     this.backend.initialize();
     this.backend.setSpatialMode?.(this.spatialMode);
     this.backend.setVoiceEndedListener?.((sourceId) => this.handleVoiceEnded(sourceId));
+    this.triggerCtx = {
+      backend: this.backend,
+      listener: this.listener,
+      mixer: this.mixer,
+      events: this.events,
+      voiceManager: this.voiceManager,
+      resources: this.resources,
+      sources: this.sources,
+      getSimClockMs: () => this.simClockMs,
+      nextId: () => ++this.nextOneShotId,
+      getOcclusionQuery: () => this.occlusionQuery,
+      removeSource: (id) => this.removeSource(id),
+      scratchRight: this.scratchRight,
+      scratchToSrc: this.scratchToSrc,
+      scratchRelVel: this.scratchRelVel,
+    };
   }
 
   public get masterVolume(): number {
@@ -226,30 +245,11 @@ export class AudioSystem implements IAudioSystem {
   }
 
   public playOneShot(options: AudioOneShotOptions): AudioSource {
-    return playAudioOneShot(this.makeTriggerCtx(), options);
+    return playAudioOneShot(this.triggerCtx, options);
   }
 
   public triggerEvent(eventId: string, options: AudioEventTriggerOptions = {}): AudioSource | null {
-    return triggerAudioEvent(this.makeTriggerCtx(), eventId, options);
-  }
-
-  private makeTriggerCtx(): VoiceTriggerContext {
-    return {
-      backend: this.backend,
-      listener: this.listener,
-      mixer: this.mixer,
-      events: this.events,
-      voiceManager: this.voiceManager,
-      resources: this.resources,
-      sources: this.sources,
-      getSimClockMs: () => this.simClockMs,
-      nextId: () => ++this.nextOneShotId,
-      getOcclusionQuery: () => this.occlusionQuery,
-      removeSource: (id) => this.removeSource(id),
-      scratchRight: this.scratchRight,
-      scratchToSrc: this.scratchToSrc,
-      scratchRelVel: this.scratchRelVel,
-    };
+    return triggerAudioEvent(this.triggerCtx, eventId, options);
   }
 
   public getSource(id: string): AudioSource | undefined {
@@ -300,7 +300,14 @@ export class AudioSystem implements IAudioSystem {
         this.defaultReverbWet,
         this.reverbOut,
       );
-      this.backend.setReverbPreset?.(this.reverbOut.preset, this.reverbOut.wetLevel);
+      if (
+        this.reverbOut.preset !== this.lastReverbPreset ||
+        Math.abs(this.reverbOut.wetLevel - this.lastReverbWet) > 1e-3
+      ) {
+        this.lastReverbPreset = this.reverbOut.preset;
+        this.lastReverbWet = this.reverbOut.wetLevel;
+        this.backend.setReverbPreset?.(this.reverbOut.preset, this.reverbOut.wetLevel);
+      }
     }
 
     this.music.update(safeDt);
@@ -356,6 +363,8 @@ export class AudioSystem implements IAudioSystem {
     this.voiceManager.clear();
     this.music.stop(0);
     this.resources.clear();
+    this.lastReverbPreset = null;
+    this.lastReverbWet = -1;
     this.backend.setVoiceEndedListener?.(null);
     this.backend.dispose();
   }

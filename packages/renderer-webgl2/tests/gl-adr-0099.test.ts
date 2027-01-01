@@ -82,6 +82,9 @@ describe('WebGL2 ADR-0099 sRGB & shadow mask', () => {
       id: 'shadow',
       program: {} as WebGLProgram,
       uniforms: new Map(),
+      samplerUnits: new Map(),
+      lastOverlayFrameId: -1,
+      lastSkinEnabled: -1,
     };
     const fakeTex = {
       id: 'mesh',

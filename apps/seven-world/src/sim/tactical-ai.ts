@@ -4,7 +4,7 @@ import type { TeamId } from '../data/game-mode';
 import { HEROES_BY_ID } from '../data/heroes-defs';
 import { ITEMS_BY_ID } from '../data/items-defs';
 import type { AugmentSystem } from './augment-system';
-import type { TidalRuneSnapshot } from './objective-system';
+import type { RuneSlotSnapshot, TidalRuneSnapshot } from './objective-system';
 import type { SimDelayedAoe, SimUnit } from './sim-types';
 import type { StructureSystem } from './structure-system';
 
@@ -14,6 +14,7 @@ export interface AiContext {
   readonly units: readonly SimUnit[];
   readonly structures: StructureSystem;
   readonly tidalRune: TidalRuneSnapshot;
+  readonly runes?: readonly RuneSlotSnapshot[] | undefined;
   readonly delayedAoes: readonly SimDelayedAoe[];
   readonly augments: AugmentSystem;
   readonly rng: SeededRandom;
@@ -21,6 +22,7 @@ export interface AiContext {
   readonly simTimeSec?: number;
   readonly isInShopZone: (u: SimUnit) => boolean;
   readonly onMove: (u: SimUnit, x: number, z: number) => void;
+  readonly onPickupRune?: (u: SimUnit, anchorId: string) => void;
   readonly onAttackUnit: (u: SimUnit, target: SimUnit) => void;
   readonly onAttackStructure: (u: SimUnit, structureId: string) => void;
   readonly onCastAbility: (
@@ -32,6 +34,7 @@ export interface AiContext {
   ) => void;
   readonly onUseActiveItem: (u: SimUnit, activeIndex: number, tx: number, tz: number) => void;
   readonly onUseGate?: (u: SimUnit) => void;
+  readonly canSeeUnit?: (observerTeam: TeamId, target: SimUnit) => boolean;
 }
 
 const SLOTS_OFFENSE: readonly AbilitySlot[] = ['r', 'q', 'w', 'e'];
@@ -44,12 +47,14 @@ function pickBestTargetHero(
   u: SimUnit,
   units: readonly SimUnit[],
   maxRange: number,
+  canSeeUnit?: (observerTeam: TeamId, target: SimUnit) => boolean,
 ): SimUnit | null {
   let best: SimUnit | null = null;
   let bestScore = Infinity;
   for (let i = 0; i < units.length; i++) {
     const other = units[i];
     if (!other || !other.alive || !other.isHero || other.team === u.team) continue;
+    if (canSeeUnit && !canSeeUnit(u.team, other)) continue;
     const d = Math.hypot(other.x - u.x, other.z - u.z);
     if (d > maxRange) continue;
     // Focus-fire low-HP enemies first, break ties by distance.
@@ -63,12 +68,18 @@ function pickBestTargetHero(
   return best;
 }
 
-function pickBestMinion(u: SimUnit, units: readonly SimUnit[], maxRange: number): SimUnit | null {
+function pickBestMinion(
+  u: SimUnit,
+  units: readonly SimUnit[],
+  maxRange: number,
+  canSeeUnit?: (observerTeam: TeamId, target: SimUnit) => boolean,
+): SimUnit | null {
   let best: SimUnit | null = null;
   let bestScore = Infinity;
   for (let i = 0; i < units.length; i++) {
     const other = units[i];
     if (!other || !other.alive || !other.isMinion || other.team === u.team) continue;
+    if (canSeeUnit && !canSeeUnit(u.team, other)) continue;
     const d = Math.hypot(other.x - u.x, other.z - u.z);
     if (d > maxRange) continue;
     // Prefer last-hittable minions.
@@ -167,8 +178,8 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext, slotIndex = 0): void 
   tryAutoPickAugment(u, ctx);
   tryAutoBuy(u, ctx);
 
-  // Never self-interrupt channeled ultimates (e.g. Black Hole).
-  if (u.channelState) return;
+  // Never self-interrupt channeled ultimates or active cast-point windups.
+  if (u.channelState || u.castState) return;
 
   if ((ctx.simTimeSec ?? 99) < 1.8) return;
   if (!u.alive || u.travelPhase === 'flying' || u.dashState || u.knockbackState) return;
@@ -215,7 +226,7 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext, slotIndex = 0): void 
     if (defSlot) {
       ctx.onCastAbility(u, defSlot, u.x, u.z, null);
     }
-    const nearThreat = pickBestTargetHero(u, ctx.units, 14);
+    const nearThreat = pickBestTargetHero(u, ctx.units, 14, ctx.canSeeUnit);
     if (!defSlot && nearThreat && Math.hypot(nearThreat.x - u.x, nearThreat.z - u.z) <= 9.5) {
       const escSlot = pickEscapeDashSlot(u);
       if (escSlot) {
@@ -259,12 +270,53 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext, slotIndex = 0): void 
     }
   }
 
-  // 5. Contest Tidal Rune in the shallows when active or telegraphing soon.
-  const rune = ctx.tidalRune;
-  if (
-    (rune.state === 'active' || (rune.state === 'telegraph' && rune.timerSec < 7.5)) &&
-    Math.hypot(rune.x - u.x, rune.z - u.z) <= 62
-  ) {
+  // 5. Contest Dota 2 river runes (evaluate both North & South slots, prefer Regen/Shield when hurt).
+  let bestRuneSlot: RuneSlotSnapshot | null = null;
+  let bestRuneScore = Infinity;
+  const runeSlots = ctx.runes;
+  if (runeSlots && runeSlots.length > 0) {
+    for (let i = 0; i < runeSlots.length; i++) {
+      const slot = runeSlots[i];
+      if (!slot) continue;
+      if (slot.state !== 'active' && !(slot.state === 'telegraph' && slot.timerSec < 7.5)) {
+        continue;
+      }
+      const d = Math.hypot(slot.x - u.x, slot.z - u.z);
+      if (d > 62) continue;
+      let priorityBias = 0;
+      if (slot.state === 'active') {
+        if (slot.runeKind === 'regeneration' || slot.runeKind === 'shield') {
+          priorityBias = hpRatio < 0.65 ? -18 : -6;
+        } else if (slot.runeKind === 'double_damage' || slot.runeKind === 'arcane') {
+          priorityBias = -12;
+        } else if (slot.runeKind === 'haste' || slot.runeKind === 'invisibility') {
+          priorityBias = -9;
+        } else {
+          priorityBias = -4;
+        }
+      }
+      const score = d + priorityBias;
+      if (score < bestRuneScore) {
+        bestRuneScore = score;
+        bestRuneSlot = slot;
+      }
+    }
+  }
+  const runeTarget = bestRuneSlot
+    ? {
+        x: bestRuneSlot.x,
+        z: bestRuneSlot.z,
+        anchorId: bestRuneSlot.state === 'active' ? bestRuneSlot.anchorId : null,
+      }
+    : ctx.tidalRune.state === 'active' ||
+        (ctx.tidalRune.state === 'telegraph' && ctx.tidalRune.timerSec < 7.5)
+      ? {
+          x: ctx.tidalRune.x,
+          z: ctx.tidalRune.z,
+          anchorId: ctx.tidalRune.state === 'active' ? ctx.tidalRune.anchorId : null,
+        }
+      : null;
+  if (runeTarget && Math.hypot(runeTarget.x - u.x, runeTarget.z - u.z) <= 62) {
     // Use Starlight Scanner if carried and approaching rune contest.
     const activeSlots = u.economy?.getActiveSlotIndices() ?? [];
     for (let i = 0; i < activeSlots.length; i++) {
@@ -273,18 +325,22 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext, slotIndex = 0): void 
       if (
         entry?.item.id === 'item_starlight_scanner' &&
         entry.cooldownRemaining <= 0 &&
-        Math.hypot(rune.x - u.x, rune.z - u.z) <= 23
+        Math.hypot(runeTarget.x - u.x, runeTarget.z - u.z) <= 23
       ) {
-        ctx.onUseActiveItem(u, i, rune.x, rune.z);
+        ctx.onUseActiveItem(u, i, runeTarget.x, runeTarget.z);
         break;
       }
     }
-    const enemyNearRune = pickBestTargetHero(u, ctx.units, 14);
-    if (enemyNearRune) {
+    const enemyNearRune = pickBestTargetHero(u, ctx.units, 12, ctx.canSeeUnit);
+    if (enemyNearRune && Math.hypot(runeTarget.x - u.x, runeTarget.z - u.z) > 4.0) {
       engageTarget(u, enemyNearRune, ctx, slotIndex);
       return;
     }
-    ctx.onMove(u, rune.x, rune.z);
+    if (runeTarget.anchorId && ctx.onPickupRune) {
+      ctx.onPickupRune(u, runeTarget.anchorId);
+    } else {
+      ctx.onMove(u, runeTarget.x, runeTarget.z);
+    }
     return;
   }
 
@@ -296,7 +352,7 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext, slotIndex = 0): void 
     hpRatio > 0.7 &&
     Math.abs(u.x) < 42 &&
     Math.abs(u.z) < 8 &&
-    !pickBestTargetHero(u, ctx.units, 16)
+    !pickBestTargetHero(u, ctx.units, 16, ctx.canSeeUnit)
   ) {
     const flankZ = slotIndex % 2 === 0 ? -15.5 : 15.5;
     ctx.onMove(u, u.x + -dirToHome * 8, flankZ);
@@ -304,7 +360,7 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext, slotIndex = 0): void 
   }
 
   // 6. Focus-fire enemy hero in engagement range.
-  const enemyHero = pickBestTargetHero(u, ctx.units, 20);
+  const enemyHero = pickBestTargetHero(u, ctx.units, 20, ctx.canSeeUnit);
   if (enemyHero) {
     // Offensive Blink Dagger gap-close onto low-HP target when healthy.
     if (hpRatio > 0.55) {
@@ -327,7 +383,7 @@ export function stepTacticalAi(u: SimUnit, ctx: AiContext, slotIndex = 0): void 
   }
 
   // 7. Last-hit / clear enemy minions.
-  const enemyMinion = pickBestMinion(u, ctx.units, 18);
+  const enemyMinion = pickBestMinion(u, ctx.units, 18, ctx.canSeeUnit);
   if (enemyMinion) {
     ctx.onAttackUnit(u, enemyMinion);
     return;

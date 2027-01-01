@@ -115,12 +115,16 @@ export class PostPass {
     config: PostProcessConfig,
     taaEnabled: boolean,
     isStale: () => boolean,
+    gtaoEnabled = false,
+    hasDistortion = false,
   ): Promise<{ compiled: number; cached: number; failed: number }> {
     return prewarmPostPass({
       device: this.device,
       format: this.format,
       config,
       taaEnabled,
+      gtaoEnabled,
+      hasDistortion,
       isStale,
       stageDescriptor: (entry, format) => this.stageDescriptor(entry, format),
       getStage: (key) => this.stages.get(key)?.pipeline,
@@ -138,6 +142,7 @@ export class PostPass {
         (this.bloom ??= new WebGpuBloomPass(this.device, this.sampler, this.shader)),
       ensureMotion: () =>
         (this.motion ??= new WebGpuMotionBlurPass(this.device, this.sampler, this.shader)),
+      ensureGtao: () => (this.gtao ??= new GtaoPass(this.device, this.sampler)),
     });
   }
   private run(
@@ -214,6 +219,7 @@ export class PostPass {
     volumetric?: PostProcessVolumetricInput | null,
     taa?: PostProcessTaaInput | null,
     overlay?: PostProcessOverlayInput | null,
+    sharedEncoder?: GpuCommandEncoderLike | null,
   ) {
     const bloom = c.bloomEnabled && c.bloomIntensity > 1e-4;
     if (bloom) this.bloom ??= new WebGpuBloomPass(this.device, this.sampler, this.shader);
@@ -285,8 +291,10 @@ export class PostPass {
     packPostOverlayUniforms(d, 80, overlay, Boolean(ovView));
     packPostGradeUniforms(d, 96, c);
     this.device.queue.writeBuffer(this.buffer, 0, d);
-    const raw = this.device.createCommandEncoder({ label: 'ure.postprocess' });
-    const enc = this.timer?.wrap('post-pass', raw) ?? raw;
+    const enc =
+      sharedEncoder ??
+      this.timer?.wrap('post-pass', this.device.createCommandEncoder({ label: 'ure.post' })) ??
+      this.device.createCommandEncoder({ label: 'ure.postprocess' });
     if (this.submerged && depth) {
       this.run(enc, 'underwater', 'fs_underwater', hdr, src, this.submerged.view, depth);
       src = this.submerged.texture;
@@ -403,7 +411,7 @@ export class PostPass {
       ovView,
     );
     if (this.ldr) this.run(enc, 'fxaa', 'fs_fxaa', this.format, this.ldr.texture, output);
-    this.device.queue.submit([enc.finish()]);
+    if (!sharedEncoder) this.device.queue.submit([enc.finish()]);
     return (
       1 +
       (this.hiz?.count ?? 0) +

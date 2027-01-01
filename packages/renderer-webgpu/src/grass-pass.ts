@@ -1,6 +1,7 @@
 import {
   MAX_GRASS_INTERACTORS,
   type DrawInstancedGrassCommand,
+  type MeshHandle,
   type RenderPipelineState,
 } from '@ure/renderer-core';
 import type { ForwardLights } from './forward-lights';
@@ -79,6 +80,32 @@ export class GrassPass {
   ) {}
   public begin() {
     this.cursor = 0;
+  }
+  public prewarm(
+    mesh: MeshHandle,
+    format: string,
+    depth: boolean,
+    mrt: boolean,
+    samples: 1 | 4,
+    isStale: () => boolean,
+  ): Promise<'cached' | 'compiled'> {
+    const layout = this.store.meshes.get(mesh.id)?.primitives[0]?.layout;
+    if (!layout) return Promise.resolve('cached');
+    return this.pipelines.resolveAsync(
+      layout.grass,
+      format,
+      depth,
+      state,
+      false,
+      false,
+      false,
+      false,
+      false,
+      mrt,
+      false,
+      samples,
+      isStale,
+    );
   }
   private uniform(size: number) {
     return this.device.createBuffer({

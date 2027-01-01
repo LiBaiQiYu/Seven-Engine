@@ -112,6 +112,7 @@ export function computeEffectiveStats(
     tenacity: 0,
   };
 
+  const hasHaste = modifiers.some((m) => m.def.id === 'buff_rune_haste');
   for (let i = 0; i < modifiers.length; i++) {
     const mod = modifiers[i];
     if (!mod?.def.statMods) continue;
@@ -119,6 +120,7 @@ export function computeEffectiveStats(
     for (let j = 0; j < mod.def.statMods.length; j++) {
       const entry = mod.def.statMods[j];
       if (!entry) continue;
+      if (hasHaste && entry.stat === 'moveSpeed' && entry.value < 0) continue;
       if (entry.op === 'add') {
         add[entry.stat] += entry.value * stacks;
       } else {
@@ -145,7 +147,11 @@ export function computeEffectiveStats(
     if (!key) continue;
     let val = (base[key] + add[key]) * Math.max(0.1, 1 + mul[key]);
     if (key === 'moveSpeed') {
-      val *= riverFactor;
+      if (hasHaste) {
+        val = 12.0; // Dota 2 Haste: max move speed & ignores river/slow penalties.
+      } else {
+        val *= riverFactor;
+      }
     }
     out[key] = clampStat(key, val);
   }
@@ -333,6 +339,17 @@ export class ModifierContainer {
       if (this.modifiers[i]?.def.id === id) return true;
     }
     return false;
+  }
+
+  public removeModifier(id: string): boolean {
+    let removed = false;
+    for (let i = this.modifiers.length - 1; i >= 0; i--) {
+      if (this.modifiers[i]?.def.id === id) {
+        this.modifiers.splice(i, 1);
+        removed = true;
+      }
+    }
+    return removed;
   }
 
   public hasFlag(flag: StatusFlag): boolean {

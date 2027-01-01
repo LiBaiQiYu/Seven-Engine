@@ -92,19 +92,19 @@ export class Stage1WaterLayer {
       deflectionStrength: 0.88,
     });
     const flowObstacles: WaterFlowObstacle[] = [
-      // Bridge abutments & riverbank stairs / pillars deflecting streamlines around steps
-      { x: -10.5, z: -5.8, radius: 2.6, strength: 0.95 },
-      { x: -10.5, z: 5.8, radius: 2.6, strength: 0.95 },
-      { x: 10.5, z: -5.8, radius: 2.6, strength: 0.95 },
-      { x: 10.5, z: 5.8, radius: 2.6, strength: 0.95 },
-      { x: -7.2, z: -14.3, radius: 2.6, strength: 0.85 },
-      { x: -7.2, z: 14.3, radius: 2.6, strength: 0.85 },
-      { x: 7.2, z: -14.3, radius: 2.6, strength: 0.85 },
-      { x: 7.2, z: 14.3, radius: 2.6, strength: 0.85 },
-      { x: -9.4, z: -14.9, radius: 1.4, strength: 0.85 },
-      { x: -5.0, z: -14.9, radius: 1.4, strength: 0.85 },
-      { x: 9.4, z: 14.9, radius: 1.4, strength: 0.85 },
-      { x: 5.0, z: 14.9, radius: 1.4, strength: 0.85 },
+      // Bridge cutwater piers & wingwall feet deflecting streamlines around arches
+      { x: -10.2, z: -6.05, radius: 1.8, strength: 0.95 },
+      { x: -10.2, z: 6.05, radius: 1.8, strength: 0.95 },
+      { x: -3.4, z: -6.05, radius: 1.5, strength: 0.9 },
+      { x: -3.4, z: 6.05, radius: 1.5, strength: 0.9 },
+      { x: 3.4, z: -6.05, radius: 1.5, strength: 0.9 },
+      { x: 3.4, z: 6.05, radius: 1.5, strength: 0.9 },
+      { x: 10.2, z: -6.05, radius: 1.8, strength: 0.95 },
+      { x: 10.2, z: 6.05, radius: 1.8, strength: 0.95 },
+      { x: -13.6, z: -6.05, radius: 1.4, strength: 0.85 },
+      { x: -13.6, z: 6.05, radius: 1.4, strength: 0.85 },
+      { x: 13.6, z: -6.05, radius: 1.4, strength: 0.85 },
+      { x: 13.6, z: 6.05, radius: 1.4, strength: 0.85 },
       // Gentle eddies around shallow rune pools
       { x: 0, z: -12, radius: 2.2, strength: 0.35 },
       { x: 0, z: 12, radius: 2.2, strength: 0.35 },
@@ -173,8 +173,12 @@ export class Stage1WaterLayer {
         maxWaveHeightMargin: 0.4,
         strictRegionClip: true,
         regionPredicate: (lx, lz) => {
-          if (Math.abs(lz) < 5.65 || Math.abs(lz) > bp.riverOuterZ - 0.55) return false;
-          if (Math.abs(lx) > bp.riverRampEndX + 0.4) return false;
+          const az = Math.abs(lz);
+          const ax = Math.abs(lx);
+          if (az < 5.25 || az > bp.riverOuterZ - 0.45) return false;
+          if (ax > bp.riverRampEndX + 0.4) return false;
+          // Allow water sheet to tuck seamlessly behind the solid stone bridge sidewall & wingwalls.
+          if (ax <= 14.8 && az >= 5.25 && az <= 6.25) return true;
           const s = map.sampleAt(lx, lz);
           return s.zone !== 'void' && s.height <= bp.waterLevel + 0.22;
         },
@@ -264,7 +268,13 @@ export class Stage1WaterLayer {
     snapshot: SimWorldSnapshot | null,
     simTimeSec: number,
     dt: number,
+    camTargetX?: number,
   ): void {
+    // Skip CPU ripple simulation, GPU texture upload, and water/refraction draw when river is off-screen.
+    if (camTargetX !== undefined && Math.abs(camTargetX) > 74) {
+      return;
+    }
+
     // 1. Feed unit wading wakes, stationary waterline rings & combat splashes into the 2D wave solver.
     if (snapshot) {
       for (let i = 0; i < snapshot.units.length; i++) {
@@ -286,10 +296,15 @@ export class Stage1WaterLayer {
         });
       }
 
-      const tr = snapshot.tidalRune;
-      if (tr.state !== 'cooldown' && simTimeSec >= this.nextRunePulseAt) {
-        this.nextRunePulseAt = simTimeSec + 0.72;
-        this.rippleField.addImpulse(tr.x, tr.z, 1.9, 0.36, 0.28);
+      if (simTimeSec >= this.nextRunePulseAt) {
+        let pulsed = false;
+        for (let ri = 0; ri < snapshot.runes.length; ri++) {
+          const rs = snapshot.runes[ri];
+          if (!rs || rs.state === 'empty') continue;
+          this.rippleField.addImpulse(rs.x, rs.z, 1.9, 0.34, 0.26);
+          pulsed = true;
+        }
+        if (pulsed) this.nextRunePulseAt = simTimeSec + 0.72;
       }
 
       if (snapshot.tick !== this.lastEventTick && snapshot.combatEvents.length > 0) {
@@ -305,9 +320,29 @@ export class Stage1WaterLayer {
             if (Math.abs(ev.x) <= this.halfWidth && Math.abs(ev.z) <= this.halfDepth) {
               this.rippleField.addImpulse(ev.x, ev.z, 2.4, 0.85, 0.65);
             }
-          } else if (ev.kind === 'dash') {
+          } else if (ev.kind === 'dash' || ev.kind === 'blink') {
             if (Math.abs(ev.toX) <= this.halfWidth && Math.abs(ev.toZ) <= this.halfDepth) {
-              this.rippleField.addImpulse(ev.toX, ev.toZ, 2.0, 0.7, 0.55);
+              this.rippleField.addImpulse(
+                ev.toX,
+                ev.toZ,
+                ev.kind === 'blink' ? 2.4 : 2.0,
+                ev.kind === 'blink' ? 0.85 : 0.7,
+                ev.kind === 'blink' ? 0.65 : 0.55,
+              );
+            }
+          } else if (ev.kind === 'vortexOpen' || ev.kind === 'vortexCollapse') {
+            if (Math.abs(ev.x) <= this.halfWidth && Math.abs(ev.z) <= this.halfDepth) {
+              this.rippleField.addImpulse(
+                ev.x,
+                ev.z,
+                ev.kind === 'vortexCollapse' ? 4.2 : 3.2,
+                ev.kind === 'vortexCollapse' ? 1.2 : 0.95,
+                ev.kind === 'vortexCollapse' ? 0.95 : 0.75,
+              );
+            }
+          } else if (ev.kind === 'meleeSlash' && Math.abs(ev.z) >= 5.5) {
+            if (Math.abs(ev.x) <= this.halfWidth && Math.abs(ev.z) <= this.halfDepth) {
+              this.rippleField.addImpulse(ev.x, ev.z, 1.4, 0.42, 0.34);
             }
           }
         }

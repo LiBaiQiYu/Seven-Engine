@@ -1,6 +1,7 @@
 import type { TeamId } from '../data/game-mode';
 import { STRUCTURE_COMBAT_STATS } from '../data/items-defs';
 import type { StructurePlacementDef } from '../data/map-blueprint';
+import { TOWER_TRUE_SIGHT_RADIUS } from '../data/runes-defs';
 import { type CompiledMap, STRUCTURE_NAV_CLEARANCE } from './map-compiler';
 import type { SimUnit } from './sim-types';
 import { computeMitigation } from './stats-and-modifiers';
@@ -250,31 +251,37 @@ export class StructureSystem {
       if (st.attackTimer > 0) st.attackTimer = Math.max(0, st.attackTimer - dt);
 
       const range = st.def.attackRange;
-      // Validate hero aggro switch first (per-team independent slot).
+      // Validate hero aggro switch first (per-team independent slot, respecting stealth outside true sight).
       const aggro = this.heroAggro[st.def.team];
       if (aggro.unitId !== null) {
         const aggroUnit = unitsById.get(aggro.unitId);
         if (aggroUnit && aggroUnit.alive && aggroUnit.team !== st.def.team) {
-          if (Math.hypot(aggroUnit.x - st.def.x, aggroUnit.z - st.def.z) <= range) {
+          const distAggro = Math.hypot(aggroUnit.x - st.def.x, aggroUnit.z - st.def.z);
+          const stealthHidden =
+            aggroUnit.modifiers.hasFlag('stealth') &&
+            !aggroUnit.modifiers.hasFlag('revealed') &&
+            distAggro > TOWER_TRUE_SIGHT_RADIUS;
+          if (distAggro <= range && !stealthHidden) {
             st.targetUnitId = aggroUnit.id;
           }
         }
       }
 
-      // Keep locked target if still alive and in range.
+      // Keep locked target if still alive, in range, and visible to tower true sight.
       if (st.targetUnitId !== null) {
         const cur = unitsById.get(st.targetUnitId);
-        if (
-          !cur ||
-          !cur.alive ||
-          cur.team === st.def.team ||
-          Math.hypot(cur.x - st.def.x, cur.z - st.def.z) > range
-        ) {
+        const distCur = cur ? Math.hypot(cur.x - st.def.x, cur.z - st.def.z) : Infinity;
+        const stealthHidden =
+          cur !== undefined &&
+          cur.modifiers.hasFlag('stealth') &&
+          !cur.modifiers.hasFlag('revealed') &&
+          distCur > TOWER_TRUE_SIGHT_RADIUS;
+        if (!cur || !cur.alive || cur.team === st.def.team || distCur > range || stealthHidden) {
           st.targetUnitId = null;
         }
       }
 
-      // Acquire highest-priority enemy inside tower range.
+      // Acquire highest-priority enemy inside tower range (stealth revealed within 12m true sight).
       if (st.targetUnitId === null) {
         let best: SimUnit | null = null;
         let bestPrio = -1;
@@ -287,6 +294,13 @@ export class StructureSystem {
           if (!u || !u.alive || u.team === st.def.team) continue;
           const d = Math.hypot(u.x - st.def.x, u.z - st.def.z);
           if (d > range) continue;
+          if (
+            u.modifiers.hasFlag('stealth') &&
+            !u.modifiers.hasFlag('revealed') &&
+            d > TOWER_TRUE_SIGHT_RADIUS
+          ) {
+            continue;
+          }
           const prio = getAggroPriority(u);
           if (prio > bestPrio || (prio === bestPrio && d < bestDist)) {
             bestPrio = prio;

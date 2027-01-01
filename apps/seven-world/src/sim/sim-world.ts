@@ -28,16 +28,28 @@ import {
   tickVorticesStep,
   type VisionDayNightMode,
 } from './vortex-and-pulses';
+import { MINION_ARCHETYPES, SUMMON_ARCHETYPES, type MinionKind } from '../data/items-defs';
 import {
-  MINION_ARCHETYPES,
-  SUMMON_ARCHETYPES,
-  TIDAL_BLESSING_BUFF,
-  type MinionKind,
-} from '../data/items-defs';
+  RUNE_ARCANE_CD_REFUND_RATIO,
+  RUNE_BOUNTY_PICKER_BONUS_GOLD,
+  RUNE_BOUNTY_PICKER_XP,
+  RUNE_BUFF_ID_INVIS,
+  RUNE_BUFF_ID_INVIS_FADE,
+  RUNE_BUFF_ID_REGEN,
+  RUNE_DEFS,
+  RUNE_INVIS_FADE_BUFF,
+  RUNE_INVIS_FADE_SEC,
+  RUNE_PICKUP_RANGE,
+  RUNE_REGEN_HP_PCT_PER_SEC,
+  RUNE_SHIELD_ID,
+  RUNE_SHIELD_MAX_HP_RATIO,
+  computeBountyTeamGold,
+} from '../data/runes-defs';
 import type { FastTravelDestDef, FastTravelGateDef } from '../data/map-blueprint';
 import {
   type AbilityExecContext,
-  applyCombatExposureReveal,
+  applyAttackAggroReveal,
+  breakRuneInvisibility,
   dispatchHeroAugmentHook,
   executeAbilityPrimitives,
   handlePostDamageEffects,
@@ -52,6 +64,7 @@ import {
   getEffectiveAttackTimings,
   getUnitAttackRangeToStructure,
   getUnitAttackRangeToUnit,
+  hasTacticalElevationSight,
   isUnitCannotAttack,
   isValidAttackTargetStructure,
   isValidAttackTargetUnit,
@@ -586,6 +599,18 @@ export class SimWorld {
       const overloadActive = this.simTimeSec >= this.mode.overloadStartSec;
       const reverseOrder = (this.tickCount & 1) === 1;
       const execCtx = this.makeExecCtx();
+      const stepRadii = computeVisionRadii(this.simTimeSec, this.matchLoop, this.dayNightOverride);
+      const canSeeUnit = (observerTeam: TeamId, target: SimUnit): boolean =>
+        hasTacticalElevationSight(
+          observerTeam,
+          target,
+          this.units,
+          this.structures,
+          this.visionZones,
+          this.vortices,
+          this.map,
+          stepRadii,
+        );
 
       // 2. Timers, economy, augments, waves, objectives, and structures
       this.tickTimers(SIM_DT);
@@ -616,6 +641,7 @@ export class SimWorld {
             onAttackStructure: (att, stId) => this.fireStructureAttack(att, stId),
             onSpawnMinion: (team, kind, x, z) => this.spawnMinion(team, kind, x, z),
             onSummonAttacked: (s) => this.trySplitSummon(s),
+            canSeeUnit,
           },
           this.minionsEnabled,
           overloadActive,
@@ -628,6 +654,14 @@ export class SimWorld {
           if (!shot) continue;
           const target = this.unitsById.get(shot.targetUnitId);
           if (!target || !target.alive) continue;
+          const st = this.structures.getState(shot.structureId);
+          const stY = this.map.getHeightAt(shot.x, shot.z);
+          const coreOffset = st
+            ? shot.team === 'blue'
+              ? 1.28 + st.def.height * 0.98
+              : 1.07 + st.def.height * 0.94
+            : 6.2;
+          const startY = stY + coreOffset;
           this.spawnProjectile({
             sourceId: 0,
             team: shot.team,
@@ -635,8 +669,12 @@ export class SimWorld {
             isAutoAttack: false,
             x: shot.x,
             z: shot.z,
+            startY,
             dirX: target.x - shot.x,
             dirZ: target.z - shot.z,
+            endX: target.x,
+            endZ: target.z,
+            arcHeight: 0.48,
             speed: shot.projectileSpeed,
             maxRange: 26,
             radius: 0.45,
@@ -645,70 +683,57 @@ export class SimWorld {
             damageType: 'physical',
             targetUnitId: target.id,
           });
+          this.pendingEvents.push({
+            kind: 'towerFire',
+            tick: this.tickCount,
+            structureId: shot.structureId,
+            team: shot.team,
+            targetUnitId: target.id,
+            heatStacks: st?.heatStacks ?? 0,
+            x: shot.x,
+            y: startY,
+            z: shot.z,
+          });
         }
 
-        const runeCap = this.objectives.tick(SIM_DT, this.rng, this.units, overloadActive);
-        if (runeCap) {
-          this.runesCapturedCount++;
-          this.pendingEvents.push({
-            kind: 'runeCaptured',
-            tick: this.tickCount,
-            team: runeCap.team,
-            anchorId: runeCap.anchorId,
-            x: runeCap.x,
-            y: this.map.getHeightAt(runeCap.x, runeCap.z),
-            z: runeCap.z,
-          });
-          for (let i = 0; i < this.units.length; i++) {
-            const u = this.units[i];
-            if (!u || !u.isHero || u.team !== runeCap.team || !u.economy) continue;
-            u.economy.gold += runeCap.gold;
-            u.economy.openAirdropWindow();
-            if (u.economy.addXp(runeCap.xp)) this.emitLevelUp(u);
-            this.applyModifierToUnit(u.id, TIDAL_BLESSING_BUFF, u.id);
-            if (u.alive) {
-              u.modifiers.applyShield('shield_tidal_blessing', 160, 8.0);
-              this.pendingEvents.push({
-                kind: 'shield',
-                tick: this.tickCount,
-                targetId: u.id,
-                shieldId: 'shield_tidal_blessing',
-                amount: 160,
-                x: u.x,
-                y: u.y,
-                z: u.z,
-              });
-            }
-          }
-        }
+        this.objectives.tick(SIM_DT, this.rng, overloadActive);
+        this.processPendingRunePickups();
       }
 
       // 2.5 Tactical AI decisions for AI heroes
       if (this.aiHeroes) {
         const runeSnap = this.objectives.getSnapshot();
+        const runeSlotsSnap = this.objectives.getSlotsSnapshot();
         const aiCtx = {
           units: this.units,
           structures: this.structures,
           tidalRune: runeSnap,
+          runes: runeSlotsSnap,
           delayedAoes: this.delayedAoes,
           augments: this.augments,
           rng: this.rng,
           tick: this.tickCount,
           simTimeSec: this.simTimeSec,
           isInShopZone: (u: SimUnit) => this.isHeroInShopZone(u),
+          canSeeUnit,
           onMove: (u: SimUnit, x: number, z: number) => {
             u.attackTargetId = null;
             u.attackStructureId = null;
+            u.pendingRuneAnchorId = null;
             u.hasAttackSlot = false;
             this.navigation.requestPath(u, x, z, this.tickBudget, {
               priority: 'normal',
               repathThreshold: 1.0,
             });
           },
+          onPickupRune: (u: SimUnit, anchorId: string) => {
+            this.orderHeroPickupRune(u, anchorId, 'normal');
+          },
           onAttackUnit: (u: SimUnit, target: SimUnit) => {
             if (u.attackTargetId !== target.id) {
               u.attackTargetId = target.id;
               u.attackStructureId = null;
+              u.pendingRuneAnchorId = null;
               u.hasAttackSlot = false;
             }
           },
@@ -716,6 +741,7 @@ export class SimWorld {
             if (u.attackStructureId !== structureId) {
               u.attackTargetId = null;
               u.attackStructureId = structureId;
+              u.pendingRuneAnchorId = null;
               u.hasAttackSlot = false;
             }
           },
@@ -793,6 +819,9 @@ export class SimWorld {
           this.visionDirty = true;
         },
       );
+      if (this.matchLoop) {
+        this.processPendingRunePickups();
+      }
 
       // 5. Pooled projectiles (unit homing, building ballistic, linear skillshots), delayed AOEs & zones
       this.projectileSystem.tick(
@@ -862,6 +891,47 @@ export class SimWorld {
           const sp = this.map.blueprint.spawnZones.find((z) => z.team === u.team);
           if (sp && Math.hypot(u.x - sp.x, u.z - sp.z) <= sp.radius && u.hp < u.stats.maxHp) {
             u.hp = Math.min(u.stats.maxHp, u.hp + u.stats.maxHp * 0.18 * SIM_DT);
+          }
+        }
+        // Per-tick Dota 2 rune buff mechanics (invisibility fade-in + regeneration heal/full-HP end).
+        if (u.isHero && u.alive) {
+          if (u.runeInvisFadeSec > 0) {
+            u.runeInvisFadeSec -= SIM_DT;
+            if (u.runeInvisFadeSec <= 0) {
+              u.runeInvisFadeSec = 0;
+              u.modifiers.removeModifier(RUNE_BUFF_ID_INVIS_FADE);
+              const invisMod = RUNE_DEFS.invisibility.modifierDef;
+              if (invisMod) this.applyModifierToUnit(u.id, invisMod, u.id);
+              this.visionDirty = true;
+            }
+          }
+          if (u.modifiers.hasModifier(RUNE_BUFF_ID_REGEN)) {
+            if (u.hp >= u.stats.maxHp - 0.5) {
+              u.modifiers.removeModifier(RUNE_BUFF_ID_REGEN);
+              u.runeRegenHealAccum = 0;
+              u.runeRegenEmitTimer = 0;
+            } else {
+              const rawGain = u.stats.maxHp * RUNE_REGEN_HP_PCT_PER_SEC * SIM_DT;
+              const grievousMult = u.modifiers.hasFlag('grievous') ? 0.6 : 1.0;
+              const actual = Math.min(u.stats.maxHp - u.hp, rawGain * grievousMult);
+              u.hp += actual;
+              u.runeRegenHealAccum += actual;
+              u.runeRegenEmitTimer += SIM_DT;
+              if (u.runeRegenEmitTimer >= 0.5 && u.runeRegenHealAccum >= 1) {
+                const emitAmt = Math.round(u.runeRegenHealAccum);
+                u.runeRegenHealAccum = 0;
+                u.runeRegenEmitTimer = 0;
+                this.pendingEvents.push({
+                  kind: 'heal',
+                  tick: this.tickCount,
+                  targetId: u.id,
+                  amount: emitAmt,
+                  x: u.x,
+                  y: u.y,
+                  z: u.z,
+                });
+              }
+            }
           }
         }
       }
@@ -978,6 +1048,7 @@ export class SimWorld {
       attackTargetId: null,
       attackStructureId: null,
       attackMoveTarget: null,
+      manualOrderKind: 'none',
       behaviorState: 'moving',
       attackPhase: 'idle',
       attackTimer: 0,
@@ -989,6 +1060,10 @@ export class SimWorld {
       knockbackState: null,
       travelPhase: 'none',
       respawnTimer: 0,
+      pendingRuneAnchorId: null,
+      runeInvisFadeSec: 0,
+      runeRegenHealAccum: 0,
+      runeRegenEmitTimer: 0,
     };
     this.units.push(u);
     this.unitsById.set(id, u);
@@ -998,11 +1073,12 @@ export class SimWorld {
   private fireStructureAttack(attacker: SimUnit, structureId: string): void {
     const st = this.structures.getState(structureId);
     if (!st || !st.alive || !st.vulnerable || st.def.team === attacker.team) return;
-    if (attacker.isHero) {
-      applyCombatExposureReveal(attacker, this.map, (tid, def, sid) =>
-        this.applyModifierToUnit(tid, def, sid),
-      );
-    }
+    breakRuneInvisibility(attacker, () => {
+      this.visionDirty = true;
+    });
+    applyAttackAggroReveal(attacker, st.def.x, st.def.z, (tid, def, sid) =>
+      this.applyModifierToUnit(tid, def, sid),
+    );
     const rx = st.def.x - attacker.x;
     const rz = st.def.z - attacker.z;
     const len = Math.hypot(rx, rz) || 1;
@@ -1227,6 +1303,7 @@ export class SimWorld {
       attackTargetId: null,
       attackStructureId: null,
       attackMoveTarget: null,
+      manualOrderKind: 'none',
       behaviorState: 'idle',
       attackPhase: 'idle',
       attackTimer: 0,
@@ -1238,6 +1315,10 @@ export class SimWorld {
       knockbackState: null,
       travelPhase: 'none',
       respawnTimer: 0,
+      pendingRuneAnchorId: null,
+      runeInvisFadeSec: 0,
+      runeRegenHealAccum: 0,
+      runeRegenEmitTimer: 0,
     };
   }
 
@@ -1280,6 +1361,8 @@ export class SimWorld {
     maxSplitGen: number;
     maxPerCaster: number;
     isSplit: boolean;
+    originX?: number | undefined;
+    originZ?: number | undefined;
   }): SimUnit | null {
     const arch = SUMMON_ARCHETYPES.eidolon;
     const id = this.nextSummonId++;
@@ -1347,6 +1430,7 @@ export class SimWorld {
       attackTargetId: null,
       attackStructureId: null,
       attackMoveTarget: null,
+      manualOrderKind: 'none',
       behaviorState: 'idle',
       attackPhase: 'idle',
       attackTimer: 0,
@@ -1358,6 +1442,10 @@ export class SimWorld {
       knockbackState: null,
       travelPhase: 'none',
       respawnTimer: 0,
+      pendingRuneAnchorId: null,
+      runeInvisFadeSec: 0,
+      runeRegenHealAccum: 0,
+      runeRegenEmitTimer: 0,
     };
     this.units.push(u);
     this.unitsById.set(id, u);
@@ -1370,6 +1458,8 @@ export class SimWorld {
       x: opts.x,
       y,
       z: opts.z,
+      originX: opts.originX ?? opts.owner.x,
+      originZ: opts.originZ ?? opts.owner.z,
     });
     return u;
   }
@@ -1396,7 +1486,7 @@ export class SimWorld {
     const safeX = this.map.isWalkable(sx, sz) ? sx : summon.x;
     const safeZ = this.map.isWalkable(sx, sz) ? sz : summon.z;
     const archBase = SUMMON_ARCHETYPES.eidolon.baseStats;
-    this.spawnSummon({
+    const child = this.spawnSummon({
       owner,
       archetypeId: 'summon_eidolon',
       x: safeX,
@@ -1409,7 +1499,21 @@ export class SimWorld {
       maxSplitGen: summon.summonMaxSplitGen,
       maxPerCaster: summon.summonMaxPerCaster,
       isSplit: true,
+      originX: summon.x,
+      originZ: summon.z,
     });
+    if (child && summon.manualOrderKind !== 'none') {
+      child.manualOrderKind = summon.manualOrderKind;
+      child.attackTargetId = summon.attackTargetId;
+      child.attackStructureId = summon.attackStructureId;
+      child.attackMoveTarget = summon.attackMoveTarget ? { ...summon.attackMoveTarget } : null;
+      if (summon.targetX !== null && summon.targetZ !== null) {
+        this.navigation.requestPath(child, summon.targetX, summon.targetZ, this.tickBudget, {
+          priority: 'player',
+          repathThreshold: 0.6,
+        });
+      }
+    }
     this.visionDirty = true;
   }
 
@@ -1552,6 +1656,134 @@ export class SimWorld {
     }
   }
 
+  private orderHeroPickupRune(
+    hero: SimUnit,
+    anchorId: string,
+    priority: 'player' | 'normal',
+  ): void {
+    if (!hero.alive || !hero.isHero) return;
+    const slot = this.objectives.getActiveSlot(anchorId);
+    if (!slot) {
+      hero.pendingRuneAnchorId = null;
+      return;
+    }
+    if (hero.isPlayer) {
+      if (this.travelPhase === 'flying') return;
+      this.cancelPendingOrChannel();
+    }
+    if (hero.channelState) this.cancelUnitChannel(hero, true);
+    hero.attackTargetId = null;
+    hero.attackStructureId = null;
+    hero.attackMoveTarget = null;
+    hero.hasAttackSlot = false;
+    hero.castState = null;
+    if (hero.attackPhase === 'windup') {
+      hero.attackPhase = 'idle';
+      hero.attackTimer = 0;
+      hero.attackCooldown = 0;
+      hero.attackFired = false;
+    } else if (hero.attackPhase === 'backswing') {
+      hero.attackPhase = 'idle';
+      hero.attackTimer = 0;
+    }
+    if (Math.hypot(hero.x - slot.x, hero.z - slot.z) <= RUNE_PICKUP_RANGE) {
+      this.executeRunePickup(hero, anchorId);
+      hero.pendingRuneAnchorId = null;
+      this.navigation.clearPath(hero);
+      return;
+    }
+    hero.pendingRuneAnchorId = anchorId;
+    this.navigation.requestPath(hero, slot.x, slot.z, this.tickBudget, {
+      priority,
+      repathThreshold: 0.25,
+    });
+  }
+
+  private processPendingRunePickups(): void {
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u || !u.isHero || !u.alive || !u.pendingRuneAnchorId) continue;
+      const slot = this.objectives.getActiveSlot(u.pendingRuneAnchorId);
+      if (!slot) {
+        u.pendingRuneAnchorId = null;
+        continue;
+      }
+      if (Math.hypot(u.x - slot.x, u.z - slot.z) <= RUNE_PICKUP_RANGE) {
+        const picked = this.executeRunePickup(u, slot.anchorId);
+        u.pendingRuneAnchorId = null;
+        if (picked) this.navigation.clearPath(u);
+      }
+    }
+  }
+
+  private executeRunePickup(hero: SimUnit, anchorId: string): boolean {
+    const res = this.objectives.tryPickup(anchorId, hero);
+    if (!res) return false;
+    this.runesCapturedCount++;
+    const hy = this.map.getHeightAt(res.x, res.z);
+    this.pendingEvents.push({
+      kind: 'runeCaptured',
+      tick: this.tickCount,
+      team: res.team,
+      anchorId: res.anchorId,
+      pickerUnitId: res.unitId,
+      runeKind: res.runeKind,
+      runeLabel: res.runeLabel,
+      colorHex: res.colorHex,
+      x: res.x,
+      y: hy,
+      z: res.z,
+    });
+
+    const runeMod = RUNE_DEFS[res.runeKind].modifierDef;
+    if (res.runeKind === 'bounty') {
+      const teamGold = computeBountyTeamGold(this.simTimeSec);
+      for (let i = 0; i < this.units.length; i++) {
+        const u = this.units[i];
+        if (!u || !u.isHero || u.team !== res.team || !u.economy) continue;
+        u.economy.gold += teamGold;
+        u.economy.openAirdropWindow();
+      }
+      if (hero.economy) {
+        hero.economy.gold += RUNE_BOUNTY_PICKER_BONUS_GOLD;
+        if (hero.economy.addXp(RUNE_BOUNTY_PICKER_XP)) this.emitLevelUp(hero);
+      }
+    } else if (res.runeKind === 'double_damage') {
+      if (runeMod) this.applyModifierToUnit(hero.id, runeMod, hero.id);
+    } else if (res.runeKind === 'haste') {
+      if (runeMod) this.applyModifierToUnit(hero.id, runeMod, hero.id);
+    } else if (res.runeKind === 'regeneration') {
+      hero.runeRegenHealAccum = 0;
+      hero.runeRegenEmitTimer = 0;
+      if (runeMod) this.applyModifierToUnit(hero.id, runeMod, hero.id);
+    } else if (res.runeKind === 'invisibility') {
+      hero.modifiers.removeModifier(RUNE_BUFF_ID_INVIS);
+      hero.runeInvisFadeSec = RUNE_INVIS_FADE_SEC;
+      this.applyModifierToUnit(hero.id, RUNE_INVIS_FADE_BUFF, hero.id);
+    } else if (res.runeKind === 'arcane') {
+      if (runeMod) this.applyModifierToUnit(hero.id, runeMod, hero.id);
+      for (const [slot, cd] of hero.abilityCooldowns) {
+        if (cd > 0) hero.abilityCooldowns.set(slot, cd * (1 - RUNE_ARCANE_CD_REFUND_RATIO));
+      }
+    } else if (res.runeKind === 'shield') {
+      if (runeMod) this.applyModifierToUnit(hero.id, runeMod, hero.id);
+      const amount = Math.round(hero.stats.maxHp * RUNE_SHIELD_MAX_HP_RATIO);
+      hero.modifiers.applyShield(RUNE_SHIELD_ID, amount, RUNE_DEFS.shield.durationSec);
+      this.pendingEvents.push({
+        kind: 'shield',
+        tick: this.tickCount,
+        targetId: hero.id,
+        shieldId: RUNE_SHIELD_ID,
+        amount,
+        x: hero.x,
+        y: hero.y,
+        z: hero.z,
+      });
+    }
+    this.visionDirty = true;
+    return true;
+  }
+
   private useActiveItemForUnit(u: SimUnit, activeIdx: number, tx: number, tz: number): void {
     const eco = u.economy;
     if (!eco || !u.alive || u.modifiers.hasFlag('stasis')) return;
@@ -1559,9 +1791,91 @@ export class SimWorld {
     const slotIdx = activeSlots[activeIdx];
     const entry = slotIdx !== undefined ? eco.slots[slotIdx] : undefined;
     if (!entry?.item.active || entry.cooldownRemaining > 0) return;
+    breakRuneInvisibility(u, () => {
+      this.visionDirty = true;
+    });
     executeAbilityPrimitives(this.makeExecCtx(), u, entry.item.active, tx, tz);
     entry.cooldownRemaining =
       entry.item.active.cooldownSec * computeCooldownScale(u.stats.cooldownHaste);
+  }
+
+  private resolveControllableTargets(cmd: SimCommand, hero: SimUnit): SimUnit[] {
+    const rawIds = cmd.payload.unitIds;
+    if (Array.isArray(rawIds)) {
+      const seen = new Set<number>();
+      const out: SimUnit[] = [];
+      for (let i = 0; i < rawIds.length; i++) {
+        const id = rawIds[i];
+        if (typeof id !== 'number' || seen.has(id)) continue;
+        seen.add(id);
+        const u = this.unitsById.get(id);
+        if (!u || !u.alive) continue;
+        if (u.isPlayer || (u.isSummon && u.ownerUnitId === PLAYER_UNIT_ID)) {
+          out.push(u);
+        }
+      }
+      return out;
+    }
+    return hero.alive ? [hero] : [];
+  }
+
+  private computeFormationPoints(
+    targets: readonly SimUnit[],
+    goalX: number,
+    goalZ: number,
+  ): { x: number; z: number }[] {
+    if (targets.length <= 1) {
+      return [{ x: goalX, z: goalZ }];
+    }
+    const g = this.map.navGrid;
+    const out: { x: number; z: number }[] = [];
+    const spacing = 1.45;
+    let avgX = 0;
+    let avgZ = 0;
+    for (let i = 0; i < targets.length; i++) {
+      avgX += targets[i]?.x ?? goalX;
+      avgZ += targets[i]?.z ?? goalZ;
+    }
+    avgX /= targets.length;
+    avgZ /= targets.length;
+    const fx = goalX - avgX;
+    const fz = goalZ - avgZ;
+    const fl = Math.hypot(fx, fz);
+    const dirX = fl > 1e-4 ? fx / fl : 1;
+    const dirZ = fl > 1e-4 ? fz / fl : 0;
+    const rightX = -dirZ;
+    const rightZ = dirX;
+
+    for (let i = 0; i < targets.length; i++) {
+      let wx = goalX;
+      let wz = goalZ;
+      if (i > 0) {
+        const ringIdx = i - 1;
+        const ring = ringIdx < 6 ? 1 : 2;
+        const countOnRing = ring === 1 ? Math.min(6, targets.length - 1) : targets.length - 7;
+        const localIdx = ring === 1 ? ringIdx : ringIdx - 6;
+        const ang = (localIdx / Math.max(1, countOnRing)) * Math.PI * 2 + Math.PI * 0.5;
+        const rad = spacing * ring;
+        const lx = Math.cos(ang) * rad;
+        const lz = Math.sin(ang) * rad;
+        wx = goalX + rightX * lx + dirX * lz;
+        wz = goalZ + rightZ * lx + dirZ * lz;
+      }
+      if (!g.isWorldWalkable(wx, wz)) {
+        const cell = g.findNearestWalkableCell(g.worldToCellX(wx), g.worldToCellZ(wz), 8);
+        if (cell >= 0) {
+          const pt = { x: wx, z: wz };
+          g.cellToWorld(cell % g.width, Math.floor(cell / g.width), pt);
+          wx = pt.x;
+          wz = pt.z;
+        } else {
+          wx = goalX;
+          wz = goalZ;
+        }
+      }
+      out.push({ x: wx, z: wz });
+    }
+    return out;
   }
 
   private consumeCommands(): void {
@@ -1667,113 +1981,168 @@ export class SimWorld {
         continue;
       }
       if (cmd.kind === 'move') {
-        if (!hero.alive || this.travelPhase === 'flying' || hero.dashState || hero.knockbackState)
-          continue;
-        this.cancelPendingOrChannel();
-        if (hero.channelState) this.cancelUnitChannel(hero, true);
-        hero.attackTargetId = null;
-        hero.attackStructureId = null;
-        hero.attackMoveTarget = null;
-        hero.hasAttackSlot = false;
-        hero.castState = null;
-        // Cancel windup (refunding cooldown since shot didn't fire) or backswing (orb-walking).
-        if (hero.attackPhase === 'windup') {
-          hero.attackPhase = 'idle';
-          hero.attackTimer = 0;
-          hero.attackCooldown = 0;
-          hero.attackFired = false;
-        } else if (hero.attackPhase === 'backswing') {
-          hero.attackPhase = 'idle';
-          hero.attackTimer = 0;
-        }
+        const targets = this.resolveControllableTargets(cmd, hero);
         const tx = typeof cmd.payload.x === 'number' ? cmd.payload.x : hero.x;
         const tz = typeof cmd.payload.z === 'number' ? cmd.payload.z : hero.z;
-        this.navigation.requestPath(hero, tx, tz, this.tickBudget, {
-          priority: 'player',
-          repathThreshold: 0.35,
-        });
-      } else if (cmd.kind === 'stop') {
-        if (this.travelPhase === 'flying') continue;
-        this.cancelPendingOrChannel();
-        if (hero.channelState) this.cancelUnitChannel(hero, true);
-        this.navigation.clearPath(hero);
-        hero.attackTargetId = null;
-        hero.attackStructureId = null;
-        hero.attackMoveTarget = null;
-        hero.hasAttackSlot = false;
-        if (hero.attackPhase === 'windup') {
-          hero.attackCooldown = 0;
-          hero.attackFired = false;
+        const pts = this.computeFormationPoints(targets, tx, tz);
+        for (let ti = 0; ti < targets.length; ti++) {
+          const u = targets[ti];
+          const pt = pts[ti] ?? { x: tx, z: tz };
+          if (!u || !u.alive || u.dashState || u.knockbackState) continue;
+          if (u.isPlayer) {
+            if (this.travelPhase === 'flying') continue;
+            this.cancelPendingOrChannel();
+          }
+          if (u.channelState) this.cancelUnitChannel(u, true);
+          u.attackTargetId = null;
+          u.attackStructureId = null;
+          u.attackMoveTarget = null;
+          u.pendingRuneAnchorId = null;
+          u.hasAttackSlot = false;
+          u.castState = null;
+          if (u.isSummon) u.manualOrderKind = 'move';
+          // Cancel windup (refunding cooldown since shot didn't fire) or backswing (orb-walking).
+          if (u.attackPhase === 'windup') {
+            u.attackPhase = 'idle';
+            u.attackTimer = 0;
+            u.attackCooldown = 0;
+            u.attackFired = false;
+          } else if (u.attackPhase === 'backswing') {
+            u.attackPhase = 'idle';
+            u.attackTimer = 0;
+          }
+          this.navigation.requestPath(u, pt.x, pt.z, this.tickBudget, {
+            priority: 'player',
+            repathThreshold: 0.35,
+          });
         }
-        hero.attackPhase = 'idle';
-        hero.attackTimer = 0;
-        hero.castState = null;
-        hero.behaviorState = 'idle';
+      } else if (cmd.kind === 'stop') {
+        const targets = this.resolveControllableTargets(cmd, hero);
+        for (let ti = 0; ti < targets.length; ti++) {
+          const u = targets[ti];
+          if (!u || !u.alive) continue;
+          if (u.isPlayer) {
+            if (this.travelPhase === 'flying') continue;
+            this.cancelPendingOrChannel();
+          }
+          if (u.channelState) this.cancelUnitChannel(u, true);
+          this.navigation.clearPath(u);
+          u.attackTargetId = null;
+          u.attackStructureId = null;
+          u.attackMoveTarget = null;
+          u.pendingRuneAnchorId = null;
+          u.hasAttackSlot = false;
+          if (u.isSummon) u.manualOrderKind = 'hold';
+          if (u.attackPhase === 'windup') {
+            u.attackCooldown = 0;
+            u.attackFired = false;
+          }
+          u.attackPhase = 'idle';
+          u.attackTimer = 0;
+          u.castState = null;
+          u.behaviorState = 'idle';
+        }
       } else if (cmd.kind === 'attackUnit') {
-        if (!hero.alive || this.travelPhase === 'flying') continue;
-        this.cancelPendingOrChannel();
-        if (hero.channelState) this.cancelUnitChannel(hero, true);
+        const targets = this.resolveControllableTargets(cmd, hero);
         const tid = typeof cmd.payload.targetId === 'number' ? cmd.payload.targetId : -1;
         const target = this.unitsById.get(tid);
-        if (isValidAttackTargetUnit(hero, target, this.map, this.units, false)) {
-          if (hero.attackTargetId !== target.id || hero.attackStructureId !== null) {
-            hero.attackTargetId = target.id;
-            hero.attackStructureId = null;
-            hero.attackMoveTarget = null;
-            hero.hasAttackSlot = false;
+        for (let ti = 0; ti < targets.length; ti++) {
+          const u = targets[ti];
+          if (!u || !u.alive) continue;
+          if (u.isPlayer) {
+            if (this.travelPhase === 'flying') continue;
+            this.cancelPendingOrChannel();
+          }
+          if (u.channelState) this.cancelUnitChannel(u, true);
+          if (isValidAttackTargetUnit(u, target, this.map, this.units, false)) {
+            if (u.isSummon) u.manualOrderKind = 'attack-unit';
+            u.pendingRuneAnchorId = null;
+            if (u.attackTargetId !== target.id || u.attackStructureId !== null) {
+              u.attackTargetId = target.id;
+              u.attackStructureId = null;
+              u.attackMoveTarget = null;
+              u.hasAttackSlot = false;
+            }
           }
         }
       } else if (cmd.kind === 'attackStructure') {
-        if (!hero.alive || this.travelPhase === 'flying') continue;
-        this.cancelPendingOrChannel();
-        if (hero.channelState) this.cancelUnitChannel(hero, true);
+        const targets = this.resolveControllableTargets(cmd, hero);
         const sid = typeof cmd.payload.structureId === 'string' ? cmd.payload.structureId : '';
         const st = this.structures.getState(sid);
-        if (isValidAttackTargetStructure(hero, st)) {
-          if (hero.attackStructureId !== sid || hero.attackTargetId !== null) {
-            hero.attackTargetId = null;
-            hero.attackStructureId = sid;
-            hero.attackMoveTarget = null;
-            hero.hasAttackSlot = false;
+        for (let ti = 0; ti < targets.length; ti++) {
+          const u = targets[ti];
+          if (!u || !u.alive) continue;
+          if (u.isPlayer) {
+            if (this.travelPhase === 'flying') continue;
+            this.cancelPendingOrChannel();
+          }
+          if (u.channelState) this.cancelUnitChannel(u, true);
+          if (isValidAttackTargetStructure(u, st)) {
+            if (u.isSummon) u.manualOrderKind = 'attack-structure';
+            u.pendingRuneAnchorId = null;
+            if (u.attackStructureId !== sid || u.attackTargetId !== null) {
+              u.attackTargetId = null;
+              u.attackStructureId = sid;
+              u.attackMoveTarget = null;
+              u.hasAttackSlot = false;
+            }
           }
         }
       } else if (cmd.kind === 'attackMove') {
-        if (!hero.alive || this.travelPhase === 'flying') continue;
-        this.cancelPendingOrChannel();
-        if (hero.channelState) this.cancelUnitChannel(hero, true);
+        const targets = this.resolveControllableTargets(cmd, hero);
         const tx = typeof cmd.payload.x === 'number' ? cmd.payload.x : hero.x;
         const tz = typeof cmd.payload.z === 'number' ? cmd.payload.z : hero.z;
-        const near = findClickAssistTarget(hero, this.units, this.structures, this.map, tx, tz);
-        if (near.unitId !== null) {
-          hero.attackTargetId = near.unitId;
-          hero.attackStructureId = null;
-          hero.attackMoveTarget = null;
-          hero.hasAttackSlot = false;
-        } else if (near.structureId !== null) {
-          hero.attackTargetId = null;
-          hero.attackStructureId = near.structureId;
-          hero.attackMoveTarget = null;
-          hero.hasAttackSlot = false;
-        } else {
-          hero.attackMoveTarget = { x: tx, z: tz };
-          const acquired = acquireAttackMoveTarget(
-            hero,
-            this.units,
-            this.unitsById,
-            this.structures,
-            this.map,
-            null,
-            null,
-          );
-          hero.attackTargetId = acquired.unitId;
-          hero.attackStructureId = acquired.structureId;
-          hero.hasAttackSlot = false;
-          if (!hero.attackTargetId && !hero.attackStructureId) {
-            this.navigation.requestPath(hero, tx, tz, this.tickBudget, {
-              priority: 'player',
-              repathThreshold: 0.35,
-            });
+        const pts = this.computeFormationPoints(targets, tx, tz);
+        for (let ti = 0; ti < targets.length; ti++) {
+          const u = targets[ti];
+          const pt = pts[ti] ?? { x: tx, z: tz };
+          if (!u || !u.alive) continue;
+          if (u.isPlayer) {
+            if (this.travelPhase === 'flying') continue;
+            this.cancelPendingOrChannel();
           }
+          if (u.channelState) this.cancelUnitChannel(u, true);
+          u.pendingRuneAnchorId = null;
+          const near = findClickAssistTarget(u, this.units, this.structures, this.map, tx, tz);
+          if (near.unitId !== null) {
+            u.attackTargetId = near.unitId;
+            u.attackStructureId = null;
+            u.attackMoveTarget = null;
+            u.hasAttackSlot = false;
+            if (u.isSummon) u.manualOrderKind = 'attack-unit';
+          } else if (near.structureId !== null) {
+            u.attackTargetId = null;
+            u.attackStructureId = near.structureId;
+            u.attackMoveTarget = null;
+            u.hasAttackSlot = false;
+            if (u.isSummon) u.manualOrderKind = 'attack-structure';
+          } else {
+            u.attackMoveTarget = { x: pt.x, z: pt.z };
+            if (u.isSummon) u.manualOrderKind = 'attack-move';
+            const acquired = acquireAttackMoveTarget(
+              u,
+              this.units,
+              this.unitsById,
+              this.structures,
+              this.map,
+              null,
+              null,
+            );
+            u.attackTargetId = acquired.unitId;
+            u.attackStructureId = acquired.structureId;
+            u.hasAttackSlot = false;
+            if (!u.attackTargetId && !u.attackStructureId) {
+              this.navigation.requestPath(u, pt.x, pt.z, this.tickBudget, {
+                priority: 'player',
+                repathThreshold: 0.35,
+              });
+            }
+          }
+        }
+      } else if (cmd.kind === 'pickupRune') {
+        const anchorId = typeof cmd.payload.anchorId === 'string' ? cmd.payload.anchorId : '';
+        if (anchorId) {
+          this.orderHeroPickupRune(hero, anchorId, 'player');
         }
       } else if (cmd.kind === 'castAbility') {
         const slot = cmd.payload.slot as AbilitySlot | undefined;
@@ -1813,6 +2182,7 @@ export class SimWorld {
         hero.dashState = null;
         hero.knockbackState = null;
         hero.castState = null;
+        hero.pendingRuneAnchorId = null;
         const tx = typeof cmd.payload.x === 'number' ? cmd.payload.x : hero.x;
         const tz = typeof cmd.payload.z === 'number' ? cmd.payload.z : hero.z;
         const g = this.map.navGrid;
@@ -1854,6 +2224,7 @@ export class SimWorld {
         hero.attackTargetId = null;
         hero.attackStructureId = null;
         hero.attackMoveTarget = null;
+        hero.pendingRuneAnchorId = null;
         hero.hasAttackSlot = false;
         hero.castState = null;
         if (Math.hypot(hero.x - gate.x, hero.z - gate.z) <= gate.interactRadius) {
@@ -1885,6 +2256,10 @@ export class SimWorld {
       victim.attackTargetId = null;
       victim.attackStructureId = null;
       victim.attackMoveTarget = null;
+      victim.pendingRuneAnchorId = null;
+      victim.runeInvisFadeSec = 0;
+      victim.runeRegenHealAccum = 0;
+      victim.runeRegenEmitTimer = 0;
       victim.hasAttackSlot = false;
       victim.castState = null;
       if (victim.channelState) this.cancelUnitChannel(victim, true);
@@ -2186,7 +2561,17 @@ export class SimWorld {
       // 5. Unit attack approach & trigger (with dynamic repath when target moves!).
       if (hero.attackTargetId !== null) {
         const target = this.unitsById.get(hero.attackTargetId);
-        if (!isValidAttackTargetUnit(hero, target, this.map, this.units, false)) {
+        const checkPlayerVision = hero.team === this.activeTeam && !hero.isAi;
+        if (
+          !isValidAttackTargetUnit(
+            hero,
+            target,
+            this.map,
+            this.units,
+            checkPlayerVision,
+            this.structures,
+          )
+        ) {
           hero.attackTargetId = null;
           hero.hasAttackSlot = false;
           if (hero.attackMoveTarget) {
@@ -2248,8 +2633,51 @@ export class SimWorld {
     u: SimUnit,
     out: { vx: number; vz: number; desiredYaw: number | null },
   ): void {
-    if (u.isMinion || u.isSummon) {
+    if (u.isMinion || (u.isSummon && u.manualOrderKind === 'none')) {
       this.minions.fillPreferredVelocity(u, this.units, this.unitsById, this.structures, out);
+      return;
+    }
+    if (u.isSummon && u.manualOrderKind !== 'none') {
+      if (u.manualOrderKind === 'hold') {
+        out.vx = 0;
+        out.vz = 0;
+        return;
+      }
+      if (
+        (u.manualOrderKind === 'attack-unit' && u.attackTargetId !== null) ||
+        (u.manualOrderKind === 'attack-structure' && u.attackStructureId !== null)
+      ) {
+        this.minions.fillPreferredVelocity(u, this.units, this.unitsById, this.structures, out);
+        return;
+      }
+      if (
+        u.manualOrderKind === 'attack-move' &&
+        (u.attackTargetId !== null || u.attackStructureId !== null)
+      ) {
+        this.minions.fillPreferredVelocity(u, this.units, this.unitsById, this.structures, out);
+        return;
+      }
+      while (u.waypointIndex < u.waypoints.length) {
+        const wp = u.waypoints[u.waypointIndex];
+        if (!wp) break;
+        const isLast = u.waypointIndex === u.waypoints.length - 1;
+        const d = Math.hypot(wp.x - u.x, wp.z - u.z);
+        if (d <= (isLast ? 0.14 : 0.35)) {
+          u.waypointIndex++;
+          continue;
+        }
+        const speed =
+          isLast && d < 0.45 ? Math.max(0.8, u.stats.moveSpeed * (d / 0.45)) : u.stats.moveSpeed;
+        out.vx = ((wp.x - u.x) / d) * speed;
+        out.vz = ((wp.z - u.z) / d) * speed;
+        out.desiredYaw = null;
+        return;
+      }
+      if (u.waypoints.length > 0) this.navigation.clearPath(u);
+      if (u.manualOrderKind === 'move' || u.manualOrderKind === 'attack-move') {
+        u.attackMoveTarget = null;
+        u.manualOrderKind = 'none';
+      }
       return;
     }
 
@@ -2296,18 +2724,22 @@ export class SimWorld {
   }
 
   private fireUnitAttack(source: SimUnit, target: SimUnit): void {
-    if (source.isHero) {
-      applyCombatExposureReveal(source, this.map, (tid, def, sid) =>
-        this.applyModifierToUnit(tid, def, sid),
-      );
-    }
+    breakRuneInvisibility(source, () => {
+      this.visionDirty = true;
+    });
+    applyAttackAggroReveal(source, target.x, target.z, (tid, def, sid) =>
+      this.applyModifierToUnit(tid, def, sid),
+    );
     const shieldMult =
       this.matchLoop && source.economy ? source.economy.getBonusVsShieldMultiplier() : 1.0;
     if (source.stats.attackRange > 3.5 && source.archetype.projectileSpeed > 0) {
       this.spawnProjectile({
         sourceId: source.id,
         team: source.team,
-        abilityId: 'auto_attack',
+        abilityId:
+          source.isSummon && source.archetype.id === 'summon_eidolon'
+            ? 'eidolon_auto'
+            : 'auto_attack',
         isAutoAttack: true,
         x: source.x,
         z: source.z,
@@ -2526,6 +2958,7 @@ export class SimWorld {
       vortices: this.vortices,
       periodicPulses: this.periodicPulses,
       visionZones: this.visionZones,
+      objectives: this.objectives,
     });
   }
 
@@ -2557,6 +2990,7 @@ export class SimWorld {
       delayedAoes: this.delayedAoes,
       zones: this.zones,
       vortices: this.vortices,
+      periodicPulses: this.periodicPulses,
       visionZones: this.visionZones,
       heroVisionRadius: computeUnitVisionRadius(hero, radii),
       isNightVision: radii.isNight,

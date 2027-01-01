@@ -39,7 +39,6 @@ import { runWebGl2Prewarm } from './gl-prewarm';
 import { type GlBuiltInResources, createBuiltInResources } from './gl-programs';
 import { disposeBuiltInResources } from './gl-programs-dispose';
 import { disposeSkinningUbo, invalidateSkinningUbo } from './gl-skinning-ubo';
-import { executeSkyPass } from './gl-sky-pass';
 import { GlStateAndResources } from './gl-state';
 import { GlSubRenderers } from './gl-sub-renderers';
 import { UniformUploadScratch } from './gl-uniforms';
@@ -241,6 +240,8 @@ export class WebGL2Backend implements IRenderBackend {
     const gl = this.gl;
     this.subs.gpuTimer.beginFrame(gl);
     this.subs.lightsUbo.beginFrame();
+    this.subs.sceneUbo.beginFrame();
+    this.store.frameCache.beginFrame();
     const bound = this.store.boundFramebufferId
       ? this.store.framebuffers.get(this.store.boundFramebufferId)
       : null;
@@ -285,62 +286,44 @@ export class WebGL2Backend implements IRenderBackend {
   }
 
   public drawInstancedBillboards(command: DrawInstancedBillboardsCommand): void {
-    if (!this.gl || this._contextLost || !this.builtIn) return;
-    this.subs.billboards.draw(
-      this.gl,
-      this.store,
-      this.builtIn.billboardProgram,
-      command,
-      this.builtIn.fallbackWhiteTex,
-    );
+    if (this.gl && !this._contextLost && this.builtIn) {
+      this.subs.drawAux(this.gl, this.store, this.builtIn, 'billboards', command, this.scratch);
+    }
   }
 
   public drawRibbons(command: DrawRibbonsCommand): void {
-    if (!this.gl || this._contextLost || !this.builtIn) return;
-    this.subs.ribbons.draw(
-      this.gl,
-      this.store,
-      this.builtIn.ribbonProgram,
-      command,
-      this.builtIn.fallbackWhiteTex,
-    );
+    if (this.gl && !this._contextLost && this.builtIn) {
+      this.subs.drawAux(this.gl, this.store, this.builtIn, 'ribbons', command, this.scratch);
+    }
   }
 
   public drawDebugLines(command: DrawDebugLinesCommand): void {
-    if (!this.gl || this._contextLost || !this.builtIn) return;
-    this.subs.debugLines.draw(this.gl, this.store, this.builtIn.debugLineProgram, command);
+    if (this.gl && !this._contextLost && this.builtIn) {
+      this.subs.drawAux(this.gl, this.store, this.builtIn, 'debugLines', command, this.scratch);
+    }
   }
 
   public drawDecals(command: DrawDecalsCommand): void {
-    if (!this.gl || this._contextLost || !this.builtIn) return;
-    this.subs.decals.draw(
-      this.gl,
-      this.store,
-      this.builtIn.decalProgram,
-      command,
-      this.builtIn.fallbackWhiteTex,
-    );
+    if (this.gl && !this._contextLost && this.builtIn) {
+      this.subs.drawAux(this.gl, this.store, this.builtIn, 'decals', command, this.scratch);
+    }
   }
 
   public drawInstancedGrass(command: DrawInstancedGrassCommand): void {
-    if (!this.gl || this._contextLost || !this.builtIn) return;
-    this.subs.grass.draw(
-      this.gl,
-      this.store,
-      this.builtIn.grassProgram,
-      command,
-      this.builtIn.fallbackWhiteTex,
-      this.subs.probeAtlas,
-    );
+    if (this.gl && !this._contextLost && this.builtIn) {
+      this.subs.drawAux(this.gl, this.store, this.builtIn, 'grass', command, this.scratch);
+    }
   }
   public drawSurfaceStrands(command: DrawSurfaceStrandsCommand): void {
-    if (!this.gl || this._contextLost || !this.builtIn) return;
-    this.subs.surfaceStrands.draw(this.gl, this.store, command, this.builtIn.fallbackWhiteTex);
+    if (this.gl && !this._contextLost && this.builtIn) {
+      this.subs.drawAux(this.gl, this.store, this.builtIn, 'strands', command, this.scratch);
+    }
   }
 
   public renderSky(command: DrawSkyCommand): void {
-    if (!this.gl || this._contextLost || !this.builtIn) return;
-    executeSkyPass(this.gl, this.store, this.builtIn, command, this.scratch);
+    if (this.gl && !this._contextLost && this.builtIn) {
+      this.subs.drawAux(this.gl, this.store, this.builtIn, 'sky', command, this.scratch);
+    }
   }
 
   public renderPostProcess(...args: Parameters<IRenderBackend['renderPostProcess']>): void {

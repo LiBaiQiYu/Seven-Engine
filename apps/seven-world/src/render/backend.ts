@@ -1,13 +1,32 @@
 import { CapabilityRegistry } from '@ure/core';
 import type { IRenderBackend } from '@ure/renderer-core';
 import { WebGL2Backend } from '@ure/renderer-webgl2';
+import type { GpuDeviceLike } from '@ure/renderer-webgpu';
 
 export interface BackendHandle {
   readonly backend: IRenderBackend;
   readonly canvas: HTMLCanvasElement;
   readonly id: 'webgpu' | 'webgl2';
   readonly label: string;
+  readonly gpuDevice: GpuDeviceLike | null;
+  readonly gpuRendererInfo: string;
   dispose(): void;
+}
+
+function readWebGlRendererInfo(canvas: HTMLCanvasElement): string {
+  try {
+    const gl = canvas.getContext('webgl2');
+    if (!gl) return '';
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    if (ext) {
+      const val: unknown = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+      if (typeof val === 'string' && val.trim().length > 0) return val.trim();
+    }
+    const fallback: unknown = gl.getParameter(gl.RENDERER);
+    return typeof fallback === 'string' ? fallback.trim() : '';
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -43,6 +62,8 @@ export async function createArenaBackend(
         canvas: candidate,
         id: 'webgpu',
         label: 'WebGPU',
+        gpuDevice: session.backend.getDevice(),
+        gpuRendererInfo: session.adapter,
         dispose() {
           session.dispose();
         },
@@ -71,6 +92,8 @@ export async function createArenaBackend(
     canvas: initialCanvas,
     id: 'webgl2',
     label: forceWebGL2 ? 'WebGL2' : 'WebGL2（回退）',
+    gpuDevice: null,
+    gpuRendererInfo: readWebGlRendererInfo(initialCanvas),
     dispose() {
       backend.dispose();
     },

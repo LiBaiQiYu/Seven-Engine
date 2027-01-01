@@ -1,6 +1,7 @@
 import { DEBUG_LINE_FLOATS, type DrawDebugLinesCommand } from '@ure/renderer-core';
 import {
   GPU_BUFFER_USAGE,
+  compilePipelineAsync,
   type GpuBufferLike,
   type GpuDeviceLike,
   type GpuShaderModuleLike,
@@ -18,6 +19,7 @@ interface Slot {
 export class DebugLines {
   private readonly slots: Slot[] = [];
   private readonly pipelines = new Map<string, Pipeline[]>();
+  private readonly inFlight = new Map<string, Promise<Pipeline>>();
   private cursor = 0;
   private format = '';
   private depth = false;
@@ -88,10 +90,10 @@ export class DebugLines {
       usage: GPU_BUFFER_USAGE.VERTEX | GPU_BUFFER_USAGE.COPY_DST,
     });
   }
-  private createPipeline(variant: number): Pipeline {
+  private pipelineDescriptor(variant: number, format: string, mrt: boolean, samples: 1 | 4) {
     const blend = { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' } as const;
-    return this.device.createRenderPipeline({
-      layout: 'auto',
+    return {
+      layout: 'auto' as const,
       vertex: {
         module: this.shader,
         entryPoint: 'vs_line',
@@ -99,8 +101,8 @@ export class DebugLines {
           {
             arrayStride: DEBUG_LINE_FLOATS * 4,
             attributes: [
-              { format: 'float32x3', offset: 0, shaderLocation: 0 },
-              { format: 'float32x4', offset: 12, shaderLocation: 1 },
+              { format: 'float32x3' as const, offset: 0, shaderLocation: 0 },
+              { format: 'float32x4' as const, offset: 12, shaderLocation: 1 },
             ],
           },
         ],
@@ -109,22 +111,77 @@ export class DebugLines {
         module: this.shader,
         entryPoint: 'fs_line',
         targets: [
-          { format: this.format, blend: { color: blend, alpha: blend } },
-          ...(this.mrt ? [{ format: 'rgba16float', writeMask: 0 }] : []),
+          { format, blend: { color: blend, alpha: blend } },
+          ...(mrt ? [{ format: 'rgba16float', writeMask: 0 }] : []),
         ],
       },
-      primitive: { topology: 'line-list' },
+      primitive: { topology: 'line-list' as const },
       ...(variant === 0
         ? {}
         : {
             depthStencil: {
-              format: 'depth24plus',
+              format: 'depth24plus' as const,
               depthWriteEnabled: false,
-              depthCompare: variant === 1 ? 'always' : 'less-equal',
+              depthCompare: variant === 1 ? ('always' as const) : ('less-equal' as const),
             },
           }),
-      ...(this.samples > 1 ? { multisample: { count: this.samples } } : {}),
-    });
+      ...(samples > 1 ? { multisample: { count: samples } } : {}),
+    };
+  }
+  private createPipeline(variant: number): Pipeline {
+    return this.device.createRenderPipeline(
+      this.pipelineDescriptor(variant, this.format, this.mrt, this.samples),
+    );
+  }
+  public async prewarm(
+    format: string,
+    hasDepth: boolean,
+    mrt: boolean,
+    samples: 1 | 4,
+    isStale: () => boolean,
+  ): Promise<{ compiled: number; cached: number; failed: number }> {
+    let variants = this.pipelines.get(format);
+    if (!variants) {
+      variants = [];
+      this.pipelines.set(format, variants);
+    }
+    const list = hasDepth ? [1, 2] : [0];
+    let compiled = 0;
+    let cached = 0;
+    let failed = 0;
+    await Promise.all(
+      list.map(async (variant) => {
+        const key = variant + (mrt ? 3 : 0) + (samples > 1 ? 6 : 0);
+        if (variants[key]) {
+          cached++;
+          return;
+        }
+        const fullKey = `${format}|${key}`;
+        const pending = this.inFlight.get(fullKey);
+        if (pending) {
+          await pending;
+          if (!isStale()) cached++;
+          return;
+        }
+        const task = compilePipelineAsync(
+          this.device,
+          this.pipelineDescriptor(variant, format, mrt, samples),
+        );
+        this.inFlight.set(fullKey, task);
+        try {
+          const pipeline = await task;
+          if (!isStale()) {
+            if (!variants[key]) variants[key] = pipeline;
+            compiled++;
+          }
+        } catch {
+          if (!isStale()) failed++;
+        } finally {
+          if (this.inFlight.get(fullKey) === task) this.inFlight.delete(fullKey);
+        }
+      }),
+    );
+    return { compiled, cached, failed };
   }
   public dispose(): void {
     for (const slot of this.slots) {

@@ -227,10 +227,10 @@ export class ArenaMinimap {
           if (this.map.viewshed.isVisible(wx, wz, 0.25)) {
             this.exploredGrid[idx] = 1;
           } else if (this.exploredGrid[idx] === 1) {
-            fCtx.fillStyle = 'rgba(7, 11, 18, 0.42)';
+            fCtx.fillStyle = 'rgba(7, 11, 18, 0.54)';
             fCtx.fillRect(px, py, step, step);
           } else {
-            fCtx.fillStyle = 'rgba(5, 8, 15, 0.72)';
+            fCtx.fillStyle = 'rgba(4, 7, 14, 0.82)';
             fCtx.fillRect(px, py, step, step);
           }
         }
@@ -253,13 +253,41 @@ export class ArenaMinimap {
       ctx.restore();
     }
 
-    // Objective tidal rune markers
-    ctx.fillStyle = '#facc15';
-    for (const a of this.map.blueprint.objectiveAnchors) {
-      const [ax, ay] = this.worldToCanvas(a.x, a.z);
-      ctx.beginPath();
-      ctx.arc(ax, ay, 2.5, 0, Math.PI * 2);
-      ctx.fill();
+    // Dota 2 river rune slot markers (colored diamond when active, pulsing ring on telegraph)
+    if ('runes' in snapshot) {
+      for (const rs of snapshot.runes) {
+        const [ax, ay] = this.worldToCanvas(rs.x, rs.z);
+        if (rs.state === 'active') {
+          const col = `#${rs.colorHex.toString(16).padStart(6, '0')}`;
+          ctx.save();
+          ctx.fillStyle = col;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.0;
+          ctx.beginPath();
+          ctx.moveTo(ax, ay - 3.6);
+          ctx.lineTo(ax + 3.6, ay);
+          ctx.lineTo(ax, ay + 3.6);
+          ctx.lineTo(ax - 3.6, ay);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        } else if (rs.state === 'telegraph') {
+          const pulse = 0.5 + 0.5 * Math.sin(snapshot.simTimeSec * 8.0);
+          ctx.save();
+          ctx.strokeStyle = `#${rs.colorHex.toString(16).padStart(6, '0')}`;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(ax, ay, 2.4 + pulse * 1.4, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+          ctx.beginPath();
+          ctx.arc(ax, ay, 2.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
 
     // Fast-travel Hexgates & active destination link

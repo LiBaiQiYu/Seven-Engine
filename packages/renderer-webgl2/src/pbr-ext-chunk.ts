@@ -1,5 +1,6 @@
 import type { Material, RenderEnvironment } from '@ure/renderer-core';
 import { MAX_RECT_AREA_LIGHTS } from '@ure/renderer-core';
+import { setCachedUniform1i } from './gl-frame-cache';
 import { type CompiledGlProgram, getCachedUniformLocation } from './gl-utils';
 
 /**
@@ -132,8 +133,8 @@ export function uploadPbrExtensionUniforms(
   hasTangent: boolean,
 ): void {
   const u = (name: string) => getCachedUniformLocation(gl, prog, name);
-  gl.uniform1i(u('u_hasVertexColor'), hasVertexColor ? 1 : 0);
-  gl.uniform1i(u('u_hasTangent'), hasTangent ? 1 : 0);
+  setCachedUniform1i(gl, prog, 'u_hasVertexColor', hasVertexColor ? 1 : 0);
+  setCachedUniform1i(gl, prog, 'u_hasTangent', hasTangent ? 1 : 0);
   gl.uniform3f(u('u_sheenColor'), mat.sheenColor.r, mat.sheenColor.g, mat.sheenColor.b);
   gl.uniform1f(u('u_sheenRoughness'), mat.sheenRoughness);
   gl.uniform1f(u('u_iridescence'), mat.iridescence);
@@ -158,5 +159,5 @@ export function uploadPbrExtensionUniforms(
     gl.uniform4f(u(`u_rectLightColorInt[${count}]`), l.color.r, l.color.g, l.color.b, l.intensity);
     count++;
   }
-  gl.uniform1i(u('u_rectLightCount'), count);
+  setCachedUniform1i(gl, prog, 'u_rectLightCount', count);
 }
